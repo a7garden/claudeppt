@@ -81,3 +81,13 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
+      # 2026.11.30 : 패치 태그 여럿의 빌드가 함께 돌면 나중에 끝난 낮은 판이 Latest 를 가져간다. 앱은 Latest 의 latest.json 만 보므로
+      #              업데이트가 거기서 멈춘다(0.15.9 가 10 · 11 보다 늦게 끝나 Latest 가 됐다). 끝날 때마다 가장 높은 판을 Latest 로 다시 단다
+      - name: 가장 높은 판을 Latest 로
+        if: env.HAS_KEY == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          top=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ -n "$top" ]; then gh release edit "$top" -R "$GITHUB_REPOSITORY" --latest; fi
