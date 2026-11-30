@@ -101,6 +101,9 @@ async function xlsx(zip: JSZip): Promise<string> {
 		const rows: string[] = [];
 		for (const r of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
 			const cells: string[] = [];
+			// 2026.11.30 : 값 없는 칸(서식만 걸린 <c r="XFD7" s="3"/>)은 실제로 채우지 않고 너비(w)만 센다.
+			//   전에는 그런 칸마다 그 열까지 빈 글을 넣어 줄마다 수천 번 늘렸다가 trimEnd 로 버렸다. 뒤에 값이 오면 그때 그 자리까지 채워 결과는 같다
+			let w = 0;
 			for (const c of (r[1] || "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
 				const at = c[1], body = c[2] || "";
 				const type = /\bt="([^"]+)"/.exec(at)?.[1];
@@ -110,7 +113,10 @@ async function xlsx(zip: JSZip): Promise<string> {
 					: decode(v ?? "");
 				const col = colOf(/\br="([A-Z]+)/.exec(at)?.[1] || "");
 				// 빈 칸을 건너뛴 셀은 그 자리까지 탭을 채운다 — 열이 밀리면 표를 잘못 읽는다
-				while (cells.length < col) cells.push("");
+				const at0 = Math.max(w, col);
+				w = at0 + 1;
+				if (!val) continue;
+				while (cells.length < at0) cells.push("");
 				cells.push(val.replace(/[\t\r\n]+/g, " "));
 			}
 			if (cells.some((x) => x.trim())) rows.push(cells.join("\t").trimEnd());
@@ -128,16 +134,15 @@ export async function officeText(name: string, bytes: Uint8Array): Promise<strin
 	const read = (f: string) => zip.file(f)?.async("string") ?? Promise.resolve("");
 	if (ext === "docx") return paragraphs(await read("word/document.xml"), "w").join("\n");
 	if (ext === "pptx") {
-		const out: string[] = [];
-		let any = false;
-		for (const [i, f] of (await slideOrder(zip)).entries()) {
-			const ps = paragraphs(await read(f), "a");
+		// 2026.11.30 : 쪽 · 메모 파일을 한 쪽씩 차례로 풀던 것을 한꺼번에 푼다 (차례는 slideOrder 그대로)
+		const per = await Promise.all((await slideOrder(zip)).map(async (f) => {
 			// 발표자 메모도 내용이다 — 쪽마다 따라 붙인다. 메모의 쪽 번호 자리표시(숫자만)는 뺀다
-			const nf = await notesOf(zip, f);
-			const notes = nf ? paragraphs(await read(nf), "a").filter((x) => !/^\d+$/.test(x.trim())) : [];
-			if (ps.length || notes.length) any = true;
-			out.push(`## 슬라이드 ${i + 1}\n${ps.join("\n")}${notes.length ? "\n[메모] " + notes.join("\n") : ""}`);
-		}
+			const [x, nf] = await Promise.all([read(f), notesOf(zip, f)]);
+			const notes = nf ? paragraphs(await read(nf), "a").filter((t) => !/^\d+$/.test(t.trim())) : [];
+			return { ps: paragraphs(x, "a"), notes };
+		}));
+		const any = per.some((p) => p.ps.length || p.notes.length);
+		const out = per.map(({ ps, notes }, i) => `## 슬라이드 ${i + 1}\n${ps.join("\n")}${notes.length ? "\n[메모] " + notes.join("\n") : ""}`);
 		return any ? out.join("\n\n") : "";
 	}
 	if (ext === "xlsx") return xlsx(zip);

@@ -14,7 +14,7 @@
 // 쪽 id 는 파일 이름과 같다 — 순서를 바꿔도 파일 이름이 바뀌지 않아 판 사이 비교가 쉽다.
 
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
-import { api, b64FromBytes } from "./api";
+import { api } from "./api";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -221,7 +221,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 export async function embedFont(dir: string) {
 	if (await api.exists(dir, "assets/fonts/PretendardVariable.woff2")) return;
 	const buf = new Uint8Array(await (await fetch(fontUrl)).arrayBuffer());
-	await api.writeB64(dir, "assets/fonts/PretendardVariable.woff2", b64FromBytes(buf));
+	await api.writeBytes(dir, "assets/fonts/PretendardVariable.woff2", buf); // 2026.11.30 : 2MB 글꼴을 base64 로 바꾸지 않고 바이트 그대로
 }
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
