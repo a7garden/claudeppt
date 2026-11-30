@@ -49,6 +49,29 @@ describe("officeText", () => {
 		await expect(officeText("a.docx", new TextEncoder().encode("DRM-ONE"))).rejects.toThrow();
 		expect(await officeText("a.docx", await zipOf({ "x.xml": "<x/>" }))).toBe("");
 	});
+	it("문단 속성의 탭 위치는 탭 글자가 아니다 · Word 글상자 옛 판은 한 번만 · 한글 붙임 공백", async () => {
+		const d = await zipOf({ "word/document.xml": `<w:body><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>본문</w:t></w:r></w:p>`
+			+ `<w:p><w:r><mc:AlternateContent><mc:Choice><w:txbxContent><w:p><w:r><w:t>핵심 성과</w:t></w:r></w:p></w:txbxContent></mc:Choice><mc:Fallback><v:textbox><w:txbxContent><w:p><w:r><w:t>핵심 성과</w:t></w:r></w:p></w:txbxContent></v:textbox></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body>` });
+		expect(await officeText("a.docx", d)).toBe("본문\n핵심 성과");
+		const p = await zipOf({ "ppt/slides/slide1.xml": `<a:p><a:pPr algn="l"><a:tabLst><a:tab pos="914400" algn="l"/></a:tabLst></a:pPr><a:r><a:t>제목</a:t></a:r></a:p>` });
+		expect(await officeText("a.pptx", p)).toBe("## 슬라이드 1\n제목");
+		const h = await zipOf({ "Contents/section0.xml": `<hp:p><hp:run><hp:t>사업<hp:nbSpace/>기간</hp:t></hp:run></hp:p>` });
+		expect(await officeText("a.hwpx", h)).toBe("사업 기간");
+	});
+	it("pptx — 차례는 presentation.xml, 메모는 쪽의 관계 파일로 찾는다", async () => {
+		const s = (x: string) => `<p:sld><a:p><a:r><a:t>${x}</a:t></a:r></a:p></p:sld>`;
+		const rel = (id: string, type: string, target: string) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
+		const b = await zipOf({
+			"ppt/presentation.xml": `<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId3"/><p:sldId id="257" r:id="rId2"/><p:sldId id="258" r:id="rId4"/></p:sldIdLst></p:presentation>`,
+			"ppt/_rels/presentation.xml.rels": `<Relationships>${rel("rId2", "slide", "slides/slide1.xml")}${rel("rId3", "slide", "slides/slide2.xml")}${rel("rId4", "slide", "/ppt/slides/slide3.xml")}</Relationships>`,
+			"ppt/slides/slide1.xml": s("하나"), "ppt/slides/slide2.xml": s("둘"), "ppt/slides/slide3.xml": s("셋"),
+			"ppt/slides/_rels/slide1.xml.rels": `<Relationships>${rel("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")}</Relationships>`,
+			"ppt/slides/_rels/slide2.xml.rels": `<Relationships></Relationships>`,
+			"ppt/slides/_rels/slide3.xml.rels": `<Relationships>${rel("rId2", "notesSlide", "../notesSlides/notesSlide1.xml")}</Relationships>`,
+			"ppt/notesSlides/notesSlide1.xml": `<a:p><a:r><a:t>셋의 메모</a:t></a:r></a:p>`,
+		});
+		expect(await officeText("a.pptx", b)).toBe("## 슬라이드 1\n둘\n\n## 슬라이드 2\n하나\n\n## 슬라이드 3\n셋\n[메모] 셋의 메모");
+	});
 	it("글자가 없으면 빈 글", async () => {
 		const b = await zipOf({ "ppt/slides/slide1.xml": `<p:sld><p:pic/></p:sld>` });
 		expect(await officeText("a.pptx", b)).toBe("");

@@ -33,6 +33,9 @@ export async function startNew(brief: string, template?: string) {
 	const files = staged.length ? await useAttach.getState().flush() : [];
 	const text = brief.trim() || (files.length ? tNow("briefFromFiles") : "");
 	if (text) useDeck.getState().send(text, files);
+	// 자료만 넣었는데 하나도 읽지 못했다 — 파일마다의 까닭(글자 없음 · 암호)은 이미 알렸다. 덱은 표지 한 장으로 남고 Claude 는 시작하지 않았다는 것을 따로 알린다.
+	// 2026.11.30 : 알림 없이 빈 덱만 열려 Claude 가 일하는 중인지 멈춘 것인지 알 수 없었다
+	else if (staged.length) useDeck.getState().notify(tNow("briefNoFiles"), "err", { sticky: true });
 }
 
 /** PPTX 하나를 저장 폴더에 새 덱으로 들인다 — 첫 판을 남기고, PowerPoint 가 있으면 원본 쪽 그림을 뒤에서 뽑는다.

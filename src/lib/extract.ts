@@ -4,6 +4,8 @@
 // 2026.11.30 : 처음 화면 주제 칸에 자료를 넣을 수 있게 하면서 만들었다. 회사 자료 대부분이 이 넷이다.
 // 2026.11.30 : 줄바꿈을 잃던 것을 고쳤다 — PowerPoint 의 <a:br> 은 스스로 닫히지 않고 속에 <a:rPr/> 를 품는다 · 한글은 <hp:t> 안에 <hp:lineBreak/> 를 둔다.
 //   전에는 「산림재난<줄바꿈>위험」이 「산림재난위험」으로 붙었다.
+// 2026.11.30 : 리뷰에서 나온 네 가지를 고쳤다 — 문단 속성의 탭 위치(w:tabs · a:tabLst)를 탭 글자로 읽던 것, 한글 붙임 공백이 사라지던 것,
+//   Word 글상자를 옛 판(mc:Fallback)까지 두 번 읽던 것, PowerPoint 쪽 순서 · 메모를 파일 번호로 짝짓던 것(presentation.xml 차례 · 쪽의 관계 파일로 찾는다).
 // attach.ts 가 문서를 붙일 때만 불러온다(동적 import) — jszip 이 첫 화면 꾸러미에 실리지 않게. PPTX 가져오기 · 내보내기와 같은 방식이다.
 import JSZip from "jszip";
 
@@ -13,14 +15,18 @@ const decode = (s: string) => s
 	.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 /** 문단 태그(p)로 끊고 글자 태그(t)의 내용을 잇는다. ns:tab · ns:br 은 탭 · 줄바꿈으로. 빈 문단은 뺀다.
- *  <w:t/> 처럼 스스로 닫힌 글자 태그는 건너뛴다 — 그렇지 않으면 다음 </w:t> 까지 삼켜 문단이 엉킨다 */
+ *  <w:t/> 처럼 스스로 닫힌 글자 태그는 건너뛴다 — 그렇지 않으면 다음 </w:t> 까지 삼켜 문단이 엉킨다.
+ *  문단 속성(pPr)은 먼저 걷는다 — 그 안의 탭 위치 정의(<w:tab w:pos=…/> · <a:tab pos=…/>)를 탭 글자로 읽으면 문단 앞에 탭이 붙는다.
+ *  Word 글상자는 본판(mc:Choice)과 옛 판(mc:Fallback)에 같은 글을 두 번 담는다 — 옛 판은 걷는다 */
 export function paragraphs(xml: string, ns: string): string[] {
+	xml = xml.replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, "")
+		.replace(new RegExp(`<${ns}:pPr\\b[^>]*?(?:/>|>[\\s\\S]*?</${ns}:pPr>)`, "g"), "");
 	const tok = new RegExp(`<${ns}:t(?:\\s[^>]*?)?(?<!/)>([\\s\\S]*?)</${ns}:t>|<${ns}:tab\\b[^>]*/>|<${ns}:br\\b[^>]*>`, "g");
 	const out: string[] = [];
 	for (const p of xml.split(`</${ns}:p>`)) {
 		let s = "";
 		for (const m of p.matchAll(tok)) {
-			if (m[1] !== undefined) s += decode(m[1].replace(/<[^>]*:tab\b[^>]*\/>/g, "\t").replace(/<[^>]*:lineBreak\b[^>]*\/>/g, "\n").replace(/<[^>]+>/g, ""));
+			if (m[1] !== undefined) s += decode(m[1].replace(/<[^>]*:tab\b[^>]*\/>/g, "\t").replace(/<[^>]*:lineBreak\b[^>]*\/>/g, "\n").replace(/<[^>]*:(?:nbSpace|fwSpace)\b[^>]*\/>/g, " ").replace(/<[^>]+>/g, ""));
 			else s += m[0].includes(":tab") ? "\t" : "\n";
 		}
 		if (s.trim()) out.push(s.trimEnd());
@@ -34,6 +40,46 @@ const numbered = (zip: JSZip, re: RegExp) => Object.keys(zip.files)
 	.filter((x) => !isNaN(x.n))
 	.sort((a, b) => a.n - b.n)
 	.map((x) => x.f);
+
+/** 관계 파일(_rels/x.xml.rels)의 Id → zip 안 경로와 종류. Target 은 그 파일이 있는 폴더 기준이고, / 로 시작하면 zip 뿌리 기준이다 */
+async function relsOf(zip: JSZip, part: string): Promise<Map<string, { path: string; type: string }> | null> {
+	const dir = part.slice(0, part.lastIndexOf("/") + 1);
+	const f = zip.file(dir + "_rels/" + part.slice(dir.length) + ".rels");
+	if (!f) return null;
+	const out = new Map<string, { path: string; type: string }>();
+	for (const m of (await f.async("string")).matchAll(/<Relationship\b[^>]*>/g)) {
+		const id = /\bId="([^"]+)"/.exec(m[0])?.[1], target = /\bTarget="([^"]+)"/.exec(m[0])?.[1];
+		if (!id || !target || /\bTargetMode="External"/.test(m[0])) continue;
+		const path: string[] = [];
+		for (const seg of (target.startsWith("/") ? target.slice(1) : dir + target).split("/")) {
+			if (seg === "..") path.pop();
+			else if (seg && seg !== ".") path.push(seg);
+		}
+		out.set(id, { path: path.join("/"), type: /\bType="([^"]*)"/.exec(m[0])?.[1] || "" });
+	}
+	return out;
+}
+
+/** 쪽 파일들을 보이는 차례로 — presentation.xml 의 sldIdLst 가 차례다. 슬라이드 파일 번호는 만든 차례라 쪽을 옮기면 어긋난다.
+ *  목록이 없으면(손으로 만든 파일) 파일 번호 순 */
+async function slideOrder(zip: JSZip): Promise<string[]> {
+	const pres = await zip.file("ppt/presentation.xml")?.async("string");
+	const rels = await relsOf(zip, "ppt/presentation.xml");
+	if (pres && rels) {
+		const list = [...(/<p:sldIdLst\b[\s\S]*?<\/p:sldIdLst>/.exec(pres)?.[0] || "").matchAll(/<p:sldId\b[^>]*?\br:id="([^"]+)"/g)]
+			.map((m) => rels.get(m[1])?.path).filter((f): f is string => !!f && !!zip.file(f));
+		if (list.length) return list;
+	}
+	return numbered(zip, /^ppt\/slides\/slide(\d+)\.xml$/);
+}
+
+/** 쪽의 발표자 메모 파일 — 쪽의 관계 파일이 가리킨다. 메모 파일 번호는 쪽 번호와 무관하다(메모가 있는 쪽만 만든 차례로 생긴다).
+ *  관계 파일이 아예 없을 때만 같은 번호 이름으로 찾는다 */
+async function notesOf(zip: JSZip, slide: string): Promise<string | null> {
+	const rels = await relsOf(zip, slide);
+	const nf = rels ? [...rels.values()].find((r) => r.type.endsWith("/notesSlide"))?.path : slide.replace("slides/slide", "notesSlides/notesSlide");
+	return nf && zip.file(nf) ? nf : null;
+}
 
 /** A1 의 열 글자 → 0 부터 세는 번호 (A=0 · Z=25 · AA=26) */
 const colOf = (ref: string) => [...(/^[A-Z]+/.exec(ref)?.[0] || "A")].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
@@ -84,11 +130,11 @@ export async function officeText(name: string, bytes: Uint8Array): Promise<strin
 	if (ext === "pptx") {
 		const out: string[] = [];
 		let any = false;
-		for (const [i, f] of numbered(zip, /^ppt\/slides\/slide(\d+)\.xml$/).entries()) {
+		for (const [i, f] of (await slideOrder(zip)).entries()) {
 			const ps = paragraphs(await read(f), "a");
 			// 발표자 메모도 내용이다 — 쪽마다 따라 붙인다. 메모의 쪽 번호 자리표시(숫자만)는 뺀다
-			const nf = f.replace("slides/slide", "notesSlides/notesSlide");
-			const notes = zip.file(nf) ? paragraphs(await read(nf), "a").filter((x) => !/^\d+$/.test(x.trim())) : [];
+			const nf = await notesOf(zip, f);
+			const notes = nf ? paragraphs(await read(nf), "a").filter((x) => !/^\d+$/.test(x.trim())) : [];
 			if (ps.length || notes.length) any = true;
 			out.push(`## 슬라이드 ${i + 1}\n${ps.join("\n")}${notes.length ? "\n[메모] " + notes.join("\n") : ""}`);
 		}

@@ -800,6 +800,7 @@ function StageTools({ left, top, onUndo, canUndo, insert }: {
 	const setTool = useDeck((s) => s.setTool);
 	const [ins, setIns] = useState(false);
 	const closeIns = useCallback(() => setIns(false), []);
+	// 「삽입」은 누를 때 포커스를 뺏지 않는다 (onMouseDown preventDefault) — 뺏으면 슬라이드 창의 글 고치기가 끝나 기호 · 링크를 커서 자리에 넣지 못한다
 	const y = top > 50 ? top - 44 : top + 8;
 	const tools: { k: Tool | "select" | "sketch"; key: string; label: string; icon: React.ReactNode }[] = [
 		{ k: "select", key: "V", label: t("toolSelect"), icon: <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" /> },
@@ -828,7 +829,7 @@ function StageTools({ left, top, onUndo, canUndo, insert }: {
 				{insert && (
 					<>
 						<i />
-						<button className="wide" data-insert-toggle aria-expanded={ins} onClick={() => setIns(!ins)} title={t("rbInsert")} aria-label={t("rbInsert")}>
+						<button className="wide" data-insert-toggle aria-expanded={ins} onMouseDown={(e) => e.preventDefault()} onClick={() => setIns(!ins)} title={t("rbInsert")} aria-label={t("rbInsert")}>
 							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10" /></svg>
 							<span>{t("rbInsert")}</span>
 						</button>

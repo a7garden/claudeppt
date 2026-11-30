@@ -107,7 +107,7 @@ export interface SelInfo {
 	flipV: boolean;
 }
 
-type Tab = "home" | "insert" | "shape" | "table";
+type Tab = "home" | "shape" | "table";
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -207,19 +207,26 @@ const families = () => (familiesP ||= fontIndex().then((faces) => {
 	return [...s].sort((a, b) => a.localeCompare(b));
 }));
 
+/** 서식 띠의 탭 · 간단히가 함께 받는 것 */
 interface Ctx {
 	t: ReturnType<typeof useT>;
 	info: SelInfo | null;
 	send: (cmd: string, v?: unknown) => void;
 	vars: Record<string, string>;
-	insert: (kind: string) => void;
-	placing: string | null;
-	win: React.MutableRefObject<Window | null>;
 	/** 마지막에 쓴 강조 색: 단추 아래 띠에 칠한다 */
 	mark: string;
 	setMark: (c: string) => void;
-	/** 고른 요소를 요청에 넣기 (Workspace askSelected) */
-	onAsk?: () => void;
+}
+/** 삽입 줄이 받는 것 */
+interface InsertCtx {
+	t: ReturnType<typeof useT>;
+	info: SelInfo | null;
+	send: (cmd: string, v?: unknown) => void;
+	insert: (kind: string) => void;
+	placing: string | null;
+	win: React.MutableRefObject<Window | null>;
+	/** 무언가 넣었다 — 삽입 줄을 닫는다 */
+	onDone: () => void;
 }
 
 /** 서식 띠가 놓일 무대 — 쪽의 무대 안 자리(left · top)와 배율, 무대 크기. 띠는 쪽(.sheet) 안에 그려 쪽과 함께 굴러간다 */
@@ -234,8 +241,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 	const vars = useThemeVars();
 	const [mark, setMark] = useState("#FFFF00");
 	const send = (cmd: string, v?: unknown) => tell(win.current, { t: "cmd", cmd, v });
-	// 서식 띠에서는 넣지 않는다 (넣기는 InsertStrip) — Ctx 를 함께 쓰려고 빈 것을 준다
-	const c: Ctx = { t, info, send, vars, insert: () => {}, placing: null, win, mark, setMark, onAsk };
+	const c: Ctx = { t, info, send, vars, mark, setMark };
 	const inTable = !!info.cell || info.tag === "table";
 	const tabs: [Tab, Key][] = [["home", "rbHome"], ["shape", "rbShapeFmt"], ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
 	const tab: Tab = tabs.some(([k]) => k === saved) ? saved : "home";
@@ -306,7 +312,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 			{full && (
 				<div ref={panelRef} className={"fb-panel" + (panelUp ? " to-up" : "")} style={{ left: px, maxWidth: at.w - EDGE * 2, visibility: panel.w ? undefined : "hidden" }}>
 					<div className="rb-tools" id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`}>
-						{tab === "home" && <HomeTab {...c} onAsk={undefined} />}
+						{tab === "home" && <HomeTab {...c} />}
 						{tab === "shape" && <ShapeTab {...c} />}
 						{tab === "table" && <TableTab {...c} />}
 					</div>
@@ -372,7 +378,6 @@ export function InsertStrip({ win, info, placing, onDone }: { win: React.Mutable
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
-	const vars = useThemeVars();
 	const send = (cmd: string, v?: unknown) => { tell(win.current, { t: "cmd", cmd, v }); onDone(); };
 	/** 넣기 — 긋는 도구였으면 고르기로 돌린다 (모드가 먼저 가야 슬라이드 창이 명령을 받는다) */
 	const insert = (kind: string) => {
@@ -389,10 +394,9 @@ export function InsertStrip({ win, info, placing, onDone }: { win: React.Mutable
 		addEventListener("keydown", esc);
 		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
 	}, [onDone]);
-	const c: Ctx = { t, info, send, vars, insert, placing, win, mark: "", setMark: () => {} };
 	return (
 		<div ref={ref} className="ribbon insstrip" role="toolbar" aria-label={t("rbInsert")}>
-			<div className="rb-tools"><InsertTab {...c} onDone={onDone} /></div>
+			<div className="rb-tools"><InsertTab {...{ t, info, send, insert, placing, win, onDone }} /></div>
 		</div>
 	);
 }
@@ -418,7 +422,7 @@ function Field({ value, commit, className, label, disabled, placeholder, mono }:
 	);
 }
 
-function HomeTab({ t, info, send, vars, mark, setMark, onAsk }: Ctx) {
+function HomeTab({ t, info, send, vars, mark, setMark }: Ctx) {
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const step = (d: 1 | -1) => {
 		if (pt == null) return;
@@ -521,16 +525,6 @@ function HomeTab({ t, info, send, vars, mark, setMark, onAsk }: Ctx) {
 					<Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />
 				</button>
 			</Grp>
-
-			{/* 고른 요소를 요청에 넣기: 그 요소를 가리키는 핀을 꽂고 대화칸으로 (Workspace askAbout) */}
-			{onAsk && (
-				<Grp label={t("askEl")}>
-					<button className="rb-ask" disabled={none} onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>
-						<Icon d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" />
-						<span>{t("askEl")}</span>
-					</button>
-				</Grp>
-			)}
 		</>
 	);
 }
@@ -606,7 +600,7 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	);
 }
 
-function InsertTab({ t, info, send, insert, placing, win, onDone }: Ctx & { onDone: () => void }) {
+function InsertTab({ t, info, send, insert, placing, win, onDone }: InsertCtx) {
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
 	const toSelect = () => { if (tool !== "select") setTool("select"); };
