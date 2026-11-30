@@ -12,9 +12,6 @@ import { normalizeTemplate, type Template, templateId, useSettings } from "./set
 export const TEMPLATE_FORMAT = "claudeppt-template/1";
 export const TEMPLATE_EXT = "ctpl";
 
-/** 템플릿으로 들일 수 있는 파일인가 */
-export const templateFile = (p: string) => /\.(ctpl|potx|pptx)$/i.test(p);
-
 export function templateJson(t: Template) {
 	const { id: _id, ...rest } = t;
 	return JSON.stringify({ format: TEMPLATE_FORMAT, template: rest }, null, 2) + "\n";

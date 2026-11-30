@@ -282,8 +282,6 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 	return report;
 }
 
-export const findingCount = (r: AuditReport) => r.slides.reduce((n, s) => n + s.findings.filter((f) => !f.ok).length, 0);
-
 /** Claude 에게 보낼 요청 — 짚은 쪽만, 쪽마다 한 줄씩. kinds 를 주면 그 갈래만. 추가 지시(note)가 있으면 모든 쪽을 그 지시로도 보게 한다.
  *  2026.11.30 : skip 을 더했다 — 사람이 「일부러 이렇게 둔 것」으로 뺀 항목(쪽 id · 그 쪽 안 차례)은 싣지 않는다. 실으면 Claude 가 의도한 모양까지 고친다
  *  2026.11.30 : 템플릿 회색이 흐린 것(contrastTpl)도 싣지 않는다. theme.css 의 템플릿 구획이라 Claude 는 고칠 수 없고, 사람이 템플릿을 다시 적용하거나 고치면 풀린다 */
