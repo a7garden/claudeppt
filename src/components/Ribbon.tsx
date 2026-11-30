@@ -168,7 +168,7 @@ const CM = 2.54 / 96;
 /** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
 const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
-export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
+const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
 	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
@@ -188,10 +188,10 @@ export const hold = (e: React.MouseEvent) => e.preventDefault();
 export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }) => (
 	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{d ? <path d={d} /> : children}</svg>
 );
-export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
+const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
 /** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다 */
-export function useThemeVars() {
+function useThemeVars() {
 	const id = useDeck((s) => s.id);
 	const theme = useDeck((s) => s.deck?.theme || "theme.css");
 	const [vars, setVars] = useState<Record<string, string>>({});
@@ -844,7 +844,7 @@ function InsertTab(c: Ctx) {
 }
 
 /** 날짜 및 시간의 꼴 — PowerPoint 「날짜 및 시간」 목록처럼 오늘을 여러 꼴로. 한국어면 2026. 11. 30. · 2026년 11월 30일 · 2026년 11월 30일 월요일 · 11월 30일 (월) · 오후 6:40 */
-export function dateFormats(lang: string, now = new Date()) {
+function dateFormats(lang: string, now = new Date()) {
 	const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, o).format(now);
 	const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 	return [...new Set([
@@ -981,7 +981,7 @@ function TableTab({ t, info, send, vars }: Ctx) {
 }
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
-export function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
+function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	children: (close: () => void) => React.ReactNode;
 }) {

@@ -67,10 +67,9 @@ function applyOne(root: Element, p: number[] | null, op: Op) {
 	// 쪽 뿌리에 할 수 있는 것은 덧붙이기와 서식뿐이다 — 뿌리를 지우거나 고치면 쪽이 통째로 사라진다.
 	// 2026.11.30 : 서식(patch)을 열었다 — 리본 「디자인 › 배경 서식」이 쪽 바탕 색을 뿌리에 쓴다
 	if (op.t === "append") el.insertAdjacentHTML("beforeend", op.html);
-	else if (op.t === "patch" && el === root) for (const [k, v] of Object.entries(op.style)) (el as HTMLElement).style.setProperty(k, v);
+	else if (op.t === "patch") for (const [k, v] of Object.entries(op.style)) (el as HTMLElement).style.setProperty(k, v);
 	else if (el === root) return false;
 	else if (op.t === "edit") el.innerHTML = op.html;
-	else if (op.t === "patch") for (const [k, v] of Object.entries(op.style)) (el as HTMLElement).style.setProperty(k, v);
 	else if (op.t === "after") el.insertAdjacentHTML("afterend", op.html);
 	else if (op.t === "order") {
 		const parent = el.parentElement!;
