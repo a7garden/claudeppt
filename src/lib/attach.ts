@@ -8,7 +8,7 @@
 // 2026.11.25 : 붙여 넣기 그림만 받던 것을 넓혔다. 첨부 목록을 요청칸 안 상태에서 여기로 옮겨 끌어 놓기 판도 넣을 수 있게 했다.
 // 2026.11.30 : 문서 파일(글자만) · 처음 화면에 모아 두기(staged)를 더했다. 「이것저것 자료를 넣고 발표를 만들게」 해 달라는 요청.
 import { create } from "zustand";
-import { api, b64FromBytes } from "./api";
+import { api } from "./api";
 import { tNow } from "./i18n";
 import { useDeck } from "./store";
 
@@ -70,7 +70,8 @@ async function put(dir: string, name: string, bytes: () => Promise<Uint8Array>, 
 		return rel + ".txt";
 	}
 	if (copy) await copy(rel);
-	else await api.writeB64(dir, rel, b64FromBytes(await bytes()));
+	// 2026.11.30 : base64 로 바꿔 보내던 것을 바이트 그대로 보낸다. 몇 MB 화면 갈무리 · PDF 가 글자열로 세 번 복사되며 창이 멈칫했다
+	else await api.writeBytes(dir, rel, await bytes());
 	return rel;
 }
 
