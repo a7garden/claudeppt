@@ -3,7 +3,7 @@
 // 한 요소(카드 · 행 · 목록 칸)에서 나온 도형은 다 만든 뒤 PowerPoint 그룹으로 묶는다 (groupSlides).
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
-import type { Deck } from "./deck";
+import type { Deck, Transition } from "./deck";
 import { installedNames } from "./fonts";
 import { ask, offscreen } from "./frames";
 
@@ -208,8 +208,32 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	progress(deck.slides.length, deck.slides.length);
 	const raw = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
 	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다
-	const out = await tidyZip(raw, plan).catch((e) => { console.warn("tidy", e); return raw; });
+	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition)).catch((e) => { console.warn("tidy", e); return raw; });
 	return { data: out, missingFonts: [...fonts.missing], locked };
+}
+
+// ── 화면 전환 ──────────────────────────────────────────────────────────
+// pptxgenjs 는 전환을 쓰지 못한다. 다 쓴 슬라이드 XML 의 <p:clrMapOvr> 뒤(스키마 차례: cSld · clrMapOvr · transition · timing)에 넣는다.
+// 기간은 PowerPoint 2007 꼴의 세 걸음(spd)으로만 쓴다 — 정확한 초(p14:dur)는 mc:AlternateContent 로 감싸야 해서 깨질 자리가 늘어난다.
+// 방향은 쓰지 않는다: 기본값(push · wipe · cover 는 오른쪽에서, split 은 가로로 바깥쪽)이 쇼(app.css tr-*)와 같다
+
+/** 전환 하나의 XML — 없으면 빈 글 */
+export function transitionXml(tr: Transition | undefined) {
+	if (!tr) return "";
+	const spd = tr.dur <= 0.5 ? "fast" : tr.dur <= 0.9 ? "med" : "slow";
+	const adv = tr.after != null ? ` advTm="${Math.round(tr.after * 1000)}"` : "";
+	return `<p:transition spd="${spd}"${adv}><p:${tr.kind}/></p:transition>`;
+}
+
+/** 슬라이드 XML 에 전환을 넣는다 — 이미 있으면 바꾼다 */
+export function putTransition(xml: string, tr: Transition | undefined) {
+	const t = transitionXml(tr);
+	if (!t) return xml;
+	const clean = xml.replace(/<p:transition[\s>][\s\S]*?<\/p:transition>|<p:transition\/>/, "");
+	const at = clean.indexOf("</p:clrMapOvr>");
+	if (at >= 0) return clean.slice(0, at + 14) + t + clean.slice(at + 14);
+	const end = clean.lastIndexOf("</p:sld>");
+	return end < 0 ? xml : clean.slice(0, end) + t + clean.slice(end);
 }
 
 // ── 그룹 묶기 ──────────────────────────────────────────────────────────
@@ -257,11 +281,19 @@ function boundsOf(el: Element) {
 }
 
 /** 다 쓴 PPTX 손보기 — 도형 묶기 · 같은 그림 합치기. 바꾼 것이 없으면 그대로 돌려준다 */
-async function tidyZip(data: Uint8Array, plan: ({ chains: number[][]; names: Record<number, string> } | null)[]): Promise<Uint8Array> {
+async function tidyZip(data: Uint8Array, plan: ({ chains: number[][]; names: Record<number, string> } | null)[], trans: (Transition | undefined)[]): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(data);
 	const grouped = await groupSlides(zip, plan).catch((e) => { console.warn("group", e); return false; });
 	const merged = await dedupeMedia(zip);
-	if (!grouped && !merged) return data;
+	// 화면 전환 — 묶기 뒤에 넣는다(묶기는 슬라이드 XML 을 통째로 다시 쓴다)
+	let moved = false;
+	for (let i = 0; i < trans.length; i++) {
+		const f = trans[i] && zip.file(`ppt/slides/slide${i + 1}.xml`);
+		if (!f) continue;
+		zip.file(`ppt/slides/slide${i + 1}.xml`, putTransition(await f.async("string"), trans[i]));
+		moved = true;
+	}
+	if (!grouped && !merged && !moved) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
 	for (const n of Object.keys(zip.files)) {
 		if (n.startsWith("ppt/media/") && !zip.files[n].dir) zip.file(n, await zip.file(n)!.async("uint8array"), { compression: "STORE" });

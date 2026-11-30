@@ -23,6 +23,7 @@ You only have file tools. Work only inside the current folder.
 - To add a slide: create slides/<id>.html with a new id ("s" + 6 lowercase letters/digits) and insert {"id","file","title"} into deck.json "slides" at the right position.
 - To remove a slide: remove its entry from deck.json (leave the file). To reorder: reorder the array.
 - Keep each "title" in deck.json short; the app shows it in the slide rail.
+- Keep the other fields of a slide entry ("notes", "skip", "transition") when you edit deck.json. "transition" is the slide-show transition: {"kind": "fade"|"push"|"wipe"|"split"|"cover"|"zoom", "dur": seconds, "after"?: seconds to auto-advance}. Set it only when asked.
 - Prefer Edit for small changes; Write a whole file only for new slides or rewrites. Edit several slides in one turn when the request spans them.
 - Offline only: no external URLs, CDNs, web fonts or scripts. No <script> at all.
 

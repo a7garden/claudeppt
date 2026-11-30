@@ -6,6 +6,7 @@ import Home from "./components/Home";
 import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
 import Workspace from "./components/Workspace";
+import { onAppCmd } from "./lib/appCmd";
 import { useT } from "./lib/i18n";
 import { connect, resumeHost, useCollab } from "./lib/collab";
 import { startRemote } from "./lib/remote";
@@ -54,6 +55,8 @@ export default function App() {
 	useEffect(() => { if (loaded && !remote) import("./lib/join").then((j) => j.watchJoinLinks()).catch(() => {}); }, [loaded]);
 	// 내 PC 의 Claude 를 켜 둔 공유 덱에 다시 붙는다 (runner.ts)
 	useEffect(() => { if (loaded && !remote) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [loaded]);
+	// 리본 「파일 › 옵션」
+	useEffect(() => onAppCmd("settings", () => { if (!remote) setSettings(true); }), []);
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			if (e.ctrlKey && e.key === "," && !remote) { e.preventDefault(); setSettings((v) => !v); }

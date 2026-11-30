@@ -8,6 +8,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { api, join } from "../lib/api";
+import { onAppCmd } from "../lib/appCmd";
 import { type Margins, repageCss, safeName } from "../lib/deck";
 import { AUDIT_KINDS, type AuditKind, type AuditReport, type Finding } from "../lib/audit";
 import { findingKey, focus, hideCheck, runCheck, toggleSkip, useCheck, useGuides } from "../lib/checkView";
@@ -39,7 +40,9 @@ export default function DeckActions() {
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === "e") { e.preventDefault(); setOpen("export"); } };
 		addEventListener("keydown", k);
-		return () => removeEventListener("keydown", k);
+		// 리본 「파일 › 내보내기」 · 「검토 › 점검」도 이 상자를 연다
+		const un = [onAppCmd("export", () => setOpen("export")), onAppCmd("audit", () => setOpen("audit"))];
+		return () => { removeEventListener("keydown", k); un.forEach((f) => f()); };
 	}, []);
 	const busy = useDeck((s) => !!s.busy || !!s.running);
 	// 왜 막혔는지 — 2026.11.27 : 팀원 요청이 돌 때도 이유 없이 회색이었다
@@ -61,6 +64,8 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 	const { open, setOpen, ref, flip } = usePop<"menu" | "page">();
 	const dir = useDeck((s) => s.dir);
 	const busy = useDeck((s) => !!s.busy || !!s.running);
+	// 리본 「파일 › 페이지 설정」
+	useEffect(() => onAppCmd("pageSetup", () => setOpen("page")), []);
 	return (
 		<span ref={ref} className="deck-menu">
 			<button className={"tb-btn icon" + (open ? " on" : "")} onClick={() => (open ? setOpen("") : flip("menu"))} aria-haspopup="menu" aria-expanded={!!open} aria-label={t("deckMenu")} title={t("deckMenu")}>

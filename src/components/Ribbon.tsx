@@ -7,16 +7,20 @@
 //   useRibbon     리본 접힘 · 고른 탭 (이 PC 에 기억)
 //   FormatBar     미니 도구 모음 — 고른 요소 곁 한 줄. 요소 위에 둘 자리가 있으면 위, 없으면 아래. 무대 밖으로 나가지 않게 당긴다
 //     Quick       글자 크기 · 굵게 · 기울임 · 밑줄 · 글꼴 색 · 가로 맞춤 · 채우기 (고른 것에 닿는 것만) · 요청에 넣기
-//   Ribbon        무대 맨 위 리본 — 홈 · 삽입 · 도형 서식(고르면) · 표(표를 고르면). 펼침 · 접힘 두 상태, 접혀 있으면 탭을 눌러 잠깐 연다
-//   Grp · Field   도구 묶음(좁아도 묶음째 접힌다) · 값 칸(Enter 입힘 · Esc 되돌림)
-//     HomeTab     클립보드(붙여 넣기 · 잘라내기 · 복사 · 서식 복사) · 글꼴(이름 · 크기 · 서식 지우기 · 굵게 … 취소선 · 문자 간격 · 대/소문자 · 강조 색 · 글꼴 색)
-//                 · 단락(글머리 기호 · 번호 · 목록 수준 · 가로 맞춤 · 줄 간격 · 텍스트 맞춤) · 그리기(정렬 · 맞춤 · 복제 · 삭제)
+//   Ribbon        무대 맨 위 리본 — PowerPoint 탭 차례 그대로: 파일 · 홈 · 삽입 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기
+//                 + 고르면 도형 서식 · 표를 고르면 표. 펼침 · 접힘 두 상태, 접혀 있으면 탭을 눌러 잠깐 연다
+//                 파일 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기는 RibbonTabs.tsx (이 파일은 고른 것의 서식을 다루는 탭)
+//   Grp · Big · Field   묶음(이름은 아래 · 좁아도 묶음째 접힌다) · 큰 단추(그림 위 · 이름 아래) · 값 칸(Enter 입힘 · Esc 되돌림)
+//     HomeTab     클립보드(붙여넣기 · 잘라내기 · 복사 · 서식 복사) · 슬라이드(새 슬라이드 · 복제 · 숨기기 · 삭제)
+//                 · 글꼴(두 줄: 이름 · 크기 · 크게 · 작게 · 서식 지우기 / 굵게 … 취소선 · 문자 간격 · 대/소문자 · 강조 색 · 글꼴 색)
+//                 · 단락(두 줄: 글머리 기호 · 번호 · 수준 · 줄 간격 / 가로 맞춤 · 텍스트 맞춤) · 그리기(도형 · 정렬 · 채우기 · 윤곽선 · 복제 · 삭제)
+//                 · 편집(찾기 · 바꾸기 · 선택)
 //                 글꼴 · 크기 · 간격 · 대소문자 · 색 · 강조 색은 글자를 골라 두었으면 그 글자에만 (rt.js textStyle)
 //     FontList    찾기 칸이 붙은 글꼴 목록
-//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 글상자 · 도형 · 링크 · 기호
+//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
 //     TableTab    행 · 열 넣기와 지우기 · 표 지우기 · 칸 채우기
-//   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 기호가 함께 쓴다
+//   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
 //   ColorPop      색 고르기 — 테마 색(덱 theme.css 변수) · 표준 색 · 없음 · 다른 색
 //   insertImage   그림 파일을 assets/ 에 복사하고 쪽 가운데에 넣는다
 //
@@ -27,6 +31,8 @@
 // 2026.11.30 : 리본을 걷고 고른 요소 곁 띠 · 도구 띠의 「삽입」 상자로 옮겼다가 같은 날 되돌렸다 (사용자 결정 · PowerPoint 기능을 그대로 옮겨 온다).
 //   도구는 무대 맨 위 리본 한 자리에 고정하고, 상태는 펼침 · 접힘 둘만 둔다(숨김 없음 · 여닫는 단추가 갈라지지 않는다).
 //   접기 · 펴기는 PowerPoint 와 같다 — 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추. 고른 요소 곁에는 PowerPoint 의 미니 도구 모음만 남긴다
+// 2026.11.30 : PowerPoint 를 대신하는 것이 목표다(사용자 결정) — 탭 · 묶음 · 큰 단추 자리를 PowerPoint 와 같게 두고, 묶음 이름을 아래에 쓴다.
+//   탭은 기능이 들어올 때 세운다(애니메이션 · 녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -35,9 +41,11 @@ import { IMAGE_EXT } from "../lib/attach";
 import { fontIndex } from "../lib/fonts";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
+import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { useFind } from "./Find";
+import { DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
 	tag: string;
@@ -106,7 +114,11 @@ export interface SelInfo {
 	flipV: boolean;
 }
 
-type Tab = "home" | "insert" | "shape" | "table";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "show" | "review" | "view" | "shape" | "table";
+/** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
+const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
+/** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
+const EDIT_TABS = new Set<Tab>(["home", "insert", "shape", "table"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -158,7 +170,7 @@ const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
 export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
-	tab: (() => { try { const v = localStorage.getItem(TAB_KEY); return v === "shape" || v === "insert" ? v : "home"; } catch { return "home"; } })(),
+	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
 		set({ mini });
 		try { localStorage.setItem(MINI_KEY, mini ? "1" : "0"); } catch {}
@@ -171,15 +183,15 @@ export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean)
 }));
 
 /** 누를 때 포커스를 뺏지 않는다 — 슬라이드 창에서 고치던 글을 살린다 */
-const hold = (e: React.MouseEvent) => e.preventDefault();
+export const hold = (e: React.MouseEvent) => e.preventDefault();
 
-const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }) => (
+export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }) => (
 	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{d ? <path d={d} /> : children}</svg>
 );
-const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
+export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
 /** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다 */
-function useThemeVars() {
+export function useThemeVars() {
 	const id = useDeck((s) => s.id);
 	const theme = useDeck((s) => s.deck?.theme || "theme.css");
 	const [vars, setVars] = useState<Record<string, string>>({});
@@ -207,7 +219,7 @@ const families = () => (familiesP ||= fontIndex().then((faces) => {
 }));
 
 /** 리본의 탭 · 미니 도구 모음이 함께 받는 것 */
-interface Ctx {
+export interface Ctx {
 	t: ReturnType<typeof useT>;
 	info: SelInfo | null;
 	send: (cmd: string, v?: unknown) => void;
@@ -215,16 +227,11 @@ interface Ctx {
 	/** 마지막에 쓴 강조 색: 단추 아래 띠에 칠한다 */
 	mark: string;
 	setMark: (c: string) => void;
-}
-/** 삽입 탭이 받는 것 */
-interface InsertCtx {
-	t: ReturnType<typeof useT>;
-	info: SelInfo | null;
-	send: (cmd: string, v?: unknown) => void;
+	/** 넣을 것을 들고 쪽에서 끌어 그린다 (글상자 · 도형). 미니 도구 모음에서는 넣지 않는다 */
 	insert: (kind: string) => void;
 	placing: string | null;
 	win: React.MutableRefObject<Window | null>;
-	/** 무언가 넣었다 — 접힌 리본에서 잠깐 연 도구면 들어간다 */
+	/** 하나 썼다 — 접힌 리본에서 잠깐 연 도구면 들어간다 */
 	onDone: () => void;
 }
 
@@ -238,7 +245,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 	const vars = useThemeVars();
 	const [mark, setMark] = useState("#FFFF00");
 	const send = (cmd: string, v?: unknown) => tell(win.current, { t: "cmd", cmd, v });
-	const c: Ctx = { t, info, send, vars, mark, setMark };
+	const c: Ctx = { t, info, send, vars, mark, setMark, insert: () => {}, placing: null, win, onDone: () => {} };
 	// 자리: 요소 위 → 아래 → (둘 다 모자라면) 요소 안 위쪽. 위는 쪽 안에 들 때만 쓴다 — 무대 여백으로 나가면 도구 띠(쪽 왼쪽 위)와 겹친다
 	const rowRef = useRef<HTMLDivElement>(null);
 	const [row, setRow] = useState({ w: 0, h: 0 });
@@ -299,9 +306,10 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
 	const tab: Tab = tabs.some(([k]) => k === saved) ? saved : "home";
-	const c: Ctx = { t, info, send, vars, mark, setMark };
+	const c: Ctx = { t, info, send, vars, mark, setMark, insert, placing, win, onDone: done };
+	const dim = off && EDIT_TABS.has(tab);
 	// 잠깐 연 도구 — 밖을 누르거나 Esc 면 들어간다. 도구 안의 판(색 · 표 칸 · 기호)이 열려 있으면 Esc 는 그 판이 먼저 받는다
 	useEffect(() => {
 		if (!peek) return;
@@ -329,8 +337,9 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 	};
 
 	return (
-		<div ref={ref} className={"ribbon dock" + (off ? " off" : "") + (mini ? " mini" : "") + (peek ? " peek" : "")} role="toolbar" aria-label={t("rbRibbon")} title={off ? t("rbOff") : undefined}>
+		<div ref={ref} className={"ribbon dock" + (mini ? " mini" : "") + (peek ? " peek" : "")} role="toolbar" aria-label={t("rbRibbon")}>
 			<div className="rb-tabs" role="tablist">
+				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
 					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "table" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
@@ -340,9 +349,15 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 				</button>
 			</div>
 			{open && (
-				<div className="rb-tools" id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`}>
+				<div className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}>
 					{tab === "home" && <HomeTab {...c} />}
-					{tab === "insert" && <InsertTab {...{ t, info, send, insert, placing, win, onDone: done }} />}
+					{tab === "insert" && <InsertTab {...c} />}
+					{tab === "draw" && <DrawTab {...c} />}
+					{tab === "design" && <DesignTab {...c} />}
+					{tab === "transitions" && <TransitionsTab {...c} />}
+					{tab === "show" && <ShowTab {...c} />}
+					{tab === "review" && <ReviewTab {...c} />}
+					{tab === "view" && <ViewTab {...c} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
 				</div>
@@ -402,11 +417,39 @@ function SizeField({ t, pt, send, disabled }: { t: Ctx["t"]; pt: number | null; 
 	);
 }
 
-/** 도구 묶음: 좁은 무대에서 줄이 접혀도 묶음 안 단추(굵게 · 기울임꼴 …)는 한 줄에 남는다 */
-const Grp = ({ label, children }: { label: string; children: React.ReactNode }) => <span className="rb-grp" role="group" aria-label={label}>{children}</span>;
+/** 도구 묶음: 좁은 무대에서 줄이 접혀도 묶음 안 단추(굵게 · 기울임꼴 …)는 한 줄에 남는다.
+ *  리본에서는 PowerPoint 처럼 묶음 이름을 아래에 쓴다(미니 도구 모음에서는 감춘다). stack 이면 안의 Line 을 두 줄로 쌓는다 */
+export const Grp = ({ label, stack, children }: { label: string; stack?: boolean; children: React.ReactNode }) => (
+	<span className="rb-grp" role="group" aria-label={label}>
+		<span className={"rb-gbody" + (stack ? " stack" : "")}>{children}</span>
+		<span className="rb-glabel" aria-hidden>{label}</span>
+	</span>
+);
+/** 쌓은 묶음의 한 줄 (글꼴 · 단락) */
+export const Line = ({ children }: { children: React.ReactNode }) => <span className="rb-line">{children}</span>;
+/** 작은 단추를 세로로 (잘라내기 · 복사 · 서식 복사처럼 큰 단추 곁에 세 줄) */
+export const Col = ({ children }: { children: React.ReactNode }) => <span className="rb-col">{children}</span>;
+
+/** 큰 단추 — PowerPoint 의 붙여넣기 · 새 슬라이드처럼 그림 위 · 이름 아래.
+ *  menu 만 주면 단추 전체가 목록을 열고, onClick 과 menu 를 함께 주면 위(그림)는 바로 하고 아래(이름 ▾)는 목록을 연다 */
+export function Big({ icon, label, title, onClick, menu, pressed, disabled }: {
+	icon: React.ReactNode; label: string; title?: string; onClick?: () => void; menu?: (e: React.MouseEvent) => void; pressed?: boolean; disabled?: boolean;
+}) {
+	if (onClick && menu) return (
+		<span className="rb-big rb-split">
+			<button className="top" disabled={disabled} aria-pressed={pressed} onMouseDown={hold} onClick={onClick} title={title ?? label} aria-label={label}>{icon}</button>
+			<button className="bot" disabled={disabled} onClick={menu} title={title ?? label} aria-haspopup="menu"><span>{label}</span><Caret /></button>
+		</span>
+	);
+	return (
+		<button className="rb-big" disabled={disabled} aria-pressed={pressed} onMouseDown={menu ? undefined : hold} onClick={onClick ?? menu} title={title ?? label} aria-haspopup={menu ? "menu" : undefined}>
+			{icon}<span>{label}{menu && <Caret />}</span>
+		</button>
+	);
+}
 
 /** 값 칸: Enter · 칸을 떠나면 입히고, Esc 는 되돌리고 칸을 떠난다 (떠날 때 입히지 않는다) */
-function Field({ value, commit, className, label, disabled, placeholder, mono }: {
+export function Field({ value, commit, className, label, disabled, placeholder, mono }: {
 	value: string; commit: (text: string) => void; className?: string; label: string; disabled?: boolean; placeholder?: string; mono?: boolean;
 }) {
 	const [text, setText] = useState(value);
@@ -423,7 +466,8 @@ function Field({ value, commit, className, label, disabled, placeholder, mono }:
 	);
 }
 
-function HomeTab({ t, info, send, vars, mark, setMark }: Ctx) {
+function HomeTab(c: Ctx) {
+	const { t, info, send, vars, mark, setMark } = c;
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const step = (d: 1 | -1) => {
 		if (pt == null) return;
@@ -445,88 +489,219 @@ function HomeTab({ t, info, send, vars, mark, setMark }: Ctx) {
 	return (
 		<>
 			<Grp label={t("rbClipboard")}>
-				<button onMouseDown={hold} onClick={() => send("pasteReq")} title={`${t("rbPaste")} (Ctrl+V)`} aria-label={t("rbPaste")}>
-					<Icon><rect x="3" y="3" width="10" height="11" rx="1" /><path d="M6 3V2h4v1M5.5 7h5M5.5 10h3" /></Icon>
-				</button>
-				<button disabled={noClip} onMouseDown={hold} onClick={() => send("cut")} title={`${t("rbCut")} (Ctrl+X)`} aria-label={t("rbCut")}>
-					<Icon><circle cx="4.5" cy="12" r="2" /><circle cx="11.5" cy="12" r="2" /><path d="M5.8 10.5L11 2.5M10.2 10.5L5 2.5" /></Icon>
-				</button>
-				<button disabled={noClip} onMouseDown={hold} onClick={() => send("copy")} title={`${t("rbCopy")} (Ctrl+C)`} aria-label={t("rbCopy")}>
-					<Icon><rect x="5" y="5" width="8.5" height="8.5" rx="1" /><path d="M11 3V2.5H2.5V11H3" /></Icon>
-				</button>
-				<button disabled={none} aria-pressed={!!info?.painter} onMouseDown={hold} onClick={() => send("painter")} onDoubleClick={() => send("painter", "lock")} title={`${t("rbPainter")}. ${t("rbPainterLock")}`} aria-label={t("rbPainter")}>
-					<Icon d="M3 2.5h8v3.5H3zM11 4.2h2v3.3H7.5V10M6.5 10h2v4h-2z" />
-				</button>
+				<Big icon={<Icon><rect x="3" y="3" width="10" height="11" rx="1" /><path d="M6 3V2h4v1M5.5 7h5M5.5 10h3" /></Icon>} label={t("rbPaste")} title={`${t("rbPaste")} (Ctrl+V)`} onClick={() => send("pasteReq")} />
+				<Col>
+					<button className="wide" disabled={noClip} onMouseDown={hold} onClick={() => send("cut")} title={`${t("rbCut")} (Ctrl+X)`}>
+						<Icon><circle cx="4.5" cy="12" r="2" /><circle cx="11.5" cy="12" r="2" /><path d="M5.8 10.5L11 2.5M10.2 10.5L5 2.5" /></Icon>{t("rbCut")}
+					</button>
+					<button className="wide" disabled={noClip} onMouseDown={hold} onClick={() => send("copy")} title={`${t("rbCopy")} (Ctrl+C)`}>
+						<Icon><rect x="5" y="5" width="8.5" height="8.5" rx="1" /><path d="M11 3V2.5H2.5V11H3" /></Icon>{t("rbCopy")}
+					</button>
+					<button className="wide" disabled={none} aria-pressed={!!info?.painter} onMouseDown={hold} onClick={() => send("painter")} onDoubleClick={() => send("painter", "lock")} title={`${t("rbPainter")}. ${t("rbPainterLock")}`}>
+						<Icon d="M3 2.5h8v3.5H3zM11 4.2h2v3.3H7.5V10M6.5 10h2v4h-2z" />{t("rbPainter")}
+					</button>
+				</Col>
 			</Grp>
 
-			<Grp label={t("rbFont")}>
-				<Field className="font" value={info?.font ?? ""} commit={fontCommit} label={t("rbFont")} disabled={noText} placeholder={t("rbFontTheme")} />
-				<FontList t={t} disabled={noText} current={info?.font ?? ""} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
-				<SizeField t={t} pt={pt} send={send} disabled={noText} />
-				<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={t("rbGrow")} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
-				<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={t("rbShrink")} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
-				<button disabled={noText} onMouseDown={hold} onClick={() => send("clear")} title={t("rbClear")} aria-label={t("rbClear")}>
-					<Icon d="M3 3.5h8M7 3.5L5 12.5M9.5 9.5l4 4M13.5 9.5l-4 4" />
-				</button>
-				<i className="sep thin" />
-				<button disabled={noText} aria-pressed={!!info?.bold} onMouseDown={hold} onClick={() => send("toggle", "bold")} title={`${t("rbBold")} (Ctrl+B)`} aria-label={t("rbBold")}><b className="glyph">가</b></button>
-				<button disabled={noText} aria-pressed={!!info?.italic} onMouseDown={hold} onClick={() => send("toggle", "italic")} title={`${t("rbItalic")} (Ctrl+I)`} aria-label={t("rbItalic")}><i className="glyph">가</i></button>
-				<button disabled={noText} aria-pressed={!!info?.underline} onMouseDown={hold} onClick={() => send("toggle", "underline")} title={`${t("rbUnderline")} (Ctrl+U)`} aria-label={t("rbUnderline")}><u className="glyph">가</u></button>
-				<button disabled={noText} aria-pressed={!!info?.strike} onMouseDown={hold} onClick={() => send("toggle", "strike")} title={t("rbStrike")} aria-label={t("rbStrike")}><s className="glyph">가</s></button>
-				<button disabled={noText} title={t("rbSpacing")} aria-label={t("rbSpacing")}
-					onClick={(e) => openMenu(e, SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })))}>
-					<Icon d="M2 13.5L5 4l3 9.5M3 10.5h4M10 6.5h4M10 6.5l1.5-1.5M10 6.5L11.5 8M14 6.5L12.5 5M14 6.5L12.5 8" /><Caret />
-				</button>
-				<button disabled={noText} title={t("rbCase")} aria-label={t("rbCase")}
-					onClick={(e) => openMenu(e, ([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]) => ({ label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v) })))}>
-					<span className="glyph">Aa</span><Caret />
-				</button>
-				<ColorPop label={t("rbHighlight")} current={mark.slice(1)} disabled={noText} vars={vars} std={MARKS} noTheme
-					onPick={(v) => { setMark(v); send("highlight", v); }} onNone={() => send("highlight", "transparent")}>
-					<Icon d="M4 10.5l5.5-5.5 2 2L6 12.5H4zM9.5 5l1.5-1.5 2 2L11.5 7M2.5 14.5h11" />
-				</ColorPop>
-				<ColorPop label={t("rbFontColor")} current={info?.color} disabled={noText} vars={vars} onPick={(v) => send("color", v)}>
-					<span className="glyph">가</span>
-				</ColorPop>
+			<SlidesGrp {...c} />
+
+			<Grp label={t("rbFont")} stack>
+				<Line>
+					<Field className="font" value={info?.font ?? ""} commit={fontCommit} label={t("rbFont")} disabled={noText} placeholder={t("rbFontTheme")} />
+					<FontList t={t} disabled={noText} current={info?.font ?? ""} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
+					<SizeField t={t} pt={pt} send={send} disabled={noText} />
+					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={t("rbGrow")} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
+					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={t("rbShrink")} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
+					<button disabled={noText} onMouseDown={hold} onClick={() => send("clear")} title={t("rbClear")} aria-label={t("rbClear")}>
+						<Icon d="M3 3.5h8M7 3.5L5 12.5M9.5 9.5l4 4M13.5 9.5l-4 4" />
+					</button>
+				</Line>
+				<Line>
+					<button disabled={noText} aria-pressed={!!info?.bold} onMouseDown={hold} onClick={() => send("toggle", "bold")} title={`${t("rbBold")} (Ctrl+B)`} aria-label={t("rbBold")}><b className="glyph">가</b></button>
+					<button disabled={noText} aria-pressed={!!info?.italic} onMouseDown={hold} onClick={() => send("toggle", "italic")} title={`${t("rbItalic")} (Ctrl+I)`} aria-label={t("rbItalic")}><i className="glyph">가</i></button>
+					<button disabled={noText} aria-pressed={!!info?.underline} onMouseDown={hold} onClick={() => send("toggle", "underline")} title={`${t("rbUnderline")} (Ctrl+U)`} aria-label={t("rbUnderline")}><u className="glyph">가</u></button>
+					<button disabled={noText} aria-pressed={!!info?.strike} onMouseDown={hold} onClick={() => send("toggle", "strike")} title={t("rbStrike")} aria-label={t("rbStrike")}><s className="glyph">가</s></button>
+					<button disabled={noText} title={t("rbSpacing")} aria-label={t("rbSpacing")}
+						onClick={(e) => openMenu(e, SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })))}>
+						<Icon d="M2 13.5L5 4l3 9.5M3 10.5h4M10 6.5h4M10 6.5l1.5-1.5M10 6.5L11.5 8M14 6.5L12.5 5M14 6.5L12.5 8" /><Caret />
+					</button>
+					<button disabled={noText} title={t("rbCase")} aria-label={t("rbCase")}
+						onClick={(e) => openMenu(e, ([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]) => ({ label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v) })))}>
+						<span className="glyph">Aa</span><Caret />
+					</button>
+					<i className="sep thin" />
+					<ColorPop label={t("rbHighlight")} current={mark.slice(1)} disabled={noText} vars={vars} std={MARKS} noTheme
+						onPick={(v) => { setMark(v); send("highlight", v); }} onNone={() => send("highlight", "transparent")}>
+						<Icon d="M4 10.5l5.5-5.5 2 2L6 12.5H4zM9.5 5l1.5-1.5 2 2L11.5 7M2.5 14.5h11" />
+					</ColorPop>
+					<ColorPop label={t("rbFontColor")} current={info?.color} disabled={noText} vars={vars} onPick={(v) => send("color", v)}>
+						<span className="glyph">가</span>
+					</ColorPop>
+				</Line>
 			</Grp>
 
-			<Grp label={t("rbParagraph")}>
-				<button disabled={noText} aria-pressed={info?.list === "bu"} onClick={() => send("list", "bu")} title={t("rbBullets")} aria-label={t("rbBullets")}>
-					<Icon><circle cx="3.5" cy="4.5" r="1" /><circle cx="3.5" cy="8" r="1" /><circle cx="3.5" cy="11.5" r="1" /><path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h7" /></Icon>
-				</button>
-				<button disabled={noText} aria-pressed={info?.list === "num"} onClick={() => send("list", "num")} title={t("rbNumbers")} aria-label={t("rbNumbers")}>
-					<Icon d="M3 3.5h1v3M2.5 6.5h2M2.5 9.5c.3-.6 2-.8 2 .2 0 .8-2 1.4-2 2.3h2M6.5 4.5h7M6.5 8h7M6.5 11.5h7" />
-				</button>
-				<button disabled={noText} onClick={() => send("indent", -1)} title={t("rbOutdent")} aria-label={t("rbOutdent")}>
-					<Icon d="M2.5 3h11M7 6.5h6.5M7 9.5h6.5M2.5 13h11M5 6L3 8l2 2" />
-				</button>
-				<button disabled={noText} onClick={() => send("indent", 1)} title={t("rbIndent")} aria-label={t("rbIndent")}>
-					<Icon d="M2.5 3h11M7 6.5h6.5M7 9.5h6.5M2.5 13h11M3 6l2 2-2 2" />
-				</button>
-				<i className="sep thin" />
-				{ALIGNS.map(([v, k, d]) => (
-					<button key={v} disabled={noText} aria-pressed={align === v} onMouseDown={hold} onClick={() => send("align", v)} title={t(k)} aria-label={t(k)}><Icon d={d} /></button>
-				))}
-				<button disabled={noText} title={t("rbLineHeight")} aria-label={t("rbLineHeight")}
-					onClick={(e) => openMenu(e, LINE_HEIGHTS.map((v) => ({ label: Number.isInteger(v) ? v.toFixed(1) : String(v), checked: info?.lh != null && Math.abs(info.lh - v) < 0.03, run: () => send("lineHeight", v) })))}>
-					<Icon d="M7 4h7M7 8h7M7 12h7M3.5 3v10M2 4.5L3.5 3 5 4.5M2 11.5L3.5 13 5 11.5" /><Caret />
-				</button>
-				<button disabled={noText || !info?.flex} title={t("rbVAlign")} aria-label={t("rbVAlign")}
-					onClick={(e) => openMenu(e, ([["flex-start", "rbTop"], ["center", "rbMiddle"], ["flex-end", "rbBottom"]] as const).map(([v, k]) => ({ label: t(k), checked: info?.valign === v, run: () => send("valign", v) })))}>
-					<Icon d="M2.5 2.5h11M2.5 13.5h11M6 5.5h4v5H6z" /><Caret />
-				</button>
+			<Grp label={t("rbParagraph")} stack>
+				<Line>
+					<button disabled={noText} aria-pressed={info?.list === "bu"} onClick={() => send("list", "bu")} title={t("rbBullets")} aria-label={t("rbBullets")}>
+						<Icon><circle cx="3.5" cy="4.5" r="1" /><circle cx="3.5" cy="8" r="1" /><circle cx="3.5" cy="11.5" r="1" /><path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h7" /></Icon>
+					</button>
+					<button disabled={noText} aria-pressed={info?.list === "num"} onClick={() => send("list", "num")} title={t("rbNumbers")} aria-label={t("rbNumbers")}>
+						<Icon d="M3 3.5h1v3M2.5 6.5h2M2.5 9.5c.3-.6 2-.8 2 .2 0 .8-2 1.4-2 2.3h2M6.5 4.5h7M6.5 8h7M6.5 11.5h7" />
+					</button>
+					<i className="sep thin" />
+					<button disabled={noText} onClick={() => send("indent", -1)} title={t("rbOutdent")} aria-label={t("rbOutdent")}>
+						<Icon d="M2.5 3h11M7 6.5h6.5M7 9.5h6.5M2.5 13h11M5 6L3 8l2 2" />
+					</button>
+					<button disabled={noText} onClick={() => send("indent", 1)} title={t("rbIndent")} aria-label={t("rbIndent")}>
+						<Icon d="M2.5 3h11M7 6.5h6.5M7 9.5h6.5M2.5 13h11M3 6l2 2-2 2" />
+					</button>
+					<i className="sep thin" />
+					<button disabled={noText} title={t("rbLineHeight")} aria-label={t("rbLineHeight")}
+						onClick={(e) => openMenu(e, LINE_HEIGHTS.map((v) => ({ label: Number.isInteger(v) ? v.toFixed(1) : String(v), checked: info?.lh != null && Math.abs(info.lh - v) < 0.03, run: () => send("lineHeight", v) })))}>
+						<Icon d="M7 4h7M7 8h7M7 12h7M3.5 3v10M2 4.5L3.5 3 5 4.5M2 11.5L3.5 13 5 11.5" /><Caret />
+					</button>
+				</Line>
+				<Line>
+					{ALIGNS.map(([v, k, d]) => (
+						<button key={v} disabled={noText} aria-pressed={align === v} onMouseDown={hold} onClick={() => send("align", v)} title={t(k)} aria-label={t(k)}><Icon d={d} /></button>
+					))}
+					<i className="sep thin" />
+					<button disabled={noText || !info?.flex} title={t("rbVAlign")} aria-label={t("rbVAlign")}
+						onClick={(e) => openMenu(e, ([["flex-start", "rbTop"], ["center", "rbMiddle"], ["flex-end", "rbBottom"]] as const).map(([v, k]) => ({ label: t(k), checked: info?.valign === v, run: () => send("valign", v) })))}>
+						<Icon d="M2.5 2.5h11M2.5 13.5h11M6 5.5h4v5H6z" /><Caret />
+					</button>
+				</Line>
 			</Grp>
 
+			{/* 그리기 — PowerPoint 홈의 도형 · 정렬 · 도형 채우기 · 윤곽선. 복제 · 삭제는 키(Ctrl+D · Delete)와 우클릭에도 있다 */}
 			<Grp label={t("rbDrawing")}>
-				<Arrange t={t} info={info} send={send} />
-				<button disabled={none} onClick={() => send("dup")} title={`${t("rbDup")} (Ctrl+D)`} aria-label={t("rbDup")}>
-					<Icon><rect x="5" y="5" width="8.5" height="8.5" rx="1" /><path d="M11 3V2.5H2.5V11H3" /><path d="M9.25 7.5v4M7.25 9.5h4" /></Icon>
-				</button>
-				<button disabled={none} onClick={() => send("remove")} title={`${t("rbDelete")} (Delete)`} aria-label={t("rbDelete")}>
-					<Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />
-				</button>
+				<ShapeGallery {...c} />
+				<Col><Arrange t={t} info={info} send={send} /></Col>
+				<Col>
+					<FillPop {...c} />
+					<OutlinePop {...c} />
+					<button disabled={none || !!info?.image} aria-pressed={!!info?.shadow} onClick={() => send("shadow", !info?.shadow)} title={t("rbShadow")} aria-label={t("rbShadow")}>
+						<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1" /><path d="M13.5 5.5v8h-8" /></Icon>
+					</button>
+				</Col>
+				<Col>
+					<button disabled={none} onClick={() => send("dup")} title={`${t("rbDup")} (Ctrl+D)`} aria-label={t("rbDup")}>
+						<Icon><rect x="5" y="5" width="8.5" height="8.5" rx="1" /><path d="M11 3V2.5H2.5V11H3" /><path d="M9.25 7.5v4M7.25 9.5h4" /></Icon>
+					</button>
+					<button disabled={none} onClick={() => send("remove")} title={`${t("rbDelete")} (Delete)`} aria-label={t("rbDelete")}>
+						<Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />
+					</button>
+				</Col>
+			</Grp>
+
+			<Grp label={t("rbEditing")}>
+				<Col>
+					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("find")} title={`${t("rbFind")} (Ctrl+F)`}>
+						<Icon><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5l3 3" /></Icon>{t("rbFind")}
+					</button>
+					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("replace")} title={`${t("rbReplace")} (Ctrl+H)`}>
+						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}
+					</button>
+					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }])}>
+						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />
+					</button>
+				</Col>
 			</Grp>
 		</>
+	);
+}
+
+/** 슬라이드 — 새 슬라이드(큰 단추 · ▾ 로 복제 · 숨기기 · 삭제) · 그 곁에 셋. 홈 · 삽입이 함께 쓴다 */
+function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
+	const current = useDeck((s) => s.current);
+	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
+	const n = useDeck((s) => s.deck?.slides.length || 0);
+	const st = () => useDeck.getState();
+	const add = () => { void st().addSlide(st().current + 1); onDone(); };
+	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
+	const hide = () => { st().toggleSkip(st().current); onDone(); };
+	const del = () => { st().removeSlide(st().current); onDone(); };
+	const icon = <Icon><rect x="1.5" y="3" width="11" height="8" rx="1" /><path d="M12.5 11.5v3M11 13h3" /></Icon>;
+	return (
+		<Grp label={t("rbSlides")}>
+			<Big icon={icon} label={t("rbNewSlide")} onClick={add}
+				menu={(e) => openMenu(e, [
+					{ label: t("rbNewSlide"), run: add },
+					{ label: t("duplicate"), run: dup },
+					{ label: t("skipSlide"), checked: skip, run: hide },
+					"-",
+					{ label: t("removeSlide"), danger: true, disabled: n <= 1, run: del },
+				])} />
+			{full && (
+				<Col>
+					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
+					<button className="wide" aria-pressed={skip} onClick={hide} title={`${t("skipSlide")} · ${current + 1}`}><Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />{t("skipSlide")}</button>
+					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
+				</Col>
+			)}
+		</Grp>
+	);
+}
+
+/** 도형 갤러리 (PowerPoint 「도형」처럼 그림으로 고른다). 고른 뒤 쪽에서 끌어 그린다 — 홈 · 삽입이 함께 쓴다 */
+function ShapeGallery({ t, insert, placing }: Ctx) {
+	return (
+		<Pop label={t("rbShape")} big={t("rbShape")} current={null} icon={<Icon><rect x="2" y="2.5" width="7" height="7" rx="1" /><circle cx="10.5" cy="10.5" r="3.5" /></Icon>}>
+			{(close) => (
+				<>
+					{SHAPE_SETS.map(([head, list]) => (
+						<div key={head}>
+							<h4>{t(head)}</h4>
+							<div className="rb-grid rb-shapes">
+								{list.map(([k, name, d]) => (
+									<button key={k} aria-pressed={placing === k} onMouseDown={hold} onClick={() => { insert(k); close(); }} title={t(name)} aria-label={t(name)}>
+										<Icon d={d} />
+									</button>
+								))}
+							</div>
+						</div>
+					))}
+				</>
+			)}
+		</Pop>
+	);
+}
+
+/** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다 */
+function FillPop({ t, info, send, vars }: Ctx) {
+	return (
+		<ColorPop label={t("rbFill")} current={info?.fill} disabled={!info} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
+			<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
+		</ColorPop>
+	);
+}
+
+/** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
+function OutlinePop({ t, info, send, vars }: Ctx) {
+	return (
+		<ColorPop label={t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
+			extra={
+				<>
+					<h4>{t("rbWeight")}</h4>
+					<div className="rb-row">
+						{WEIGHTS.map((w) => (
+							<button key={w} className="rb-w" aria-pressed={info?.line?.w === w} onMouseDown={hold} onClick={() => send("line", { width: w })} title={`${w}px`}>
+								<span style={{ height: w }} />
+							</button>
+						))}
+					</div>
+					<h4>{t("rbDash")}</h4>
+					<div className="rb-row">
+						{([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => (
+							<button key={v} className="rb-dash" aria-pressed={!!info?.line && info.dash === v} onMouseDown={hold} onClick={() => send("line", { dash: v })} title={t(k)} aria-label={t(k)}>
+								<span style={{ borderTopStyle: v }} />
+							</button>
+						))}
+					</div>
+				</>
+			}>
+			<Icon><rect x="3" y="3" width="10" height="10" rx="1" strokeDasharray="2 1.6" /></Icon>
+		</ColorPop>
 	);
 }
 
@@ -601,21 +776,19 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	);
 }
 
-function InsertTab({ t, info, send, insert, placing, win, onDone }: InsertCtx) {
+function InsertTab(c: Ctx) {
+	const { t, info, send, insert, placing, win, onDone } = c;
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
+	const lang = useSettings((s) => s.s.lang);
 	const toSelect = () => { if (tool !== "select") setTool("select"); };
 	const [grid, setGrid] = useState({ r: 0, c: 0 });
 	const size = (r: number, c: number) => t("rbTableN").replace("{c}", String(c)).replace("{r}", String(r));
 	return (
 		<>
-			<Grp label={t("rbSlides")}>
-				<button className="wide" onClick={() => { const st = useDeck.getState(); void st.addSlide(st.current + 1); onDone(); }} title={t("rbNewSlide")}>
-					<Icon><rect x="1.5" y="3" width="11" height="8" rx="1" /><path d="M12.5 11.5v3M11 13h3" /></Icon>{t("rbNewSlide")}
-				</button>
-			</Grp>
+			<SlidesGrp {...c} full={false} />
 			<Grp label={t("rbTable")}>
-				<Pop label={t("rbTableInsert")} wide={<>{t("rbTable")}</>} icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M2 6h12M2 9.5h12M6 2.5v11M10 2.5v11" /></Icon>}>
+				<Pop label={t("rbTableInsert")} big={t("rbTable")} icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M2 6h12M2 9.5h12M6 2.5v11M10 2.5v11" /></Icon>}>
 					{(close) => (
 						<>
 							<h4>{grid.r ? size(grid.r, grid.c) : t("rbTableInsert")}</h4>
@@ -633,42 +806,29 @@ function InsertTab({ t, info, send, insert, placing, win, onDone }: InsertCtx) {
 				</Pop>
 			</Grp>
 			<Grp label={t("rbImages")}>
-				<button className="wide" onClick={() => { onDone(); void insertImage(win, t("rbImage"), toSelect); }} title={t("rbImage")}>
-					<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 11.5l3.5-3.5 3 3 2-2 2.5 2.5" /><circle cx="10.5" cy="6" r="1" /></Icon>{t("rbImage")}
-				</button>
+				<Big icon={<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 11.5l3.5-3.5 3 3 2-2 2.5 2.5" /><circle cx="10.5" cy="6" r="1" /></Icon>} label={t("rbImage")}
+					onClick={() => { onDone(); void insertImage(win, t("rbImage"), toSelect); }} />
 			</Grp>
-			<Grp label={t("rbDrawing")}>
-				<button className="wide" aria-pressed={placing === "text"} onClick={() => insert("text")} title={t("rbTextbox")}>
-					<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>{t("rbTextbox")}
-				</button>
-				{/* 도형 갤러리 (PowerPoint 「도형」처럼 그림으로 고른다). 고른 뒤 쪽에서 끌어 그린다 */}
-				<Pop label={t("rbShape")} wide={<>{t("rbShape")}</>} current={null} icon={<Icon><rect x="2" y="2.5" width="7" height="7" rx="1" /><circle cx="10.5" cy="10.5" r="3.5" /></Icon>}>
-					{(close) => (
-						<>
-							{SHAPE_SETS.map(([head, list]) => (
-								<div key={head}>
-									<h4>{t(head)}</h4>
-									<div className="rb-grid rb-shapes">
-										{list.map(([k, name, d]) => (
-											<button key={k} aria-pressed={placing === k} onMouseDown={hold} onClick={() => { insert(k); close(); }} title={t(name)} aria-label={t(name)}>
-												<Icon d={d} />
-											</button>
-										))}
-									</div>
-								</div>
-							))}
-						</>
-					)}
-				</Pop>
+			<Grp label={t("rbIllust")}>
+				<ShapeGallery {...c} />
 			</Grp>
-			<Grp label={t("linkInsert")}>
-				<button className="wide" onMouseDown={hold} onClick={() => { useFind.getState().show("link"); onDone(); }} disabled={!info?.text} title={`${t("linkInsert")} (Ctrl+K)`}>
-					<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />{t("linkInsert")}
-				</button>
+			<Grp label={t("rbLinks")}>
+				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
+					disabled={!info?.text} onClick={() => { useFind.getState().show("link"); onDone(); }} />
+			</Grp>
+			<Grp label={t("rbText")}>
+				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />
+				<Col>
+					{/* 날짜 및 시간 — 글이 들어갈 자리(고치는 글 · 글 상자)에 오늘 날짜를 글로 넣는다. 한글 꼴은 Intl 이 준다 (2026. 11. 30. · 2026년 11월 30일 …) */}
+					<button className="wide" disabled={!info?.text} title={info?.text ? t("rbDate") : `${t("rbDate")} · ${t("rbSymbolHint")}`}
+						onClick={(e) => openMenu(e, dateFormats(lang).map((s) => ({ label: s, run: () => send("symbol", s) })))}>
+						<Icon><rect x="2.5" y="3.5" width="11" height="10" rx="1" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></Icon>{t("rbDate")}<Caret />
+					</button>
+				</Col>
 			</Grp>
 			<Grp label={t("rbSymbol")}>
 				{/* 기호는 글이 들어갈 자리가 있을 때만: 고르지 않았거나 글 덩이가 여럿인 상자면 넣을 곳이 없다 */}
-				<Pop label={info?.text ? t("rbSymbol") : `${t("rbSymbol")} · ${t("rbSymbolHint")}`} disabled={!info?.text} wide={<>{t("rbSymbol")}</>} icon={<span className="glyph">※</span>}>
+				<Pop label={info?.text ? t("rbSymbol") : `${t("rbSymbol")} · ${t("rbSymbolHint")}`} disabled={!info?.text} big={t("rbSymbol")} icon={<Icon d="M12.5 13H9.5v-1.5a4.5 4.5 0 1 0-3 0V13h-3" />}>
 					{(close) => (
 						<>
 							<h4>{t("rbSymbol")}</h4>
@@ -683,7 +843,22 @@ function InsertTab({ t, info, send, insert, placing, win, onDone }: InsertCtx) {
 	);
 }
 
-function ShapeTab({ t, info, send, vars }: Ctx) {
+/** 날짜 및 시간의 꼴 — PowerPoint 「날짜 및 시간」 목록처럼 오늘을 여러 꼴로. 한국어면 2026. 11. 30. · 2026년 11월 30일 · 2026년 11월 30일 월요일 · 11월 30일 (월) · 오후 6:40 */
+export function dateFormats(lang: string, now = new Date()) {
+	const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, o).format(now);
+	const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+	return [...new Set([
+		f({ year: "numeric", month: "numeric", day: "numeric" }),
+		f({ year: "numeric", month: "long", day: "numeric" }),
+		f({ year: "numeric", month: "long", day: "numeric", weekday: "long" }),
+		f({ month: "long", day: "numeric", weekday: "short" }),
+		iso,
+		f({ hour: "numeric", minute: "2-digit" }),
+	])];
+}
+
+function ShapeTab(c: Ctx) {
+	const { t, info, send } = c;
 	const none = !info;
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const dim = (k: "width" | "height", text: string) => {
@@ -718,33 +893,8 @@ function ShapeTab({ t, info, send, vars }: Ctx) {
 	return (
 		<>
 			<Grp label={t("rbShapeStyle")}>
-				<ColorPop label={t("rbFill")} current={info?.fill} disabled={none} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
-					<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
-				</ColorPop>
-				{/* 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */}
-				<ColorPop label={t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={none || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
-					extra={
-						<>
-							<h4>{t("rbWeight")}</h4>
-							<div className="rb-row">
-								{WEIGHTS.map((w) => (
-									<button key={w} className="rb-w" aria-pressed={info?.line?.w === w} onMouseDown={hold} onClick={() => send("line", { width: w })} title={`${w}px`}>
-										<span style={{ height: w }} />
-									</button>
-								))}
-							</div>
-							<h4>{t("rbDash")}</h4>
-							<div className="rb-row">
-								{([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => (
-									<button key={v} className="rb-dash" aria-pressed={!!info?.line && info.dash === v} onMouseDown={hold} onClick={() => send("line", { dash: v })} title={t(k)} aria-label={t(k)}>
-										<span style={{ borderTopStyle: v }} />
-									</button>
-								))}
-							</div>
-						</>
-					}>
-					<Icon><rect x="3" y="3" width="10" height="10" rx="1" strokeDasharray="2 1.6" /></Icon>
-				</ColorPop>
+				<FillPop {...c} />
+				<OutlinePop {...c} />
 				<button disabled={none || !!info?.image} aria-pressed={!!info?.shadow} onClick={() => send("shadow", !info?.shadow)} title={t("rbShadow")} aria-label={t("rbShadow")}>
 					<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1" /><path d="M13.5 5.5v8h-8" /></Icon>
 				</button>
@@ -831,8 +981,8 @@ function TableTab({ t, info, send, vars }: Ctx) {
 }
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
-function Pop({ label, icon, wide, disabled, current, className, chip, children }: {
-	label: string; icon: React.ReactNode; wide?: React.ReactNode; disabled?: boolean; current?: string | null; className?: string; chip?: string;
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
+	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	children: (close: () => void) => React.ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
@@ -848,19 +998,25 @@ function Pop({ label, icon, wide, disabled, current, className, chip, children }
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	return (
 		<div className="rb-pop" ref={ref}>
-			<button className={"rb-chip" + (wide ? " wide" : "") + (chip ? " " + chip : "")} disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
-				{icon}
-				{wide}
-				<Caret />
-				{current !== undefined && <span className="rb-bar" style={{ background: current ? (current.startsWith("#") ? current : "#" + current) : "transparent" }} />}
-			</button>
+			{big != null ? (
+				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
+					{icon}<span>{big}<Caret /></span>
+				</button>
+			) : (
+				<button className={"rb-chip" + (wide ? " wide" : "") + (chip ? " " + chip : "")} disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
+					{icon}
+					{wide}
+					<Caret />
+					{current !== undefined && <span className="rb-bar" style={{ background: current ? (current.startsWith("#") ? current : "#" + current) : "transparent" }} />}
+				</button>
+			)}
 			{open && <div className={"rb-menu" + (className ? " " + className : "")} role="dialog" aria-label={label}>{children(() => setOpen(false))}</div>}
 		</div>
 	);
 }
 
 /** 색 고르기: 단추 아래 띠가 지금 색이다. 칸을 누르면 바로 입히고 닫는다 */
-function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, extra, children }: {
+export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, extra, children }: {
 	label: string; current?: string | null; disabled: boolean; vars: Record<string, string>; std?: string[]; noTheme?: boolean;
 	onPick: (c: string) => void; onNone?: () => void; extra?: React.ReactNode; children: React.ReactNode;
 }) {

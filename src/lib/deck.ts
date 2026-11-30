@@ -21,7 +21,16 @@ export const FORMAT = "claudeppt/1";
 
 /** hidden — 공유 덱 창에서 담당이 아니라 내용 없이 자리만 받은 쪽 (collab.rs limit_view). file 이 빈 글이다 */
 /** skip — 숨긴 슬라이드 (PowerPoint 「슬라이드 숨기기」): 쇼에서 건너뛰고 PPTX 에서도 숨긴다 */
-export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean }
+/** transition — 이 쪽으로 들어올 때의 화면 전환 (PowerPoint 「전환」 탭). 슬라이드 쇼가 그리고 PPTX 의 <p:transition> 으로 나간다 */
+export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition }
+
+/** 화면 전환 — 이름은 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 방향은 PowerPoint 기본(오른쪽에서) 하나만 쓴다.
+ *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다 */
+export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "zoom";
+export interface Transition { kind: TransitionKind; dur: number; after?: number }
+export const TRANSITIONS: TransitionKind[] = ["fade", "push", "wipe", "split", "cover", "zoom"];
+/** PowerPoint 가 전환마다 처음 주는 기간(초) */
+export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, zoom: 0.5 };
 export interface Deck {
 	format: string;
 	title: string;

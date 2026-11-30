@@ -262,8 +262,23 @@ input, textarea, select { font: inherit; color: inherit; }
 /* 슬라이드 쇼 — 창을 가득 채운 검은 바탕 */
 .show { position: fixed; inset: 0; z-index: 1000; background: #000; cursor: none; }
 .show:hover { cursor: default; }
-.show-sheet { position: absolute; }
+.show-sheet { position: absolute; overflow: hidden; }
 .show-sheet iframe { display: block; border: 0; background: #fff; }
+/* 화면 전환 — 이름은 PowerPoint 전환 이름. 방향은 PowerPoint 기본(오른쪽에서)이라 PPTX 로 나간 것과 같게 움직인다 (exportPptx transitionXml) */
+.show-layer { position: absolute; inset: 0; }
+.show-layer[class*="tr-"] { animation-duration: var(--tr, 0.7s); animation-fill-mode: both; animation-timing-function: ease-in-out; }
+.show-layer.tr-fade { animation-name: tr-fade; animation-timing-function: linear; }
+.show-layer.tr-push, .show-layer.tr-cover { animation-name: tr-from-right; }
+.show-layer.tr-push-out { animation-name: tr-to-left; }
+.show-layer.tr-wipe { animation-name: tr-wipe; }
+.show-layer.tr-split { animation-name: tr-split; }
+.show-layer.tr-zoom { animation-name: tr-zoom; animation-timing-function: ease-out; }
+@keyframes tr-fade { from { opacity: 0; } }
+@keyframes tr-from-right { from { transform: translateX(100%); } }
+@keyframes tr-to-left { to { transform: translateX(-100%); } }
+@keyframes tr-wipe { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes tr-split { from { clip-path: inset(50% 0 50% 0); } to { clip-path: inset(0); } }
+@keyframes tr-zoom { from { transform: scale(0.3); opacity: 0; } }
 .show-cover { position: absolute; inset: 0; }
 .show-end { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #bbb; font-size: 14px; }
 .show-no { position: absolute; right: 14px; bottom: 10px; color: rgba(255, 255, 255, 0.35); font-size: 12px; }
@@ -1215,7 +1230,56 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon.dock .rb-fold:hover { background: var(--hair); color: var(--text); }
 .ribbon.dock.mini .rb-tabs { padding-bottom: 2px; }
 .ribbon.dock.peek .rb-tools { position: absolute; left: 0; right: 0; top: 100%; background: var(--raise); border-bottom: 1px solid var(--hair); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
-.ribbon.off .rb-tools, .ribbon.off .rb-tabs [role="tab"] { opacity: 0.4; pointer-events: none; }
+/* 지난 판 · 이어 보기 · 비교 중 — 슬라이드를 고치는 탭(홈 · 삽입 · 도형 서식 · 표)의 도구만 흐리게. 탭은 그대로 눌린다(보기 탭에서 이어 보기를 끈다) */
+.ribbon .rb-tools.off { opacity: 0.4; pointer-events: none; }
+/* 2026.11.30 PowerPoint 배치 — 묶음은 세로로(도구 위 · 묶음 이름 아래), 묶음 사이는 가는 세로줄. 좁으면 묶음째 다음 줄로 간다
+   (가로 스크롤로 하면 색 · 목록 판이 잘린다) */
+.ribbon.dock .rb-tools { align-items: stretch; gap: 0; min-height: 86px; padding: 3px 4px 0; }
+.ribbon.dock .rb-grp { flex-direction: column; align-items: stretch; padding: 0 7px; border-right: 1px solid var(--hair); }
+.ribbon.dock .rb-gbody { flex: 1; display: flex; align-items: center; gap: 2px; }
+.ribbon.dock .rb-gbody.stack { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+.ribbon.dock .rb-glabel { padding: 1px 0 3px; text-align: center; font-size: 11px; color: var(--faint); white-space: nowrap; }
+.ribbon.dock .rb-line > button, .ribbon.dock .rb-line > .rb-pop > button { height: 26px; }
+.rb-line { display: flex; align-items: center; gap: 1px; }
+.rb-col { display: inline-flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 1px; }
+.ribbon.dock .rb-col > button, .ribbon.dock .rb-col > .rb-pop > button { justify-content: flex-start; height: 24px; }
+.fmtbar .rb-glabel { display: none; }
+.rb-gbody { display: inline-flex; align-items: center; gap: 1px; }
+/* 큰 단추 — 그림 위 · 이름 아래 (붙여넣기 · 새 슬라이드 · 표 …). 이름은 두 줄까지 */
+.ribbon .rb-big { flex-direction: column; justify-content: flex-start; gap: 3px; height: 64px; min-width: 48px; max-width: 76px; padding: 5px 4px 3px; white-space: normal; line-height: 1.2; text-align: center; font-size: 12px; }
+.ribbon .rb-big > svg:not(.caret) { width: 26px; height: 26px; stroke-width: 1.05; color: var(--text); }
+.ribbon .rb-big > span { display: inline-flex; align-items: center; gap: 2px; }
+.ribbon .rb-big.rb-split { display: inline-flex; flex-direction: column; gap: 0; padding: 0; height: 64px; }
+.ribbon .rb-big.rb-split .top { height: 36px; border-radius: var(--r-ctl) var(--r-ctl) 0 0; }
+.ribbon .rb-big.rb-split .top svg { width: 26px; height: 26px; stroke-width: 1.05; color: var(--text); }
+.ribbon .rb-big.rb-split .bot { height: 28px; padding: 0 4px; gap: 2px; border-radius: 0 0 var(--r-ctl) var(--r-ctl); font-size: 12px; white-space: normal; line-height: 1.15; }
+.ribbon .rb-big.rb-split:hover .top:not([disabled]), .ribbon .rb-big.rb-split:hover .bot:not([disabled]) { background: var(--hair); }
+/* 큰 단추 꼴의 색 판 (배경 서식) */
+.ribbon .rb-bigpop .rb-chip { flex-direction: column; height: 64px; padding: 5px 6px 3px; gap: 3px; font-size: 12px; }
+.ribbon .rb-bigpop .rb-chip > svg:not(.caret) { width: 26px; height: 26px; stroke-width: 1.05; color: var(--text); }
+.ribbon .rb-bigpop .rb-chip > .caret { position: absolute; right: 3px; bottom: 6px; }
+.ribbon .rb-bigpop .rb-bar { display: none; }
+/* 「파일」 — 탭 줄 맨 왼쪽, PowerPoint 처럼 다른 탭과 다르게 칠한다 */
+.ribbon .rb-tabs .rb-file { height: 24px; margin: 0 4px 2px 0; padding: 0 12px; border-radius: var(--r-ctl); font-size: 12.5px; color: #fff; background: var(--accent); }
+.ribbon .rb-tabs .rb-file:hover { color: #fff; background: color-mix(in srgb, var(--accent) 85%, #000); }
+/* 체크 상자 (보기 › 안내선 · 전환 › 다음 시간 후) */
+.rb-check { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 4px; font-size: 12px; color: var(--dim); white-space: nowrap; cursor: pointer; }
+.rb-check input { margin: 0; accent-color: var(--accent); }
+.rb-check:has(input:disabled) { opacity: 0.5; cursor: default; }
+/* 디자인 › 테마 — 템플릿을 바탕 · 글자 · 강조 색으로 그린 작은 표지 */
+.rb-themes { display: flex; gap: 6px; max-width: 520px; overflow-x: auto; padding: 2px; }
+.ribbon .rb-theme { flex: none; flex-direction: column; align-items: flex-start; justify-content: space-between; width: 88px; height: 60px; padding: 6px 7px 4px; border-radius: 4px; outline: 1px solid var(--hair-2); }
+.ribbon .rb-theme:hover:not([disabled]) { outline: 2px solid var(--dim); background: inherit; color: inherit; }
+.ribbon .rb-theme[aria-selected="true"] { outline: 2px solid var(--accent); }
+.rb-theme b { font-size: 15px; line-height: 1; }
+.rb-theme .bar { display: flex; gap: 2px; }
+.rb-theme .bar i { width: 12px; height: 4px; border-radius: 1px; }
+.rb-theme .n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 10px; opacity: 0.8; }
+/* 전환 › 이 슬라이드로 전환 — 그림 칸 */
+.rb-tiles { display: flex; gap: 2px; }
+.ribbon .rb-tile { flex-direction: column; gap: 4px; width: 58px; height: 60px; padding: 6px 2px 4px; font-size: 11.5px; }
+.ribbon .rb-tile svg { width: 24px; height: 24px; stroke-width: 1.05; color: var(--text); }
+.ribbon .rb-tile[aria-selected="true"] { color: var(--text); background: var(--hair-2); outline: 1px solid var(--accent); outline-offset: -1px; }
 /* 미니 도구 모음 (Ribbon.tsx FormatBar) — 고른 요소 곁 한 줄 */
 .fmtbar .fb-row { border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
 .fmtbar { position: absolute; z-index: 6; }

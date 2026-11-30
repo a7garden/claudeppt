@@ -1,0 +1,15 @@
+// 리본이 다른 자리의 창을 여는 길 — 「파일」 · 「검토」 탭의 단추가 제목 줄의 내보내기 · 점검 · 변경 기록 · 설정 · 페이지 설정을 연다.
+// 그 창의 열림 상태는 제 컴포넌트 안에 있다(TitleBar · DeckActions · App). 상태를 밖으로 꺼내 옮기는 대신 이름으로 부른다 —
+// 옮기면 제목 줄 · 내보내기의 diff 가 커지고, 같은 창이 두 자리에서 따로 열리는 일이 생긴다.
+export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home";
+
+const bus = new EventTarget();
+
+/** 창을 연다 — 받는 쪽이 없으면(공유 덱 창이라 설정이 없는 때 …) 아무 일도 없다 */
+export const appCmd = (cmd: AppCmd) => bus.dispatchEvent(new Event(cmd));
+
+/** 받는 쪽 — useEffect 안에서 부르고 돌려준 함수로 끊는다 */
+export function onAppCmd(cmd: AppCmd, fn: () => void) {
+	bus.addEventListener(cmd, fn);
+	return () => bus.removeEventListener(cmd, fn);
+}

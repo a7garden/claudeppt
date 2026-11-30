@@ -5,6 +5,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
+import { onAppCmd } from "../lib/appCmd";
 import { tNow, useT } from "../lib/i18n";
 import { useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -50,6 +51,11 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 
 	const [max, setMax] = useState(false);
 	const [list, setList] = useState(false);
+	// 리본 「파일」의 처음 화면 · 버전 기록
+	useEffect(() => {
+		const un = [onAppCmd("history", () => setList(true)), onAppCmd("home", async () => { if (!remote && (await leaveOk("home"))) close(); })];
+		return () => un.forEach((f) => f());
+	}, []);
 	useEffect(() => {
 		if (!win) return;
 		win.isMaximized().then(setMax);
