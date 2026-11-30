@@ -21,7 +21,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, slideHtml, type Transition, writeDeck } from "./deck";
-import { applyOp, locate, type Op } from "./edits";
+import { applyOp, applyOpText, locate, type Op } from "./edits";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
@@ -322,8 +322,8 @@ function directCommit(dir: string, get: () => S, by: string) {
 	directBy.add(by);
 	directTimer = setTimeout(async () => {
 		if (get().dir !== dir) return;
-		await flushDirect(dir);
-		get().refreshVersions();
+		// 판이 새로 생겼을 때만 판 목록을 다시 읽는다 — 고친 뒤 되돌려 바뀐 것이 없으면 판도 없다 (git 을 세 번 부른다)
+		if (await flushDirect(dir)) get().refreshVersions();
 	}, 4000);
 }
 /** 남은 손 편집을 지금 판으로 — 턴의 작업 사본을 맞추기 전 · 턴을 덱에 얹기 전. 판으로 남지 않은 손 편집은 사본에 들지 않는다.
@@ -332,7 +332,7 @@ async function flushDirect(dir: string) {
 	clearTimeout(directTimer);
 	const authors = [...directBy].filter(Boolean).join(" · ");
 	directBy = new Set();
-	await api.commit(dir, tNow("direct"), authors || me()).catch(() => null);
+	return api.commit(dir, tNow("direct"), authors || me()).catch(() => null);
 }
 
 /** from 에서 하나 꺼내 그 파일을 되쓰고, 지금 글은 to 에 쌓는다 — undo · redo 가 같은 길을 반대로 쓴다 */
@@ -377,6 +377,12 @@ function countIn(s: string, q: string, cs: boolean) {
 	for (let i = a.indexOf(b); i >= 0; i = a.indexOf(b, i + b.length)) n++;
 	return n;
 }
+/** 찾기가 읽은 쪽의 글 조각 — 덱 폴더 · 쪽 파일마다, 그 쪽의 rev 가 같으면 다시 읽지 않는다 (2026.11.30).
+ *  전에는 칠 때마다 · 쪽 하나가 바뀔 때마다 모든 쪽 파일을 읽어 다시 풀었다(가져온 100쪽 덱이면 100번). 덱을 열 때 비운다 */
+const findCache = new Map<string, { rev: number; texts: string[] }>();
+/** 덱을 다시 읽은 것이 지금 덱과 같으면 넣지 않는다 (2026.11.30) — 같은 덱도 새 객체면 덱을 보는 곳(쪽 목록 · 무대 · 대화의 턴마다)이
+ *  모두 다시 그려지고, 공유 중이면 팀원에게 덱을 통째로 다시 보낸다. saveDeck 뒤 감시가 같은 deck.json 을 한 번 더 읽어 늘 겹쳤다 */
+const sameDeck = (a: Deck | null, b: Deck) => !!a && JSON.stringify(a) === JSON.stringify(b);
 
 /** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다 — 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
  *  뺀 쪽의 HTML 파일은 남으므로 deck.json 만 되쓰면 되살아난다. 되쓴 deck.json 은 감시가 목차로 다시 읽는다.
@@ -784,7 +790,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 덱 위에 얹는다 — 손 편집과 같은 줄에 서서(serial), 남은 손 편집을 먼저 판으로 남긴 뒤 3방향으로. 그 사이 남이 같은 곳을 고쳤으면
 			// 덱은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다)
 			const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, turn.id, summary, by); });
-			if (get().dir === dir) set({ deck: await readDeck(dir).catch(() => get().deck) });
+			if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
 			if (landed.kind === "held") {
 				const files = landed.hold.conflicts;
 				patch((t) => ({ ...t, held: { name: landed.hold.name, files } }));
@@ -898,6 +904,7 @@ export const useDeck = create<S>()((set, get) => ({
 		clearUndo();
 		// 가지 폴더인가 — 가지는 본 덱의 한 줄이라 최근 덱 목록에 따로 올리지 않는다 (본 덱의 「변경 기록」에서 연다)
 		const line = await api.where(dir).catch(() => null);
+		findCache.clear();
 		set({ dir, id, deck, rev: {}, current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
 		if (!line?.sian) useSettings.getState().remember(dir);
 		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
@@ -911,21 +918,22 @@ export const useDeck = create<S>()((set, get) => ({
 				if (e.payload.id !== get().id) return;
 				const paths = e.payload.paths;
 				if (paths.includes("deck.json")) {
-					try { set({ deck: await readDeck(get().dir) }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
+					try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
 				}
 				const deck = get().deck;
 				if (!deck) return;
 				const rev = { ...get().rev };
 				const now = Date.now();
-				let all = false;
+				let all = false, hit = false;
 				for (const p of paths) {
 					const s = deck.slides.find((s) => s.file === p);
-					if (s) rev[s.id] = now;
+					if (s) { rev[s.id] = now; hit = true; }
 					else if (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) all = true;
 				}
-				if (all) for (const s of deck.slides) rev[s.id] = now;
+				if (all) for (const s of deck.slides) { rev[s.id] = now; hit = true; }
 				if (paths.some((p) => p.endsWith(".css"))) for (const w of get().frames) tell(w, { t: "css" });
-				set({ rev });
+				// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
+				if (hit) set({ rev });
 				if (get().vdiff) refreshCompare(get, set);
 			}),
 			listen<{ turn: string; line: string }>("claude", (e) => {
@@ -1039,8 +1047,14 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck || !q) return deck?.slides.map(() => 0) ?? [];
 		return Promise.all(deck.slides.map(async (s) => {
 			if (!s.file) return 0;
-			const src = await api.readText(dir, s.file).catch(() => "");
-			return textNodes(src).reduce((n, t) => n + countIn(t.nodeValue || "", q, cs), 0);
+			const key = dir + "|" + s.file, r = get().rev[s.id] || 0;
+			let c = findCache.get(key);
+			if (!c || c.rev !== r) {
+				const src = await api.readText(dir, s.file).catch(() => "");
+				c = { rev: r, texts: textNodes(src).map((t) => t.nodeValue || "") };
+				findCache.set(key, c);
+			}
+			return c.texts.reduce((n, t) => n + countIn(t, q, cs), 0);
 		}));
 	},
 	replaceText: (q, to, cs, slideIds) => serial(async () => {
@@ -1064,6 +1078,7 @@ export const useDeck = create<S>()((set, get) => ({
 			const doctype = /^\s*<!doctype[^>]*>/i.exec(before)?.[0] ?? "<!doctype html>";
 			const after = doctype + "\n" + doc.documentElement.outerHTML + "\n";
 			await api.writeText(dir, s.file, after);
+			findCache.delete(dir + "|" + s.file);
 			lastOut.set(s.file, { text: after, by });
 			undoStack.push({ file: s.file, text: before, after, by });
 			if (undoStack.length > UNDO_MAX) undoStack.shift();
@@ -1199,10 +1214,13 @@ export const useDeck = create<S>()((set, get) => ({
 			if (by !== me()) throw new Error(tNow("editStale"));
 			return get().notify(tNow("editStale"), "err");
 		}
-		if (!(await applyOp(dir, ref.file, path, op))) return;
-		if (before != null) {
-			const after = await api.readText(dir, ref.file).catch(() => null);
-			if (after != null) lastOut.set(ref.file, { text: after, by });
+		// 2026.11.30 : 읽은 글에 바로 적용해 쓴다 — 전에는 고칠 때마다(끌기 · 방향키 · 글 고치기) 같은 파일을 세 번 읽었다
+		if (before == null) { if (!(await applyOp(dir, ref.file, path, op))) return; }
+		else {
+			const after = applyOpText(before, path, op);
+			if (after == null) return;
+			await api.writeText(dir, ref.file, after);
+			lastOut.set(ref.file, { text: after, by });
 			undoStack.push({ file: ref.file, text: before, after, by });
 			if (undoStack.length > UNDO_MAX) undoStack.shift();
 			// 새로 고치면 그 사람의 「다시 하기」만 버린다
@@ -1219,7 +1237,9 @@ export const useDeck = create<S>()((set, get) => ({
 	refreshVersions: async () => {
 		const { dir } = get();
 		if (!dir) return;
-		set({ versions: await api.log(dir).catch(() => []) });
+		// 같은 목록이면 넣지 않는다 (2026.11.30) — 새 객체로 바뀌면 판을 단 턴마다 다시 그려지고, 공유 중이면 목록을 통째로 다시 보낸다
+		const versions = await api.log(dir).catch(() => []);
+		if (JSON.stringify(versions) !== JSON.stringify(get().versions)) set({ versions });
 	},
 
 	refreshHolds: async () => {
