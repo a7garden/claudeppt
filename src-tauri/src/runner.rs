@@ -263,6 +263,9 @@ struct Mirror {
 	id: String,
 	dir: PathBuf,
 	known: HashMap<String, String>,
+	/// 지난 훑기에서 본 파일의 크기 · 고친 때 · 그때 지문 (2026.11.30) — 셋이 그대로고 그 지문이 아는 것(known)과 같으면 다시 읽지 않는다.
+	/// 도는 턴 동안 0.2초마다 사본의 모든 파일(그림 · source/ 포함)을 읽어 지문을 냈다. 덱 주인 쪽(collab.rs hash_of)과 같은 방법
+	stat: HashMap<String, (u64, std::time::SystemTime, String)>,
 	/// 덱 제목 (덱 주인이 목록에 실어 준다)
 	title: String,
 }
@@ -291,6 +294,7 @@ impl Mirror {
 			self.id = id.clone();
 			self.dir = self.root.join(&id);
 			self.known.clear();
+			self.stat.clear();
 			std::fs::create_dir_all(&self.dir).map_err(err)?;
 		}
 		let files = m["files"].as_object().cloned().unwrap_or_default();
@@ -383,11 +387,21 @@ impl Mirror {
 				continue;
 			}
 			let p = self.dir.join(&rel);
-			if settle && std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e < Duration::from_millis(150)) {
+			let Ok(meta) = std::fs::metadata(&p) else { continue };
+			let at = meta.modified().ok();
+			if settle && at.and_then(|t| t.elapsed().ok()).is_some_and(|e| e < Duration::from_millis(150)) {
 				continue;
+			}
+			if let (Some(t), Some((len, seen, h))) = (at, self.stat.get(&rel)) {
+				if *len == meta.len() && *seen == t && self.known.get(&rel) == Some(h) {
+					continue;
+				}
 			}
 			let Ok(b) = std::fs::read(&p) else { continue };
 			let h = fnv(&b);
+			if let Some(t) = at {
+				self.stat.insert(rel.clone(), (meta.len(), t, h.clone()));
+			}
 			if self.known.get(&rel) != Some(&h) {
 				self.known.insert(rel.clone(), h);
 				out.push((rel, b));
@@ -443,7 +457,7 @@ async fn session(app: &AppHandle, canon: &str, origin: &str, cred: &Cred, status
 	host.take_key().await;
 
 	let key = crate::collab::join_label(canon);
-	let mirror = Arc::new(tokio::sync::Mutex::new(Mirror { root: crate::control::data_dir().join("shared").join(&key), id: String::new(), dir: PathBuf::new(), known: HashMap::new(), title: String::new() }));
+	let mirror = Arc::new(tokio::sync::Mutex::new(Mirror { root: crate::control::data_dir().join("shared").join(&key), id: String::new(), dir: PathBuf::new(), known: HashMap::new(), stat: HashMap::new(), title: String::new() }));
 	// 미리 받아 둔다 — 덱 주인이 아직 덱을 열지 않았으면 못 받아도 붙어 있는다(턴을 받을 때 다시 맞춘다)
 	let _ = mirror.lock().await.sync(&host).await;
 	status.lock().unwrap().title = mirror.lock().await.title.clone();
@@ -635,7 +649,7 @@ mod tests {
 		std::fs::create_dir_all(d.join("slides")).unwrap();
 		std::fs::create_dir_all(d.join(".claudeppt/run")).unwrap();
 		std::fs::write(d.join("slides/s1.html"), "a").unwrap();
-		let mut m = Mirror { root: d.clone(), id: "x".into(), dir: d.clone(), known: HashMap::from([("slides/s1.html".to_string(), fnv(b"a"))]), title: String::new() };
+		let mut m = Mirror { root: d.clone(), id: "x".into(), dir: d.clone(), known: HashMap::from([("slides/s1.html".to_string(), fnv(b"a"))]), stat: HashMap::new(), title: String::new() };
 		assert!(m.written(false).is_empty(), "받은 그대로면 보내지 않는다");
 		std::fs::write(d.join("slides/s1.html"), "b").unwrap();
 		std::fs::write(d.join("slides/s2.html"), "new").unwrap();
@@ -707,7 +721,7 @@ mod tests {
 		let gets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 		let origin = fake_host(hd.clone(), gets.clone()).await;
 		let host = Host { name: origin.clone(), origin: origin.clone(), cred: Cred::Key("k".into()), http: reqwest::Client::new() };
-		let mut m = Mirror { root: md.clone(), id: String::new(), dir: PathBuf::new(), known: HashMap::new(), title: String::new() };
+		let mut m = Mirror { root: md.clone(), id: String::new(), dir: PathBuf::new(), known: HashMap::new(), stat: HashMap::new(), title: String::new() };
 
 		// 처음 — 모두 받는다. 덱 id 폴더 아래에
 		m.sync(&host).await.unwrap();

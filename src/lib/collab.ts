@@ -148,8 +148,9 @@ function flush(full = false) {
 
 let lastShare: boolean | undefined;
 
-/** 글자가 흐르는 동안 매 글자마다 보내지 않게 묶는다 (30ms) */
-const schedule = () => { flushTimer ??= setTimeout(() => flush(), 30); };
+/** 글자가 흐르는 동안 매 글자마다 보내지 않게 묶는다 (30ms).
+ *  2026.11.30 : Claude 가 도는 동안은 200ms — 도는 턴은 바뀔 때마다 답 전체를 다시 보내, 30ms 면 긴 답 하나에 팀원마다 몇 MB 가 갔다 */
+const schedule = () => { flushTimer ??= setTimeout(() => flush(), useDeck.getState().running ? 200 : 30); };
 
 /** 호스트도 한 사람으로 — 이름과 보는 쪽. 바뀌었을 때만 — 덱은 편집 · Claude 의 쓰기마다 바뀌어, 그때마다 보내면 모든 브라우저에 접속 목록이 다시 간다 */
 let lastView = "";
@@ -536,7 +537,8 @@ function apply(patch: any, full: boolean) {
 	if (patch.turns) {
 		for (const t of patch.turns.put ?? []) turnMap.set(t.id, t);
 		const order: string[] = patch.turns.order ?? st.turns.map((t: Turn) => t.id);
-		for (const id of [...turnMap.keys()]) if (!order.includes(id)) turnMap.delete(id);
+		const keep = new Set(order);
+		for (const id of [...turnMap.keys()]) if (!keep.has(id)) turnMap.delete(id);
 		next.turns = order.map((id) => turnMap.get(id)).filter(Boolean);
 	}
 	if ("dir" in next || "id" in next) {
