@@ -1851,7 +1851,7 @@
 				post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) });
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
-			try { post({ t: "extracted", req: m.req, data: await extract() }); }
+			try { post({ t: "extracted", req: m.req, data: await extract(m) }); }
 			catch (err) { post({ t: "extracted", req: m.req, error: String(err) }); }
 		} else if (m.t === "audit") {
 			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: auditNodes() }); }
@@ -2272,7 +2272,9 @@
 		return runs.filter((r) => r.br || r.text !== "");
 	}
 
-	async function extract() {
+	/** bake: false 면 요소를 굽지 않고 자리만 — exact 내보내기는 쪽 그림 한 장 위 투명 글이라 구운 것을 버린다 (2026.11.30) */
+	async function extract(opts = {}) {
+		const cook = (el, box, deep) => (opts.bake === false ? Promise.resolve(null) : bake(el, box, deep));
 		await within(document.fonts.ready, 3000);
 		const S = root.getBoundingClientRect();
 		const R = (r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height });
@@ -2282,7 +2284,7 @@
 		const bg = color(rs.backgroundColor) || color(css(document.body).backgroundColor);
 		// 슬라이드 바탕에 그림 · 그라데이션 · 장식이 있으면 바탕을 구워 맨 아래에 깐다
 		if (rs.backgroundImage !== "none" || pseudoOn(root, "::before") || pseudoOn(root, "::after")) {
-			try { items.push({ type: "image", x: 0, y: 0, w: S.width, h: S.height, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, false), baked: "background", tag: "section" }); } catch {}
+			try { items.push({ type: "image", x: 0, y: 0, w: S.width, h: S.height, data: await cook(root, { x: 0, y: 0, w: S.width, h: S.height }, false), baked: "background", tag: "section" }); } catch {}
 		}
 		// 조상이 넘친 부분을 자르면(overflow) 굽는 상자도 그만큼 줄인다 — 잘라 쓴 그림(PPT 의 그림 자르기)이 PPTX 에서 원본 크기로 튀어나왔다 (2026.11.18)
 		const clipped = (el, box) => {
@@ -2354,14 +2356,14 @@
 			if (needsDeep(ch, s)) {
 				const pad = overflowOf(s), box = clipped(ch, { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 });
 				if (!box) return;
-				try { items.push({ type: "image", ...box, data: await bake(ch, box, true), alt: ch.getAttribute("alt") || "", baked: "whole", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
+				try { items.push({ type: "image", ...box, data: await cook(ch, box, true), alt: ch.getAttribute("alt") || "", baked: "whole", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
 				return;
 			}
 			// 바탕 · 테두리만 굽기 — 글자 · 자식은 그 위에 그대로 편집할 수 있게 남는다
 			const shallow = needsShallow(ch, s);
 			if (shallow) {
 				const pad = overflowOf(s), box = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
-				try { items.push({ type: "image", ...box, data: await bake(ch, box, false), baked: "background", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
+				try { items.push({ type: "image", ...box, data: await cook(ch, box, false), baked: "background", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
 			}
 			// 상자
 			const fill = color(s.backgroundColor);

@@ -105,10 +105,17 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		progress(i, deck.slides.length);
 		const ref = deck.slides[i];
 		// 숨은 iframe 이 가끔 답하지 않는다 (2026.11.17 실측 — 같은 쪽을 다시 띄우면 1초 안에 끝났다). 새로 띄워 두 번까지 묻는다
-		let res: any;
+		// 2026.11.30 : exact 는 같은 창에서 쪽 그림까지 뜬다. 그림 한 장 위 투명 글이라 글 자리만 쓰고 요소 굽기(bake)는 버리므로 굽지 않는다.
+		//              전에는 쪽마다 창을 둘 띄우고(글꼴 기다림 두 번) 그림 · 장식을 모두 구워 버렸다. 점검이 같은 창에서 재기 · 쪽 그림을 하듯 하고,
+		//              extract 가 잠깐 바꾸는 것(돌린 요소의 transform)은 끝나면 되돌려 둔다
+		let res: any, snap: any;
 		for (let attempt = 0; ; attempt++) {
 			const { win, dispose } = await offscreen(projectId, ref.file, deck.size.w, deck.size.h);
-			try { res = await ask(win, { t: "extract" }, 20000); break; }
+			try {
+				res = await ask(win, exact ? { t: "extract", bake: false } : { t: "extract" }, 20000);
+				if (exact && !res.error) snap = await ask(win, { t: "snapshot", scale: 2 }, 60000);
+				break;
+			}
 			catch (e) { if (attempt >= 1) throw e; }
 			finally { dispose(); }
 		}
@@ -121,9 +128,6 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		// 숨긴 슬라이드 (PowerPoint 「슬라이드 숨기기」)
 		if (ref.skip) (slide as any).hidden = true;
 		if (exact) {
-			const { win, dispose } = await offscreen(projectId, ref.file, deck.size.w, deck.size.h);
-			let snap: any;
-			try { snap = await ask(win, { t: "snapshot", scale: 2 }, 60000); } finally { dispose(); }
 			if (snap.error) throw new Error(`${i + 1}쪽: ${snap.error}`);
 			plan.push(null);
 			slide.addImage({ data: snap.data.replace(/^data:/, ""), x: 0, y: 0, w: IN(deck.size.w), h: IN(deck.size.h) });
@@ -286,13 +290,14 @@ async function tidyZip(data: Uint8Array, plan: ({ chains: number[][]; names: Rec
 	const grouped = await groupSlides(zip, plan).catch((e) => { console.warn("group", e); return false; });
 	const merged = await dedupeMedia(zip);
 	// 화면 전환 — 묶기 뒤에 넣는다(묶기는 슬라이드 XML 을 통째로 다시 쓴다)
-	let moved = false;
-	for (let i = 0; i < trans.length; i++) {
-		const f = trans[i] && zip.file(`ppt/slides/slide${i + 1}.xml`);
-		if (!f) continue;
-		zip.file(`ppt/slides/slide${i + 1}.xml`, putTransition(await f.async("string"), trans[i]));
-		moved = true;
-	}
+	// 2026.12.01 : 쪽 XML 을 한 쪽씩 차례로 풀던 것을 한꺼번에 푼다 (「모든 슬라이드에 적용」 뒤 긴 덱)
+	const done = await Promise.all(trans.map(async (tr, i) => {
+		const f = tr && zip.file(`ppt/slides/slide${i + 1}.xml`);
+		if (!f) return false;
+		zip.file(`ppt/slides/slide${i + 1}.xml`, putTransition(await f.async("string"), tr));
+		return true;
+	}));
+	const moved = done.some(Boolean);
 	if (!grouped && !merged && !moved) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
 	for (const n of Object.keys(zip.files)) {
