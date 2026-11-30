@@ -73,10 +73,10 @@ export async function runCheck(dir: string, id: string, deck: Deck, version: num
 	const built = given ?? (await buildPptx(deck, id, (i, n) => step(`PPTX ${i}/${n}`)));
 	await api.writeBytes(dir, `${BASE}/check.pptx`, built.data);
 	step("PowerPoint");
-	const pages = await api.pptSnapshot(join(dir, ".claudeppt", "check", "check.pptx"), join(dir, ".claudeppt", "check", "ppt"), w, h);
-	if (!pages) throw new Error("PowerPoint 로 쪽 그림을 뽑지 못했다");
-	const slides: SlideCheck[] = [];
-	const stamp = Date.now();
+	// 2026.11.30 : PowerPoint 가 그리는 동안(가장 느린 단계) 웹 쪽 그림을 함께 뜬다 — 서로 기대지 않는다.
+	//              전에는 PowerPoint 가 끝나야 웹 쪽을 뜨기 시작했다. 웹 그림은 파일로 두고 견줄 때 다시 읽는다(쪽 수만큼 쥐고 있지 않게)
+	const pagesP = api.pptSnapshot(join(dir, ".claudeppt", "check", "check.pptx"), join(dir, ".claudeppt", "check", "ppt"), w, h);
+	pagesP.catch(() => {});
 	for (let i = 0; i < deck.slides.length; i++) {
 		const ref = deck.slides[i];
 		step(`${i + 1}/${deck.slides.length}`);
@@ -84,9 +84,17 @@ export async function runCheck(dir: string, id: string, deck: Deck, version: num
 		let snap: any;
 		try { snap = await ask(win, { t: "snapshot", scale: 1 }, 60000); } finally { dispose(); }
 		if (snap.error) throw new Error(`${i + 1}쪽: ${snap.error}`);
+		await api.writeB64(dir, `${BASE}/web/${ref.id}.png`, snap.data.split(",")[1]);
+	}
+	step("PowerPoint");
+	const pages = await pagesP;
+	if (!pages) throw new Error("PowerPoint 로 쪽 그림을 뽑지 못했다");
+	const slides: SlideCheck[] = [];
+	const stamp = Date.now();
+	for (let i = 0; i < deck.slides.length; i++) {
+		const ref = deck.slides[i];
 		const web = `${BASE}/web/${ref.id}.png`, ppt = `${BASE}/ppt/${i + 1}.png`, diff = `${BASE}/diff/${ref.id}.png`;
-		await api.writeB64(dir, web, snap.data.split(",")[1]);
-		const [wi, pi] = await Promise.all([load(snap.data), load(deckUrl(id, ppt) + "?t=" + stamp)]);
+		const [wi, pi] = await Promise.all([load(deckUrl(id, web) + "?t=" + stamp), load(deckUrl(id, ppt) + "?t=" + stamp)]);
 		const r = compare(pixels(wi, w, h), pixels(pi, w, h), w, h);
 		await api.writeB64(dir, diff, r.mask.split(",")[1]);
 		const locked = built.locked[i] || [];
