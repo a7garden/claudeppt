@@ -202,14 +202,15 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 		const claude = step[2] !== undefined;
 		return (
 			<div className="pop audit">
-				<div className="head">
-					<b>{claude ? t("reviewRunning") : t("auditRunning")}</b>
-					<span className={claude ? "" : "mono"}>{claude ? step[2] : `${step[0]}/${step[1]}`}</span>
+				<div className="audit-verdict">
+					<p className="big title">{claude ? t("reviewRunning") : t("auditRunning")}</p>
+					{!claude && <span className="tools mono">{step[0]}/{step[1]}</span>}
+					{claude && <span className="meta">{step[2]}</span>}
 					<div className={"audit-bar" + (claude ? " wait" : "")}><i style={{ width: claude ? "100%" : `${step[1] ? (step[0] / step[1]) * 100 : 0}%` }} /></div>
 				</div>
 				{claude && (
-					<div className="acts">
-						<span className="dim">{t("reviewStopHint")}</span>
+					<div className="audit-foot">
+						<span className="left">{t("reviewStopHint")}</span>
 						<button className="ghost" onClick={() => import("../lib/review").then((r) => r.stopReview())}>{t("reviewStop")}</button>
 					</div>
 				)}
@@ -218,14 +219,18 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 	}
 
 	if (setup || !report) {
+		// 2026.11.30 : 결과 화면과 같은 판 — 머리 · 갈래 띠 · 추가 지시 · 바닥 결정. 넣기 체크도 결과처럼 줄 끝에 둔다
 		return (
 			<div className="pop audit">
-				<div className="head"><b>{t("audit")}</b><span>{t("auditIntro")}</span></div>
+				<div className="audit-verdict">
+					<p className="big title">{t("audit")}</p>
+					<span className="meta wrap">{t("auditIntro")}</span>
+				</div>
 				<div className="audit-pick" role="group" aria-label={t("auditWhat")}>
 					{PICKABLE.map((x) => (
-						<label key={x.k} className="check">
-							<input type="checkbox" checked={kinds.includes(x.k)} onChange={() => toggle(x.k)} />
-							<span><b className={"k k-" + x.k}>{t(x.label)}</b><span className="dim">{t(x.hint)}</span></span>
+						<label key={x.k} className={kinds.includes(x.k) ? "on" : undefined}>
+							<input type="checkbox" className={"tick k-" + x.k} checked={kinds.includes(x.k)} onChange={() => toggle(x.k)} />
+							<span><b>{t(x.label)}</b><span>{t(x.hint)}</span></span>
 						</label>
 					))}
 				</div>
@@ -234,7 +239,7 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 					<textarea className="field" rows={3} value={note ?? ""} disabled={note === null} onChange={(e) => setNote(e.target.value)} placeholder={t("auditNotePh")} />
 					<span className="dim">{t("auditNoteHint")}</span>
 				</label>
-				<div className="acts">
+				<div className="audit-foot">
 					{report ? <button className="ghost" onClick={() => setSetup(false)}>{t("auditBack")}</button> : <button className="ghost" onClick={onDone}>{t("cancel")}</button>}
 					<button className="send" disabled={!kinds.length || note === null} onClick={() => run(kinds)}>{t("auditStart").replace("{n}", String(pages))}</button>
 				</div>
@@ -248,7 +253,11 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 /** 점검 결과 — 위는 덱 띠(쪽마다 걸린 건수를 갈래 색으로 쌓은 칸), 아래는 쪽별 항목.
  *  2026.11.30 : 쪽 목록만으로는 어느 쪽에 몰렸는지 끝까지 내려야 알았다. 덱 차례대로 칸을 세워 몰린 곳이 먼저 보이게 하고,
  *               항목마다 체크를 두어 일부러 그렇게 둔 것은 고치기에서 뺀다 (단추에 보낼 건수가 붙는다). 갈래를 하나만 고르면 줄마다 갈래 이름을 떼고,
- *               점검 뒤 고친 쪽은 「점검 뒤 고침」으로 알린다 — 이미 고쳤을 수 있는 항목이다 */
+ *               점검 뒤 고친 쪽은 「점검 뒤 고침」으로 알린다 — 이미 고쳤을 수 있는 항목이다
+ *  2026.11.30 : 판정표처럼 다시 짰다 — 머리는 큰 숫자(고른 갈래의 건수), 띠 아래 쪽 번호, 갈래 탭은 띠의 범례로 합쳤다.
+ *               메시지가 줄 머리에 오고 갈래 이름은 줄 끝으로. 설정 · 다시 점검은 머리로 올려 바닥에는 수정 요청 하나만 둔다.
+ *               기본 체크박스와 갈래 색 점을 「갈래 색 체크」(.tick) 하나로 합쳤다 — 줄 앞에 점 · 체크 두 개가 서서 내용보다 먼저 읽혔다.
+ *               숫자 · 띠 · 갈래 건수는 넣은 것(보낼 것)만 센다. 머리 숫자와 단추 건수가 달라 보이던 것을 맞췄다 */
 function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	report: AuditReport; kind: AuditKind | "all"; setKind: (k: AuditKind | "all") => void;
 	onSetup: () => void; onAgain: () => void; onDone: () => void;
@@ -263,14 +272,17 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	const keep = (k: AuditKind | "all") => (f: { kind: AuditKind }) => k === "all" || f.kind === k;
 	const pick = (k: AuditKind | "all") => report.slides.map((s) => ({ ...s, findings: s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i) })).filter((x) => keep(k)(x.f)) })).filter((s) => s.findings.length);
 	const shown = pick(kind);
-	// 건수 · 덱 띠 · 수정 요청에서는 Claude 검토가 의도한 것으로 본 것(ok)을 뺀다 (목록에는 까닭과 함께 흐리게 남는다)
-	const count = (k: AuditKind | "all") => pick(k).reduce((n, s) => n + s.findings.filter((x) => !x.f.ok).length, 0);
-	const live = (k: AuditKind | "all") => pick(k).filter((s) => s.findings.some((x) => !x.f.ok));
+	// 건수 · 덱 띠 · 수정 요청은 넣은 것만 센다 — Claude 검토가 의도한 것으로 본 것(ok) · 체크를 푼 것(skip)은 뺀다 (목록에는 제자리에 흐리게 남는다)
+	const todo = (x: { f: { ok?: string }; key: string }) => !x.f.ok && !off.has(x.key);
+	const count = (k: AuditKind | "all") => pick(k).reduce((n, s) => n + s.findings.filter(todo).length, 0);
+	const found = (k: AuditKind | "all") => pick(k).reduce((n, s) => n + s.findings.filter((x) => !x.f.ok).length, 0);
+	const live = (k: AuditKind | "all") => pick(k).filter((s) => s.findings.some(todo));
 	const total = count("all");
-	const sending = shown.reduce((n, s) => n + s.findings.filter((x) => !x.f.ok && !off.has(x.key)).length, 0);
-	const left = count(kind) - sending;
-	// 덱 띠의 칸 높이 — 가장 많이 걸린 슬라이드를 꽉 차게
-	const most = Math.max(1, ...report.slides.map((s) => s.findings.filter((f) => !f.ok && keep(kind)(f)).length));
+	const sending = count(kind);
+	const left = found(kind) - sending;
+	const strip = (s: AuditReport["slides"][number]) => s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i) })).filter((x) => keep(kind)(x.f) && todo(x));
+	// 덱 띠의 칸 높이 — 가장 많이 남은 슬라이드를 꽉 차게
+	const most = Math.max(1, ...report.slides.map((s) => strip(s).length));
 	const go = (slide: string, i: number) => { focus(slide, i); onDone(); };
 	const fix = async () => {
 		const { auditFixPrompt } = await import("../lib/audit");
@@ -281,66 +293,91 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 		useDeck.getState().send(text);
 	};
 	const canFix = sending > 0 || !!report.note;
+	const slidesHit = live(kind).length;
+	// 띠 아래 번호 — 칸이 좁아 번호가 겹치는 긴 덱에서는 걸린 쪽 · 지금 쪽만 단다
+	const dense = report.slides.length > 24;
 	return (
 		<div className="pop audit">
-			<div className="head">
-				<b>{total ? t("auditSummary").replace("{s}", String(live("all").length)).replace("{n}", String(total)) : t("auditClean")}</b>
-				<span>{[report.template ? t("auditOf").replace("{v}", report.template) : t("auditNoTemplate"), report.kinds.map((k) => t(kindLabel(k))).join(" · ")].join(" · ")}</span>
-				{report.note && <span className="audit-noted" title={report.note}>{t("auditNote")}: {report.note.replace(/\s+/g, " ")}</span>}
+			{/* 머리 — 판정 숫자가 가장 먼저 읽히게. 다시 돌리는 일(설정 · 다시 점검)은 여기에, 바닥에는 결정(수정 요청) 하나만 둔다 */}
+			<div className="audit-verdict">
+				{found("all") ? (
+					<p className="big"><b className="mono">{count(kind)}</b><span>{t("auditSummaryTail").replace("{s}", String(slidesHit))}</span></p>
+				) : (
+					<p className="big clean"><i aria-hidden>✓</i><span>{t("auditClean")}</span></p>
+				)}
+				<span className="tools">
+					<button onClick={onSetup}>{t("auditSetup")}</button>
+					<button onClick={onAgain}>{t("auditAgain")}</button>
+				</span>
+				<span className="meta">{report.template ? t("auditOf").replace("{v}", report.template) : t("auditNoTemplate")}</span>
+				{report.note && <span className="audit-noted" title={report.note}><b>{t("auditNote")}</b>{report.note.replace(/\s+/g, " ")}</span>}
 				{report.reviewError && <span className="audit-err" title={report.reviewError}>{t("reviewFailed")}: {report.reviewError}</span>}
 			</div>
-			{total > 0 && (
-				<div className="audit-strip" role="group" aria-label={t("auditStrip")}>
-					{report.slides.map((s) => {
-						const fs = s.findings.map((f, i) => ({ f, i })).filter((x) => !x.f.ok && keep(kind)(x.f));
-						const tip = `${s.no}. ${s.title || t("untitled")} · ${fs.length ? t("auditCount").replace("{n}", String(fs.length)) : t("auditNone")}`;
-						return (
-							<button key={s.id} className={(s.id === cur ? "on" : "") + (stale(s.id) ? " stale" : "")} disabled={!fs.length} title={tip} aria-label={tip}
-								onClick={() => go(s.id, fs[0].i)}>
-								<span className="bar" style={{ height: `${(fs.length / most) * 100}%` }}>
-									{KINDS.map((x) => { const n = fs.filter((y) => y.f.kind === x.k).length; return n ? <i key={x.k} className={"k-" + x.k} style={{ flexGrow: n }} /> : null; })}
-								</span>
-							</button>
-						);
-					})}
-				</div>
-			)}
-			{total > 0 && report.kinds.length > 1 && (
-				<div className="seg audit-kinds" role="group">
-					<button aria-pressed={kind === "all"} onClick={() => setKind("all")}>{t("auditAll")} <span className="mono">{total}</span></button>
-					{KINDS.filter((x) => report.kinds.includes(x.k)).map((x) => <button key={x.k} aria-pressed={kind === x.k} disabled={!count(x.k)} onClick={() => setKind(x.k)}><span className={"k k-" + x.k}>{t(x.label)}</span> <span className="mono">{count(x.k)}</span></button>)}
+			{found("all") > 0 && (
+				<div className="audit-deck">
+					<div className="audit-strip" role="group" aria-label={t("auditStrip")}>
+						{report.slides.map((s) => {
+							const fs = strip(s);
+							const tip = `${s.no}. ${s.title || t("untitled")} · ${fs.length ? t("auditCount").replace("{n}", String(fs.length)) : t("auditNone")}`;
+							return (
+								<button key={s.id} className={(s.id === cur ? "on" : "") + (stale(s.id) ? " stale" : "")} disabled={!fs.length} title={tip} aria-label={tip}
+									onClick={() => go(s.id, fs[0].i)}>
+									<span className="col"><span className="bar" style={{ height: `${(fs.length / most) * 100}%` }}>
+										{KINDS.map((x) => { const n = fs.filter((y) => y.f.kind === x.k).length; return n ? <i key={x.k} className={"k-" + x.k} style={{ flexGrow: n }} /> : null; })}
+									</span></span>
+									<span className="no mono">{!dense || fs.length || s.id === cur ? s.no : ""}</span>
+								</button>
+							);
+						})}
+					</div>
+					{/* 갈래 — 띠의 범례이자 거르기. 2026.11.30 : 띠 · 갈래 탭 · 머리 한 줄이 같은 갈래를 세 번 말해, 범례 하나로 합쳤다 */}
+					{report.kinds.length > 1 && (
+						<div className="audit-kinds" role="group" aria-label={t("auditFilter")}>
+							<button aria-pressed={kind === "all"} onClick={() => setKind("all")}>{t("auditAll")}<span className="mono">{total}</span></button>
+							{KINDS.filter((x) => report.kinds.includes(x.k)).map((x) => (
+								<button key={x.k} aria-pressed={kind === x.k} disabled={!found(x.k)} onClick={() => setKind(kind === x.k ? "all" : x.k)}>
+									<i className={"dot k-" + x.k} aria-hidden />{t(x.label)}<span className="mono">{count(x.k)}</span>
+								</button>
+							))}
+						</div>
+					)}
 				</div>
 			)}
 			{shown.length > 0 && (
 				<div className="audit-list">
 					{shown.map((s) => {
-						const todo = s.findings.filter((x) => !x.f.ok);
-						const keys = todo.map((x) => x.key);
+						const keys = s.findings.filter((x) => !x.f.ok).map((x) => x.key);
 						const on = keys.filter((k) => !off.has(k)).length;
+						const first = s.findings.find(todo) ?? s.findings[0];
 						return (
 							<section key={s.id} className={s.id === cur ? "cur" : undefined}>
 								<div className="slide-row">
-									{keys.length ? <input type="checkbox" checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }}
-										onChange={() => toggleSkip(keys)} aria-label={t("auditInclude")} title={t("auditInclude")} /> : <span />}
-									<button onClick={() => go(s.id, (todo[0] ?? s.findings[0]).i)} title={s.title}>
-										<span className="mono">{s.no}</span><span className="t">{s.title || t("untitled")}</span>
+									{/* 슬라이드 체크 — 같은 원을 중립색으로. 일부만 뺐으면 가로줄 */}
+									{keys.length ? <input type="checkbox" className="tick" checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }}
+										onChange={() => toggleSkip(keys)} aria-label={t("auditIncludeSlide")} title={t("auditIncludeSlide")} /> : <span />}
+									<button onClick={() => go(s.id, first.i)} title={s.title}>
+										<span className="no mono">{String(s.no).padStart(2, "0")}</span><span className="t">{s.title || t("untitled")}</span>
 										{stale(s.id) && <span className="tag">{t("auditEdited")}</span>}
-										{todo.length > 0 && <span className="n mono">{todo.length}</span>}
 									</button>
+									{on > 0 && <span className="n mono">{on}</span>}
 								</div>
 								<ul>
 									{s.findings.map(({ f, i, key }) => f.ok ? (
-										// Claude 검토가 의도한 것으로 본 규칙 결과 — 왜 그렇게 봤는지만 흐리게. 수정 요청에는 실리지 않는다
+										// Claude 검토가 의도한 것으로 본 규칙 결과 — 체크 자리에 점선 고리, 왜 그렇게 봤는지 흐리게. 수정 요청에는 실리지 않는다
 										<li key={i} className="ok">
-											<span />
-											<span>{kind === "all" ? <span className={"k k-" + f.kind}>{t(kindLabel(f.kind))}</span> : <span className={"k k-" + f.kind} aria-hidden />}<span><s>{f.msg}</s> <span className="why">{t("reviewIntended")}: {f.ok}</span></span></span>
+											<i className={"tick-ph k-" + f.kind} aria-hidden />
+											<div className="fi">
+												<span className="msg"><s>{f.msg}</s><span className="why">{t("reviewIntended")} · {f.ok}</span></span>
+												{kind === "all" && <span className="kn">{t(kindLabel(f.kind))}</span>}
+											</div>
 										</li>
 									) : (
 										<li key={i} className={off.has(key) ? "off" : undefined}>
-											<input type="checkbox" checked={!off.has(key)} onChange={() => toggleSkip([key])} aria-label={t("auditInclude")} title={t("auditInclude")} />
-											<button onClick={() => go(s.id, i)} title={t("auditShow")}>
-												{kind === "all" ? <span className={"k k-" + f.kind}>{t(kindLabel(f.kind))}</span> : <span className={"k k-" + f.kind} aria-hidden />}
+											{/* 갈래 색 체크 — 갈래 표시와 넣기 체크를 한 원으로. 넣으면 갈래 색으로 차고, 빼면 빈 고리 */}
+											<input type="checkbox" className={"tick k-" + f.kind} checked={!off.has(key)} onChange={() => toggleSkip([key])} aria-label={t("auditInclude")} title={t("auditInclude")} />
+											<button className="fi" onClick={() => go(s.id, i)} title={t("auditShow")}>
 												<span className="msg">{f.sev === "high" && <em className="sev">{t("reviewHigh")}</em>}{f.msg}</span>
+												{kind === "all" && <span className="kn">{t(kindLabel(f.kind))}</span>}
 											</button>
 										</li>
 									))}
@@ -350,12 +387,12 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 					})}
 				</div>
 			)}
-			<div className="acts">
-				{left > 0 && <button className="audit-left" onClick={() => toggleSkip(shown.flatMap((s) => s.findings.map((x) => x.key)).filter((k) => off.has(k)))} title={t("auditRestore")}>{t("auditLeft").replace("{n}", String(left))}</button>}
-				<button className="ghost" onClick={onSetup}>{t("auditSetup")}</button>
-				<button className="ghost" onClick={onAgain}>{t("auditAgain")}</button>
-				{canFix && <button className="send" onClick={fix}>{sending ? t("auditFix").replace("{n}", String(sending)) : t("auditFixNote")}</button>}
-			</div>
+			{(canFix || left > 0) && (
+				<div className="audit-foot">
+					{left > 0 && <span className="left">{t("auditLeft").replace("{n}", String(left))}<button onClick={() => toggleSkip(shown.flatMap((s) => s.findings.map((x) => x.key)).filter((k) => off.has(k)))} title={t("auditRestore")}>{t("auditRestoreShort")}</button></span>}
+					{canFix && <button className="send" onClick={fix}>{sending ? t("auditFix").replace("{n}", String(sending)) : t("auditFixNote")}</button>}
+				</div>
+			)}
 		</div>
 	);
 }
