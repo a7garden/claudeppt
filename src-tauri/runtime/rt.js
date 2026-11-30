@@ -1839,7 +1839,7 @@
 			try { post({ t: "extracted", req: m.req, data: await extract() }); }
 			catch (err) { post({ t: "extracted", req: m.req, error: String(err) }); }
 		} else if (m.t === "audit") {
-			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: auditNodes() }); }
+			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: auditNodes(m) }); }
 			catch (err) { post({ t: "audited", req: m.req, error: String(err) }); }
 		}
 	});
@@ -1875,13 +1875,26 @@
 	};
 	// 감사(audit.ts)용 — 보이는 요소마다 그려진 자리와 계산된 서식. 굽지 않아 extract 보다 훨씬 빠르다.
 	// SVG 속은 그림이라 세지 않는다 (그림 안 색 · 글꼴은 템플릿 밖이어도 PowerPoint 에서 그림이다)
-	const auditNodes = () => {
+	// 2026.11.30 : 보임 · 투명도 · 가상 요소 바탕은 조상을 거슬러 재는데, 같은 상자 · 쪽 뿌리를 글마다 다시 쟀다. 한 번 감사하는 동안은 쪽이 바뀌지 않으니 요소마다 한 번만 잰다 (mm).
+	//   문단 글(line)은 Claude 검토만 읽는다 — 검토를 함께 돌릴 때(m.line)만 모은다
+	const auditNodes = (m = {}) => {
 		const S = root.getBoundingClientRect();
 		const nodes = [];
+		const mm = { vis: new Map(), op: new Map(), pse: new Map() };
+		const shown = (e) => {
+			if (!e || e === document.documentElement) return true;
+			let v = mm.vis.get(e);
+			if (v === undefined) {
+				const s = css(e);
+				v = !(s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) && shown(e.parentElement);
+				mm.vis.set(e, v);
+			}
+			return v;
+		};
 		for (const el of [root, ...root.querySelectorAll("*")]) {
 			const tag = el.tagName.toLowerCase();
 			if (el !== root && el.parentElement && el.parentElement.closest("svg")) continue;
-			if (!visible(el)) continue;
+			if (!shown(el)) continue;
 			const r = el.getBoundingClientRect();
 			if (r.width < 1 || r.height < 1) continue;
 			const s = css(el);
@@ -1907,7 +1920,7 @@
 				// 문단 글 — Claude 검토가 읽는 글. own 은 굵게 · 색 바꾼 낱말(인라인 요소)을 빼고 이어 붙여 「야간 가 늘었다」처럼 끊겨,
 				// 그대로 넘기면 멀쩡한 띄어쓰기를 틀렸다고 짚는다. 글이나 인라인 글을 직접 품은 블록 요소에만 단다 (안쪽 블록의 글을 겹쳐 담지 않으려고)
 				// 2026.11.30 : innerText 는 안쪽 블록(제목 · 다른 문단)까지 담아 「야간 신고 3월 이후 두 배 늘었다」처럼 제목과 본문이 한 문장으로 붙고 제목 글이 두 번 갔다 — 안쪽 블록은 빼고 모은다
-				line: !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? lineOf(el).slice(0, 600) : "",
+				line: m.line && !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? lineOf(el).slice(0, 600) : "",
 				tbox: tb ? { x: Math.round(tb.l - S.left), y: Math.round(tb.t - S.top), w: Math.round(tb.r - tb.l), h: Math.round(tb.b - tb.t) } : null,
 				font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
 				size: Math.round(parseFloat(s.fontSize) * 10) / 10, weight: +s.fontWeight || 400,
@@ -1917,7 +1930,7 @@
 				radius: parseFloat(s.borderTopLeftRadius) || 0,
 				shadow: s.boxShadow !== "none", tshadow: s.textShadow !== "none",
 				gradient: /gradient\(/.test(s.backgroundImage), clip: (s.webkitBackgroundClip || s.backgroundClip) === "text",
-				...(own && tb ? backOf(el, (tb.l + tb.r) / 2, (tb.t + tb.b) / 2, s) : { bg: null, ink: null }),
+				...(own && tb ? backOf(el, (tb.l + tb.r) / 2, (tb.t + tb.b) / 2, s, mm) : { bg: null, ink: null }),
 			});
 		}
 		return { w: S.width, h: S.height, nodes };
@@ -1945,8 +1958,15 @@
 	// 2026.11.30 : ::before · ::after 로 그린 바탕(알약 · 배지 · 덮개)도 elementsFromPoint 에 잡히지 않는다. 그런 것이 깔렸으면 모르는 것으로 둔다 —
 	//   그러지 않으면 어두운 알약 위 흰 글을 흰 바탕 위 흰 글(1:1)로 짚어 「글을 어둡게」 고치라는 요청이 나갔다
 	const mixHex = (top, a, under) => top.match(/../g).map((h, i) => Math.round(parseInt(h, 16) * a + parseInt(under.slice(i * 2, i * 2 + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("").toUpperCase();
-	const backOf = (el, x, y, s) => {
+	const backOf = (el, x, y, s, mm) => {
 		const none = { bg: null, ink: null };
+		const pseudo = (e) => { let v = mm.pse.get(e); if (v === undefined) mm.pse.set(e, (v = paintsPseudo(e))); return v; };
+		const opa = (e) => {
+			if (!e || e === document.documentElement) return 1;
+			let v = mm.op.get(e);
+			if (v === undefined) mm.op.set(e, (v = (+css(e).opacity || 1) * opa(e.parentElement)));
+			return v;
+		};
 		const at = document.elementsFromPoint(x, y);
 		const i = at.indexOf(el);
 		if (i < 0) return none;
@@ -1955,10 +1975,10 @@
 			const t = e.tagName.toLowerCase();
 			if (e !== el && ["img", "svg", "canvas", "video", "iframe", "object"].includes(t)) return none;
 			const es = css(e);
-			if (es.backgroundImage !== "none" || paintsPseudo(e)) return none;
+			if (es.backgroundImage !== "none" || pseudo(e)) return none;
 			const f = color(es.backgroundColor);
 			if (!f) continue;
-			const a = f.alpha * opacityOf(e);
+			const a = f.alpha * opa(e);
 			layers.push([f.hex, a]);
 			if (a >= 0.99) break;
 		}
@@ -1967,7 +1987,7 @@
 		for (let k = layers.length - 1; k >= 0; k--) bg = mixHex(layers[k][0], Math.min(1, layers[k][1]), bg);
 		const c = color(s.color);
 		if (!c) return none;
-		return { bg, ink: mixHex(c.hex, Math.min(1, c.alpha * opacityOf(el)), bg) };
+		return { bg, ink: mixHex(c.hex, Math.min(1, c.alpha * opa(el)), bg) };
 	};
 	/** ::before · ::after 가 바탕을 그린다 (색 · 그림 · 안쪽 그림자) */
 	const paintsPseudo = (e) => ["::before", "::after"].some((k) => {
