@@ -3,6 +3,7 @@
 //   report   마지막 점검 결과 (덱마다 하나 — 덱이 바뀌면 걷는다)
 //   revs     점검할 때 쪽마다의 고친 횟수(store.rev). 그 뒤 고친 쪽은 표시 자리가 맞지 않을 수 있어 상자를 걷고 「다시 점검」을 권한다
 //   active   지금 보는 항목 — 쪽 id 와 그 쪽 안 차례. 무대 띠의 ◀ ▶ 가 덱 전체를 차례로 넘긴다
+//   skip     「Claude 에게 고치기」에서 뺀 항목(findingKey). 항목을 눌러 무대로 갔다 와도 남도록 상자 밖에 둔다. 새로 점검하면 걷는다 (차례가 바뀐다)
 import { create } from "zustand";
 import type { AuditKind, AuditReport } from "./audit";
 import { deckTemplate, pageMargins } from "./prompt";
@@ -15,11 +16,23 @@ interface V {
 	revs: Record<string, number>;
 	active: { slide: string; i: number } | null;
 	show: boolean;
+	skip: string[];
 }
-export const useCheck = create<V>()(() => ({ dir: "", report: null, revs: {}, active: null, show: false }));
+export const useCheck = create<V>()(() => ({ dir: "", report: null, revs: {}, active: null, show: false, skip: [] }));
 
 export function setReport(dir: string, report: AuditReport) {
-	useCheck.setState({ dir, report, revs: { ...useDeck.getState().rev }, active: null, show: true });
+	useCheck.setState({ dir, report, revs: { ...useDeck.getState().rev }, active: null, show: true, skip: [] });
+}
+
+/** 항목 하나를 가리키는 이름 — 쪽 id 와 그 쪽 안 차례 */
+export const findingKey = (slide: string, i: number) => `${slide}:${i}`;
+
+/** 고치기에 넣거나 뺀다 — keys 를 모두 뺀 상태면 넣고, 아니면 뺀다 (쪽 줄의 체크가 그 쪽 항목 전체를 한 번에 바꾼다) */
+export function toggleSkip(keys: string[]) {
+	const now = new Set(useCheck.getState().skip);
+	const off = keys.every((k) => now.has(k));
+	for (const k of keys) off ? now.delete(k) : now.add(k);
+	useCheck.setState({ skip: [...now] });
 }
 
 /** 덱 전체의 항목을 한 줄로 — ◀ ▶ 차례. Claude 검토가 의도한 것으로 본 것(ok)은 건너뛴다 */
@@ -69,5 +82,5 @@ let lastDir = "";
 useDeck.subscribe((s) => {
 	if (s.dir === lastDir) return;
 	lastDir = s.dir;
-	if (useCheck.getState().dir !== s.dir) useCheck.setState({ dir: s.dir, report: null, revs: {}, active: null, show: false });
+	if (useCheck.getState().dir !== s.dir) useCheck.setState({ dir: s.dir, report: null, revs: {}, active: null, show: false, skip: [] });
 });

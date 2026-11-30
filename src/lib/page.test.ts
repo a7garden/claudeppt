@@ -69,6 +69,12 @@ describe("점검 → Claude 에게 고치기 (auditFixPrompt)", () => {
 		expect(slop).not.toContain("slide 2");
 	});
 
+	it("사람이 뺀 항목은 싣지 않고, 다 빠진 쪽은 줄째 없앤다", () => {
+		const r = auditFixPrompt(report(), undefined, (s, i) => s === "s2" && i === 0);
+		expect(r).toContain("slide 1");
+		expect(r).not.toContain("slide 2");
+	});
+
 	it("추가 지시를 모든 쪽에 맡기고, 걸린 곳이 없어도 지시만 보낸다", () => {
 		const r = auditFixPrompt(report({ note: "숫자는 천 단위 쉼표" }));
 		expect(r).toContain("Apply them to every slide, not only the ones listed above:\n숫자는 천 단위 쉼표");

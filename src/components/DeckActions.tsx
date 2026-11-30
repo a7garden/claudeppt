@@ -7,8 +7,8 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api, join } from "../lib/api";
 import { type Margins, repageCss, safeName } from "../lib/deck";
-import { AUDIT_KINDS, type AuditKind } from "../lib/audit";
-import { focus, hideCheck, runCheck, useCheck, useGuides } from "../lib/checkView";
+import { AUDIT_KINDS, type AuditKind, type AuditReport } from "../lib/audit";
+import { findingKey, focus, hideCheck, runCheck, toggleSkip, useCheck, useGuides } from "../lib/checkView";
 import { type Key, useT } from "../lib/i18n";
 import { deckTemplate, pageMargins } from "../lib/prompt";
 import { useSettings } from "../lib/settings";
@@ -159,6 +159,7 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const dir = useDeck((s) => s.dir);
 	const report = useCheck((s) => s.report);
+	const pages = useDeck((s) => s.deck?.slides.length ?? 0);
 	const [setup, setSetup] = useState(!report);
 	const [kinds, setKinds] = useState<AuditKind[]>(savedKinds);
 	// 추가 지시 — 덱 안 파일에 둔다. 읽기 전에는 null
@@ -214,7 +215,7 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 					{PICKABLE.map((x) => (
 						<label key={x.k} className="check">
 							<input type="checkbox" checked={kinds.includes(x.k)} onChange={() => toggle(x.k)} />
-							<span><b>{t(x.label)}</b><span className="dim">{t(x.hint)}</span></span>
+							<span><b className={"k k-" + x.k}>{t(x.label)}</b><span className="dim">{t(x.hint)}</span></span>
 						</label>
 					))}
 				</div>
@@ -225,69 +226,125 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 				</label>
 				<div className="acts">
 					{report ? <button className="ghost" onClick={() => setSetup(false)}>{t("auditBack")}</button> : <button className="ghost" onClick={onDone}>{t("cancel")}</button>}
-					<button className="send" disabled={!kinds.length || note === null} onClick={() => run(kinds)}>{t("auditStart")}</button>
+					<button className="send" disabled={!kinds.length || note === null} onClick={() => run(kinds)}>{t("auditStart").replace("{n}", String(pages))}</button>
 				</div>
 			</div>
 		);
 	}
 
-	const pick = (k: AuditKind | "all") => report.slides.map((s) => ({ ...s, findings: s.findings.map((f, i) => ({ f, i })).filter((x) => k === "all" || x.f.kind === k) })).filter((s) => s.findings.length);
+	return <AuditResult report={report} kind={kind} setKind={setKind} onSetup={() => setSetup(true)} onAgain={() => run()} onDone={onDone} />;
+}
+
+/** 점검 결과 — 위는 덱 띠(쪽마다 걸린 건수를 갈래 색으로 쌓은 칸), 아래는 쪽별 항목.
+ *  2026.11.30 : 쪽 목록만으로는 어느 쪽에 몰렸는지 끝까지 내려야 알았다. 덱 차례대로 칸을 세워 몰린 곳이 먼저 보이게 하고,
+ *               항목마다 체크를 두어 일부러 그렇게 둔 것은 고치기에서 뺀다 (단추에 보낼 건수가 붙는다). 갈래를 하나만 고르면 줄마다 갈래 이름을 떼고,
+ *               점검 뒤 고친 쪽은 「점검 뒤 고침」으로 알린다 — 이미 고쳤을 수 있는 항목이다 */
+function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
+	report: AuditReport; kind: AuditKind | "all"; setKind: (k: AuditKind | "all") => void;
+	onSetup: () => void; onAgain: () => void; onDone: () => void;
+}) {
+	const t = useT();
+	const skip = useCheck((s) => s.skip);
+	const revs = useCheck((s) => s.revs);
+	const rev = useDeck((s) => s.rev);
+	const cur = useDeck((s) => s.deck?.slides[s.current]?.id);
+	const off = new Set(skip);
+	const stale = (id: string) => (rev[id] || 0) !== (revs[id] || 0);
+	const keep = (k: AuditKind | "all") => (f: { kind: AuditKind }) => k === "all" || f.kind === k;
+	const pick = (k: AuditKind | "all") => report.slides.map((s) => ({ ...s, findings: s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i) })).filter((x) => keep(k)(x.f)) })).filter((s) => s.findings.length);
 	const shown = pick(kind);
-	// 건수에서는 Claude 검토가 의도한 것으로 본 것을 뺀다 (목록에는 흐리게 남는다)
+	// 건수 · 덱 띠 · 수정 요청에서는 Claude 검토가 의도한 것으로 본 것(ok)을 뺀다 (목록에는 까닭과 함께 흐리게 남는다)
 	const count = (k: AuditKind | "all") => pick(k).reduce((n, s) => n + s.findings.filter((x) => !x.f.ok).length, 0);
 	const live = (k: AuditKind | "all") => pick(k).filter((s) => s.findings.some((x) => !x.f.ok));
+	const total = count("all");
+	const sending = shown.reduce((n, s) => n + s.findings.filter((x) => !x.f.ok && !off.has(x.key)).length, 0);
+	const left = count(kind) - sending;
+	// 덱 띠의 칸 높이 — 가장 많이 걸린 슬라이드를 꽉 차게
+	const most = Math.max(1, ...report.slides.map((s) => s.findings.filter((f) => !f.ok && keep(kind)(f)).length));
+	const go = (slide: string, i: number) => { focus(slide, i); onDone(); };
 	const fix = async () => {
 		const { auditFixPrompt } = await import("../lib/audit");
-		const text = auditFixPrompt(report, kind === "all" ? undefined : [kind]);
+		const text = auditFixPrompt(report, kind === "all" ? undefined : [kind], (id, i) => off.has(findingKey(id, i)));
 		if (!text) return;
 		onDone();
 		hideCheck();
 		useDeck.getState().send(text);
 	};
-	const canFix = count(kind) > 0 || !!report.note;
+	const canFix = sending > 0 || !!report.note;
 	return (
 		<div className="pop audit">
 			<div className="head">
-				<b>{count("all") ? t("auditSummary").replace("{s}", String(live("all").length)).replace("{n}", String(count("all"))) : t("auditClean")}</b>
+				<b>{total ? t("auditSummary").replace("{s}", String(live("all").length)).replace("{n}", String(total)) : t("auditClean")}</b>
 				<span>{[report.template ? t("auditOf").replace("{v}", report.template) : t("auditNoTemplate"), report.kinds.map((k) => t(kindLabel(k))).join(" · ")].join(" · ")}</span>
 				{report.note && <span className="audit-noted" title={report.note}>{t("auditNote")}: {report.note.replace(/\s+/g, " ")}</span>}
 				{report.reviewError && <span className="audit-err" title={report.reviewError}>{t("reviewFailed")}: {report.reviewError}</span>}
 			</div>
-			{count("all") > 0 && report.kinds.length > 1 && (
+			{total > 0 && (
+				<div className="audit-strip" role="group" aria-label={t("auditStrip")}>
+					{report.slides.map((s) => {
+						const fs = s.findings.map((f, i) => ({ f, i })).filter((x) => !x.f.ok && keep(kind)(x.f));
+						const tip = `${s.no}. ${s.title || t("untitled")} · ${fs.length ? t("auditCount").replace("{n}", String(fs.length)) : t("auditNone")}`;
+						return (
+							<button key={s.id} className={(s.id === cur ? "on" : "") + (stale(s.id) ? " stale" : "")} disabled={!fs.length} title={tip} aria-label={tip}
+								onClick={() => go(s.id, fs[0].i)}>
+								<span className="bar" style={{ height: `${(fs.length / most) * 100}%` }}>
+									{KINDS.map((x) => { const n = fs.filter((y) => y.f.kind === x.k).length; return n ? <i key={x.k} className={"k-" + x.k} style={{ flexGrow: n }} /> : null; })}
+								</span>
+							</button>
+						);
+					})}
+				</div>
+			)}
+			{total > 0 && report.kinds.length > 1 && (
 				<div className="seg audit-kinds" role="group">
-					<button aria-pressed={kind === "all"} onClick={() => setKind("all")}>{t("auditAll")} <span className="mono">{count("all")}</span></button>
-					{KINDS.filter((x) => report.kinds.includes(x.k)).map((x) => <button key={x.k} aria-pressed={kind === x.k} disabled={!count(x.k)} onClick={() => setKind(x.k)}>{t(x.label)} <span className="mono">{count(x.k)}</span></button>)}
+					<button aria-pressed={kind === "all"} onClick={() => setKind("all")}>{t("auditAll")} <span className="mono">{total}</span></button>
+					{KINDS.filter((x) => report.kinds.includes(x.k)).map((x) => <button key={x.k} aria-pressed={kind === x.k} disabled={!count(x.k)} onClick={() => setKind(x.k)}><span className={"k k-" + x.k}>{t(x.label)}</span> <span className="mono">{count(x.k)}</span></button>)}
 				</div>
 			)}
 			{shown.length > 0 && (
 				<div className="audit-list">
-					{shown.map((s) => (
-						<section key={s.id}>
-							<button className="slide-row" onClick={() => { focus(s.id, (s.findings.find((x) => !x.f.ok) ?? s.findings[0]).i); onDone(); }} title={s.title}>
-								<span className="mono">{s.no}</span><span className="t">{s.title || t("untitled")}</span>
-							</button>
-							<ul>
-								{s.findings.map(({ f, i }) => f.ok ? (
-									// Claude 검토가 의도한 것으로 본 규칙 결과 — 왜 그렇게 봤는지만 흐리게. 고치기에는 실리지 않는다
-									<li key={i} className="ok">
-										<span><span className={"k k-" + f.kind}>{t(kindLabel(f.kind))}</span><span><s>{f.msg}</s> <span className="why">{t("reviewIntended")}: {f.ok}</span></span></span>
-									</li>
-								) : (
-									<li key={i}>
-										<button onClick={() => { focus(s.id, i); onDone(); }} title={t("auditShow")}>
-											<span className={"k k-" + f.kind}>{t(kindLabel(f.kind))}</span><span>{f.sev === "high" && <em className="sev">{t("reviewHigh")}</em>}{f.msg}</span>
-										</button>
-									</li>
-								))}
-							</ul>
-						</section>
-					))}
+					{shown.map((s) => {
+						const todo = s.findings.filter((x) => !x.f.ok);
+						const keys = todo.map((x) => x.key);
+						const on = keys.filter((k) => !off.has(k)).length;
+						return (
+							<section key={s.id} className={s.id === cur ? "cur" : undefined}>
+								<div className="slide-row">
+									{keys.length ? <input type="checkbox" checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }}
+										onChange={() => toggleSkip(keys)} aria-label={t("auditInclude")} title={t("auditInclude")} /> : <span />}
+									<button onClick={() => go(s.id, (todo[0] ?? s.findings[0]).i)} title={s.title}>
+										<span className="mono">{s.no}</span><span className="t">{s.title || t("untitled")}</span>
+										{stale(s.id) && <span className="tag">{t("auditEdited")}</span>}
+										{todo.length > 0 && <span className="n mono">{todo.length}</span>}
+									</button>
+								</div>
+								<ul>
+									{s.findings.map(({ f, i, key }) => f.ok ? (
+										// Claude 검토가 의도한 것으로 본 규칙 결과 — 왜 그렇게 봤는지만 흐리게. 수정 요청에는 실리지 않는다
+										<li key={i} className="ok">
+											<span />
+											<span>{kind === "all" ? <span className={"k k-" + f.kind}>{t(kindLabel(f.kind))}</span> : <span className={"k k-" + f.kind} aria-hidden />}<span><s>{f.msg}</s> <span className="why">{t("reviewIntended")}: {f.ok}</span></span></span>
+										</li>
+									) : (
+										<li key={i} className={off.has(key) ? "off" : undefined}>
+											<input type="checkbox" checked={!off.has(key)} onChange={() => toggleSkip([key])} aria-label={t("auditInclude")} title={t("auditInclude")} />
+											<button onClick={() => go(s.id, i)} title={t("auditShow")}>
+												{kind === "all" ? <span className={"k k-" + f.kind}>{t(kindLabel(f.kind))}</span> : <span className={"k k-" + f.kind} aria-hidden />}
+												<span className="msg">{f.sev === "high" && <em className="sev">{t("reviewHigh")}</em>}{f.msg}</span>
+											</button>
+										</li>
+									))}
+								</ul>
+							</section>
+						);
+					})}
 				</div>
 			)}
 			<div className="acts">
-				<button className="ghost" onClick={() => setSetup(true)}>{t("auditSetup")}</button>
-				<button className="ghost" onClick={() => run()}>{t("auditAgain")}</button>
-				{canFix && <button className="send" onClick={fix}>{count(kind) ? t("auditFix") : t("auditFixNote")}</button>}
+				{left > 0 && <button className="audit-left" onClick={() => toggleSkip(shown.flatMap((s) => s.findings.map((x) => x.key)).filter((k) => off.has(k)))} title={t("auditRestore")}>{t("auditLeft").replace("{n}", String(left))}</button>}
+				<button className="ghost" onClick={onSetup}>{t("auditSetup")}</button>
+				<button className="ghost" onClick={onAgain}>{t("auditAgain")}</button>
+				{canFix && <button className="send" onClick={fix}>{sending ? t("auditFix").replace("{n}", String(sending)) : t("auditFixNote")}</button>}
 			</div>
 		</div>
 	);

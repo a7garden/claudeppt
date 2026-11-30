@@ -280,9 +280,10 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 
 export const findingCount = (r: AuditReport) => r.slides.reduce((n, s) => n + s.findings.filter((f) => !f.ok).length, 0);
 
-/** Claude 에게 보낼 요청 — 짚은 쪽만, 쪽마다 한 줄씩. kinds 를 주면 그 갈래만. 추가 지시(note)가 있으면 모든 쪽을 그 지시로도 보게 한다 */
-export function auditFixPrompt(r: AuditReport, kinds?: AuditKind[]) {
-	const bad = r.slides.map((s) => ({ ...s, findings: s.findings.filter((f) => !f.ok && (!kinds || kinds.includes(f.kind))) })).filter((s) => s.findings.length);
+/** Claude 에게 보낼 요청 — 짚은 쪽만, 쪽마다 한 줄씩. kinds 를 주면 그 갈래만. 추가 지시(note)가 있으면 모든 쪽을 그 지시로도 보게 한다.
+ *  2026.11.30 : skip 을 더했다 — 사람이 「일부러 이렇게 둔 것」으로 뺀 항목(쪽 id · 그 쪽 안 차례)은 싣지 않는다. 실으면 Claude 가 의도한 모양까지 고친다 */
+export function auditFixPrompt(r: AuditReport, kinds?: AuditKind[], skip?: (slide: string, i: number) => boolean) {
+	const bad = r.slides.map((s) => ({ ...s, findings: s.findings.filter((f, i) => !f.ok && (!kinds || kinds.includes(f.kind)) && !skip?.(s.id, i)) })).filter((s) => s.findings.length);
 	const note = r.note?.trim();
 	if (!bad.length && !note) return "";
 	return [
