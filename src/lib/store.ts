@@ -100,6 +100,8 @@ interface S {
 	id: string;
 	deck: Deck | null;
 	rev: Record<string, number>;
+	/** theme.css 등 .css 가 바뀐 때 (열 때 · deck-fs). 리본 · 미니 도구 모음의 테마 색 칸이 이것으로 다시 읽는다 (2026.11.30) */
+	cssRev: number;
 	current: number;
 	mode: Mode;
 	/** 이어 보기 — 무대에 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 보기 모드에서만 쓴다 */
@@ -851,6 +853,7 @@ export const useDeck = create<S>()((set, get) => ({
 	id: "",
 	deck: null,
 	rev: {},
+	cssRev: 0,
 	current: 0,
 	mode: "edit",
 	flow: (() => { try { return localStorage.getItem("claudeppt.flow") === "1"; } catch { return false; } })(),
@@ -898,7 +901,7 @@ export const useDeck = create<S>()((set, get) => ({
 		clearUndo();
 		// 가지 폴더인가 — 가지는 본 덱의 한 줄이라 최근 덱 목록에 따로 올리지 않는다 (본 덱의 「변경 기록」에서 연다)
 		const line = await api.where(dir).catch(() => null);
-		set({ dir, id, deck, rev: {}, current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
+		set({ dir, id, deck, rev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
 		if (!line?.sian) useSettings.getState().remember(dir);
 		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
 		const log = await api.log(dir, 1);
@@ -924,7 +927,10 @@ export const useDeck = create<S>()((set, get) => ({
 					else if (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) all = true;
 				}
 				if (all) for (const s of deck.slides) rev[s.id] = now;
-				if (paths.some((p) => p.endsWith(".css"))) for (const w of get().frames) tell(w, { t: "css" });
+				if (paths.some((p) => p.endsWith(".css"))) {
+					for (const w of get().frames) tell(w, { t: "css" });
+					set({ cssRev: Date.now() });
+				}
 				set({ rev });
 				if (get().vdiff) refreshCompare(get, set);
 			}),

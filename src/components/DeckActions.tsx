@@ -6,7 +6,7 @@
 // 2026.11.30 : 제목 줄 오른쪽의 단추(페이지 설정 · 점검 · 내보내기 · 버전 만들기)가 같은 무게로 서 있었다.
 //              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 덱마다 한 번 정하는 페이지 설정 · 폴더 열기는 덱 이름 옆 메뉴로 옮겼다
 import { save } from "@tauri-apps/plugin-dialog";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { api, join } from "../lib/api";
 import { onAppCmd } from "../lib/appCmd";
 import { type Margins, repageCss, safeName } from "../lib/deck";
@@ -87,17 +87,23 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 /** 내보내기 — 위는 버전으로 남기기(이름 · 설명을 붙여 PPTX 를 만들고 아래 목록에 남는다), 가운데는 파일만 내보내기.
  *  두 PPTX 는 「무엇이 되는가」 한 줄로 가른다. 이름 뒤 작은 꼬리표만으로는 둘의 차이를 몰랐다.
  *  설명에는 지난 버전 뒤 보낸 요청을 미리 채운다 — 무엇이 묶여 나가는지 보이게. 사용자가 고쳐 쓴다 */
+/** 마지막 버전 뒤에 판(#n)을 남긴 요청들 — 버전 메모의 처음 글 */
+const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
+	const last = s.releases[s.releases.length - 1];
+	return s.turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
+};
+
 function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const { deck, dir, exportTo, notify } = useDeck.getState();
 	const releases = useDeck((s) => s.releases);
 	const versions = useDeck((s) => s.versions);
-	const turns = useDeck((s) => s.turns);
 	const release = useDeck((s) => s.release);
 	const last = releases[releases.length - 1];
-	const since = turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
+	// 2026.11.30 : turns 를 통째로 구독해, 이 창을 연 채 Claude 가 글자를 흘리면(약 30ms 마다) 창 전체가 다시 그려졌다. 머리에 적는 수만 구독한다
+	const sinceN = useDeck((s) => sinceOf(s).length);
 	const [name, setName] = useState("");
-	const [notes, setNotes] = useState(() => since.map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
+	const [notes, setNotes] = useState(() => sinceOf(useDeck.getState()).map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
 	const next = `v${releases.length + 1}`;
 	const n = versions[0]?.n ?? 0;
 	const make = () => { onDone(); release(name, notes); };
@@ -113,7 +119,7 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 			<section className="keep">
 				<div className="head">
 					<b>{t("exportKeep")}</b>
-					<span>{t("releaseOf").replace("{v}", `#${n}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(since.length))}` : ""}</span>
+					<span>{t("releaseOf").replace("{v}", `#${n}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(sinceN))}` : ""}</span>
 				</div>
 				<input className="field" autoFocus placeholder={t("releaseName")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") make(); }} />
 				<textarea className="field" rows={3} placeholder={t("versionNote")} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -325,8 +331,10 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	const pickView = (v: "issue" | "slide") => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch {} };
 	const off = new Set(skip);
 	const stale = (id: string) => (rev[id] || 0) !== (revs[id] || 0);
-	const keep = (k: AuditKind | "all") => (f: { kind: AuditKind }) => k === "all" || f.kind === k;
-	const items = (k: AuditKind | "all"): Item[] => report.slides.flatMap((s) => s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i), s })).filter((x) => keep(k)(x.f)));
+	// 2026.12.01 : 항목(Item · findingKey 글)을 건수 · 갈래 단추마다, 그릴 때마다(체크 하나 누를 때마다) 새로 만들었다 — 한 번 그리는 데 열 번 남짓.
+	//              보고서가 바뀔 때 한 번만 만들고 갈래는 거르기만 한다. 슬라이드마다 전체 목록을 다시 거르던 덱 띠 · 슬라이드별 보기도 한 번 나눠 둔다
+	const base = useMemo(() => report.slides.flatMap((s) => s.findings.map((f, i): Item => ({ f, i, key: findingKey(s.id, i), s }))), [report]);
+	const items = (k: AuditKind | "all"): Item[] => (k === "all" ? base : base.filter((x) => x.f.kind === k));
 	// 건수 · 덱 띠 · 수정 요청은 넣은 것만 센다 — Claude 가 의도한 것으로 본 것(ok) · 체크를 푼 것(skip) · 직접 고칠 것(템플릿)은 뺀다
 	const sendable = (x: Item) => !x.f.ok && x.f.rule !== MANUAL;
 	const todo = (x: Item) => sendable(x) && !off.has(x.key);
@@ -337,7 +345,13 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	const sending = count(kind);
 	const left = all.filter((x) => sendable(x) && off.has(x.key)).length;
 	const slidesHit = new Set(all.filter(todo).map((x) => x.s.id)).size;
-	const strip = (id: string) => all.filter((x) => x.s.id === id && todo(x));
+	const bySlide = new Map<string, Item[]>(), listOf = new Map<string, Item[]>();
+	const put = (m: Map<string, Item[]>, k: string, x: Item) => { const a = m.get(k); if (a) a.push(x); else m.set(k, [x]); };
+	for (const x of all) {
+		if (todo(x)) put(bySlide, x.s.id, x);
+		if (x.f.rule !== MANUAL) put(listOf, x.s.id, x);
+	}
+	const strip = (id: string) => bySlide.get(id) ?? [];
 	const most = Math.max(1, ...report.slides.map((s) => strip(s.id).length));
 	const go = (slide: string, i: number) => { focus(slide, i); onDone(); };
 	const fix = async () => {
@@ -355,7 +369,7 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	// 문제별 묶음 — RULES 차례, 모르는 규칙은 뒤에
 	const manual = all.filter((x) => x.f.rule === MANUAL);
 	const byRule = new Map<string, Item[]>();
-	for (const x of all) if (x.f.rule !== MANUAL) byRule.set(groupOf(x.f.rule), [...(byRule.get(groupOf(x.f.rule)) || []), x]);
+	for (const x of all) if (x.f.rule !== MANUAL) put(byRule, groupOf(x.f.rule), x);
 	const order = (g: string) => { const k = RULES.findIndex((r) => r[0] === g); return k < 0 ? RULES.length : k; };
 	const groups = [...byRule.entries()].sort((a, b) => order(a[0]) - order(b[0]));
 	// Claude 검토는 무거운 것부터
@@ -467,7 +481,7 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 							</section>
 						);
 					}) : report.slides.map((s) => {
-						const xs = all.filter((x) => x.s.id === s.id && x.f.rule !== MANUAL);
+						const xs = listOf.get(s.id) ?? [];
 						if (!xs.length) return null;
 						const n = xs.filter(todo).length;
 						return (
