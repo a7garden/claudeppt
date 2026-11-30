@@ -447,7 +447,7 @@ function Update() {
 				{u.phase === "installing" && <span className="note">{t("updateInstalling")}</span>}
 				{u.phase === "error" && <span className="note" style={{ color: "var(--err)", whiteSpace: "normal" }}>{u.error}</span>}
 			</Row>
-			{u.notes && <Row k={t("notes")}><span style={{ whiteSpace: "pre-wrap" }}>{u.notes}</span></Row>}
+			{u.notes && <Row k={t("updateNotes")}><span style={{ whiteSpace: "pre-wrap" }}>{u.notes}</span></Row>}
 		</>
 	);
 }

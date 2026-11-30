@@ -12,7 +12,7 @@ import { focus, hideCheck, runCheck, useCheck, useGuides } from "../lib/checkVie
 import { type Key, useT } from "../lib/i18n";
 import { deckTemplate, pageMargins } from "../lib/prompt";
 import { useSettings } from "../lib/settings";
-import { me, useDeck } from "../lib/store";
+import { me, useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
 
 export default function DeckActions() {
@@ -54,7 +54,8 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const { deck, dir, versions, exportTo, notify } = useDeck.getState();
 	const n = versions[0]?.n ?? 0;
-	const base = `${safeName(deck!.title)}_v${n}`;
+	// 꼬리는 화면의 변경 번호와 같은 #n — 2026.11.30 : _v{n} 이었는데 v 는 이제 버전(v1 · v2)을 뜻한다
+	const base = `${safeName(deck!.title)}_#${n}`;
 	const pptx = async (exact: boolean) => {
 		onDone();
 		const p = await save({ defaultPath: base + (exact ? "_exact" : "") + ".pptx", filters: [{ name: "PowerPoint", extensions: ["pptx"] }] });
@@ -100,16 +101,16 @@ function ReleasePop({ onDone }: { onDone: () => void }) {
 	const since = turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
 	const [name, setName] = useState("");
 	const [notes, setNotes] = useState(() => since.map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
-	const next = `r${releases.length + 1}`;
+	const next = `v${releases.length + 1}`;
 	const head = versions[0]?.n ?? 0;
 	return (
 		<div className="pop">
 			<div className="head">
 				<b>{t("releaseTitle").replace("{r}", next)}</b>
-				<span>{t("releaseOf").replace("{v}", `#${head}`)}{last ? ` · ${t("releaseSince").replace("{r}", last.tag).replace("{n}", String(since.length))}` : ""}</span>
+				<span>{t("releaseOf").replace("{v}", `#${head}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(since.length))}` : ""}</span>
 			</div>
 			<input className="field" autoFocus placeholder={t("releaseName")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { onDone(); release(name, notes); } }} />
-			<textarea className="field" rows={4} placeholder={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ fontFamily: "var(--ui)", fontSize: 13 }} />
+			<textarea className="field" rows={4} placeholder={t("versionNote")} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ fontFamily: "var(--ui)", fontSize: 13 }} />
 			<div className="acts">
 				<button className="ghost" onClick={onDone}>{t("cancel")}</button>
 				<button className="send" onClick={() => { onDone(); release(name, notes); }}>{t("confirm")}</button>
@@ -121,7 +122,7 @@ function ReleasePop({ onDone }: { onDone: () => void }) {
 						const c = versions.find((v) => v.n === r.n);
 						return (
 							<div key={r.tag}>
-								<i className="rtag">{r.tag}</i>
+								<i className="rtag">{verOf(r.tag)}</i>
 								<span>{r.name}</span>
 								<button className={"node" + (c && c === versions[0] ? " head" : "")} disabled={!c} onClick={() => { if (c) { onDone(); useDeck.getState().setPreview(c); } }} title={c?.subject}>#{r.n}</button>
 								<button className="open" title={r.file} aria-label={r.file} onClick={() => api.reveal(join(dir, r.file))}>↗</button>

@@ -163,7 +163,7 @@ export function turnPrompt(text: string, pins: PinNote[], current: { id: string;
 	}
 	if (versions.length) {
 		parts.push(
-			"Earlier versions mentioned with @vN, for reference. Each is copied under .claudeppt/versions/vN/ with the same layout (deck.json, theme.css, slides/); slide file names are stable across versions. Read the files the request needs — e.g. to bring back a layout, text or slide from that version — and apply the change to the current files. Never edit the copies:\n" +
+			"Earlier changes mentioned with @#N (change #N; older messages write @vN), for reference. Each is copied under .claudeppt/versions/vN/ with the same layout (deck.json, theme.css, slides/); slide file names are stable across versions. Read the files the request needs — e.g. to bring back a layout, text or slide from that version — and apply the change to the current files. Never edit the copies:\n" +
 				versions.join("\n"),
 		);
 	}

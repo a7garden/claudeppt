@@ -6,7 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { tNow, useT } from "../lib/i18n";
-import { useDeck } from "../lib/store";
+import { useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
 import { holdsUpdate, useUpdate } from "../lib/updater";
 import { CollabChip } from "./Collab";
@@ -90,7 +90,7 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 									{line?.sian && <i className="line">{line.name ?? line.sian}</i>}
 									<b>#{head.n}</b>
 									{/* 마지막 판(확정본) — 변경 기록과 같은 꼬리표. 그 뒤로 변경이 더 쌓였으면 몇 개인지 */}
-									{lastRel && <><i className="rtag">{lastRel.tag}</i>{head.n - lastRel.n > 1 ? `+${head.n - lastRel.n - 1}` : ""}</>}
+									{lastRel && <><i className="rtag">{verOf(lastRel.tag)}</i>{head.n - lastRel.n > 1 ? `+${head.n - lastRel.n - 1}` : ""}</>}
 									{holds > 0 && <i className="held-dot" title={t("heldTitle")}>{holds}</i>}
 									<span className="caret" aria-hidden>▾</span>
 								</button>

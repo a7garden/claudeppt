@@ -108,7 +108,7 @@ function Toasts() {
 						<div className="job" key={j.id}>
 							<div className="head">
 								<span className="label" title={j.label}>{j.label}</span>
-								<span className="mono">{j.n ? `${j.i}/${j.n}${t("slideN") === "쪽" ? "쪽" : ""}` : j.note ? "" : t("importRead")}</span>
+								<span className="mono">{j.n ? t("slideNo").replace("{n}", String(`${j.i}/${j.n}`)) : j.note ? "" : t("importRead")}</span>
 							</div>
 							<div className={"bar" + (j.n ? "" : " unknown")} role="progressbar" aria-label={`${t("importing")} ${j.label}`} aria-valuemin={0} aria-valuemax={j.n || undefined} aria-valuenow={j.n ? j.i : undefined}>
 								<i style={j.n ? { width: `${(j.i / j.n) * 100}%` } : undefined} />

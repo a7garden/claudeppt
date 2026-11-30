@@ -101,7 +101,7 @@ export function VersionBar({ slideId }: { slideId: string }) {
 				<div className="past vbar sub" role="status">
 					<span className="dim">{t("vsRemoved").replace("{v}", name)}</span>
 					{vdiff.removed.map((r) => (
-						<button key={r.id} onClick={() => restoreSlide(r.id)} disabled={running} title={r.file}>↺ {r.title || `${r.at + 1}${t("slideN") === "쪽" ? "쪽" : ""}`}</button>
+						<button key={r.id} onClick={() => restoreSlide(r.id)} disabled={running} title={r.file}>↺ {r.title || t("slideNo").replace("{n}", String(r.at + 1))}</button>
 					))}
 				</div>
 			)}

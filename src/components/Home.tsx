@@ -232,7 +232,7 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 				) : (
 					<div className="decks">
 						{items.map((it) => {
-							const n = <span className="n">{it.deck?.slides?.length ?? 0}{t("slideN") === "쪽" ? "쪽" : " sl"}</span>;
+							const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 							return (
 								<div className="deck-item" key={it.dir} onContextMenu={(e) => menu(e, it)}>
 									{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 덱을 연다 */}

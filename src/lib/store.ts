@@ -91,6 +91,8 @@ export interface SendFrom { by: string; current: string | null; talkKey: string 
 /** 화면 뒤에서 도는 긴 일(PPTX 가져오기) 하나. n 이 0 이면 아직 전체 양을 모른다 */
 export interface Job { id: string; label: string; i: number; n: number; note?: string }
 export interface Release { name: string; tag: string; n: number; hash: string; file: string; notes: string; at: string }
+/** 화면에 보이는 버전 이름 — git 태그 r<k> 를 v<k> 로. 2026.11.30 : 「판 r3」 → 「버전 v3」. 태그 · 파일 이름(releases/r<k>-v<n>.pptx)은 그대로 둔다 */
+export const verOf = (tag: string) => tag.replace(/^r(?=\d)/, "v");
 export type Mode = "view" | "pin" | "edit";
 
 interface S {
@@ -726,8 +728,8 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			for (const v of versionMentions) {
 				const c = get().versions.find((x) => x.hash === v.hash);
 				// 지난 변경은 모든 쪽의 옛 내용이다 — 담당 쪽만 보는 사람에게는 펼치지 않는다
-				if (hidden) { vlines.push(`- @v${v.n}: not available to this teammate`); continue; }
-				vlines.push(c ? await versionContext(work, get().id, deck, c).catch((e) => `- @v${v.n}: could not be read (${e})`) : `- @v${v.n}: not found`);
+				if (hidden) { vlines.push(`- @#${v.n}: not available to this teammate`); continue; }
+				vlines.push(c ? await versionContext(work, get().id, deck, c).catch((e) => `- @#${v.n}: could not be read (${e})`) : `- @#${v.n}: not found`);
 			}
 			// 협업을 켜면 한 세션을 여러 팀원이 이어 쓰므로 누가 시킨 것인지 알린다 — 「아까 말한 것」이 누구 말인지 가린다
 			const prompt = (by ? `Request from teammate: ${by}\n\n` : "") + (fence ? scopeNote(from!.scope!) : "") + (hidden ? HIDDEN_NOTE : "") + turnPrompt(text, notes, cur ? { id: cur.id, no: current + 1 } : null, attachments, mentions, vlines, seen);
@@ -971,7 +973,7 @@ export const useDeck = create<S>()((set, get) => ({
 			if (!missing.length || fontAsked.has(dir)) return;
 			fontAsked.add(dir);
 			const list = missing.slice(0, 4).join(" · ") + (missing.length > 4 ? ` 외 ${missing.length - 4}개` : "");
-			get().notify(`이 PC 에 없는 글꼴 ${missing.length}개: ${list}. Claude 에게 글꼴 설정을 맡길까요?`, "ok", { action: { label: "맡기기", run: () => get().fixFonts(missing) } });
+			get().notify(`이 PC 에 없는 글꼴 ${missing.length}개: ${list}. Claude 에게 글꼴 설정을 요청할까요?`, "ok", { action: { label: "요청", run: () => get().fixFonts(missing) } });
 		}, () => {});
 	},
 
@@ -1310,7 +1312,7 @@ export const useDeck = create<S>()((set, get) => ({
 		clearUndo();
 		try {
 			const head0 = get().versions[0]?.hash;
-			await api.restore(dir, c.hash, `#${c.n} 때로 되돌림`, me());
+			await api.restore(dir, c.hash, `변경 #${c.n} 복원`, me());
 			set({ preview: null, vdiff: null, deck: await readDeck(dir) });
 			await get().refreshVersions();
 			// 되돌렸다고 알리고, 되돌리기 바로 전 판으로 돌아갈 단추를 단다 — 되돌리기는 손 편집 되돌리기(Ctrl+Z)를 비운다.
@@ -1447,7 +1449,7 @@ export const useDeck = create<S>()((set, get) => ({
 			const next = await restoreSlideFile(dir, id, deck, vdiff, slideId);
 			if (next !== deck) await get().saveDeck(next);
 			const no = next.slides.findIndex((x) => x.id === slideId) + 1;
-			await api.commit(dir, `${no}쪽을 #${vdiff.base.n} 때로 되돌림`, me());
+			await api.commit(dir, `슬라이드 ${no}: 변경 #${vdiff.base.n} 복원`, me());
 			await get().refreshVersions();
 			if (no > 0) get().setCurrent(no - 1);
 			set({ vdiff: await diffVersion(dir, id, get().deck!, vdiff.base) });
@@ -1456,7 +1458,7 @@ export const useDeck = create<S>()((set, get) => ({
 		}
 	},
 
-	mentionVersion: (n) => set({ insertReq: { text: `@v${n}`, k: Date.now() } }),
+	mentionVersion: (n) => set({ insertReq: { text: `@#${n}`, k: Date.now() } }),
 
 	// 고칠 거리가 남은 쪽의 웹 · PPT · 차이 그림과 굳은 요소 자리를 붙여 Claude 에게 고치게 한다.
 	// 고칠 곳은 HTML 쪽이다 — PowerPoint 가 같게 그릴 수 있는 꼴(프롬프트 「PPTX export」 절)로 바꾸게 한다.
@@ -1504,9 +1506,9 @@ export async function makeRelease(dir: string, id: string, deck: Deck, prev: Rel
 	const b = await buildPptx(deck, id, progress);
 	await api.writeBytes(dir, file, b.data);
 	onBuilt?.(b);
-	const rel: Release = { name: name.trim() || tag, tag, n: head.n, hash: head.hash, file, notes: notes.trim(), at: new Date().toISOString() };
+	const rel: Release = { name: name.trim() || verOf(tag), tag, n: head.n, hash: head.hash, file, notes: notes.trim(), at: new Date().toISOString() };
 	await api.writeText(dir, "releases/releases.json", JSON.stringify([...prev, rel], null, 2) + "\n");
-	await api.commit(dir, `릴리즈 ${tag} · ${rel.name}`, me());
+	await api.commit(dir, `버전 ${verOf(tag)} · ${rel.name}`, me());
 	await api.tag(dir, tag);
 	return rel;
 }

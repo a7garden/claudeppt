@@ -302,7 +302,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 
 	release: async ({ dir, name, notes }) =>
 		withDeck(dir, (id, deck) =>
-			job(`${titleOf(dir, deck)} · 릴리즈`, async (step) => {
+			job(`${titleOf(dir, deck)} · 버전 만들기`, async (step) => {
 				let prev: Release[] = [];
 				try { prev = JSON.parse(await api.readText(dir, "releases/releases.json")); } catch {}
 				const rel = await makeRelease(dir, id, deck, prev, name || "", notes || "", step);

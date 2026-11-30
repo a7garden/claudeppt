@@ -52,7 +52,7 @@ export const tell = (win: Window | null | undefined, msg: Record<string, unknown
 export function ask<T = Msg>(win: Window, msg: Record<string, unknown>, ms = 20000): Promise<T> {
 	const req = Math.random().toString(36).slice(2);
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => { waiting.delete(req); reject(new Error("슬라이드가 답하지 않는다")); }, ms);
+		const timer = setTimeout(() => { waiting.delete(req); reject(new Error("슬라이드가 응답하지 않습니다")); }, ms);
 		waiting.set(req, (m) => { clearTimeout(timer); resolve(m as T); });
 		win.postMessage({ __deck: 1, ...msg, req }, "*");
 	});

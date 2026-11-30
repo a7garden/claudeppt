@@ -505,17 +505,18 @@ fn info(dir: &Path) -> R<Value> {
 }
 
 fn restore(dir: &Path, a: &Args) -> R<Value> {
-	let want = a.pos(0).ok_or("되돌릴 판(v3 · 3 · 커밋)이 필요하다")?;
+	let want = a.pos(0).ok_or("복원할 변경(#3 · 3 · 커밋)이 필요하다")?;
 	guard(dir, a)?;
 	let log = vcs::vcs_log(s(dir), None)?;
 	let log = json!(log);
-	let n = want.trim_start_matches(['v', 'V']).parse::<u64>().ok();
+	// 변경 번호는 화면처럼 #3, 옛 꼴 v3, 숫자만 3 모두 받는다
+	let n = want.trim_start_matches(['v', 'V', '#']).parse::<u64>().ok();
 	let hit = log.as_array().unwrap().iter().find(|c| match n {
 		Some(n) => c["n"].as_u64() == Some(n),
 		None => c["hash"].as_str().is_some_and(|h| h.starts_with(want)),
 	});
-	let c = hit.ok_or(format!("판을 찾지 못했다: {want}"))?;
-	let r = vcs::vcs_restore(s(dir), c["hash"].as_str().unwrap().into(), format!("v{} 판으로 되돌림", c["n"]), None)?;
+	let c = hit.ok_or(format!("변경을 찾지 못했다: {want}"))?;
+	let r = vcs::vcs_restore(s(dir), c["hash"].as_str().unwrap().into(), format!("변경 #{} 복원", c["n"]), None)?;
 	refresh(dir, "restore");
 	Ok(json!(r))
 }

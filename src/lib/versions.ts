@@ -42,7 +42,7 @@ const nowText = (dir: string, rel: string) => api.readText(dir, rel).catch(() =>
 
 export async function pastDeck(id: string, hash: string): Promise<Deck> {
 	const text = await pastText(id, hash, "deck.json");
-	if (text == null) throw new Error("그 판의 deck.json 을 읽지 못했다");
+	if (text == null) throw new Error("그 변경 때의 deck.json 을 읽지 못했습니다");
 	return JSON.parse(text);
 }
 
@@ -96,9 +96,9 @@ export async function slideMask(id: string, file: string, hash: string, w: numbe
  */
 export async function restoreSlide(dir: string, id: string, deck: Deck, diff: VersionDiff, slideId: string): Promise<Deck> {
 	const ref = diff.past.slides.find((s) => s.id === slideId);
-	if (!ref) throw new Error("그 판에는 이 쪽이 없다");
+	if (!ref) throw new Error("그 변경 때에는 이 슬라이드가 없습니다");
 	const html = await pastText(id, diff.base.hash, ref.file);
-	if (html == null) throw new Error(`${ref.file} 을 그 판에서 읽지 못했다`);
+	if (html == null) throw new Error(`그 변경 때의 ${ref.file} 을 읽지 못했습니다`);
 	for (const m of html.matchAll(/\.\.\/assets\/([^"'()\s?#]+)/g)) {
 		const rel = `assets/${decodeURIComponent(m[1])}`;
 		if (await api.exists(dir, rel)) continue;
@@ -140,5 +140,5 @@ export async function versionContext(dir: string, id: string, deck: Deck, c: Com
 		removed.length ? `removed since: ${removed.join(", ")}` : "",
 		d.theme ? "theme.css differs" : "",
 	].filter(Boolean);
-	return `- @v${c.n} (${c.date}, "${c.subject}") → ${root}/ — ${diffs.length ? diffs.join("; ") : "same as now"}`;
+	return `- @#${c.n} (${c.date}, "${c.subject}") → ${root}/ — ${diffs.length ? diffs.join("; ") : "same as now"}`;
 }

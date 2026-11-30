@@ -261,7 +261,7 @@ function MembersPop() {
 					<div className="row" key={m.conn}>
 						<Face m={m} />
 						<span className="nm">{m.name || t("collabNoName")}{m.host && <em> · {t("collabHostTag")}</em>}{m.runner && <em title={t("runnerUseHint")}> · {t("runnerMine")}</em>}</span>
-						<span className="dim mono">{no > 0 ? `${no}${t("slideN") === "쪽" ? "쪽" : ""}` : ""}</span>
+						<span className="dim mono">{no > 0 ? t("slideNo").replace("{n}", String(no)) : ""}</span>
 					</div>
 				);
 			})}
@@ -401,7 +401,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 						<div className="row" key={d.id}>
 							<Face m={{ conn: 0, device: d.id, name: d.name, slide: null, host: false, since: d.seen }} />
 							<span className="nm">{d.name}{m?.runner && <em title={t("runnerUseHint")}> · {t("runnerMine")}</em>}</span>
-							<span className={"st" + (m ? " on" : "")}>{m ? (no > 0 ? `${t("collabOnline")} · ${no}${t("slideN") === "쪽" ? "쪽" : ""}` : t("collabOnline")) : new Date(d.seen).toLocaleDateString()}</span>
+							<span className={"st" + (m ? " on" : "")}>{m ? (no > 0 ? `${t("collabOnline")} · ${t("slideNo").replace("{n}", String(no))}` : t("collabOnline")) : new Date(d.seen).toLocaleDateString()}</span>
 							<button className="rm" disabled={busy} title={t("collabKickHint")}
 								onClick={async () => { if (await ask(t("collabKickAsk").replace("{name}", d.name), { title: t("collabKick"), kind: "warning", okLabel: t("collabKick"), cancelLabel: t("cancel") })) run(() => collabKick(d.id)); }}>{t("collabKick")}</button>
 							{/* 권한 · 맡은 쪽 (2026.11.27) — 담당은 쪽 목록에서 쪽을 우클릭해 정한다 */}
@@ -502,7 +502,7 @@ export function CommentsButton() {
 							<div className="top">
 								{p.by && <Face m={{ conn: 0, device: "", name: p.by, slide: null, host: false, since: 0 }} small />}
 								<span className="nm">{p.by || "-"}</span>
-								<button className="mono" onClick={() => setCurrent(no(p.slide) - 1)}>{no(p.slide)}{t("slideN") === "쪽" ? "쪽" : ""}</button>
+								<button className="mono" onClick={() => setCurrent(no(p.slide) - 1)}>{t("slideNo").replace("{n}", String(no(p.slide)))}</button>
 							</div>
 							<p className="txt">{p.text || "…"}</p>
 							<div className="acts">

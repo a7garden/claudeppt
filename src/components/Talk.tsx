@@ -241,7 +241,7 @@ function SessionList({ onClose }: { onClose: () => void }) {
 					<button key={s.key} role="option" aria-selected={on} className={on ? "on" : ""} onClick={() => { useDeck.getState().viewSession(s.key); onClose(); }}>
 						<span className="s">
 							<b>{t("sessionN").replace("{n}", s.key.slice(1))}{ownerOf(s.key) && <em className="who">{ownerOf(s.key)}</em>}</b>
-							<span>{first ? first.slice(0, 60) : t("sessionEmpty")}{nos.length ? ` · ${nos.join(" · ")}${t("slideN") === "쪽" ? "쪽" : ""}` : ""}</span>
+							<span>{first ? first.slice(0, 60) : t("sessionEmpty")}{nos.length ? ` · ${t("slideNo").replace("{n}", String(nos.join(", ")))}` : ""}</span>
 						</span>
 						<span className="d">{last ? `${last.by ? last.by + " · " : ""}${when(last.at)} · ${mine.length}${t("talkTurns")}` : ""}</span>
 					</button>
@@ -267,7 +267,7 @@ function HeldBox({ held }: { held: NonNullable<Turn["held"]> }) {
 	};
 	const where = held.files.map((f) => {
 		const no = deck.slides.findIndex((s) => s.file === f) + 1;
-		return no ? `${no}${t("slideN") === "쪽" ? "쪽" : ""}` : f.split("/").pop();
+		return no ? t("slideNo").replace("{n}", String(no)) : f.split("/").pop();
 	}).join(" · ");
 	const st = useDeck.getState();
 	return (
@@ -342,7 +342,7 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 					{!!turn.attach?.length && <div className="attach-row">{turn.attach.map((a) => <AttachTile key={a} rel={a} />)}</div>}
 					{turn.pins.length > 0 && (
 						<div className="req-pins">
-							{turn.pins.map((p) => <div key={p.n}><i>{p.n}</i><span><span style={{ fontSize: 11.5, color: "var(--faint)" }}>{p.slideNo}{t("slideN") === "쪽" ? "쪽" : ""} · </span>{p.text}</span></div>)}
+							{turn.pins.map((p) => <div key={p.n}><i>{p.n}</i><span><span style={{ fontSize: 11.5, color: "var(--faint)" }}>{t("slideNo").replace("{n}", String(p.slideNo))} · </span>{p.text}</span></div>)}
 						</div>
 					)}
 				</div>
@@ -359,7 +359,7 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 					{turn.version && <button className={"node" + (isHead ? " head" : "")} onClick={onVersion} title={`${turn.version.short}${turn.cost != null ? ` · $${turn.cost.toFixed(3)}` : ""}`}>#{turn.version.n}</button>}
 					{turn.phase && <span className="phase">{turn.phase}</span>}
 					{changed && <span className="lbl">{t("changedSlides")}</span>}
-					{touched.map((no) => <button key={no} className="mention" onClick={() => setCurrent(no - 1)}>{no}{t("slideN") === "쪽" ? "쪽" : ""}</button>)}
+					{touched.map((no) => <button key={no} className="mention" onClick={() => setCurrent(no - 1)}>{t("slideNo").replace("{n}", String(no))}</button>)}
 					{others.length > 0 && <span className="more">{others.some((f) => f.endsWith(".css")) ? t("styleFile") : `+${others.length}`}</span>}
 					{turn.status === "stopped" && <span className="more">{t("stopped")}</span>}
 					{/* 실패 · 멈춘 요청은 우클릭 없이 바로 고쳐 다시 보낸다 */}
@@ -485,7 +485,7 @@ function Composer() {
 		requestAnimationFrame(() => { const el = ta.current; if (el) { el.focus(); el.setSelectionRange(from + ins.length, from + ins.length); } });
 	};
 	/** 고르기 창의 i 번째 줄을 넣는다 */
-	const choose = (i: number, to: number) => put(pick!.start, to, vpick ? `@v${vcands[i].n}` : `@${cands[i].no}`);
+	const choose = (i: number, to: number) => put(pick!.start, to, vpick ? `@#${vcands[i].n}` : `@${cands[i].no}`);
 	// 방향키로 고른 줄이 고르기 창 밖으로 나가지 않게
 	useEffect(() => { document.querySelector(".picker .on")?.scrollIntoView({ block: "nearest" }); }, [pick?.sel]);
 	// 「이 쪽 언급」 — 커서 자리에 넣는다. 앞 글자에 붙지 않게 빈칸을 둔다. 「요청 다시 쓰기」 — 칸 전체를 바꾼다
@@ -499,7 +499,7 @@ function Composer() {
 			return;
 		}
 		// 쪽 · 판 언급(쪽 목록 메뉴 · 쪽 끌어 놓기 · 판 메뉴)은 범위로 — 글에는 넣지 않는다
-		if (/^@v?\d+(-\d+)?$/.test(insertReq.text)) {
+		if (/^@[#v]?\d+(-\d+)?$/.test(insertReq.text)) {
 			addScope(insertReq.text);
 			requestAnimationFrame(() => el?.focus());
 			return;
@@ -597,7 +597,7 @@ function Composer() {
 					{pins.map((p, i) => (
 						<div className="tray-pin" key={p.id}>
 							<span className="n">{i + 1}</span>
-							<button className="where" onClick={() => setCurrent(slideNo(p.slide) - 1)}>{slideNo(p.slide)}{t("slideN") === "쪽" ? "쪽" : ""}{p.shape ? ` ${GLYPH[p.shape.kind]}` : ""}</button>
+							<button className="where" onClick={() => setCurrent(slideNo(p.slide) - 1)}>{t("slideNo").replace("{n}", String(slideNo(p.slide)))}{p.shape ? ` ${GLYPH[p.shape.kind]}` : ""}</button>
 							<input data-pin={p.id} title={p.target?.text || undefined} defaultValue={p.text} key={p.text} placeholder={p.target?.text || t("pinPlaceholder")} aria-label={`${t("pin")} ${i + 1}`} onBlur={(e) => { if (e.target.value !== p.text) update(p.id, e.target.value); }}
 								onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); if (e.ctrlKey) go(); } }} />
 							<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")}>×</button>
@@ -716,7 +716,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 		...versionTokens(text).filter((x) => versions.some((c) => c.n === x.n)).map((x) => ({ start: x.start, end: x.end, from: 0, to: 0, v: x.n })),
 	].sort((a, b) => a.start - b.start), [text, deck, versions]);
 	const parse = (tag: string) => {
-		const v = /^@v(\d+)$/.exec(tag);
+		const v = /^@[#v](\d+)$/.exec(tag);
 		if (v) return { from: 0, to: 0, v: +v[1] };
 		const m = /^@(\d+)(?:-(\d+))?$/.exec(tag)!;
 		return { from: +m[1], to: +(m[2] ?? m[1]), v: 0 };
@@ -737,8 +737,8 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 		setMenu(false);
 		requestAnimationFrame(() => ta.current?.focus());
 	};
-	/** 고르기 창 열기 — 글 끝에 「@」(쪽) · 「@v」(판)를 넣어 창을 띄우고, 고르면 글에서 걷어 범위로 옮긴다 (Composer put) */
-	const openPicker = (tag: "@" | "@v") => {
+	/** 고르기 창 열기 — 글 끝에 「@」(쪽) · 「@#」(지난 변경)를 넣어 창을 띄우고, 고르면 글에서 걷어 범위로 옮긴다 (Composer put) */
+	const openPicker = (tag: "@" | "@#") => {
 		setMenu(false);
 		const el = ta.current;
 		if (!el) return;
@@ -778,7 +778,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 							<b>{t("scopeOther")}</b><span>{t("scopeOtherHint")}</span>
 						</button>
 						{versions.length > 1 && (
-							<button role="menuitem" onClick={() => openPicker("@v")}>
+							<button role="menuitem" onClick={() => openPicker("@#")}>
 								<b>{t("scopeVersion")}</b><span>{t("scopeVersionHint")}</span>
 							</button>
 						)}

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Commit, type GraphHead, type GraphNode } from "../lib/api";
 import { lanes } from "../lib/graph";
 import { useT } from "../lib/i18n";
-import { useDeck } from "../lib/store";
+import { useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
 import { TrustLine } from "./Trust";
@@ -228,7 +228,7 @@ export function History({ onClose }: { onClose: () => void }) {
 								<span className="s">
 									{hs.map((h) => <i key={h.kind + h.id} className={"tag " + h.kind}>{h.kind === "main" ? t("mainLine") : h.kind === "sian" ? h.name : t("heldTag")}</i>)}
 									{n.hash === head?.hash && <i className="tag now">{t("histNow")}</i>}
-									{rel && <i className="rtag">{rel}</i>}
+									{rel && <i className="rtag">{verOf(rel)}</i>}
 									<span className="sub">{n.subject}</span>
 								</span>
 								<span className="d">{n.author !== NOBODY ? `${n.author} · ` : ""}{n.date.slice(5, 16)}</span>

@@ -2,7 +2,8 @@
 //
 // 번호는 보낼 때의 쪽 순서로 푼다. 푼 결과(쪽 id)를 턴에 남겨 두므로, 나중에 쪽 순서가 바뀌어도 지난 대화의 멘션은 같은 쪽을 가리킨다.
 // 「a@3」 처럼 글자에 붙은 @ 는 멘션이 아니다 (메일 주소 등).
-// 판은 「@v12」 로 가리킨다 — 그 판의 파일을 Claude 가 참고로 읽는다 (versions.ts versionContext). 쪽 멘션과 달리 숫자 앞에 v 가 붙어 섞이지 않는다.
+// 지난 변경은 「@#12」 로 가리킨다 — 그 변경 때의 파일을 Claude 가 참고로 읽는다 (versions.ts versionContext). 쪽 멘션과 달리 숫자 앞에 # 이 붙어 섞이지 않는다.
+// 2026.11.30 : 화면의 변경 번호(#12)와 같게 「@v12」 → 「@#12」. 지난 대화 · 손에 익은 「@v12」 도 그대로 받는다
 import type { Commit } from "./api";
 import type { Deck } from "./deck";
 
@@ -59,7 +60,7 @@ export function mentionCandidates(deck: Deck, q: string, current: number, limit 
 export interface VersionMention { n: number; hash: string; subject: string; date: string }
 export interface VersionToken { start: number; end: number; n: number }
 
-const VRE = /(^|[^\p{L}\p{N}@])@v(\d{1,5})(?![\p{L}\p{N}])/giu;
+const VRE = /(^|[^\p{L}\p{N}@])@[#v](\d{1,5})(?![\p{L}\p{N}])/giu;
 
 export function versionTokens(text: string): VersionToken[] {
 	return [...text.matchAll(VRE)].map((m) => ({ start: m.index! + m[1].length, end: m.index! + m[0].length, n: +m[2] }));
@@ -73,10 +74,10 @@ export function versionMentionsIn(text: string, versions: Commit[]): VersionMent
 
 /** 「@v」 를 적는 중이면 판 고르기 창 — q 는 v 뒤 숫자. 지금 판(맨 위)은 지금 파일과 같아 빼고, 새 판부터 */
 export function versionCandidates(versions: Commit[], q: string, limit = 8): Commit[] {
-	const k = q.replace(/^v/i, "");
+	const k = q.replace(/^[#v]/i, "");
 	const past = versions.slice(1);
 	return (k ? past.filter((c) => String(c.n).startsWith(k)) : past).slice(0, limit);
 }
 
-/** @ 뒤에 적는 것이 판인가 — 「v」 · 「v1」 · 「V12」 */
-export const isVersionQuery = (q: string) => /^v\d*$/i.test(q);
+/** @ 뒤에 적는 것이 변경 번호인가 — 「#」 · 「#12」, 옛 꼴 「v」 · 「v1」 · 「V12」 */
+export const isVersionQuery = (q: string) => /^[#v]\d*$/i.test(q);
