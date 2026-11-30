@@ -245,7 +245,7 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 		let res: any;
 		let shot: any = null;
 		try {
-			res = await ask(win, { t: "audit" }, 20000);
+			res = await ask(win, { t: "audit", line: review }, 20000);
 			// Claude 검토가 볼 쪽 그림 — 같은 창에서 찍어 잰 자리와 그림이 어긋나지 않는다
 			if (review && !res.error) shot = await ask(win, { t: "snapshot", scale: Math.min(1, SHOT_W / w) }, 60000);
 		} finally { dispose(); }
