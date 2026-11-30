@@ -25,18 +25,16 @@ import { fillGenerated } from "./imagegen";
 import { describe, markedPictures } from "./markup";
 import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, templateRules } from "./prompt";
 import { templateOf, useSettings } from "./settings";
-import { makeRelease, OUTSIDE_MS, type Pin, type Release, useDeck } from "./store";
+import { makeRelease, OUTSIDE_MS, type Pin, type Release, sameDir, useDeck } from "./store";
 
 type Args = Record<string, any>;
 
-const norm = (p: string) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-const same = (a: string, b: string) => !!a && !!b && norm(a) === norm(b);
 
 /** 덱을 deck:// 에 올려 둔 채 fn 을 돌린다. 화면에 열린 덱이면 그 id 를 그대로 쓴다 */
 async function withDeck<T>(dir: string, fn: (id: string, deck: Deck) => Promise<T>): Promise<T> {
 	const deck = await readDeck(dir);
 	const st = useDeck.getState();
-	if (same(st.dir, dir)) return fn(st.id, deck);
+	if (sameDir(st.dir, dir)) return fn(st.id, deck);
 	// 열린 덱은 openProject 가 글꼴을 이었다. 열지 않은 덱도 그리기 전에 잇는다 — 안 그러면 쪽 그림 · 내보내기가 대체 글꼴로 나온다
 	await linkFonts(dir, deck).catch(() => {});
 	const id = await api.open(dir);
@@ -44,7 +42,7 @@ async function withDeck<T>(dir: string, fn: (id: string, deck: Deck) => Promise<
 		return await fn(id, deck);
 	} finally {
 		// 그새 사용자가 이 덱을 열었으면 감시를 내리지 않는다
-		if (!same(useDeck.getState().dir, dir)) await api.close(id).catch(() => {});
+		if (!sameDir(useDeck.getState().dir, dir)) await api.close(id).catch(() => {});
 	}
 }
 
@@ -72,7 +70,7 @@ const titleOf = (dir: string, d: Deck) => d.title || dir.split(/[\\/]/).pop();
 /** 덱의 핀 — 화면에 열린 덱이면 앱이 쥔 것(파일보다 앞설 수 있다), 아니면 .claudeppt/pins.json */
 async function pinsOf(dir: string): Promise<Pin[]> {
 	const st = useDeck.getState();
-	if (same(st.dir, dir)) return st.pins;
+	if (sameDir(st.dir, dir)) return st.pins;
 	try { return JSON.parse(await api.readText(dir, ".claudeppt/pins.json")); } catch { return []; }
 }
 
@@ -94,7 +92,7 @@ function status() {
 /** 화면의 덱을 바꾼다. 앱 안 Claude 가 다른 덱을 고치는 중이면 바꾸지 않는다 */
 async function show(dir: string, slide?: number | null) {
 	const st = useDeck.getState();
-	if (!same(st.dir, dir)) {
+	if (!sameDir(st.dir, dir)) {
 		if (st.running) throw new Error("앱 안 Claude 가 다른 덱을 고치는 중이라 화면을 바꾸지 않았다");
 		await st.openProject(dir);
 	}
@@ -107,10 +105,10 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	touch: async ({ dir, cmd }) => {
 		const st = useDeck.getState();
 		const prev = st.outside;
-		const fresh = !prev || !same(prev.dir, dir) || Date.now() - prev.at >= OUTSIDE_MS;
+		const fresh = !prev || !sameDir(prev.dir, dir) || Date.now() - prev.at >= OUTSIDE_MS;
 		useDeck.setState({ outside: { dir, at: Date.now(), cmd: String(cmd || "") } });
 		// 처음 한 번만 알린다 — 명령마다 띄우면 알림이 쌓여 화면을 가린다
-		if (fresh && same(st.dir, dir)) st.notify(tNow("outsideNotice"));
+		if (fresh && sameDir(st.dir, dir)) st.notify(tNow("outsideNotice"));
 		return null;
 	},
 
@@ -157,7 +155,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const drop = Array.isArray(nums) ? all.filter((_, i) => nums.includes(i + 1)) : all;
 		const st = useDeck.getState();
 		// 화면에 열린 덱은 앱이 핀을 쥐고 있다 — 파일만 고치면 다음 핀 변경 때 앱이 옛 목록으로 덮어쓴다
-		if (same(st.dir, dir)) for (const p of drop) useDeck.getState().removePin(p.id);
+		if (sameDir(st.dir, dir)) for (const p of drop) useDeck.getState().removePin(p.id);
 		else await api.writeText(dir, ".claudeppt/pins.json", JSON.stringify(every.filter((p) => !drop.includes(p)), null, 1));
 		return { removed: drop.length, left: all.length - drop.length };
 	},
@@ -166,7 +164,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const s = useSettings.getState().s;
 		if (s.image.provider === "svg") throw new Error("그림 생성 방식이 SVG 라 그림을 만들지 않는다 — 인라인 SVG 로 그린다 (사용자가 앱 설정에서 바꿀 수 있다)");
 		const st = useDeck.getState();
-		if (st.running && same(st.dir, dir)) throw new Error("앱 안 Claude 가 이 덱을 고치는 중이다 — status --wait 뒤에 다시 한다");
+		if (st.running && sameDir(st.dir, dir)) throw new Error("앱 안 Claude 가 이 덱을 고치는 중이다 — status --wait 뒤에 다시 한다");
 		const deck = await readDeck(dir);
 		let tried = 0;
 		const errors = await job(`${titleOf(dir, deck)} · ${tNow("generating")}`, (step) => fillGenerated(dir, deck, s, () => step(++tried, 0)));
@@ -175,7 +173,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 
 	refresh: async ({ dir }) => {
 		const st = useDeck.getState();
-		if (!same(st.dir, dir)) return { refreshed: false };
+		if (!sameDir(st.dir, dir)) return { refreshed: false };
 		await st.refreshVersions();
 		try { useDeck.setState({ releases: JSON.parse(await api.readText(st.dir, "releases/releases.json")) }); } catch {}
 		return { refreshed: true };
@@ -307,7 +305,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 				try { prev = JSON.parse(await api.readText(dir, "releases/releases.json")); } catch {}
 				const rel = await makeRelease(dir, id, deck, prev, name || "", notes || "", step);
 				const st = useDeck.getState();
-				if (same(st.dir, dir)) {
+				if (sameDir(st.dir, dir)) {
 					useDeck.setState({ releases: [...prev, rel] });
 					await st.refreshVersions();
 				}
