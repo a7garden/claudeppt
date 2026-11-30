@@ -16,7 +16,7 @@ export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 export const TEXT_EXT = ["txt", "md", "csv", "tsv", "json", "html", "htm", "css", "svg", "xml"];
 export const ATTACH_EXT = [...IMAGE_EXT, "pdf", ...TEXT_EXT];
 /** 글자만 뽑아 붙이는 문서 (extract.ts) */
-export const OFFICE_EXT = ["docx", "xlsx", "pptx", "hwpx"];
+const OFFICE_EXT = ["docx", "xlsx", "pptx", "hwpx"];
 
 const extOf = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toLowerCase();
 export const attachable = (name: string) => ATTACH_EXT.includes(extOf(name));
@@ -34,7 +34,7 @@ export const relFor = (name: string) => {
 export const attachName = (rel: string) => rel.split("/").pop()!.replace(/^[a-z0-9]{6,12}-/, "");
 
 /** 처음 화면에 모아 둔 자료 — 디스크 파일은 경로, 붙여 넣은 것은 File 그대로 */
-export interface Staged { name: string; path?: string; file?: File }
+interface Staged { name: string; path?: string; file?: File }
 
 interface A {
 	files: string[];

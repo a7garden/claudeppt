@@ -24,7 +24,7 @@ import { useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { TAKE_EXT, useAttach } from "../lib/attach";
-import { openMenu } from "./ContextMenu";
+import { below, openMenu } from "./ContextMenu";
 import type { SettingsTab } from "./Settings";
 import SharedDecks from "./SharedDecks";
 import TplPick, { TplChip } from "./TplPick";
@@ -248,11 +248,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 											{n}
 										</button>
 									)}
-									<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => {
-										// 「⋯」 아래에 편다 — 키보드로 누르면 마우스 자리가 0,0 이다
-										const r = e.currentTarget.getBoundingClientRect();
-										menu({ defaultPrevented: false, preventDefault() {}, clientX: r.right, clientY: r.bottom } as MouseEvent, it);
-									}}>⋯</button>
+									<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => menu(below(e.currentTarget), it)}>⋯</button>
 								</div>
 							);
 						})}

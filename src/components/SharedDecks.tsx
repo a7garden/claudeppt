@@ -13,7 +13,7 @@ import { inviteInClip, isInvite, sharedOf, tryJoin } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
 import { type SharedDeck, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { openMenu } from "./ContextMenu";
+import { below, openMenu } from "./ContextMenu";
 
 /** open · onOpen — 머리 「초대 링크로 참여」가 펼친 상태 (참여했던 것이 없을 때만 뜻이 있다). inputRef — 그 단추가 입력칸으로 초점을 옮긴다 */
 // 2026.11.30 : memo — 처음 화면의 주제 칸은 Home 상태라, 글자 하나 칠 때마다 이 줄 전체와 카드가 다시 그려졌다. 받는 것(open · setJoinOpen · ref)은 그대로라 다시 그릴 일이 없다
@@ -145,10 +145,7 @@ function SharedCard({ x, busy, disabled, fail, onOpen }: { x: SharedDeck; busy: 
 			<div className="foot">
 				<MineToggle url={x.url} on={!!x.mine} />
 			</div>
-			<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => {
-				const r = e.currentTarget.getBoundingClientRect();
-				menu({ defaultPrevented: false, preventDefault() {}, clientX: r.right, clientY: r.bottom } as MouseEvent);
-			}}>⋯</button>
+			<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => menu(below(e.currentTarget))}>⋯</button>
 		</div>
 	);
 }
