@@ -7,7 +7,7 @@
 //   SharedDecks   카드 줄 · 초대 링크 받기(클립보드 · 붙여 넣기 · 입력칸)
 //   SharedCard    참여했던 프레젠테이션 한 장 · 관리 메뉴
 //   MineToggle    내 PC 의 Claude 붙이기 (Home.tsx 에서 옮겼다)
-import { useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useT } from "../lib/i18n";
 import { inviteInClip, isInvite, sharedOf, tryJoin } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
@@ -16,7 +16,10 @@ import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 
 /** open · onOpen — 머리 「초대 링크로 참여」가 펼친 상태 (참여했던 것이 없을 때만 뜻이 있다). inputRef — 그 단추가 입력칸으로 초점을 옮긴다 */
-export default function SharedDecks({ open, onOpen, inputRef }: { open: boolean; onOpen: (v: boolean) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+// 2026.11.30 : memo — 처음 화면의 주제 칸은 Home 상태라, 글자 하나 칠 때마다 이 줄 전체와 카드가 다시 그려졌다. 받는 것(open · setJoinOpen · ref)은 그대로라 다시 그릴 일이 없다
+export default memo(SharedDecks);
+
+function SharedDecks({ open, onOpen, inputRef }: { open: boolean; onOpen: (v: boolean) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
 	const t = useT();
 	const shared = useSettings((x) => x.s.shared);
 	const [link, setLink] = useState("");
@@ -44,15 +47,18 @@ export default function SharedDecks({ open, onOpen, inputRef }: { open: boolean;
 		else if (e) setFail({ url: from, msg: e, raw: u });
 	};
 	// 입력칸 밖에서 붙여 넣은 초대 링크 — 칸을 열 것 없이 들어간다 (덱 이름 · 요청 칸에 붙여 넣은 것은 그 칸의 글이다)
+	// 2026.11.30 : 그릴 때마다 듣개를 뗐다 붙였다 — 한 번 붙이고 늘 마지막 enter 를 부른다
+	const enterRef = useRef(enter);
+	enterRef.current = enter;
 	useEffect(() => {
 		const k = (e: ClipboardEvent) => {
 			if ((e.target as Element).closest?.("input, textarea, [contenteditable]")) return;
 			const s = e.clipboardData?.getData("text") ?? "";
-			if (isInvite(s)) { e.preventDefault(); enter(s.trim(), "paste"); }
+			if (isInvite(s)) { e.preventDefault(); enterRef.current(s.trim(), "paste"); }
 		};
 		addEventListener("paste", k);
 		return () => removeEventListener("paste", k);
-	});
+	}, []);
 
 	const invite = clip && clip !== skip ? clip : null;
 	// 입력칸 · Ctrl+V 로 넣은 링크의 실패 — 까닭을 적을 입력칸이 보여야 하므로 줄을 숨기지 않는다 (숨기면 붙여 넣었는데 아무 일도 없는 것처럼 보였다)

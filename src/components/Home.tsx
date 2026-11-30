@@ -15,7 +15,7 @@
 //   DeckThumb    최근 카드의 첫 쪽 미리보기
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, deckUrl, type LibItem } from "../lib/api";
 import { readDeck, safeName, writeDeck } from "../lib/deck";
 import { SLIDE_SANDBOX } from "../lib/frames";
@@ -265,7 +265,8 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 
 /** 최근 덱 카드의 첫 쪽 미리보기. deck:// 은 열어 둔 프로젝트만 내주므로 잠깐 열어 id 를 받고 감시는 바로 끈다
  *  (project_close 는 감시만 끄고 id 는 남긴다). 화면 언저리에 올 때만 띄운다 — 덱이 많으면 iframe 이 쌓인다 */
-function DeckThumb({ item }: { item: LibItem }) {
+// 2026.11.30 : memo — 주제 칸에 글자를 칠 때마다 최근 카드의 미리보기가 모두 다시 그려졌다. item 은 목록을 다시 읽을 때만 바뀐다
+const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 	const ref = useRef<HTMLSpanElement>(null);
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
@@ -297,4 +298,4 @@ function DeckThumb({ item }: { item: LibItem }) {
 			)}
 		</span>
 	);
-}
+});

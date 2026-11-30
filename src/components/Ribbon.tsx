@@ -190,20 +190,31 @@ export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }
 );
 export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
-/** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다 */
+/** 마지막으로 읽은 테마 변수 — 덱 id · 테마 파일 · css 가 바뀐 때(cssRev)가 같으면 다시 읽지 않는다 */
+let varsMemo: { key: string; vars: Record<string, string> } | null = null;
+
+/** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다.
+ *  2026.11.30 : 미니 도구 모음(FormatBar)은 고를 때마다 새로 떠서 그때마다 theme.css 를 다시 읽고 한 번 더 그렸다 (협업 브라우저에서는 호스트까지 왕복).
+ *  css 가 바뀌지 않았으면 읽어 둔 것을 바로 쓴다. 띠가 떠 있는 동안 theme.css 가 바뀌면 이제 그 자리에서 다시 읽는다 */
 export function useThemeVars() {
 	const id = useDeck((s) => s.id);
 	const theme = useDeck((s) => s.deck?.theme || "theme.css");
-	const [vars, setVars] = useState<Record<string, string>>({});
+	const rev = useDeck((s) => s.cssRev);
+	const key = `${id}|${theme}|${rev}`;
+	const [vars, setVars] = useState<Record<string, string>>(() => (varsMemo?.key === key ? varsMemo.vars : {}));
 	useEffect(() => {
 		if (!id) return;
+		if (varsMemo?.key === key) return setVars(varsMemo.vars);
+		let on = true;
 		fetch(deckUrl(id, theme) + "?t=" + Date.now()).then((r) => r.text()).then((css) => {
 			// :root 가 여럿일 수 있다 — 옛 덱은 처음 :root 뒤에 템플릿 구획이 붙는다 (deck.rethemeCss). 뒤의 값이 이긴다
 			const v: Record<string, string> = {};
 			for (const root of css.matchAll(/:root\s*\{([^}]*)\}/g)) for (const m of root[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) v[m[1]] = m[2].trim();
-			setVars(v);
-		}, () => setVars({}));
-	}, [id, theme]);
+			varsMemo = { key, vars: v };
+			if (on) setVars(v);
+		}, () => on && setVars({}));
+		return () => { on = false; };
+	}, [id, theme, key]);
 	return vars;
 }
 
