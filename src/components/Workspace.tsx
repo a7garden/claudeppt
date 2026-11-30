@@ -27,7 +27,7 @@ import { CheckBar, CheckMarks, PageGuides } from "./CheckMarks";
 import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
-import { NotesPane, SlideShow, StageStatus, startShow, useView, zoomStep } from "./Show";
+import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { FindBar, useFind } from "./Find";
 import { useSync } from "./Trust";
 
@@ -169,23 +169,6 @@ function escKey() {
 	if (st.vdiff) st.closeCompare();
 	else if (st.preview) st.setPreview(null);
 	else st.setTool("select");
-}
-
-/** 휠로 쪽 넘기기 —한 칸 굴림(≈100)이나 터치패드로 조금씩 민 양이 모이면 한 쪽 넘기고, 잠깐 쉰다.
- *  쉬지 않으면 터치패드 관성 한 번에 열 쪽씩 날아간다 */
-function useWheelNav() {
-	const acc = useRef(0);
-	const until = useRef(0);
-	return useCallback((dy: number) => {
-		const now = performance.now();
-		if (now < until.current) return;
-		acc.current += dy;
-		if (Math.abs(acc.current) < 60) return;
-		const st = useDeck.getState();
-		st.setCurrent(st.current + (acc.current > 0 ? 1 : -1));
-		acc.current = 0;
-		until.current = now + 260;
-	}, []);
 }
 
 /** 쪽을 끌 때 쪽 id 를 싣는다 — 요청칸에 놓으면 @쪽 으로 들어간다 (Talk Composer) */

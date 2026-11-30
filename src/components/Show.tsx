@@ -9,7 +9,7 @@
 //                 슬라이드 창은 보기 모드로 띄우고 위를 투명한 판으로 덮는다 — 포커스가 슬라이드 창으로 가면 키가 쇼에 오지 않는다
 //                 화면 전환(deck.json transition)은 앞 쪽 위에 들어오는 쪽을 CSS 애니메이션으로 그린다 · 「다음 시간 후」면 저절로 넘긴다
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
@@ -127,6 +127,27 @@ export function NotesPane({ slideId }: { slideId: string }) {
 	);
 }
 
+/** 휠로 쪽 넘기기 —한 칸 굴림(≈100)이나 터치패드로 조금씩 민 양이 모이면 한 쪽 넘기고, 잠깐 쉰다.
+ *  쉬지 않으면 터치패드 관성 한 번에 열 쪽씩 날아간다 */
+//  2026.11.30 : 무대(Workspace)에서 옮겨 와 슬라이드 쇼도 쓴다(step) — 쇼는 휠 사건마다 한 쪽씩 넘겨 터치패드 한 번에 여러 쪽이 지나갔다
+export function useWheelNav(step?: (d: 1 | -1) => void) {
+	const acc = useRef(0);
+	const until = useRef(0);
+	const stepRef = useRef(step);
+	stepRef.current = step;
+	return useCallback((dy: number) => {
+		const now = performance.now();
+		if (now < until.current) return;
+		acc.current += dy;
+		if (Math.abs(acc.current) < 60) return;
+		const d = acc.current > 0 ? 1 : -1;
+		if (stepRef.current) stepRef.current(d);
+		else { const st = useDeck.getState(); st.setCurrent(st.current + d); }
+		acc.current = 0;
+		until.current = now + 260;
+	}, []);
+}
+
 export function SlideShow() {
 	const t = useT();
 	const deck = useDeck((s) => s.deck);
@@ -206,13 +227,15 @@ export function SlideShow() {
 		const id = setTimeout(() => go(1), (tr.dur + tr.after) * 1000);
 		return () => clearTimeout(id);
 	}, [current, ended]);
+	// 휠은 무대와 같이 모아서 한 쪽씩 — 터치패드 한 번 밀기 · 고해상도 휠이 사건을 수십 개 보낸다
+	const wheel = useWheelNav(go);
 	if (!deck || !n || !slide) return null;
 	const s = Math.min(box.w / deck.size.w, box.h / deck.size.h);
 	const w = deck.size.w * s, h = deck.size.h * s;
 	return (
 		<div className="show" role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
 			onClick={() => go(1)} onContextMenu={(e) => { e.preventDefault(); go(-1); }}
-			onWheel={(e) => go(e.deltaY > 0 ? 1 : -1)}>
+			onWheel={(e) => wheel(e.deltaY)}>
 			{ended
 				? <div className="show-end">{t("showEnd")}</div>
 				: <div className="show-sheet" style={{ width: w, height: h, left: (box.w - w) / 2, top: (box.h - h) / 2, ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}>
