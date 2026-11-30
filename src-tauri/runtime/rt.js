@@ -28,13 +28,23 @@
 	const root = document.querySelector(".slide") || document.body;
 	// 여러 요소를 한 번에 고치는 동안(together) 편집 메시지를 모았다가 batch 하나로 보낸다 — 파일 한 번 쓰기 · 되돌리기 한 칸 (2026.11.27)
 	const EDITS = new Set(["edit", "patch", "remove", "append", "after", "order"]);
-	let batch = null;
+	// 2026.11.30 : 묶음 안의 서식 바꾸기 · 되쓰기는 손잡이 놓기 · 서식 알림(sel) · 고른 것 남기기(keep)를 끝에서 한 번만 한다(later).
+	//              전에는 요소마다 해서, n 개를 맞춤 · 옮기면 레이아웃을 2n 번 다시 재고 앱이 무대 · 서식 띠를 n 번 다시 그렸다
+	let batch = null, later = null;
 	const post = (m) => { if (batch && EDITS.has(m.t)) batch.push(m); else parent.postMessage({ __deck: 1, ...m }, "*"); };
 	const together = (fn) => {
 		if (batch) return fn();
 		batch = [];
+		later = null;
 		try { return fn(); }
-		finally { const ops = batch; batch = null; if (ops.length === 1) post(ops[0]); else if (ops.length) post({ t: "batch", ops }); }
+		finally {
+			const ops = batch, el = later;
+			batch = null;
+			later = null;
+			if (el) keep(sel || el);
+			if (ops.length === 1) post(ops[0]); else if (ops.length) post({ t: "batch", ops });
+			if (el) { placeHandles(); announce(); }
+		}
 	};
 	const css = (el) => getComputedStyle(el);
 	document.documentElement.style.overflow = "hidden";
@@ -297,7 +307,11 @@
 		}
 		for (const [k, v] of Object.entries(st)) el.style.setProperty(k, v);
 		if (edit) pending.set(el, { ...(pending.get(el) || {}), ...st });
-		else { keep(sel || el); post({ t: "patch", path: pathOf(el), style: st }); }
+		else {
+			if (batch) later = el; else keep(sel || el);
+			post({ t: "patch", path: pathOf(el), style: st });
+			if (batch) return;
+		}
 		placeHandles();
 		announce();
 	};
@@ -657,8 +671,9 @@
 	/** 고친 그릇을 원본에 되쓴다: 글을 고치는 중이면 마칠 때 innerHTML 째로 쓰이므로 따로 보내지 않는다 */
 	const rewrite = (host) => {
 		if (edit && edit.el.contains(host)) return announce();
-		keep(sel || host);
+		if (batch) later = host; else keep(sel || host);
 		post({ t: "edit", path: pathOf(host), html: host.innerHTML });
+		if (batch) return;
 		placeHandles();
 		announce();
 	};

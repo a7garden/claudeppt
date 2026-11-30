@@ -48,15 +48,21 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 }
 
 export async function applyOp(dir: string, file: string, p: number[] | null, op: Op) {
-	const src = await api.readText(dir, file);
+	const out = applyOpText(await api.readText(dir, file), p, op);
+	if (out == null) return false;
+	await api.writeText(dir, file, out);
+	return true;
+}
+
+/** op 를 쪽 HTML 글에 적용한 새 글 — 길을 못 찾으면 null. 읽은 글을 이미 쥔 곳(직접 편집)은 파일을 다시 읽지 않고 이것을 쓴다 (2026.11.30) */
+export function applyOpText(src: string, p: number[] | null, op: Op): string | null {
 	const doc = new DOMParser().parseFromString(src, "text/html");
 	const root = doc.querySelector(".slide") || doc.body;
 	const ok = op.t === "batch" ? op.ops.length > 0 && op.ops.every((x) => x.op.t !== "batch" && applyOne(root, x.path, x.op)) : applyOne(root, p, op);
 	// 묶음의 한 op 라도 길을 못 찾으면 쓰지 않는다: 반만 적용된 쪽은 화면과 원본이 어긋난다
-	if (!ok) return false;
+	if (!ok) return null;
 	const doctype = /^\s*<!doctype[^>]*>/i.exec(src)?.[0] ?? "<!doctype html>";
-	await api.writeText(dir, file, doctype + "\n" + doc.documentElement.outerHTML + "\n");
-	return true;
+	return doctype + "\n" + doc.documentElement.outerHTML + "\n";
 }
 
 function applyOne(root: Element, p: number[] | null, op: Op) {

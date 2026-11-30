@@ -473,6 +473,7 @@ function Stage() {
 	// 우클릭 메뉴가 여는 순간의 고른 것 — 메뉴는 고르기(sel) 바로 뒤에 와서 상태가 아직 다시 그려지지 않았다
 	const selNow = useRef<SelInfo | null>(null);
 	selNow.current = selInfo;
+	const selKey = useRef("");
 	const [placing, setPlacing] = useState<string | null>(null);
 	const notesOpen = useView((s) => s.notes);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
@@ -511,7 +512,14 @@ function Stage() {
 			return wheel(m.dy);
 		}
 		if (now && m.t === "key") return void (m.key === "Escape" ? escKey() : m.key === "F5" ? showKey(!!m.shift) : m.bar ? barKey(m.key) : navKey(m.key) || toolKey(m.key));
-		if (now && m.t === "sel") { selNow.current = m.info; return setSelInfo(m.info); }
+		// 2026.11.30 : 같은 서식이면 다시 넣지 않는다 — 글을 고치는 동안 글자 하나 · 커서 한 칸마다 같은 것이 와서 무대 · 서식 띠가 통째로 다시 그려졌다
+		if (now && m.t === "sel") {
+			selNow.current = m.info;
+			const k = JSON.stringify(m.info);
+			if (k === selKey.current) return;
+			selKey.current = k;
+			return setSelInfo(m.info);
+		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
@@ -530,7 +538,7 @@ function Stage() {
 		}
 	}), [preview]);
 	// 쪽을 넘기거나 지난 판을 보면 옛 쪽의 고른 것을 내려놓는다 — 새 창이 다시 알린다
-	useEffect(() => { setSelInfo(null); setPlacing(null); }, [slide?.id, preview]);
+	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); }, [slide?.id, preview]);
 	const cmd = (c: string, v?: unknown) => tell(win.current, { t: "cmd", cmd: c, v });
 	// 그리기 대기 중 Esc — 「삽입」 단추를 누른 뒤라 포커스가 앱에 있으면 슬라이드 창이 Esc 를 못 받는다
 	useEffect(() => {

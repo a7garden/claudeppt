@@ -40,8 +40,13 @@ export function FindBar({ win }: { win: React.MutableRefObject<Window | null> })
 		return () => clearTimeout(h);
 	}, [open, q, cs, revKey, deck?.slides.length]);
 	// 지금 쪽 안 칠하기 — 쪽을 넘기거나 다시 그리면 창이 새로 떠서 다시 보낸다
+	// 2026.11.30 : 찾기 칸이 닫혀 있고 칠한 것도 없으면 보내지 않는다 — 늘 떠 있는 막대라 쪽을 넘기거나 고칠 때마다 세 번씩 지우기를 보냈다
+	const lit = useRef(false);
 	useEffect(() => {
-		const send = () => tell(win.current, { t: "find", q: open === "find" || open === "replace" ? q : "", cs });
+		const on = (open === "find" || open === "replace") && !!q;
+		if (!on && !lit.current) return;
+		lit.current = on;
+		const send = () => tell(win.current, { t: "find", q: on ? q : "", cs });
 		send();
 		const a = setTimeout(send, 300), b = setTimeout(send, 900);
 		return () => { clearTimeout(a); clearTimeout(b); };
