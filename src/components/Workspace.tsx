@@ -4,8 +4,9 @@
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
-//                 서식 띠(Ribbon.tsx FormatBar) — 요소를 고르면 그 곁에 선다. 띠의 명령은 슬라이드 창이 받아 고친 뒤 편집 메시지로 돌려보낸다
-//   MarkLayer     표시 층 — 그어 놓은 표시를 그리고, 긋는 도구일 때 긋기를 받는다 · StageTools 도구 띠(「삽입」은 그 아래로 InsertStrip 을 편다)
+//                 리본(Ribbon.tsx) — 무대 맨 위에 늘 붙어 있다(접으면 탭만) · 미니 도구 모음(FormatBar) — 요소를 고르면 그 곁에 선다.
+//                 둘의 명령은 슬라이드 창이 받아 고친 뒤 편집 메시지로 돌려보낸다
+//   MarkLayer     표시 층 — 그어 놓은 표시를 그리고, 긋는 도구일 때 긋기를 받는다 · StageTools 도구 띠
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 — 메뉴 틀은 ContextMenu.tsx
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -18,7 +19,7 @@ import { anchor, bbox, MARK, type Shape, shapePath, tiny, type Tool } from "../l
 import { type Pin, useDeck } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
-import { FormatBar, InsertStrip, type SelInfo, useFormatBar } from "./Ribbon";
+import { FormatBar, Ribbon, type SelInfo } from "./Ribbon";
 import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
 import { useCollab, useFrameMode, useRole } from "../lib/collab";
@@ -142,7 +143,6 @@ function toolKey(raw: string): boolean {
 	else if (key === "4") st.setTool("sketch");
 	else if (key === "c") { if (st.vdiff) st.closeCompare(); else st.startCompare(); }
 	else if (key === "s") st.setFlow(!st.flow);
-	else if (key === "f") useFormatBar.getState().toggle();
 	else return false;
 	return true;
 }
@@ -629,6 +629,7 @@ function Stage() {
 
 	return (
 		<section className="stage" data-mode={preview ? "view" : mode} aria-label={t("slides")}>
+			<Ribbon win={win} info={selInfo} placing={placing} off={!!preview || flow || !!compare} />
 			<div className="stage-main">
 			<div className="stage-banner">
 				<StageFaces slideId={slide.id} />
@@ -673,7 +674,7 @@ function Stage() {
 			{!preview && box.w > 0 && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
-				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} insert={compare ? undefined : { win, info: selInfo, placing }} />)}
+				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
 			{!preview && !flow && <FindBar win={win} />}
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
 			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
@@ -785,22 +786,15 @@ function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { t
 	return t("hintOne");
 }
 
-/** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 도구(고르기 · 펜 · 화살표 · 상자 · 스케치) · 삽입.
- *  2026.11.30 : 「서식」 단추를 걷었다 — 서식 띠는 요소를 고르면 그 곁에 저절로 선다. 「요청에 넣기」도 서식 띠로 옮겼다.
- *  「삽입」은 고를 것이 없어도 쓰는 일이라 여기 남는다: 같은 단추로 열고 닫고, 넣으면 닫힌다
+/** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 도구(고르기 · 펜 · 화살표 · 상자 · 스케치).
+ *  2026.11.30 : 「서식」 단추를 걷었다 — 서식은 무대 맨 위 리본과 요소 곁 미니 도구 모음이 맡는다. 「요청에 넣기」도 미니 도구 모음으로 옮겼다.
+ *  같은 날 「삽입」 단추 · 그 아래 상자도 걷었다 — 리본의 「삽입」 탭이 맡는다
  *  2026.11.30 : 오른쪽 끝에 늘 떠 있던 「비교」를 걷었다 — 비교는 고친 직후에 쓰는 일이라 대화의 턴 끝줄 · 변경 기록 머리에 둔다 (단축키 C 는 그대로)
  *  슬라이드에서 손이 멀리 가지 않고, 옆 여백(36px)보다 넓은 위아래 여백을 쓴다 */
-function StageTools({ left, top, onUndo, canUndo, insert }: {
-	left: number; top: number; onUndo: () => void; canUndo: boolean;
-	/** 한 쪽 보기에서만 — 이어 보기 · 비교에서는 넣을 슬라이드 창이 하나로 정해지지 않는다 */
-	insert?: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null };
-}) {
+function StageTools({ left, top, onUndo, canUndo }: { left: number; top: number; onUndo: () => void; canUndo: boolean }) {
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
-	const [ins, setIns] = useState(false);
-	const closeIns = useCallback(() => setIns(false), []);
-	// 「삽입」은 누를 때 포커스를 뺏지 않는다 (onMouseDown preventDefault) — 뺏으면 슬라이드 창의 글 고치기가 끝나 기호 · 링크를 커서 자리에 넣지 못한다
 	const y = top > 50 ? top - 44 : top + 8;
 	const tools: { k: Tool | "select" | "sketch"; key: string; label: string; icon: React.ReactNode }[] = [
 		{ k: "select", key: "V", label: t("toolSelect"), icon: <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" /> },
@@ -826,21 +820,7 @@ function StageTools({ left, top, onUndo, canUndo, insert }: {
 						</button>
 					</>
 				)}
-				{insert && (
-					<>
-						<i />
-						<button className="wide" data-insert-toggle aria-expanded={ins} onMouseDown={(e) => e.preventDefault()} onClick={() => setIns(!ins)} title={t("rbInsert")} aria-label={t("rbInsert")}>
-							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10" /></svg>
-							<span>{t("rbInsert")}</span>
-						</button>
-					</>
-				)}
 			</div>
-			{insert && ins && (
-				<div className="insstrip-at" style={{ left, top: y + 42 }}>
-					<InsertStrip win={insert.win} info={insert.info} placing={insert.placing} onDone={closeIns} />
-				</div>
-			)}
 		</>
 	);
 }

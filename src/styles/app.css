@@ -224,7 +224,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 
 /* 무대 — 슬라이드가 화면을 갖는다 */
-.stage { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--well); }
+.stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--well); }
 /* 무대 = 서식 띠(접으면 빈 칸) + 슬라이드 자리. 띠를 펴면 슬라이드 자리만 줄어든다 — 도구 띠 · 판 알림은 슬라이드 자리 기준으로 놓인다 */
 .stage-main { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; min-width: 0; min-height: 0; }
 /* 상태 띠 — PowerPoint 아래쪽 표시줄: 쪽 번호 · 메모 · 슬라이드 쇼 · 확대/축소 */
@@ -1012,7 +1012,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .stagetools button.wide { width: auto; padding: 0 9px 0 7px; display: flex; gap: 5px; font-size: 12px; }
 .stagetools i { width: 1px; margin: 4px 3px; background: var(--hair); }
 .stagetools { align-items: center; }
-.stagetools button[aria-expanded="true"] { color: var(--text); background: var(--hair-2); }
 /* 스케치 판 — 쪽 위에 덮는다. 「쪽 위에」는 쪽을 옅게 덮어 잉크가 먼저 읽히고, 「빈 종이」는 쪽을 가린다 (Sketch.tsx) */
 .sketch { position: absolute; inset: 0; z-index: 2; background: rgba(255, 255, 255, 0.35); }
 .sketch.paper { background: #fff; background-image: radial-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px); background-size: 24px 24px; }
@@ -1178,21 +1177,20 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .share-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--hair); padding-top: 10px; font-size: 11.5px; }
 .share-foot button:hover { color: var(--err); }
 
-/* 서식 띠 (Ribbon.tsx FormatBar) — 고른 요소 곁에 뜨는 판. 삽입 줄(InsertStrip)은 무대 도구 띠 아래에 뜬다. 둘 다 같은 단추 모양(.ribbon)을 쓴다 (2026.11.30) */
-.fmtbar .fb-row, .fmtbar .fb-panel, .insstrip { border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
-/* 자리는 요소에 붙는 줄(.fb-row)이 정하고, 전체 도구 판(.fb-panel)은 그 줄에 덧붙는다 — 줄의 맨 왼쪽 단추가 간단히 ↔ 전체를 바꿔도 제자리에 있다 */
+/* 리본 (Ribbon.tsx Ribbon) — 무대 맨 위에 붙어 있다. 2026.11.30 : 띄움 상자에서 되돌렸다 (PowerPoint 와 같은 자리).
+   펼침 · 접힘(탭만) 두 상태. 접혀 있을 때 탭을 누르면 도구 줄이 슬라이드 위로 잠깐 내려온다(.peek) */
+.ribbon.dock { position: relative; z-index: 5; background: var(--raise); border-bottom: 1px solid var(--hair); }
+.ribbon.dock .rb-fold, .ribbon.dock .rb-fold[aria-expanded="true"] { margin-left: auto; align-self: center; height: 24px; min-width: 24px; padding: 0; background: transparent; color: var(--dim); }
+.ribbon.dock .rb-fold:hover { background: var(--hair); color: var(--text); }
+.ribbon.dock.mini .rb-tabs { padding-bottom: 2px; }
+.ribbon.dock.peek .rb-tools { position: absolute; left: 0; right: 0; top: 100%; background: var(--raise); border-bottom: 1px solid var(--hair); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
+.ribbon.off .rb-tools, .ribbon.off .rb-tabs [role="tab"] { opacity: 0.4; pointer-events: none; }
+/* 미니 도구 모음 (Ribbon.tsx FormatBar) — 고른 요소 곁 한 줄 */
+.fmtbar .fb-row { border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
 .fmtbar { position: absolute; z-index: 6; }
 .fmtbar .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: max-content; padding: 3px 6px 3px 3px; }
-.fmtbar .fb-row .sep { margin: 0 -4px; }
-.fmtbar .fb-toggle { gap: 3px; padding: 0 8px 0 5px; font-size: 12px; }
-.fmtbar .rb-tabs { padding: 0; align-items: center; }
-.fmtbar .fb-panel { position: absolute; top: calc(100% + 4px); width: max-content; }
-.fmtbar .fb-panel.to-up { top: auto; bottom: calc(100% + 4px); }
-.fmtbar .fb-panel .rb-tools { border-top: 0; }
 /* 띠가 무대 아래쪽이면 색 · 목록 판을 위로 연다 */
 .fmtbar.up .rb-menu { top: auto; bottom: calc(100% + 4px); }
-.insstrip-at { position: absolute; z-index: 6; }
-.insstrip .rb-tools { border-top: 0; min-height: 0; }
 /* 탭 줄 · 도구 줄 (2026.11.27 PowerPoint 리본처럼 탭으로 나눴다) */
 .rb-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 3px 6px 0 8px; }
 .ribbon .rb-tabs [role="tab"] { height: 26px; padding: 0 11px; border-radius: var(--r-ctl) var(--r-ctl) 0 0; font-size: 12.5px; color: var(--dim); box-shadow: inset 0 -2px 0 transparent; }

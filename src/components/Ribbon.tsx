@@ -1,19 +1,19 @@
-// 서식 띠: 슬라이드에서 고른 요소 곁에 붙어 뜬다. 고르면 서고, 고른 것을 놓으면 사라진다 — 여닫는 단추가 따로 없다.
+// 리본 · 미니 도구 모음 — PowerPoint 와 같은 두 자리. 리본은 무대 맨 위에 늘 붙어 있고(접으면 탭만), 미니 도구 모음은 고른 요소 곁에 선다.
 // 슬라이드 창(rt.js)에 cmd 로 시키고, 고른 것의 서식은 sel 로 받는다. 고친 것은 rt.js 가 patch · append … 로 돌려보내
 // 무대(Workspace.tsx Stage)가 원본 HTML 에 되쓴다 — 손 편집과 같은 길이라 Ctrl+Z · 판에 그대로 들어간다.
 //
 // 목차
 //   SelInfo       rt.js 가 알려 주는 고른 것의 서식
-//   FormatBar     고른 요소 곁의 서식 띠. 간단히(자주 쓰는 것 한 줄) ↔ 전체(홈 · 도형 서식 · 표 탭)를 띠 오른쪽 끝 단추 하나(F)로 바꾼다
-//                 요소 위에 둘 자리가 있으면 위, 없으면 아래. 무대 밖으로 나가지 않게 당긴다
-//     Quick       간단히: 글자 크기 · 굵게 · 기울임 · 밑줄 · 글꼴 색 · 가로 맞춤 · 채우기 (고른 것에 닿는 것만)
-//   InsertStrip   무대 도구 띠의 「삽입」이 그 바로 아래에 펴는 줄 — 고를 것이 없어도 쓰는 일이라 서식 띠와 나눴다
+//   useRibbon     리본 접힘 · 고른 탭 (이 PC 에 기억)
+//   FormatBar     미니 도구 모음 — 고른 요소 곁 한 줄. 요소 위에 둘 자리가 있으면 위, 없으면 아래. 무대 밖으로 나가지 않게 당긴다
+//     Quick       글자 크기 · 굵게 · 기울임 · 밑줄 · 글꼴 색 · 가로 맞춤 · 채우기 (고른 것에 닿는 것만) · 요청에 넣기
+//   Ribbon        무대 맨 위 리본 — 홈 · 삽입 · 도형 서식(고르면) · 표(표를 고르면). 펼침 · 접힘 두 상태, 접혀 있으면 탭을 눌러 잠깐 연다
 //   Grp · Field   도구 묶음(좁아도 묶음째 접힌다) · 값 칸(Enter 입힘 · Esc 되돌림)
 //     HomeTab     클립보드(붙여 넣기 · 잘라내기 · 복사 · 서식 복사) · 글꼴(이름 · 크기 · 서식 지우기 · 굵게 … 취소선 · 문자 간격 · 대/소문자 · 강조 색 · 글꼴 색)
 //                 · 단락(글머리 기호 · 번호 · 목록 수준 · 가로 맞춤 · 줄 간격 · 텍스트 맞춤) · 그리기(정렬 · 맞춤 · 복제 · 삭제)
 //                 글꼴 · 크기 · 간격 · 대소문자 · 색 · 강조 색은 글자를 골라 두었으면 그 글자에만 (rt.js textStyle)
 //     FontList    찾기 칸이 붙은 글꼴 목록
-//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 글상자 · 도형 · 기호 (InsertStrip 이 그린다)
+//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 글상자 · 도형 · 링크 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
 //     TableTab    행 · 열 넣기와 지우기 · 표 지우기 · 칸 채우기
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 기호가 함께 쓴다
@@ -23,11 +23,10 @@
 // 글을 고치는 중에도 쓰는 단추(굵게 · 색 · 기호 …)는 누를 때 포커스를 뺏지 않는다(onMouseDown preventDefault).
 // 뺏으면 고치던 글이 끝나 고른 글자가 풀리고, 고른 글자에만 입히는 굵게 · 색이 글 전체로 간다.
 //
-// 2026.11.25 사용자 결정 : 말로만 만드는 사람에게는 무대가 넓은 편이 낫다 — 아무것도 고르지 않으면 서식 도구가 하나도 서지 않는다.
 // 2026.11.27 : 한 줄에 모은 도구를 탭으로 나눴다. PowerPoint 를 쓰던 사람이 찾는 자리(홈의 글꼴 · 단락, 도형 서식의 크기)에 둔다
-// 2026.11.30 : 무대 맨 위 리본을 걷고 고른 요소 곁으로 옮겼다. 리본은 여는 단추(도구 띠의 「서식」)와 닫는 단추(띠 오른쪽 위)가 갈라져 있었고
-//   「숨김 · 탭만 · 펼침」 세 상태를 외워야 했다. 서식이 필요한 때는 늘 무언가를 고른 때라, 고르기를 여닫기로 쓴다.
-//   간단히 · 전체만 이 PC 에 기억한다 — 손으로 많이 고치는 사람은 전체를 켜 두면 늘 전체로 뜬다
+// 2026.11.30 : 리본을 걷고 고른 요소 곁 띠 · 도구 띠의 「삽입」 상자로 옮겼다가 같은 날 되돌렸다 (사용자 결정 · PowerPoint 기능을 그대로 옮겨 온다).
+//   도구는 무대 맨 위 리본 한 자리에 고정하고, 상태는 펼침 · 접힘 둘만 둔다(숨김 없음 · 여닫는 단추가 갈라지지 않는다).
+//   접기 · 펴기는 PowerPoint 와 같다 — 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추. 고른 요소 곁에는 PowerPoint 의 미니 도구 모음만 남긴다
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -107,7 +106,7 @@ export interface SelInfo {
 	flipV: boolean;
 }
 
-type Tab = "home" | "shape" | "table";
+type Tab = "home" | "insert" | "shape" | "table";
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -154,15 +153,15 @@ const SHAPE_SETS: [Key, [string, Key, string][]][] = [
 ];
 /** 쪽 1px → cm (96px = 1in = 2.54cm) */
 const CM = 2.54 / 96;
-const FULL_KEY = "claudeppt.fmtFull";
+/** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
+const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
-export const useFormatBar = create<{ full: boolean; tab: Tab; toggle: () => void; setTab: (t: Tab) => void }>()((set, get) => ({
-	full: (() => { try { return localStorage.getItem(FULL_KEY) === "1"; } catch { return false; } })(),
-	tab: (() => { try { const v = localStorage.getItem(TAB_KEY); return v === "shape" ? v : "home"; } catch { return "home"; } })(),
-	toggle: () => {
-		const full = !get().full;
-		set({ full });
-		try { localStorage.setItem(FULL_KEY, full ? "1" : "0"); } catch {}
+export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
+	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
+	tab: (() => { try { const v = localStorage.getItem(TAB_KEY); return v === "shape" || v === "insert" ? v : "home"; } catch { return "home"; } })(),
+	setMini: (mini) => {
+		set({ mini });
+		try { localStorage.setItem(MINI_KEY, mini ? "1" : "0"); } catch {}
 	},
 	setTab: (tab) => {
 		set({ tab });
@@ -207,7 +206,7 @@ const families = () => (familiesP ||= fontIndex().then((faces) => {
 	return [...s].sort((a, b) => a.localeCompare(b));
 }));
 
-/** 서식 띠의 탭 · 간단히가 함께 받는 것 */
+/** 리본의 탭 · 미니 도구 모음이 함께 받는 것 */
 interface Ctx {
 	t: ReturnType<typeof useT>;
 	info: SelInfo | null;
@@ -217,7 +216,7 @@ interface Ctx {
 	mark: string;
 	setMark: (c: string) => void;
 }
-/** 삽입 줄이 받는 것 */
+/** 삽입 탭이 받는 것 */
 interface InsertCtx {
 	t: ReturnType<typeof useT>;
 	info: SelInfo | null;
@@ -225,26 +224,102 @@ interface InsertCtx {
 	insert: (kind: string) => void;
 	placing: string | null;
 	win: React.MutableRefObject<Window | null>;
-	/** 무언가 넣었다 — 삽입 줄을 닫는다 */
+	/** 무언가 넣었다 — 접힌 리본에서 잠깐 연 도구면 들어간다 */
 	onDone: () => void;
 }
 
-/** 서식 띠가 놓일 무대 — 쪽의 무대 안 자리(left · top)와 배율, 무대 크기. 띠는 쪽(.sheet) 안에 그려 쪽과 함께 굴러간다 */
+/** 미니 도구 모음이 놓일 무대 — 쪽의 무대 안 자리(left · top)와 배율, 무대 크기. 띠는 쪽(.sheet) 안에 그려 쪽과 함께 굴러간다 */
 export interface Anchor { left: number; top: number; scale: number; w: number; h: number }
 
+/** 미니 도구 모음 — PowerPoint 처럼 고른 요소 곁에 자주 쓰는 것만 한 줄. 전체 도구는 무대 맨 위 리본에 있다.
+ *  2026.11.30 : 「더 보기」로 리본 전체를 요소 곁에 덧붙이던 것을 걷었다 — 리본을 무대 맨 위에 고정해 두므로 같은 도구가 두 자리에 설 까닭이 없다 */
 export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObject<Window | null>; info: SelInfo; onAsk?: () => void; at: Anchor }) {
 	const t = useT();
-	const full = useFormatBar((s) => s.full);
-	const toggle = useFormatBar((s) => s.toggle);
-	const saved = useFormatBar((s) => s.tab);
-	const setTab = useFormatBar((s) => s.setTab);
 	const vars = useThemeVars();
 	const [mark, setMark] = useState("#FFFF00");
 	const send = (cmd: string, v?: unknown) => tell(win.current, { t: "cmd", cmd, v });
 	const c: Ctx = { t, info, send, vars, mark, setMark };
-	const inTable = !!info.cell || info.tag === "table";
-	const tabs: [Tab, Key][] = [["home", "rbHome"], ["shape", "rbShapeFmt"], ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
+	// 자리: 요소 위 → 아래 → (둘 다 모자라면) 요소 안 위쪽. 위는 쪽 안에 들 때만 쓴다 — 무대 여백으로 나가면 도구 띠(쪽 왼쪽 위)와 겹친다
+	const rowRef = useRef<HTMLDivElement>(null);
+	const [row, setRow] = useState({ w: 0, h: 0 });
+	useLayoutEffect(() => {
+		const ro = new ResizeObserver(() => { const r = rowRef.current; setRow(r ? { w: r.offsetWidth, h: r.offsetHeight } : { w: 0, h: 0 }); });
+		if (rowRef.current) ro.observe(rowRef.current);
+		return () => ro.disconnect();
+	}, []);
+	const GAP = 10, EDGE = 8;
+	const sy = info.y * at.scale, sb = (info.y + info.h) * at.scale;
+	const minY = -at.top + EDGE, maxY = at.h - at.top - row.h - EDGE;
+	const above = sy - GAP - row.h, below = sb + GAP;
+	const y = above >= -EDGE ? above : below <= maxY ? below : Math.max(minY, Math.min(maxY, sy + GAP));
+	const x = Math.max(-at.left + EDGE, Math.min(at.w - at.left - row.w - EDGE, info.x * at.scale));
+	// 색 · 목록 판은 아래로 열면 무대 끝에 잘릴 때 위로 연다
+	const up = at.top + y + row.h + 300 > at.h;
+	return (
+		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbMini")}
+			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
+			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
+				<Quick {...c} />
+				{onAsk && (
+					<button className="rb-ask" onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>
+						<Icon d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" />
+						<span>{t("askEl")}</span>
+					</button>
+				)}
+			</div>
+		</div>
+	);
+}
+
+/** 리본 — 무대 맨 위에 붙어 있다. 홈 · 삽입은 늘, 도형 서식은 무언가 골랐을 때, 표는 표를 골랐을 때 선다.
+ *  상태는 펼침 · 접힘(탭만) 둘뿐이고 숨기지 않는다. 접기 · 펴기는 PowerPoint 와 같다: 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추.
+ *  접혀 있을 때 탭을 누르면 도구가 슬라이드 위로 잠깐 내려오고, 하나 쓰거나 밖을 누르거나 Esc 면 다시 들어간다.
+ *  off: 지난 판 보기 · 이어 보기 · 비교 중 — 고칠 슬라이드 창이 하나로 정해지지 않아 도구를 흐리게 둔다 */
+export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
+	const t = useT();
+	const tool = useDeck((s) => s.tool);
+	const setTool = useDeck((s) => s.setTool);
+	const saved = useRibbon((s) => s.tab);
+	const setTab = useRibbon((s) => s.setTab);
+	const mini = useRibbon((s) => s.mini);
+	const setMini = useRibbon((s) => s.setMini);
+	const vars = useThemeVars();
+	const [mark, setMark] = useState("#FFFF00");
+	const [peek, setPeek] = useState(false);
+	const ref = useRef<HTMLDivElement>(null);
+	const open = !mini || peek;
+	// 접힌 리본에서 잠깐 연 도구는 하나 쓰면 들어간다 (PowerPoint 와 같다). 펼친 리본은 그대로
+	const done = () => { if (useRibbon.getState().mini) setPeek(false); };
+	const raw = (cmd: string, v?: unknown) => tell(win.current, { t: "cmd", cmd, v });
+	const send = (cmd: string, v?: unknown) => { raw(cmd, v); done(); };
+	/** 넣기 — 긋는 도구였으면 고르기로 돌린다 (모드가 먼저 가야 슬라이드 창이 명령을 받는다) */
+	const insert = (kind: string) => {
+		if (tool !== "select") setTool("select");
+		raw("place", placing === kind ? null : kind);
+		done();
+	};
+	const inTable = !!info?.cell || info?.tag === "table";
+	const tabs: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
 	const tab: Tab = tabs.some(([k]) => k === saved) ? saved : "home";
+	const c: Ctx = { t, info, send, vars, mark, setMark };
+	// 잠깐 연 도구 — 밖을 누르거나 Esc 면 들어간다. 도구 안의 판(색 · 표 칸 · 기호)이 열려 있으면 Esc 는 그 판이 먼저 받는다
+	useEffect(() => {
+		if (!peek) return;
+		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".ctxmenu")) setPeek(false); };
+		const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !ref.current?.querySelector(".rb-menu")) setPeek(false); };
+		addEventListener("mousedown", k);
+		addEventListener("keydown", esc);
+		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
+	}, [peek]);
+	// Ctrl+F1 — PowerPoint 의 리본 접기 · 펴기
+	useEffect(() => {
+		const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.key === "F1") { e.preventDefault(); setMini(!useRibbon.getState().mini); setPeek(false); } };
+		addEventListener("keydown", k);
+		return () => removeEventListener("keydown", k);
+	}, []);
+	const go = (k: Tab) => { setTab(k); if (mini) setPeek(!(peek && tab === k)); };
+	const flip = () => { setMini(!mini); setPeek(false); };
+	// 탭 줄은 ← → 로 옮겨 다닌다 (탭 목록의 키보드 규칙)
 	const arrow = (e: React.KeyboardEvent, i: number) => {
 		if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
 		const k = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length][0];
@@ -253,69 +328,23 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 		e.preventDefault();
 	};
 
-	// 띠는 두 층이다: 요소에 붙는 줄(.fb-row)과, 전체일 때 그 줄에 덧붙는 판(.fb-panel).
-	// 자리는 줄 크기로만 정한다 — 간단히 ↔ 전체를 바꿔도 줄과 그 맨 왼쪽 단추가 움직이지 않아 연 자리에서 닫는다.
-	// 줄: 요소 위 → 아래 → (둘 다 모자라면) 요소 안 위쪽. 위는 쪽 안에 들 때만 쓴다 — 무대 여백으로 나가면 도구 띠(쪽 왼쪽 위)와 겹친다
-	const rowRef = useRef<HTMLDivElement>(null), panelRef = useRef<HTMLDivElement>(null);
-	const [row, setRow] = useState({ w: 0, h: 0 });
-	const [panel, setPanel] = useState({ w: 0, h: 0 });
-	useLayoutEffect(() => {
-		const ro = new ResizeObserver(() => {
-			const r = rowRef.current, p = panelRef.current;
-			setRow(r ? { w: r.offsetWidth, h: r.offsetHeight } : { w: 0, h: 0 });
-			setPanel(p ? { w: p.offsetWidth, h: p.offsetHeight } : { w: 0, h: 0 });
-		});
-		if (rowRef.current) ro.observe(rowRef.current);
-		if (panelRef.current) ro.observe(panelRef.current);
-		return () => ro.disconnect();
-	}, [full]);
-	const GAP = 10, EDGE = 8;
-	const sy = info.y * at.scale, sb = (info.y + info.h) * at.scale;
-	const minY = -at.top + EDGE, maxY = at.h - at.top - row.h - EDGE;
-	const above = sy - GAP - row.h, below = sb + GAP;
-	const onTop = above >= -EDGE;
-	const y = onTop ? above : below <= maxY ? below : Math.max(minY, Math.min(maxY, sy + GAP));
-	const x = Math.max(-at.left + EDGE, Math.min(at.w - at.left - row.w - EDGE, info.x * at.scale));
-	// 판: 요소에서 먼 쪽으로 연다(요소를 가리지 않게). 그쪽에 자리가 없으면 반대쪽으로
-	const roomUp = at.top + y - EDGE, roomDown = at.h - (at.top + y + row.h) - EDGE;
-	const panelUp = onTop ? panel.h <= roomUp || roomUp > roomDown : !(panel.h <= roomDown || roomDown > roomUp);
-	const px = Math.max(-(at.left + x) + EDGE, Math.min(0, at.w - at.left - x - panel.w - EDGE));
-	// 색 · 목록 판은 아래로 열면 무대 끝에 잘릴 때 위로 연다
-	const low = at.top + y + row.h + (full && !panelUp ? panel.h : 0);
-	const up = low + 300 > at.h;
-
 	return (
-		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbRibbon")}
-			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
-			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
-				{/* 간단히 ↔ 전체 — 줄 맨 왼쪽에 고정. 고른 요소 바로 곁이라 손이 먼저 닿는 자리다 */}
-				<button className="fb-toggle" aria-expanded={full} aria-controls="rb-panel" onMouseDown={hold} onClick={toggle} title={`${full ? t("fbLess") : t("fbMore")} (F)`} aria-label={full ? t("fbLess") : t("fbMore")}>
-					<Icon d={full === panelUp ? "M4 6l4 4 4-4" : "M4 10l4-4 4 4"} />
-					<span>{full ? t("fbLess") : t("fbMore")}</span>
+		<div ref={ref} className={"ribbon dock" + (off ? " off" : "") + (mini ? " mini" : "") + (peek ? " peek" : "")} role="toolbar" aria-label={t("rbRibbon")} title={off ? t("rbOff") : undefined}>
+			<div className="rb-tabs" role="tablist">
+				{tabs.map(([k, label], i) => (
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "table" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
+				))}
+				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
+					<Icon d={mini ? "M4 6l4 4 4-4" : "M4 10l4-4 4 4"} />
 				</button>
-				<i className="sep" />
-				{full ? (
-					<span className="rb-tabs" role="tablist">
-						{tabs.map(([k, label], i) => (
-							<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "table" ? "ctx" : undefined} aria-selected={tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
-								onMouseDown={hold} onClick={() => setTab(k)} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
-						))}
-					</span>
-				) : <Quick {...c} />}
-				{onAsk && (
-					<button className="rb-ask" onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>
-						<Icon d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" />
-						<span>{t("askEl")}</span>
-					</button>
-				)}
 			</div>
-			{full && (
-				<div ref={panelRef} className={"fb-panel" + (panelUp ? " to-up" : "")} style={{ left: px, maxWidth: at.w - EDGE * 2, visibility: panel.w ? undefined : "hidden" }}>
-					<div className="rb-tools" id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`}>
-						{tab === "home" && <HomeTab {...c} />}
-						{tab === "shape" && <ShapeTab {...c} />}
-						{tab === "table" && <TableTab {...c} />}
-					</div>
+			{open && (
+				<div className="rb-tools" id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`}>
+					{tab === "home" && <HomeTab {...c} />}
+					{tab === "insert" && <InsertTab {...{ t, info, send, insert, placing, win, onDone: done }} />}
+					{tab === "shape" && <ShapeTab {...c} />}
+					{tab === "table" && <TableTab {...c} />}
 				</div>
 			)}
 		</div>
@@ -370,34 +399,6 @@ function SizeField({ t, pt, send, disabled }: { t: Ctx["t"]; pt: number | null; 
 			<button className="rb-sizes" disabled={disabled} title={t("rbFontSize")} aria-label={t("rbFontSize")}
 				onClick={(e) => openMenu(e, SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
 		</>
-	);
-}
-
-/** 삽입 줄 — 무대 도구 띠의 「삽입」 바로 아래에 펴진다. 무언가 넣으면 닫힌다 (넣은 것이 줄에 가리지 않게) */
-export function InsertStrip({ win, info, placing, onDone }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; onDone: () => void }) {
-	const t = useT();
-	const tool = useDeck((s) => s.tool);
-	const setTool = useDeck((s) => s.setTool);
-	const send = (cmd: string, v?: unknown) => { tell(win.current, { t: "cmd", cmd, v }); onDone(); };
-	/** 넣기 — 긋는 도구였으면 고르기로 돌린다 (모드가 먼저 가야 슬라이드 창이 명령을 받는다) */
-	const insert = (kind: string) => {
-		if (tool !== "select") setTool("select");
-		tell(win.current, { t: "cmd", cmd: "place", v: placing === kind ? null : kind });
-		onDone();
-	};
-	const ref = useRef<HTMLDivElement>(null);
-	// 밖을 누르거나 Esc 면 닫는다 — 줄 안의 판(표 칸 · 도형 · 기호)이 먼저 Esc 를 받아 제 판만 닫는다
-	useEffect(() => {
-		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.("[data-insert-toggle]")) onDone(); };
-		const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !ref.current?.querySelector(".rb-menu")) onDone(); };
-		addEventListener("mousedown", k);
-		addEventListener("keydown", esc);
-		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
-	}, [onDone]);
-	return (
-		<div ref={ref} className="ribbon insstrip" role="toolbar" aria-label={t("rbInsert")}>
-			<div className="rb-tools"><InsertTab {...{ t, info, send, insert, placing, win, onDone }} /></div>
-		</div>
 	);
 }
 
