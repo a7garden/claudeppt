@@ -448,7 +448,8 @@ pub fn kill_tree(pid: u32) {
 }
 
 /// 멈춤 — 이 PC 에서 도는 턴이면 claude 를 끄고, 팀원 PC 에서 도는 턴이면 그 PC 에 멈추라고 보낸다 (collab.rs)
-#[tauri::command]
+// 2026.11.30 : taskkill 을 기다리는 동안(0.1~0.5초) 창이 멈추지 않게 UI 스레드 밖에서 돈다
+#[tauri::command(async)]
 pub fn claude_stop(app: AppHandle, state: State<AppState>, turn: String) -> Res<()> {
 	if let Some(pid) = state.runs.lock().unwrap().remove(&turn) {
 		kill_tree(pid);
