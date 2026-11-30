@@ -754,11 +754,14 @@ fn status(d: &Path) -> Res<Option<Status>> {
 	let pending = if main.is_empty() { 0 } else { count(d, &format!("{}..{main}", st.head)) };
 	// 이 PC 에만 있는 것 : 사슬이 보낸 뒤 바뀌었거나, 승인받지 않은 내 변경이 마지막으로 보낸 제안에 없다
 	// 묶음 · 우편함으로 보냈거나(SENT) 켜져 있던 팀원이 받아 갔으면(GIVEN) 다른 PC 에도 있다
-	let chain_now = rev(d, CHAIN);
-	let chain_out = [SENT, SENT_FILE, GIVEN].iter().any(|b| rev(d, &format!("{b}chain")) == chain_now);
-	let prop_out = [SENT, SENT_FILE, GIVEN].iter().any(|b| rev(d, &format!("{b}props/{me}/main")).is_some_and(|p| Git(d).is_ancestor(&main, &p)));
+	// 2026.11.30 : 팀원이 없으면(혼자 쓰는 덱) 보냈는지 재지 않는다 — 판이 생길 때마다 git 을 아홉 번쯤 불렀다. 잴 때도 필요한 만큼만
 	let peers = peers_of(d).len();
-	let unsent = peers > 0 && (!chain_out || (pending > 0 && who.is_some() && !prop_out));
+	let unsent = peers > 0 && {
+		let chain_now = rev(d, CHAIN);
+		let chain_out = [SENT, SENT_FILE, GIVEN].iter().any(|b| rev(d, &format!("{b}chain")) == chain_now);
+		let prop_out = || [SENT, SENT_FILE, GIVEN].iter().any(|b| rev(d, &format!("{b}props/{me}/main")).is_some_and(|p| Git(d).is_ancestor(&main, &p)));
+		!chain_out || (pending > 0 && who.is_some() && !prop_out())
+	};
 	let note: Option<SentNote> = std::fs::read_to_string(note_file(d)).ok().and_then(|t| serde_json::from_str(&t).ok());
 	let mut props = vec![];
 	for (r, c) in refs(d, PROPS) {
