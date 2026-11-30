@@ -503,7 +503,8 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 /* 위 주제 줄과 아래 카드가 같은 폭 한 열에서 끝난다 — 오른쪽 끝이 어긋나면 화면이 두 조각으로 보인다 */
 .home-top, .home-decks > * { width: min(1180px, 100% - 14vw); margin-inline: auto; }
 /* 2026.11.30 : 위는 새로 만들기(주제 · 템플릿), 아래는 열기(가져오기 · 공유 · 최근). 주제 칸과 템플릿 줄 사이는 붙이고, 열기 덩어리와는 선 하나로 가른다 */
-.home-top { display: flex; flex-direction: column; padding: 52px 0 26px; gap: 22px; }
+.home-top { display: flex; flex-direction: column; padding: 44px 0 24px; }
+.home-top .home-warn { margin-bottom: 22px; }
 .brief { display: grid; gap: 10px; }
 .brief .line { display: flex; align-items: flex-end; gap: 14px; border-bottom: 1.5px solid var(--hair-2); padding-bottom: 10px; }
 .brief .line:focus-within { border-color: var(--text); }
@@ -518,6 +519,23 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .home-acts button[aria-expanded="true"] { color: var(--text); background: var(--hair); }
 .home-acts kbd { font: 10px var(--mono); color: var(--faint); }
 /* 템플릿 고르기 (TplPick.tsx) — 표지 그림을 펼쳐 모양으로 고른다. 고른 것은 굵은 테두리 · 이름 굵게 (색에 기대지 않는다) */
+/* 2026.11.30 : 표지 줄은 접어 둔다 — 주제를 적거나 칩을 누르면 높이 0 → 제 높이로 편다 (grid 행 0fr → 1fr) */
+.tpl-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s ease, opacity 0.18s ease; }
+.tpl-fold.on { grid-template-rows: 1fr; opacity: 1; }
+/* 고른 표지의 바깥 테두리(4px)가 열 밖으로 나가므로 그만큼 넓혀 자른다 */
+.tpl-fold > .tpl-pick { min-height: 0; overflow: hidden; padding: 0 4px; margin-inline: -4px; }
+.tpl-fold .tpl-head { padding-top: 20px; } /* 위 여백은 잘리는 안쪽에 둔다 — 바깥 상자에 두면 접혀도 남는다 */
+@media (prefers-reduced-motion: reduce) { .tpl-fold { transition: none; } }
+/* 주제 줄 안의 템플릿 칩 — 접혀 있어도 고른 템플릿(작은 표지 · 이름)이 읽힌다 */
+.tpl-chip { flex: none; height: 28px; padding: 0 9px 0 6px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12.5px; }
+.tpl-chip:hover, .tpl-chip.on { color: var(--text); background: var(--hair); }
+.tpl-chip .mini { position: relative; width: 24px; height: 14px; border-radius: 2px; outline: 1px solid var(--hair); flex: none; }
+.tpl-chip .mini i { position: absolute; left: 4px; border-radius: 1px; }
+.tpl-chip .mini i:first-child { top: 4px; width: 7px; height: 2px; }
+.tpl-chip .mini i:last-child { top: 8px; width: 12px; height: 1.5px; opacity: 0.7; }
+.tpl-chip .nm { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tpl-chip .caret { color: var(--faint); transition: transform 0.15s; }
+.tpl-chip.on .caret { transform: rotate(180deg); }
 .tpl-pick { display: grid; gap: 10px; }
 .tpl-head { display: flex; align-items: baseline; gap: 14px; font-size: 12px; color: var(--faint); }
 .tpl-head button { font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); }

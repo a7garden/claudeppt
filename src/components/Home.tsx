@@ -5,6 +5,8 @@
 // 2026.11.27 : 최근 덱 카드에 관리 메뉴(우클릭 · 카드 위 「⋯」) — 이름 바꾸기 · 탐색기 · CPPT 내보내기 · 목록에서 빼기 · 휴지통. 전에는 열기밖에 없어 지우려면 탐색기로 가야 했다.
 // 2026.11.30 : 화면을 「새로 만들기」(위)와 「열기」(아래) 두 덩어리로 나눴다. 가져오기 · 열기 · 공유 단추가 주제 칸 밑 템플릿 고르기와 한 줄에 섞여 있었다.
 //   템플릿은 드롭다운 대신 표지 그림으로 고른다 (TplPick.tsx).
+// 2026.11.30 : 템플릿 표지 줄을 접어 둔다. 늘 펼쳐 두니 만들지 않을 때도 최근 목록을 300px 가까이 밀어냈다.
+//   주제를 적기 시작하면 펴지고(템플릿은 만드는 그 순간에만 필요하다) · 지우면 접힌다. 칩을 누르거나 Esc 로 직접 펴고 접는다.
 //
 //   Home         새로 만들기(주제 · 템플릿) · 열기(가져오기 · 공유 · 최근 · 공유 프레젠테이션) · 카드 관리 메뉴
 //   MineToggle   공유 프레젠테이션에 내 PC 의 Claude 붙이기
@@ -23,7 +25,7 @@ import { inviteInClip, isInvite, joinShared } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
 import { openMenu } from "./ContextMenu";
 import type { SettingsTab } from "./Settings";
-import TplPick from "./TplPick";
+import TplPick, { TplChip } from "./TplPick";
 
 export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
@@ -38,6 +40,9 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	const s = useSettings((x) => x.s);
 	const busy = useDeck((x) => x.busy);
 	const [brief, setBrief] = useState("");
+	// 템플릿 줄 — null 이면 주제를 따라간다(적으면 펴짐). 칩 · Esc 로 정하면 그 값. 주제가 비거나 새로 적기 시작하면 다시 따라간다
+	const [fold, setFold] = useState<boolean | null>(null);
+	const shown = fold ?? !!brief.trim();
 	const [items, setItems] = useState<LibItem[]>([]);
 	// 저장 폴더 안의 덱 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 빼기」를 주지 않는다 (치우려면 휴지통)
 	const [inLib, setInLib] = useState<Set<string>>(new Set());
@@ -185,15 +190,22 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 							rows={1}
 							placeholder={t("briefHint")}
 							value={brief}
-							onChange={(e) => setBrief(e.target.value)}
-							onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }}
+							onChange={(e) => { if (!brief.trim() !== !e.target.value.trim()) setFold(null); setBrief(e.target.value); }}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+								if (e.key === "Escape" && shown) { e.preventDefault(); setFold(false); }
+							}}
 						/>
+						<TplChip tpl={s.templates.find((x) => x.id === pick) || s.templates[0]} open={shown} onToggle={() => setFold(!shown)} />
 						<button className="send" onClick={go} disabled={working}>{brief.trim() ? t("start") : t("new")}<kbd>↵</kbd></button>
 					</div>
 				</div>
-				{/* 템플릿이 한 벌뿐이어도 펼친다 — 만들 첫 쪽의 모양을 보여 주고, 「파일에서 추가」로 템플릿이 있다는 것을 알린다 */}
-				<TplPick templates={s.templates} value={pick} def={s.template} title={brief.trim().split("\n")[0].slice(0, 60)} used={used}
-					onPick={setTpl} onManage={onSettings && (() => onSettings("templates"))} />
+				{/* 템플릿이 한 벌뿐이어도 펼친다 — 만들 첫 쪽의 모양을 보여 주고, 「파일에서 추가」로 템플릿이 있다는 것을 알린다.
+				    접힌 동안은 inert — 숨은 표지에 Tab 이 들어가지 않게 */}
+				<div className={"tpl-fold" + (shown ? " on" : "")} id="tpl-fold" inert={!shown}>
+					<TplPick templates={s.templates} value={pick} def={s.template} title={brief.trim().split("\n")[0].slice(0, 60)} used={used}
+						onPick={setTpl} onManage={onSettings && (() => onSettings("templates"))} />
+				</div>
 			</section>
 			<section className="home-decks" aria-label={t("recentDecks")}>
 				{/* 이미 있는 것을 여는 일은 여기에 모은다 — 위는 새로 만들기, 아래는 열기 */}

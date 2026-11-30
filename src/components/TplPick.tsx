@@ -63,6 +63,19 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 	);
 }
 
+/** 주제 줄 안의 템플릿 칩 — 접혀 있어도 지금 고른 템플릿이 무엇인지(작은 표지 · 이름) 읽히고, 누르면 표지 줄을 펴고 접는다 */
+export function TplChip({ tpl, open, onToggle }: { tpl: Template; open: boolean; onToggle: () => void }) {
+	const t = useT();
+	return (
+		<button className={"tpl-chip" + (open ? " on" : "")} onClick={onToggle} aria-expanded={open} aria-controls="tpl-fold"
+			aria-label={`${t("templatePick")}: ${tpl.name}`} title={`${t("templatePick")}: ${tpl.name}`}>
+			<span className="mini" style={{ background: tpl.paper }}><i style={{ background: tpl.accent }} /><i style={{ background: tpl.ink }} /></span>
+			<span className="nm">{tpl.name || t("untitled")}</span>
+			<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+		</button>
+	);
+}
+
 /** 템플릿 한 벌의 표지 — 강조 막대 · 제목(제목 글꼴) · 부제 자리에 본문 글꼴 이름 · 보조 색 점 */
 function Cover({ tpl, title }: { tpl: Template; title: string }) {
 	const pad = clamp(tpl.margin * K, 9, 16);
