@@ -1906,7 +1906,8 @@
 				text: own.slice(0, 300),
 				// 문단 글 — Claude 검토가 읽는 글. own 은 굵게 · 색 바꾼 낱말(인라인 요소)을 빼고 이어 붙여 「야간 가 늘었다」처럼 끊겨,
 				// 그대로 넘기면 멀쩡한 띄어쓰기를 틀렸다고 짚는다. 글이나 인라인 글을 직접 품은 블록 요소에만 단다 (안쪽 블록의 글을 겹쳐 담지 않으려고)
-				line: !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? el.innerText.replace(/\s+/g, " ").trim().slice(0, 600) : "",
+				// 2026.11.30 : innerText 는 안쪽 블록(제목 · 다른 문단)까지 담아 「야간 신고 3월 이후 두 배 늘었다」처럼 제목과 본문이 한 문장으로 붙고 제목 글이 두 번 갔다 — 안쪽 블록은 빼고 모은다
+				line: !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? lineOf(el).slice(0, 600) : "",
 				tbox: tb ? { x: Math.round(tb.l - S.left), y: Math.round(tb.t - S.top), w: Math.round(tb.r - tb.l), h: Math.round(tb.b - tb.t) } : null,
 				font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
 				size: Math.round(parseFloat(s.fontSize) * 10) / 10, weight: +s.fontWeight || 400,
@@ -1921,9 +1922,28 @@
 		}
 		return { w: S.width, h: S.height, nodes };
 	};
+	/** 블록 요소의 문단 글 — 자기 글과 인라인 요소의 글만 잇는다. 안쪽 블록 · 숨은 요소는 빼고, <br> · 블록 자리는 띄어 쓴다 */
+	const lineOf = (el) => {
+		let out = "";
+		const walk = (n) => {
+			for (const c of n.childNodes) {
+				if (c.nodeType === 3) { out += c.nodeValue; continue; }
+				if (c.nodeType !== 1) continue;
+				if (c.tagName === "BR") { out += " "; continue; }
+				const d = css(c).display;
+				if (d === "none") continue;
+				if (INLINE.has(c.tagName) && !d.includes("block") && !d.includes("flex") && !d.includes("grid") && d !== "table") walk(c);
+				else out += " ";
+			}
+		};
+		walk(el);
+		return out.replace(/\s+/g, " ").trim();
+	};
 	// 명도 대비(audit.ts contrast)용 — 글 가운데 점 아래에 실제로 깔린 것을 위에서부터 훑어 바탕색을 겹쳐 얻는다.
 	// 조상만 따라가면 안 된다: 손으로 놓은 쪽은 글상자와 도형이 형제로 겹쳐 있어, 조상의 바탕은 흰색인데 글은 진한 도형 위에 놓인다.
 	// 그림 · 그라데이션 · 도형 그림(svg · canvas · video)이 깔렸으면 바탕을 모르는 것으로 두고(null) 재지 않는다 — 어림으로 짚으면 엉뚱한 곳이 걸린다
+	// 2026.11.30 : ::before · ::after 로 그린 바탕(알약 · 배지 · 덮개)도 elementsFromPoint 에 잡히지 않는다. 그런 것이 깔렸으면 모르는 것으로 둔다 —
+	//   그러지 않으면 어두운 알약 위 흰 글을 흰 바탕 위 흰 글(1:1)로 짚어 「글을 어둡게」 고치라는 요청이 나갔다
 	const mixHex = (top, a, under) => top.match(/../g).map((h, i) => Math.round(parseInt(h, 16) * a + parseInt(under.slice(i * 2, i * 2 + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("").toUpperCase();
 	const backOf = (el, x, y, s) => {
 		const none = { bg: null, ink: null };
@@ -1935,7 +1955,7 @@
 			const t = e.tagName.toLowerCase();
 			if (e !== el && ["img", "svg", "canvas", "video", "iframe", "object"].includes(t)) return none;
 			const es = css(e);
-			if (es.backgroundImage !== "none") return none;
+			if (es.backgroundImage !== "none" || paintsPseudo(e)) return none;
 			const f = color(es.backgroundColor);
 			if (!f) continue;
 			const a = f.alpha * opacityOf(e);
@@ -1949,6 +1969,12 @@
 		if (!c) return none;
 		return { bg, ink: mixHex(c.hex, Math.min(1, c.alpha * opacityOf(el)), bg) };
 	};
+	/** ::before · ::after 가 바탕을 그린다 (색 · 그림 · 안쪽 그림자) */
+	const paintsPseudo = (e) => ["::before", "::after"].some((k) => {
+		const ps = getComputedStyle(e, k);
+		if (ps.content === "none" || ps.content === "normal" || ps.display === "none") return false;
+		return (color(ps.backgroundColor)?.alpha ?? 0) > 0.05 || ps.backgroundImage !== "none" || ps.boxShadow !== "none";
+	});
 	const opacityOf = (el) => { let o = 1; for (let e = el; e && e !== document.documentElement; e = e.parentElement) o *= +css(e).opacity || 1; return o; };
 	// 글꼴 목록 전체를 넘긴다 — 앞 글꼴이 이 PC 에 없으면 브라우저는 다음 글꼴로 그린다. 내보내기도 같은 차례로 고른다
 	const fontOf = (s) => s.fontFamily.split(",").map((f) => f.replace(/["']/g, "").trim()).filter(Boolean).join("|");
