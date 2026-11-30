@@ -104,7 +104,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .undoredo { display: inline-flex; margin-left: -2px; }
 
 /* 가운데 — 한 쪽 · 이어 보기 */
-.titlebar .center .seg button { padding: 2px 12px; font-size: 12px; }
 .stamp { height: 26px; padding: 0 7px; border-radius: var(--r-ctl); display: inline-flex; gap: 4px; align-items: center; }
 .stamp:hover, .stamp.on { background: var(--raise-2); }
 .stamp .caret { font-size: 9px; color: var(--faint); }
@@ -118,6 +117,10 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-head .seg { margin-right: auto; }
 .hist-head .seg button { padding: 2px 10px; font-size: 12px; }
 .hist-head .send { height: 26px; padding: 0 10px; }
+.hist-head .cmp { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--dim); display: inline-flex; gap: 6px; align-items: center; font-size: 12px; box-shadow: inset 0 0 0 1px var(--hair-2); }
+.hist-head .cmp:hover:not(:disabled) { color: var(--text); }
+.hist-head .cmp:disabled { opacity: 0.4; }
+.hist-head .cmp kbd { font: 10px var(--mono); opacity: 0.6; }
 .hist-head .more { width: 26px; height: 26px; border-radius: var(--r-ctl); color: var(--dim); }
 .hist-head .more:hover { background: var(--raise-2); color: var(--text); }
 .hist-sian, .hist-clash, .hist-ask { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; font-size: 12px; outline: 1px solid var(--accent); outline-offset: -1px; }
@@ -220,6 +223,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .stage-status button[aria-pressed="true"] { color: var(--text); }
 .stage-status button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .stage-status .pct { min-width: 46px; justify-content: center; }
+/* 한 장씩 · 이어 보기 — 상태줄 안이라 상자 없이 글자 두 개, 고른 쪽만 진하게 · 밑줄 */
+.stage-status .view-seg { display: inline-flex; gap: 2px; }
+.stage-status .view-seg button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
 /* 찾기 · 바꾸기 · 링크 — 무대 오른쪽 위에 뜨는 작은 창 */
 .findbar { position: absolute; z-index: 5; top: 8px; right: 12px; width: 340px; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--r-float); background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); font-size: 12px; }
 .findbar .row { display: flex; align-items: center; gap: 4px; }
@@ -381,6 +387,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .turn .foot .mention { color: var(--dim); background: var(--hair); font-size: 11px; padding: 1px 6px; }
 .turn .foot .mention:hover { color: var(--text); background: var(--hair-2); }
 .turn .foot .more { color: var(--faint); font-size: 11px; }
+.turn .foot .cmp { color: var(--dim); text-decoration: underline dotted; text-underline-offset: 3px; }
+.turn .foot .cmp:hover { color: var(--text); }
 /* 판 알약 — 지금 판은 채워서, 지난 판은 테두리만 */
 .node { height: 18px; padding: 0 6px; border-radius: 9px; font: 600 10.5px/18px var(--mono); color: var(--dim); background: var(--bg); box-shadow: 0 0 0 1px var(--hair-2); transition: color 0.12s, box-shadow 0.12s; }
 .node:hover { color: var(--text); box-shadow: 0 0 0 1px var(--text); }
@@ -623,12 +631,29 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 작은 띄움 상자 (내보내기 · 릴리즈 · 새 판) — 연 단추 바로 아래, 오른쪽 끝을 단추 묶음에 맞춘다.
    2026.11.24 : right 150px · 210px 고정값을 걷었다 — 제목 줄 단추가 늘거나 줄면 상자가 단추에서 떨어져 떴다 */
 .deck-acts, .upd { position: relative; display: flex; gap: 2px; }
+/* 내보내기 — 제목 줄에서 하나만 테를 둘러 작업을 끝내는 자리로 둔다. 채움(주홍)은 요청 보내기 몫이라 쓰지 않는다 */
+.tb-btn.out { color: var(--text); box-shadow: inset 0 0 0 1px var(--hair-2); margin-left: 4px; }
+.tb-btn.out:hover, .tb-btn.out.on { background: var(--raise-2); box-shadow: inset 0 0 0 1px var(--dim); }
+/* 덱 이름 옆 메뉴 — 이름 바로 아래로 편다 */
+.deck-menu { position: relative; display: inline-flex; }
+.deck-menu .tb-btn.icon { width: 20px; padding: 0; justify-content: center; }
+.deck-menu .pop { left: 0; right: auto; }
+.pop.deck-menu-pop { width: 200px; padding: 4px; gap: 0; }
+.deck-menu-pop button { display: flex; justify-content: space-between; text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+.deck-menu-pop button:hover:not(:disabled) { background: var(--hair); }
+.deck-menu-pop button:disabled { opacity: 0.45; }
+.deck-menu-pop button span { color: var(--faint); }
+.deck-menu-pop i { height: 1px; margin: 4px 6px; background: var(--hair); }
 .pop { position: absolute; top: calc(100% + 8px); right: 0; width: 300px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); padding: 12px; z-index: 30; display: grid; gap: 8px; animation: in 0.14s ease-out; }
-.pop.export { width: 330px; }
-.pop .choices { display: grid; gap: 6px; }
-.pop .choices button { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 8px; outline: 1px solid var(--hair); }
-.pop .choices button:hover { outline-color: var(--text); background: var(--raise); }
-.pop .choices span { font-size: 12px; color: var(--dim); }
+/* 내보내기 — 2026.11.30 : 버전 만들기를 합쳤다. 위 칸이 버전으로 남기기(주 행동), 아래 목록이 파일만 내보내기. 목록은 이름 아래에 무엇이 되는지 한 줄 */
+.pop.export { width: 360px; gap: 10px; }
+.pop.export .keep { display: grid; gap: 8px; }
+.pop.export .keep textarea { font-family: var(--ui); font-size: 13px; resize: vertical; }
+.pop.export .keep .acts { margin-top: 0; }
+.pop.export .list { gap: 1px; }
+.pop.export .list .lbl { font-size: 11.5px; color: var(--faint); padding: 0 10px 4px; }
+.pop.export .list button { display: grid; gap: 1px; white-space: normal; }
+.pop.export .list button span { text-align: left; line-height: 1.4; }
 .pop .list { display: grid; border-top: 1px solid var(--hair); padding-top: 6px; }
 .pop .list button { text-align: left; padding: 7px 10px; border-radius: 6px; display: flex; justify-content: space-between; gap: 10px; }
 .pop .list button:hover { background: var(--hair); }
@@ -836,11 +861,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .sketch-bar .seg { flex-wrap: nowrap; flex: none; }
 .sketch-bar .seg button { font-size: 12px; }
 .sketch-bar .field { flex: 1; min-width: 140px; height: 30px; }
-.stagecheck { position: absolute; z-index: 3; height: 38px; padding: 0 12px; border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); color: var(--dim); display: inline-flex; gap: 8px; align-items: center; }
-.stagecheck:hover { color: var(--text); }
-.stagecheck.on { color: var(--accent-ink); background: var(--accent); outline-color: var(--accent); }
-.stagecheck kbd { font: 10px var(--mono); opacity: 0.6; }
-.stagecheck[disabled] { opacity: 0.4; pointer-events: none; }
 /* 쪽을 끌어 요청칸에 올린 동안 */
 .box.dropping { outline: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--raise)); }
 .box.dropping::after { content: attr(data-drop); position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); font-size: 13px; pointer-events: none; background: color-mix(in srgb, var(--raise) 70%, transparent); border-radius: 10px; }
@@ -1050,10 +1070,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-w span { display: block; width: 100%; background: currentColor; border-radius: 1px; }
 .rb-more { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12.5px; color: var(--dim); cursor: pointer; }
 .rb-more input { width: 26px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
-/* 접어 둔 서식 도구를 다시 펴는 손잡이 — 무대 오른쪽 위에 떠 있어 자리를 먹지 않는다 */
-.rb-tab { position: absolute; z-index: 4; top: 8px; right: 12px; display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 8px; border-radius: var(--r-ctl); font-size: 12px; color: var(--dim); background: var(--raise); outline: 1px solid var(--hair); }
-.rb-tab:hover { color: var(--text); }
-.rb-tab svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* 다른 사람이 이 쪽을 방금 손으로 고쳤다 — 무대 위 가운데 (Collab.tsx EditingNote) */
 .editing-note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 4; padding: 4px 12px; border-radius: 999px; background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); font-size: 12px; color: var(--text); white-space: nowrap; }
 

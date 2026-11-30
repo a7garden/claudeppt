@@ -625,13 +625,6 @@ function Stage() {
 		<section className="stage" data-mode={preview ? "view" : mode} aria-label={t("slides")}>
 			{ribbon ? <Ribbon win={win} info={selInfo} placing={placing} off={!!preview || flow || compare} onAsk={askSelected} /> : <div />}
 			<div className="stage-main">
-			{/* 접어 둔 서식 도구를 다시 펴는 손잡이 — 접기 단추가 있던 오른쪽 위 그 자리에 둔다. 2026.11.26 : 도구 띠의 「T」 단추만으로는 다시 펴는 곳을 찾지 못했다 */}
-			{!ribbon && !preview && (
-				<button className="rb-tab" onClick={() => useRibbon.getState().toggle()} title={`${t("rbShow")} (F)`}>
-					<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4" /></svg>
-					{t("rbShow")}
-				</button>
-			)}
 			<div className="stage-banner">
 				<StageFaces slideId={slide.id} />
 				<EditingNote slideId={slide.id} />
@@ -673,8 +666,8 @@ function Stage() {
 			</div>
 			{!preview && box.w > 0 && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
-				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} right={(box.w + flowWidth(box.w, deck)) / 2} onUndo={undoMark} canUndo={mine.length > 0} />
-				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} right={scrolls.current ? box.w - 12 : left + deck.size.w * scale} onUndo={undoMark} canUndo={mine.length > 0} onAsk={selInfo && !preview && !compare ? askSelected : undefined} />)}
+				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
+				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} onAsk={selInfo && !preview && !compare ? askSelected : undefined} />)}
 			{!preview && !flow && <FindBar win={win} />}
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
 			<StageStatus fit={fit} scale={scale} />
@@ -770,15 +763,13 @@ function MarkLayer({ marks, w, h, scale, drawing, active, onMark }: { marks: Pin
 	);
 }
 
-/** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 왼쪽은 도구(고르기 · 펜 · 화살표 · 상자), 오른쪽은 판 비교.
+/** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 도구(고르기 · 펜 · 화살표 · 상자) · 리본.
+ *  2026.11.30 : 오른쪽 끝에 늘 떠 있던 「비교」를 걷었다 — 비교는 고친 직후에 쓰는 일이라 대화의 턴 끝줄 · 변경 기록 머리에 둔다 (단축키 C 는 그대로)
  *  슬라이드에서 손이 멀리 가지 않고, 옆 여백(36px)보다 넓은 위아래 여백을 쓴다 */
-function StageTools({ left, top, right, onUndo, canUndo, onAsk }: { left: number; top: number; right: number; onUndo: () => void; canUndo: boolean; onAsk?: () => void }) {
+function StageTools({ left, top, onUndo, canUndo, onAsk }: { left: number; top: number; onUndo: () => void; canUndo: boolean; onAsk?: () => void }) {
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
-	const compare = useDeck((s) => !!s.vdiff);
-	const canCompare = useDeck((s) => s.versions.length > 1);
-	const busy = useDeck((s) => !!s.busy);
 	const ribbon = useRibbon((s) => s.shown);
 	const y = top > 50 ? top - 44 : top + 8;
 	const tools: { k: Tool | "select" | "sketch"; key: string; label: string; icon: React.ReactNode }[] = [
@@ -823,11 +814,6 @@ function StageTools({ left, top, right, onUndo, canUndo, onAsk }: { left: number
 				)}
 				<span className="hint" key={tool}>{tool === "select" ? t("selectHint") : tool === "sketch" ? t("sketchHint") : t("toolHint")}</span>
 			</div>
-			{/* 비교 — 직전 판과 지금을 견준다. 다른 판은 띠의 판 고르기 · 판 목록에서 (C) */}
-			<button className={"stagecheck" + (compare ? " on" : "")} style={{ right: `calc(100% - ${right}px)`, top: y }} disabled={busy || !canCompare}
-				onClick={() => { const st = useDeck.getState(); if (st.vdiff) st.closeCompare(); else st.startCompare(); }} title={`${t("compareHint")} (C)`}>
-				{t("compare")}<kbd>C</kbd>
-			</button>
 		</>
 	);
 }

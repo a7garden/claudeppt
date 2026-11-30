@@ -58,10 +58,18 @@ export function StageStatus({ fit, scale }: { fit: number; scale: number }) {
 	const t = useT();
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const current = useDeck((s) => s.current);
+	const flow = useDeck((s) => s.flow);
+	const setFlow = useDeck((s) => s.setFlow);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	return (
 		<div className="stage-status" role="toolbar" aria-label={t("viewBar")}>
 			<span className="dim mono">{t("slideOf").replace("{n}", String(Math.min(current + 1, n))).replace("{m}", String(n))}</span>
+			{/* 보기 전환 — 2026.11.30 : 제목 줄 가운데에서 옮겨 왔다. 발표자 메모 · 슬라이드 쇼 · 확대와 같은 「어떻게 보나」 묶음이다 */}
+			<i className="sep" />
+			<span className="view-seg" role="group" aria-label={t("flow")}>
+				<button aria-pressed={!flow} onClick={() => setFlow(false)} title={`${t("single")} (S)`}>{t("single")}</button>
+				<button aria-pressed={flow} onClick={() => setFlow(true)} title={`${t("flow")} (S)`}>{t("flow")}</button>
+			</span>
 			<i className="grow" />
 			<button aria-pressed={notes} onClick={toggleNotes} title={t("notesHint")}>
 				<Ico d="M3 3.5h10v9H3zM5.5 6.5h5M5.5 9h3.5" /><span>{t("notes")}</span>

@@ -152,6 +152,8 @@ export function History({ onClose }: { onClose: () => void }) {
 					<button role="radio" aria-checked={mode === "line"} onClick={() => setMode("line")}>{t("histByLine")}</button>
 					<button role="radio" aria-checked={mode === "people"} onClick={() => setMode("people")}>{t("histByPeople")}</button>
 				</div>
+				{/* 직전 변경과 지금 — 2026.11.30 : 무대 위에 늘 떠 있던 「비교」를 여기로 옮겼다. 다른 시점은 행 우클릭 「지금과 비교」 */}
+				<button className="cmp" disabled={st.versions.length < 2 || !!st.busy} onClick={() => { onClose(); st.startCompare(); }} title={`${t("compareHint")} (C)`}>{t("compareLast")}<kbd>C</kbd></button>
 				{!remote && <button className="send" disabled={busy} onClick={() => { setName(""); setAsk({ kind: "sian" }); }} title={t("sianNewHint")}>{t("sianNew")}</button>}
 				{!remote && <button className="more" disabled={busy} onClick={more} aria-label={t("forkMenu")} title={t("forkMenu")}>⋯</button>}
 			</div>

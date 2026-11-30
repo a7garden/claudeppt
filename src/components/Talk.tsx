@@ -360,6 +360,8 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 					{turn.phase && <span className="phase">{turn.phase}</span>}
 					{changed && <span className="lbl">{t("changedSlides")}</span>}
 					{touched.map((no) => <button key={no} className="mention" onClick={() => setCurrent(no - 1)}>{t("slideNo").replace("{n}", String(no))}</button>)}
+					{/* 마지막 턴이 고친 것을 바로 견준다 — 2026.11.30 : 무대 위 「비교」 단추를 걷고 고친 결과가 보고되는 이 자리로 옮겼다 */}
+					{isHead && changed && !live && <button className="more cmp" onClick={() => useDeck.getState().startCompare()} title={`${t("compareHint")} (C)`}>{t("compareLast")}</button>}
 					{others.length > 0 && <span className="more">{others.some((f) => f.endsWith(".css")) ? t("styleFile") : `+${others.length}`}</span>}
 					{turn.status === "stopped" && <span className="more">{t("stopped")}</span>}
 					{/* 실패 · 멈춘 요청은 우클릭 없이 바로 고쳐 다시 보낸다 */}

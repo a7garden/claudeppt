@@ -1,5 +1,5 @@
-// 사용자 제목 줄 — 끌어서 창 옮기기 · 두 번 눌러 최대화. 왼쪽에 처음 · 덱 이름 · 줄과 변경 번호(누르면 변경 기록 그래프), 가운데에 한 쪽 · 이어 보기,
-// 오른쪽에 내보내기 · 릴리즈 · 설정 · 창 단추.
+// 사용자 제목 줄 — 끌어서 창 옮기기 · 두 번 눌러 최대화. 왼쪽에 처음 · 덱 이름과 그 메뉴(이름 바꾸기 · 페이지 설정 · 폴더) · 줄과 변경 번호(누르면 변경 기록 그래프),
+// 오른쪽에 공유 · 점검 · 내보내기 · 설정 · 창 단추.
 // 2026.11.18 : 가운데의 보기 · 핀 · 편집 모드를 걷었다 — 무대 도구 띠(고르기 · 펜 · 화살표 · 범위) 하나로 합쳤다.
 //              무대 아래 판 줄기(눈금 띠)도 걷고 판 번호를 누르면 여는 판 목록으로 옮겼다 — 눈금이 거의 안 보이면서 자리만 먹었다.
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,7 +10,7 @@ import { useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
 import { holdsUpdate, useUpdate } from "../lib/updater";
 import { CollabChip } from "./Collab";
-import DeckActions from "./DeckActions";
+import DeckActions, { DeckMenu } from "./DeckActions";
 import { History } from "./History";
 import { unsentOk } from "./Trust";
 
@@ -36,8 +36,6 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 	const deck = useDeck((s) => s.deck);
 	const versions = useDeck((s) => s.versions);
 	const releases = useDeck((s) => s.releases);
-	const flow = useDeck((s) => s.flow);
-	const setFlow = useDeck((s) => s.setFlow);
 	const close = useDeck((s) => s.closeProject);
 	const saveDeck = useDeck((s) => s.saveDeck);
 	// 협업 브라우저에는 창이 없다 — 창 단추 · 끌기는 호스트 앱만
@@ -83,6 +81,7 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 								onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { (e.target as HTMLInputElement).value = deck.title; (e.target as HTMLInputElement).blur(); } }}
 								onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== deck.title) saveDeck({ ...deck, title: v }); }}
 							/>
+							{!remote && <DeckMenu titleRef={titleRef} />}
 							{head && (
 								<span className="stampwrap">
 								<button className={"stamp" + (list ? " on" : "") + (line?.sian ? " sian" : "")} onClick={() => setList(!list)} title={t("versions")} aria-expanded={list}>
@@ -105,14 +104,8 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 					)}
 				</div>
 			</div>
-			<div className="center">
-				{deck && (
-					<div className="seg" role="group" aria-label={t("flow")}>
-						<button aria-pressed={!flow} onClick={() => setFlow(false)} title={`${t("single")} (S)`}>{t("single")}</button>
-						<button aria-pressed={flow} onClick={() => setFlow(true)} title={`${t("flow")} (S)`}>{t("flow")}</button>
-					</div>
-				)}
-			</div>
+			{/* 가운데는 비워 창을 끄는 자리로 둔다 — 2026.11.30 : 「한 장씩 · 이어 보기」는 보기 전환이라 아래 상태줄(확대 · 슬라이드 쇼 옆)로 옮겼다 */}
+			<div className="center" data-tauri-drag-region />
 			<div className="right" data-tauri-drag-region>
 				<CollabChip />
 				{!remote && <UpdateChip />}

@@ -1,10 +1,12 @@
-// 제목 줄 오른쪽 — 내보내기(PPTX 두 갈래 · CPPT 묶음 · 폴더 열기)와 릴리즈. 누른 단추 아래에 작은 띄움 상자로 편다.
+// 제목 줄의 프레젠테이션 일 — 오른쪽(DeckActions)은 점검 · 내보내기, 덱 이름 옆(DeckMenu)은 이름 바꾸기 · 페이지 설정 · 폴더 열기. 누른 단추 아래에 작은 띄움 상자로 편다.
 // 2026.11.18 : 내보내기의 「비교」는 무대 도구 띠 오른쪽으로 옮겼다 — 내보내는 일이 아니라 무대에서 보는 일이다.
 // 2026.11.26 : 「점검」(처음 이름은 감사)을 더했다 — 서식 · 배치 · 표현 규칙에 걸린 곳을 쪽마다 짚고, 고르면 Claude 에게 고치게 한다 (audit.ts).
 //              「쪽 설정」을 더했다 — 덱의 쪽 여백을 네 변으로 정한다.
 // 2026.11.27 : 점검에 「Claude 검토」 갈래를 더했다 — 규칙 점검이 잰 것과 쪽 그림을 함께 넘겨, 규칙이 못 보는 것을 짚고 규칙 결과 가운데 의도한 것을 가린다 (review.ts).
+// 2026.11.30 : 제목 줄 오른쪽의 단추(페이지 설정 · 점검 · 내보내기 · 버전 만들기)가 같은 무게로 서 있었다.
+//              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 덱마다 한 번 정하는 페이지 설정 · 폴더 열기는 덱 이름 옆 메뉴로 옮겼다
 import { save } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { api, join } from "../lib/api";
 import { type Margins, repageCss, safeName } from "../lib/deck";
 import { AUDIT_KINDS, type AuditKind } from "../lib/audit";
@@ -15,10 +17,10 @@ import { useSettings } from "../lib/settings";
 import { me, useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
 
-export default function DeckActions() {
-	const t = useT();
-	const [open, setOpen] = useState<"" | "audit" | "page" | "export" | "release">("");
-	const ref = useRef<HTMLDivElement>(null);
+/** 띄움 상자 하나를 열고 닫는다 — 바깥을 누르거나 Esc 면 닫는다 */
+function usePop<K extends string>() {
+	const [open, setOpen] = useState<K | "">("");
+	const ref = useRef<HTMLSpanElement>(null);
 	useEffect(() => {
 		if (!open) return;
 		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(""); };
@@ -27,6 +29,12 @@ export default function DeckActions() {
 		addEventListener("keydown", esc);
 		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
 	}, [open]);
+	return { open, setOpen, ref, flip: (k: K) => setOpen(open === k ? "" : k) };
+}
+
+export default function DeckActions() {
+	const t = useT();
+	const { open, setOpen, ref, flip } = usePop<"audit" | "export">();
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === "e") { e.preventDefault(); setOpen("export"); } };
 		addEventListener("keydown", k);
@@ -36,24 +44,57 @@ export default function DeckActions() {
 	// 왜 막혔는지 — 2026.11.27 : 팀원 요청이 돌 때도 이유 없이 회색이었다
 	const why = useDeck((s) => (!s.busy && s.running ? t("busyClaude") : undefined));
 	return (
-		<div ref={ref} className="deck-acts">
-			<button className={"tb-btn" + (open === "page" ? " on" : "")} onClick={() => setOpen(open === "page" ? "" : "page")} disabled={busy || remote}>{t("pageSetup")}</button>
-			<button className={"tb-btn" + (open === "audit" ? " on" : "")} onClick={() => setOpen(open === "audit" ? "" : "audit")} disabled={busy}>{t("audit")}</button>
-			<button className={"tb-btn" + (open === "export" ? " on" : "")} onClick={() => setOpen(open === "export" ? "" : "export")} disabled={busy} title={why}>{t("export")}</button>
-			<button className={"tb-btn" + (open === "release" ? " on" : "")} onClick={() => setOpen(open === "release" ? "" : "release")} disabled={busy} title={why}>{t("release")}</button>
+		<span ref={ref} className="deck-acts">
+			<button className={"tb-btn" + (open === "audit" ? " on" : "")} onClick={() => flip("audit")} disabled={busy}>{t("audit")}</button>
+			{/* 작업을 끝내는 곳 — 제목 줄에서 이것 하나만 테를 둘러, 끝낼 때 찾는 자리를 정한다 */}
+			<button className={"tb-btn out" + (open === "export" ? " on" : "")} onClick={() => flip("export")} disabled={busy} title={why ?? `${t("export")} (Ctrl+E)`}>{t("export")}</button>
 			{open === "audit" && <AuditPop onDone={() => setOpen("")} />}
-			{open === "page" && <PagePop onDone={() => setOpen("")} />}
 			{open === "export" && <ExportPop onDone={() => setOpen("")} />}
-			{open === "release" && <ReleasePop onDone={() => setOpen("")} />}
-		</div>
+		</span>
 	);
 }
 
-/** 내보내기 — 두 PPTX 는 「무엇이 되는가」 한 줄로 가른다. 이름 뒤 작은 꼬리표만으로는 둘의 차이를 몰랐다 */
+/** 덱 이름 옆 메뉴 — 덱마다 한 번 정하는 것. 이름은 제목 칸에서 바로 고치므로 메뉴는 그 칸으로 보낸다 */
+export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | null> }) {
+	const t = useT();
+	const { open, setOpen, ref, flip } = usePop<"menu" | "page">();
+	const dir = useDeck((s) => s.dir);
+	const busy = useDeck((s) => !!s.busy || !!s.running);
+	return (
+		<span ref={ref} className="deck-menu">
+			<button className={"tb-btn icon" + (open ? " on" : "")} onClick={() => (open ? setOpen("") : flip("menu"))} aria-haspopup="menu" aria-expanded={!!open} aria-label={t("deckMenu")} title={t("deckMenu")}>
+				<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+			</button>
+			{open === "menu" && (
+				<div className="pop deck-menu-pop" role="menu">
+					<button role="menuitem" onClick={() => { setOpen(""); titleRef.current?.focus(); titleRef.current?.select(); }}>{t("rename")}</button>
+					<button role="menuitem" disabled={busy} onClick={() => setOpen("page")}>{t("pageSetup")}…</button>
+					<i />
+					<button role="menuitem" onClick={() => { setOpen(""); api.reveal(join(dir, "deck.json")); }}>{t("openFolder")}<span>↗</span></button>
+				</div>
+			)}
+			{open === "page" && <PagePop onDone={() => setOpen("")} />}
+		</span>
+	);
+}
+
+/** 내보내기 — 위는 버전으로 남기기(이름 · 설명을 붙여 PPTX 를 만들고 아래 목록에 남는다), 가운데는 파일만 내보내기.
+ *  두 PPTX 는 「무엇이 되는가」 한 줄로 가른다. 이름 뒤 작은 꼬리표만으로는 둘의 차이를 몰랐다.
+ *  설명에는 지난 버전 뒤 보낸 요청을 미리 채운다 — 무엇이 묶여 나가는지 보이게. 사용자가 고쳐 쓴다 */
 function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
-	const { deck, dir, versions, exportTo, notify } = useDeck.getState();
+	const { deck, dir, exportTo, notify } = useDeck.getState();
+	const releases = useDeck((s) => s.releases);
+	const versions = useDeck((s) => s.versions);
+	const turns = useDeck((s) => s.turns);
+	const release = useDeck((s) => s.release);
+	const last = releases[releases.length - 1];
+	const since = turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
+	const [name, setName] = useState("");
+	const [notes, setNotes] = useState(() => since.map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
+	const next = `v${releases.length + 1}`;
 	const n = versions[0]?.n ?? 0;
+	const make = () => { onDone(); release(name, notes); };
 	// 꼬리는 화면의 변경 번호와 같은 #n — 2026.11.30 : _v{n} 이었는데 v 는 이제 버전(v1 · v2)을 뜻한다
 	const base = `${safeName(deck!.title)}_#${n}`;
 	const pptx = async (exact: boolean) => {
@@ -63,17 +104,19 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 	};
 	return (
 		<div className="pop export">
-			<div className="choices">
-				<button onClick={() => pptx(false)}>
-					<b>{t("pptxEditable")}</b>
-					<span>{t("pptxEditableHint")}</span>
-				</button>
-				<button onClick={() => pptx(true)}>
-					<b>{t("pptxExact")}</b>
-					<span>{t("pptxExactHint")}</span>
-				</button>
-			</div>
+			<section className="keep">
+				<div className="head">
+					<b>{t("exportKeep")}</b>
+					<span>{t("releaseOf").replace("{v}", `#${n}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(since.length))}` : ""}</span>
+				</div>
+				<input className="field" autoFocus placeholder={t("releaseName")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") make(); }} />
+				<textarea className="field" rows={3} placeholder={t("versionNote")} value={notes} onChange={(e) => setNotes(e.target.value)} />
+				<div className="acts"><button className="send" onClick={make}>{t("releaseMake").replace("{r}", next)}</button></div>
+			</section>
 			<div className="list">
+				<span className="lbl">{t("exportFileOnly")}</span>
+				<button onClick={() => pptx(false)}>{t("pptxEditable")}<span>{t("pptxEditableHint")}</span></button>
+				<button onClick={() => pptx(true)}>{t("pptxExact")}<span>{t("pptxExactHint")}</span></button>
 				<button onClick={async () => {
 					onDone();
 					const p = await save({ defaultPath: base + ".cppt", filters: [{ name: "ClaudePPT", extensions: ["cppt"] }] });
@@ -81,43 +124,10 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 				}}>
 					{t("cppt")}<span>{t("cpptHint")}</span>
 				</button>
-				<button onClick={() => { onDone(); api.reveal(join(dir, "deck.json")); }}>
-					{t("folder")}<span>↗</span>
-				</button>
-			</div>
-		</div>
-	);
-}
-
-/** 릴리즈 — 무엇이 묶여 나가는지 보이게, 지난 릴리즈 뒤 보낸 요청을 메모에 미리 채운다. 사용자가 고쳐 쓴다 */
-function ReleasePop({ onDone }: { onDone: () => void }) {
-	const t = useT();
-	const releases = useDeck((s) => s.releases);
-	const versions = useDeck((s) => s.versions);
-	const turns = useDeck((s) => s.turns);
-	const release = useDeck((s) => s.release);
-	const dir = useDeck((s) => s.dir);
-	const last = releases[releases.length - 1];
-	const since = turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
-	const [name, setName] = useState("");
-	const [notes, setNotes] = useState(() => since.map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
-	const next = `v${releases.length + 1}`;
-	const head = versions[0]?.n ?? 0;
-	return (
-		<div className="pop">
-			<div className="head">
-				<b>{t("releaseTitle").replace("{r}", next)}</b>
-				<span>{t("releaseOf").replace("{v}", `#${head}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(since.length))}` : ""}</span>
-			</div>
-			<input className="field" autoFocus placeholder={t("releaseName")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { onDone(); release(name, notes); } }} />
-			<textarea className="field" rows={4} placeholder={t("versionNote")} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ fontFamily: "var(--ui)", fontSize: 13 }} />
-			<div className="acts">
-				<button className="ghost" onClick={onDone}>{t("cancel")}</button>
-				<button className="send" onClick={() => { onDone(); release(name, notes); }}>{t("confirm")}</button>
 			</div>
 			{releases.length > 0 && (
 				<div className="rels">
-					{/* 판 목록과 같은 꼬리표 · 판 알약. 알약은 대화에서처럼 그 판을 보고, ↗ 는 만든 PPTX 가 있는 폴더를 연다 */}
+					{/* 변경 기록과 같은 꼬리표 · 변경 알약. 알약은 대화에서처럼 그 시점을 보고, ↗ 는 만든 PPTX 가 있는 폴더를 연다 */}
 					{[...releases].reverse().map((r) => {
 						const c = versions.find((v) => v.n === r.n);
 						return (
