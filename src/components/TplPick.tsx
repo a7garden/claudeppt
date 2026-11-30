@@ -1,0 +1,79 @@
+// 처음 화면의 템플릿 고르기 — 이름 목록 대신 템플릿마다 작은 표지를 그려 모양을 보고 고른다.
+// 2026.11.30 : 드롭다운을 바꿨다. 「기본」 · 「산림인접건축_최종보고_v1.1_20261125」처럼 이름만으로는 어떤 모양인지 몰라 설정에 들어가 봐야 했다.
+//   표지는 템플릿의 바탕 · 글자색 · 강조색 · 제목 글꼴 · 보조 색으로 그리고, 적고 있는 주제를 제목 자리에 넣는다. 만들 프레젠테이션의 첫 쪽을 미리 보는 셈이다.
+//   템플릿은 몇 벌 안 되므로 접지 않고 다 펼친다(라디오 · ← → 로 옮긴다). 많아지면 줄이 옆으로 흐른다.
+import { open } from "@tauri-apps/plugin-dialog";
+import { useT } from "../lib/i18n";
+import type { Template } from "../lib/settings";
+import { addTemplateFromPath, TEMPLATE_EXT } from "../lib/templates";
+import { useDeck } from "../lib/store";
+
+/** 표지 폭(px) — 쪽(1280)을 이만큼 줄여 그린다 */
+const W = 184;
+const K = W / 1280;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const face = (f: string) => `"${f}", "Pretendard Variable", "Malgun Gothic", sans-serif`;
+
+export default function TplPick({ templates, value, def, title, used, onPick, onManage }: {
+	templates: Template[];
+	value: string;
+	/** 설정의 「새 프레젠테이션」 템플릿 */
+	def: string;
+	/** 표지 제목 자리에 넣을 글 — 적고 있는 주제 */
+	title: string;
+	/** 템플릿 id → 그 템플릿을 쓰는 프레젠테이션 수 */
+	used: Map<string, number>;
+	onPick: (id: string) => void;
+	onManage?: () => void;
+}) {
+	const t = useT();
+	const add = async () => {
+		const p = await open({ filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT, "pptx", "potx"] }] });
+		if (typeof p !== "string") return;
+		const { notify } = useDeck.getState();
+		try { const n = await addTemplateFromPath(p); onPick(n.id); notify(`${t("tplAdded")} · ${n.name}`); }
+		catch (e) { notify(String(e), "err"); }
+	};
+	return (
+		<div className="tpl-pick">
+			<div className="tpl-head">
+				<span id="tpl-pick-k">{t("templatePick")}</span>
+				{onManage && <button onClick={onManage}>{t("tplManage")}</button>}
+			</div>
+			<div className="tpl-row" role="radiogroup" aria-labelledby="tpl-pick-k">
+				{templates.map((x) => {
+					const n = used.get(x.id) || 0;
+					const meta = [x.id === def ? t("tplIsDefault") : "", n ? t("tplUsedN").replace("{n}", String(n)) : ""].filter(Boolean).join(" · ");
+					return (
+						<label key={x.id} className={"tpl-tile" + (x.id === value ? " on" : "")} title={x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
+							<input type="radio" name="tpl-pick" value={x.id} checked={x.id === value} onChange={() => onPick(x.id)} />
+							<Cover tpl={x} title={title || t("tplSampleTitle")} />
+							<span className="nm">{x.name || t("untitled")}</span>
+							{meta && <span className="meta">{meta}</span>}
+						</label>
+					);
+				})}
+				<button className="tpl-tile add" onClick={add} title={t("tplDropHint")}>
+					<span className="cover">+</span>
+					<span className="nm">{t("tplFromFile")}</span>
+					<span className="meta">PPTX · POTX · CTPL</span>
+				</button>
+			</div>
+		</div>
+	);
+}
+
+/** 템플릿 한 벌의 표지 — 강조 막대 · 제목(제목 글꼴) · 부제 자리에 본문 글꼴 이름 · 보조 색 점 */
+function Cover({ tpl, title }: { tpl: Template; title: string }) {
+	const pad = clamp(tpl.margin * K, 9, 16);
+	const head = tpl.headFont || tpl.font;
+	const sub = `color-mix(in srgb, ${tpl.ink} 62%, ${tpl.paper})`;
+	return (
+		<span className="cover" aria-hidden style={{ background: tpl.paper, color: tpl.ink, padding: pad, borderRadius: clamp(tpl.radius * K * 2, 4, 8) }}>
+			<i className="bar" style={{ background: tpl.accent }} />
+			<b style={{ fontFamily: face(head), fontWeight: tpl.scale.display.weight, fontSize: clamp(tpl.scale.display.size * K * 1.5, 11, 16) }}>{title}</b>
+			<span className="sub" style={{ fontFamily: face(tpl.font), color: sub }}>{tpl.font}</span>
+			<span className="dots">{[tpl.accent, ...tpl.palette].slice(0, 6).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
+		</span>
+	);
+}

@@ -17,6 +17,7 @@ import { SharePanel } from "./Collab";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
 
+export type SettingsTab = Tab;
 type Tab = "general" | "templates" | "claude" | "image" | "connect" | "collab" | "update";
 
 function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
@@ -31,9 +32,9 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 	return <div className="row"><div className="k">{k}</div><div className="v">{children}</div></div>;
 }
 
-export default function Settings({ onClose }: { onClose: () => void }) {
+export default function Settings({ onClose, tab: first = "general" }: { onClose: () => void; tab?: Tab }) {
 	const t = useT();
-	const [tab, setTab] = useState<Tab>("general");
+	const [tab, setTab] = useState<Tab>(first);
 	// 바깥을 누르면 닫는다 — 내보내기 · 릴리즈 팝업과 같게. 2026.11.26 : 설정만 바깥을 눌러도 남아 있다는 요청.
 	// 제목 줄의 설정 단추(누르면 닫혔다 바로 다시 열린다) · 떠 있는 메뉴 · 팝업(본문 밖에 그려진다)은 바깥으로 치지 않는다
 	const ref = useRef<HTMLDivElement>(null);

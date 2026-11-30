@@ -3,6 +3,12 @@
 // 2026.11.18 : 최근 목록을 오른쪽 글자 줄에서 화면 대부분을 쓰는 카드로 바꿨다 — 가장 잦은 일이 지난 덱을 여는 것이고, 덱은 모양으로 알아본다.
 // 2026.11.26 : 「공유 덱 열기」 — 팀원이 보낸 초대 링크를 브라우저 대신 이 앱의 새 창으로 연다 (collab.rs collab_join). 들어간 곳은 아래 「공유 덱」에 남는다.
 // 2026.11.27 : 최근 덱 카드에 관리 메뉴(우클릭 · 카드 위 「⋯」) — 이름 바꾸기 · 탐색기 · CPPT 내보내기 · 목록에서 빼기 · 휴지통. 전에는 열기밖에 없어 지우려면 탐색기로 가야 했다.
+// 2026.11.30 : 화면을 「새로 만들기」(위)와 「열기」(아래) 두 덩어리로 나눴다. 가져오기 · 열기 · 공유 단추가 주제 칸 밑 템플릿 고르기와 한 줄에 섞여 있었다.
+//   템플릿은 드롭다운 대신 표지 그림으로 고른다 (TplPick.tsx).
+//
+//   Home         새로 만들기(주제 · 템플릿) · 열기(가져오기 · 공유 · 최근 · 공유 프레젠테이션) · 카드 관리 메뉴
+//   MineToggle   공유 프레젠테이션에 내 PC 의 Claude 붙이기
+//   DeckThumb    최근 카드의 첫 쪽 미리보기
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -16,8 +22,10 @@ import { useDeck } from "../lib/store";
 import { inviteInClip, isInvite, joinShared } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
 import { openMenu } from "./ContextMenu";
+import type { SettingsTab } from "./Settings";
+import TplPick from "./TplPick";
 
-export default function Home({ onSettings }: { onSettings?: () => void }) {
+export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
 	// Claude Code 가 있는지 — 설정의 경로(비면 저절로 찾기)로 한 번 본다. 경로를 고치면 다시
 	const claudePath = useSettings((x) => x.s.claude.path);
@@ -39,6 +47,8 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 	const [working, setWorking] = useState(false);
 	// 이번에 만들 덱의 템플릿 — 처음엔 설정의 「새 덱」 템플릿. 여기서 바꿔도 설정은 그대로 둔다
 	const [tpl, setTpl] = useState(s.template);
+	// 지운 템플릿을 골라 두었으면 설정의 것으로
+	const pick = s.templates.some((x) => x.id === tpl) ? tpl : s.template;
 	// 공유 덱 열기 — 초대 링크 칸
 	// 2026.11.27 : 링크 넣는 일을 줄였다. 전에는 단추 → 칸이 펴짐 → 붙여 넣기 → 「들어가기」 네 번이었고, 복사해 둔 링크를 묻는 줄이 따로 떴다.
 	//   복사해 둔 초대 링크가 있으면 「공유 덱 열기」가 곧 그 링크로 들어가기 · 칸에 붙여 넣으면 바로 들어간다 · 처음 화면 어디서든 Ctrl+V 도 된다
@@ -88,6 +98,9 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 
 	// 최근 목록에서 뺀다 — 휴지통으로 보낸 덱이 「최근」에 남으면 다음 실행에 없는 폴더를 읽으려 한다
 	const forget = (dir: string) => useSettings.getState().set((v) => ({ ...v, recent: v.recent.filter((d) => d.toLowerCase() !== dir.toLowerCase()) }));
+	// 템플릿마다 쓰는 프레젠테이션 수 — 표지 밑에 적어, 늘 쓰던 것을 알아보게 한다
+	const used = new Map<string, number>();
+	for (const it of items) if (it.deck?.template) used.set(it.deck.template, (used.get(it.deck.template) || 0) + 1);
 	const titleOf = (it: LibItem): string => it.deck?.title || it.dir.split(/[\\/]/).pop()!;
 	const rename = async (dir: string, title: string) => {
 		setRenaming(null);
@@ -130,7 +143,7 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 	const go = async () => {
 		if (working) return;
 		setWorking(true);
-		try { await startNew(brief, tpl); } catch (e) { useDeck.getState().notify(String(e), "err"); }
+		try { await startNew(brief, pick); } catch (e) { useDeck.getState().notify(String(e), "err"); }
 		setWorking(false);
 	};
 	const pickPptx = async () => {
@@ -160,7 +173,7 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 					<div className="home-warn" role="alert">
 						<span>{t("claudeMissing")}</span>
 						<button className="ghost" onClick={() => void openUrl("https://claude.com/claude-code").catch(() => {})}>{t("claudeInstall")}</button>
-						{onSettings && <button className="ghost" onClick={onSettings}>{t("settings")}</button>}
+						{onSettings && <button className="ghost" onClick={() => onSettings("claude")}>{t("settings")}</button>}
 					</div>
 				)}
 				<div className="brief">
@@ -178,24 +191,24 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 						<button className="send" onClick={go} disabled={working}>{brief.trim() ? t("start") : t("new")}<kbd>↵</kbd></button>
 					</div>
 				</div>
-				<div className="home-acts">
-					{/* 템플릿이 한 벌뿐이면 고를 것이 없다 — 칸을 띄우지 않는다 */}
-					{s.templates.length > 1 && (
-						<label className="tpl-pick">
-							{t("templatePick")}
-							<select value={s.templates.some((x) => x.id === tpl) ? tpl : s.template} onChange={(e) => setTpl(e.target.value)}>
-								{s.templates.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-							</select>
-						</label>
-					)}
-					<button onClick={pickPptx}>{t("openPptx")}<kbd>Ctrl O</kbd></button>
-					<button onClick={pickDeck}>{t("openDeck")}<kbd>Ctrl ⇧ O</kbd></button>
-					{/* 복사해 둔 초대 링크가 있으면 칸을 펴지 않고 바로 그 링크로 들어간다 */}
-					{clip && !joining ? (
-						<button className="join-clip" onClick={() => enter(clip)} disabled={entering} title={t("joinClipHint")}>{entering ? t("joinBusy") : t("joinClipGo")}</button>
-					) : (
-						<button onClick={() => setJoining(!joining)} aria-expanded={joining}>{t("joinShared")}</button>
-					)}
+				{/* 템플릿이 한 벌뿐이어도 펼친다 — 만들 첫 쪽의 모양을 보여 주고, 「파일에서 추가」로 템플릿이 있다는 것을 알린다 */}
+				<TplPick templates={s.templates} value={pick} def={s.template} title={brief.trim().split("\n")[0].slice(0, 60)} used={used}
+					onPick={setTpl} onManage={onSettings && (() => onSettings("templates"))} />
+			</section>
+			<section className="home-decks" aria-label={t("recentDecks")}>
+				{/* 이미 있는 것을 여는 일은 여기에 모은다 — 위는 새로 만들기, 아래는 열기 */}
+				<div className="open-head">
+					<div className="side-head">{t("recentDecks")}<span>{items.length || ""}</span></div>
+					<div className="home-acts">
+						<button onClick={pickPptx}>{t("openPptx")}<kbd>Ctrl O</kbd></button>
+						<button onClick={pickDeck}>{t("openDeck")}<kbd>Ctrl ⇧ O</kbd></button>
+						{/* 복사해 둔 초대 링크가 있으면 칸을 펴지 않고 바로 그 링크로 들어간다 */}
+						{clip && !joining ? (
+							<button className="join-clip" onClick={() => enter(clip)} disabled={entering} title={t("joinClipHint")}>{entering ? t("joinBusy") : t("joinClipGo")}</button>
+						) : (
+							<button onClick={() => setJoining(!joining)} aria-expanded={joining}>{t("joinShared")}</button>
+						)}
+					</div>
 				</div>
 				{joining && (
 					<form className="join-row" onSubmit={(e) => { e.preventDefault(); enter(link); }}>
@@ -206,11 +219,9 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 						<span className="dim">{t("joinNote")}</span>
 					</form>
 				)}
-			</section>
-			<section className="home-decks" aria-label={t("recentDecks")}>
 				{s.shared.length > 0 && (
 					<div className="shared">
-						<div className="side-head">{t("sharedDecks")}<span>{s.shared.length}</span></div>
+						<div className="shared-k">{t("sharedDecks")}<span>{s.shared.length}</span></div>
 						<div className="shared-list">
 							{s.shared.map((x) => (
 								<span className="shared-item" key={x.url}>
@@ -226,7 +237,6 @@ export default function Home({ onSettings }: { onSettings?: () => void }) {
 						</div>
 					</div>
 				)}
-				<div className="side-head">{t("recentDecks")}<span>{items.length || ""}</span></div>
 				{items.length === 0 ? (
 					<div className="decks-empty">{t("decksEmpty")}</div>
 				) : (

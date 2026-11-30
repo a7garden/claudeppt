@@ -3,7 +3,7 @@ import { ContextMenu, useDefaultMenu } from "./components/ContextMenu";
 import Crash from "./components/Crash";
 import DropZone from "./components/DropZone";
 import Home from "./components/Home";
-import Settings from "./components/Settings";
+import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
 import Workspace from "./components/Workspace";
 import { useT } from "./lib/i18n";
@@ -35,6 +35,10 @@ export default function App() {
 	const lang = useSettings((s) => s.s.lang);
 	const open = useDeck((s) => !!s.deck);
 	const [settings, setSettings] = useState(false);
+	// 열 때 처음 보일 탭 — 처음 화면의 「템플릿 관리」는 템플릿 탭으로 연다
+	const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+	// 닫히면(Esc · 제목 줄 단추 · 바깥 누르기) 다음에는 다시 일반 탭부터
+	useEffect(() => { if (!settings) setSettingsTab("general"); }, [settings]);
 	useEffect(() => { load(); }, [load]);
 	useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 	useTheme();
@@ -77,8 +81,8 @@ export default function App() {
 			<TitleBar onSettings={() => setSettings((v) => !v)} settingsOpen={settings} />
 			{/* 제목 줄 밖에서 오류를 받는다 — 제목 줄이 남아야 창을 닫거나 옮길 수 있다 */}
 			<Crash>
-				{open ? <Workspace /> : remote ? <RemoteWaiting /> : <Home onSettings={() => setSettings(true)} />}
-				{settings && <Settings onClose={() => setSettings(false)} />}
+				{open ? <Workspace /> : remote ? <RemoteWaiting /> : <Home onSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettings(true); }} />}
+				{settings && <Settings tab={settingsTab} onClose={() => setSettings(false)} />}
 			</Crash>
 			<Toasts />
 			<ContextMenu />
