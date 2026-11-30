@@ -37,11 +37,14 @@ export interface Finding {
 	sev?: "high" | "medium" | "low";
 	/** Claude 검토가 의도한 것으로 본 규칙 결과 — 그 까닭. 목록에는 흐리게 남고, 건수 · 고치기 요청에서는 빠진다 */
 	ok?: string;
+	/** 문제별로 묶어 볼 때 슬라이드 줄에 붙는 짧은 값 (글꼴 이름 · 색 · 곳 수). 2026.11.30 : 묶음 머리가 문제 이름을 말하므로 줄에는 값만 둔다 */
+	detail?: string;
 }
 export interface SlideAudit { id: string; no: number; title?: string; findings: Finding[] }
 /** kinds: 고른 갈래 · note: 사람이 적은 추가 지시 · margins: 쪽 여백 */
-/** reviewError: Claude 검토를 골랐는데 돌지 못했을 때 그 까닭 (규칙 점검 결과는 그대로 쓴다) */
-export interface AuditReport { at: string; template: string | null; kinds: AuditKind[]; note: string; margins: Margins | null; slides: SlideAudit[]; reviewError?: string }
+/** reviewError: Claude 검토를 골랐는데 돌지 못했을 때 그 까닭 (규칙 점검 결과는 그대로 쓴다)
+ *  scope: 범위를 정해 점검했을 때 그 슬라이드 id (없으면 덱 전체). 「다시 점검」이 같은 범위를 쓴다 */
+export interface AuditReport { at: string; template: string | null; kinds: AuditKind[]; note: string; margins: Margins | null; slides: SlideAudit[]; reviewError?: string; scope?: string[] }
 /** 규칙 갈래 — 갈래를 주지 않으면 이것만 본다 (Claude 검토는 시간이 들어 고를 때만) */
 export const AUDIT_KINDS: AuditKind[] = ["template", "layout", "slop"];
 
@@ -117,7 +120,8 @@ const boxOf = (ns: Node[], text = false): Box[] => ns.slice(0, 24).map((n) => (t
 /** 쪽 하나를 잰다 — 쪽 제목 자리는 덱 전체를 본 뒤 audit 끝에서 따로 짚는다. margins 는 여백을 잴 값(없으면 재지 않는다) */
 export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | null, margins: Margins | null): Finding[] {
 	const out: Finding[] = [];
-	const add = (rule: string, kind: AuditKind, msg: string, fix: string, ns: Node[] = [], text = false) => out.push({ rule, kind, msg, fix, boxes: boxOf(ns, text) });
+	const add = (rule: string, kind: AuditKind, msg: string, fix: string, ns: Node[] = [], text = false, detail?: string) => out.push({ rule, kind, msg, fix, boxes: boxOf(ns, text), detail });
+	const places = (n: number) => say("auditPlaces", { n });
 	const texts = nodes.filter((n) => n.text);
 	const boxes = nodes.filter((n) => n.path?.length && (n.fill || n.border));
 
@@ -127,7 +131,7 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 		const offFont = texts.filter((n) => !["code", "pre", "kbd"].includes(n.tag) && n.font && !fonts.includes(n.font.toLowerCase()));
 		if (offFont.length) {
 			const names = uniq(offFont.map((n) => n.font));
-			add("font", "template", say("auditFont", { v: list(names) }), `fonts outside the template (${names.join(", ")}) on ${offFont.slice(0, 3).map((n) => quote(n.text)).join(", ")}. Use var(--font) / var(--font-head).`, offFont, true);
+			add("font", "template", say("auditFont", { v: list(names) }), `fonts outside the template (${names.join(", ")}) on ${offFont.slice(0, 3).map((n) => quote(n.text)).join(", ")}. Use var(--font) / var(--font-head).`, offFont, true, list(names));
 		}
 		// 색
 		const ok = colorCheck(tpl);
@@ -140,24 +144,24 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 		}
 		if (off.size) {
 			const cs = [...off.keys()];
-			add("color", "template", say("auditColor", { v: list(cs) }), `colors outside the template: ${cs.map((c) => `${c} (${uniq(off.get(c)!).slice(0, 2).join(", ")})`).join("; ")}. Use the template variables or a tint of them.`, [...offN]);
+			add("color", "template", say("auditColor", { v: list(cs) }), `colors outside the template: ${cs.map((c) => `${c} (${uniq(off.get(c)!).slice(0, 2).join(", ")})`).join("; ")}. Use the template variables or a tint of them.`, [...offN], false, list(cs));
 		}
 		// 글자 위계
 		const levels = Object.values(tpl.scale).map((x) => x.size);
 		const offSize = texts.filter((n) => n.size < tpl.scale.display.size && !levels.some((l) => Math.abs(l - n.size) <= 1.5));
 		if (offSize.length) {
 			const sz = uniq(offSize.map((n) => Math.round(n.size))).sort((a, b) => b - a);
-			add("size", "template", say("auditSize", { v: list(sz.map((x) => x + "px")) }), `font sizes off the type scale (${sz.join(", ")}px) on ${offSize.slice(0, 3).map((n) => quote(n.text)).join(", ")}. Use the .t-* classes.`, offSize, true);
+			add("size", "template", say("auditSize", { v: list(sz.map((x) => x + "px")) }), `font sizes off the type scale (${sz.join(", ")}px) on ${offSize.slice(0, 3).map((n) => quote(n.text)).join(", ")}. Use the .t-* classes.`, offSize, true, list(sz.map((x) => x + "px")));
 		}
 		// 모서리 — 알약(높이 절반 이상)은 된다
 		const offR = boxes.filter((n) => n.radius > 0.5 && n.radius < Math.min(n.w, n.h) / 2 - 1 && Math.abs(n.radius - tpl.radius) > 1.5);
 		if (offR.length) {
 			const rs = uniq(offR.map((n) => Math.round(n.radius)));
-			add("radius", "template", say("auditRadius", { v: list(rs.map((r) => r + "px")), r: tpl.radius }), `corner radius ${rs.join(", ")}px on ${offR.length} shapes; the template uses ${tpl.radius}px (var(--radius)).`, offR);
+			add("radius", "template", say("auditRadius", { v: list(rs.map((r) => r + "px")), r: tpl.radius }), `corner radius ${rs.join(", ")}px on ${offR.length} shapes; the template uses ${tpl.radius}px (var(--radius)).`, offR, false, list(rs.map((r) => r + "px")));
 		}
 		if (tpl.shadow === "none") {
 			const sh = nodes.filter((n) => n.shadow);
-			if (sh.length) add("shadow", "template", say("auditShadow"), `box-shadow on ${sh.length} elements; the template uses no shadows.`, sh);
+			if (sh.length) add("shadow", "template", say("auditShadow"), `box-shadow on ${sh.length} elements; the template uses no shadows.`, sh, false, places(sh.length));
 		}
 	}
 
@@ -165,21 +169,21 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	if (margins) {
 		const m = margins;
 		const tight = texts.filter((n) => n.tbox && (n.tbox.x < m.l - 4 || n.tbox.x + n.tbox.w > W - m.r + 4 || n.tbox.y < m.t - 4 || n.tbox.y + n.tbox.h > H - m.b + 4));
-		if (tight.length) add("margin", "layout", say("auditMargin", { n: tight.length }), `text inside the page margins (top ${m.t}, right ${m.r}, bottom ${m.b}, left ${m.l}px): ${tight.slice(0, 3).map((n) => quote(n.text)).join(", ")}.`, tight, true);
+		if (tight.length) add("margin", "layout", say("auditMargin", { n: tight.length }), `text inside the page margins (top ${m.t}, right ${m.r}, bottom ${m.b}, left ${m.l}px): ${tight.slice(0, 3).map((n) => quote(n.text)).join(", ")}.`, tight, true, places(tight.length));
 	}
 
 	// 글자 크기 가짓수 · 그라데이션 · 글자 효과는 템플릿으로 만든 덱만 본다.
 	// 가져온 PPTX 는 사람이 정한 원본 모양이라, 쪽마다 걸려 정작 고친 뒤 새로 생긴 것이 묻혔다 (2026.11.26 착수보고 26쪽 덱에서 25쪽이 걸렸다)
 	const own = !!tpl;
 	const sizes = uniq(texts.map((n) => Math.round(n.size)));
-	if (own && sizes.length > 4) add("levels", "template", say("auditLevels", { n: sizes.length }), `${sizes.length} different font sizes (${sizes.sort((a, b) => b - a).join(", ")}px); use at most 4 levels.`);
+	if (own && sizes.length > 4) add("levels", "template", say("auditLevels", { n: sizes.length }), `${sizes.length} different font sizes (${sizes.sort((a, b) => b - a).join(", ")}px); use at most 4 levels.`, [], false, list(sizes.map((x) => x + "px"), 6));
 
 	// 넘침 — 쪽은 overflow:hidden 이라 넘친 글은 잘려 보이지 않는다. 쪽 가장자리에 걸려 잘린 것만 짚는다.
 	// 2026.11.26 : 쪽 완전히 바깥에 놓인 요소는 화면에도 PowerPoint 에도 안 보여 그대로 둔다 — 가져온 PPTX 의 마스터 요소(쪽 왼쪽 바깥 쪽 번호 자리 등)가
 	//              「외부보고」 59쪽 중 58쪽에서 걸려, 정작 잘린 글이 묻혔다
 	const cut = (n: Node) => n.x < W && n.y < H && n.x + n.w > 0 && n.y + n.h > 0 && (n.x < -2 || n.y < -2 || n.x + n.w > W + 2 || n.y + n.h > H + 2);
 	const over = nodes.filter((n) => n.path?.length && (n.text || n.fill) && cut(n));
-	if (over.length) add("overflow", "layout", say("auditOverflow", { n: over.length }), `${over.length} elements run past the slide edge: ${over.slice(0, 3).map((n) => (n.text ? quote(n.text) : `<${n.tag}>`) + ` at x${n.x} y${n.y} ${n.w}×${n.h}`).join(", ")}.`, over);
+	if (over.length) add("overflow", "layout", say("auditOverflow", { n: over.length }), `${over.length} elements run past the slide edge: ${over.slice(0, 3).map((n) => (n.text ? quote(n.text) : `<${n.tag}>`) + ` at x${n.x} y${n.y} ${n.w}×${n.h}`).join(", ")}.`, over, false, places(over.length));
 
 	// 명도 대비 — WCAG 2.x AA: 글 4.5:1 · 큰 글 3:1. 표준이 있는 몇 안 되는 글 규칙이라 가져온 PPTX 덱도 본다.
 	// 바탕을 모르는 글(그림 · 그라데이션 위 · 글자 그림자 · 그라데이션 글자)은 재지 않는다
@@ -192,7 +196,7 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	const lowC = faint.filter((n) => !oldGray.includes(n) && !tplGray.includes(n));
 	if (lowC.length) {
 		const rs = lowC.map((n) => contrastOf(n.ink!, n.bg!));
-		add("contrast", "layout", say("auditContrast", { n: lowC.length, v: Math.min(...rs).toFixed(1) }), `text too faint to read against its background (WCAG AA needs 4.5:1, 3:1 for large text): ${lowC.slice(0, 3).map((n, i) => `${quote(n.text)} #${n.ink} on #${n.bg} = ${rs[i].toFixed(1)}:1`).join(", ")}. Darken the text on a light background or lighten it on a dark one${tpl ? ", using template colors" : ""}.`, lowC, true);
+		add("contrast", "layout", say("auditContrast", { n: lowC.length, v: Math.min(...rs).toFixed(1) }), `text too faint to read against its background (WCAG AA needs 4.5:1, 3:1 for large text): ${lowC.slice(0, 3).map((n, i) => `${quote(n.text)} #${n.ink} on #${n.bg} = ${rs[i].toFixed(1)}:1`).join(", ")}. Darken the text on a light background or lighten it on a dark one${tpl ? ", using template colors" : ""}.`, lowC, true, `${places(lowC.length)} · ${Math.min(...rs).toFixed(1)}:1`);
 	}
 	if (oldGray.length) add("contrastTpl", "layout", say("auditContrastTpl", { n: oldGray.length }), "caption gray from an older template version; the person re-applies the template.", oldGray, true);
 	if (tplGray.length) add("contrastTpl", "layout", say("auditContrastGray", { n: tplGray.length }), "the template's own caption gray is too faint; the person changes the template colors.", tplGray, true);
@@ -201,14 +205,14 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	const DASH = /[—―]/g;
 	const all = texts.map((n) => n.text).join("\n");
 	const dash = (all.match(DASH) || []).length;
-	if (dash) add("dash", "slop", say("auditDash", { n: dash }), `${dash} em dashes (— or ―); rewrite with a comma, colon, period or parentheses.`, texts.filter((n) => /[—―]/.test(n.text)), true);
+	if (dash) add("dash", "slop", say("auditDash", { n: dash }), `${dash} em dashes (— or ―); rewrite with a comma, colon, period or parentheses.`, texts.filter((n) => /[—―]/.test(n.text)), true, places(dash));
 	const emo = uniq(texts.flatMap((n) => n.text.match(EMOJI) || []));
-	if (emo.length) add("emoji", "slop", say("auditEmoji", { v: emo.slice(0, 6).join(" ") }), `decorative emoji (${emo.join(" ")}); remove them or draw a proper SVG icon.`, texts.filter((n) => new RegExp(EMOJI.source, "u").test(n.text)), true);
+	if (emo.length) add("emoji", "slop", say("auditEmoji", { v: emo.slice(0, 6).join(" ") }), `decorative emoji (${emo.join(" ")}); remove them or draw a proper SVG icon.`, texts.filter((n) => new RegExp(EMOJI.source, "u").test(n.text)), true, emo.slice(0, 6).join(" "));
 	// 그라데이션 · 글자 효과는 취향이 아니라 내보내기의 사실이다 — PowerPoint 에서 그림으로 굳어 고칠 수 없게 된다
 	const grad = nodes.filter((n) => n.gradient && !n.clip);
-	if (own && grad.length) add("gradient", "slop", say("auditGradient", { n: grad.length }), `gradient backgrounds on ${grad.map((n) => `<${n.tag}>`).slice(0, 3).join(", ")}; use flat template colors (gradients become pictures in PowerPoint).`, grad);
+	if (own && grad.length) add("gradient", "slop", say("auditGradient", { n: grad.length }), `gradient backgrounds on ${grad.map((n) => `<${n.tag}>`).slice(0, 3).join(", ")}; use flat template colors (gradients become pictures in PowerPoint).`, grad, false, places(grad.length));
 	const glow = nodes.filter((n) => n.tshadow || n.clip);
-	if (own && glow.length) add("glow", "slop", say("auditGlow", { n: glow.length }), `text-shadow or gradient-filled text on ${glow.length} elements; use plain colored text.`, glow, true);
+	if (own && glow.length) add("glow", "slop", say("auditGlow", { n: glow.length }), `text-shadow or gradient-filled text on ${glow.length} elements; use plain colored text.`, glow, true, places(glow.length));
 	return out;
 }
 
@@ -221,9 +225,10 @@ function titleSpots(per: { nodes: Node[]; H: number }[], tpl: Template | null) {
 	});
 }
 
-/** kinds: 볼 갈래(없으면 규칙 갈래 모두) · margins: 쪽 여백(prompt.ts pageMargins). 쪽 설정 없이 템플릿 여백만 있으면 위아래는 머리글 · 쪽 번호 자리라 24px 로 넉넉히 본다.
+/** kinds: 볼 갈래(없으면 규칙 갈래 모두) · margins: 쪽 여백(prompt.ts pageMargins) · only: 볼 슬라이드 id(없으면 덱 전체).
+ *  2026.11.30 : 범위를 더했다 — 긴 덱에서 고친 몇 장만 다시 보거나 Claude 검토(몇 분)를 몇 장에만 돌린다. 쪽 설정 없이 템플릿 여백만 있으면 위아래는 머리글 · 쪽 번호 자리라 24px 로 넉넉히 본다.
  *  step 의 note 는 Claude 검토 중의 한 줄 (그때 i · n 은 쪽 수 그대로) */
-export async function runAudit(dir: string, id: string, deck: Deck, tpl: Template | null, step: (i: number, n: number, note?: string) => void, opt: { kinds?: AuditKind[]; margins?: Margins | null } = {}): Promise<AuditReport> {
+export async function runAudit(dir: string, id: string, deck: Deck, tpl: Template | null, step: (i: number, n: number, note?: string) => void, opt: { kinds?: AuditKind[]; margins?: Margins | null; only?: string[] } = {}): Promise<AuditReport> {
 	const kinds = opt.kinds?.length ? opt.kinds : AUDIT_KINDS;
 	const review = kinds.includes("review");
 	const pm = opt.margins ?? null;
@@ -231,9 +236,11 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 	const { w, h } = deck.size;
 	const per: { nodes: Node[]; H: number }[] = [];
 	const slides: SlideAudit[] = [];
-	for (let i = 0; i < deck.slides.length; i++) {
+	const scope = opt.only?.length ? deck.slides.map((s, i) => (opt.only!.includes(s.id) ? i : -1)).filter((i) => i >= 0) : deck.slides.map((_, i) => i);
+	for (let k = 0; k < scope.length; k++) {
+		const i = scope[k];
 		const ref = deck.slides[i];
-		step(i, deck.slides.length);
+		step(k, scope.length);
 		const { win, dispose } = await offscreen(id, ref.file, w, h);
 		let res: any;
 		let shot: any = null;
@@ -249,25 +256,25 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 		per.push({ nodes, H: res.data.h });
 		slides.push({ id: ref.id, no: i + 1, title: ref.title, findings: auditSlide(nodes, res.data.w, res.data.h, tpl, margins) });
 	}
-	step(deck.slides.length, deck.slides.length);
+	step(scope.length, scope.length);
 	// 쪽 제목 자리 — 표지(1쪽)는 빼고, 가장 많은 쪽이 쓰는 자리(8px 칸)를 기준으로 삼는다
 	const spots = titleSpots(per, tpl);
 	const votes = new Map<string, number>();
-	spots.forEach((s, i) => { if (s && i > 0) { const k = `${Math.round(s.x / 8)},${Math.round(s.y / 8)}`; votes.set(k, (votes.get(k) || 0) + 1); } });
+	spots.forEach((s, i) => { if (s && slides[i].no > 1) { const k = `${Math.round(s.x / 8)},${Math.round(s.y / 8)}`; votes.set(k, (votes.get(k) || 0) + 1); } });
 	const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
 	if (best && best[1] >= 2) {
 		const [bx, by] = best[0].split(",").map((v) => +v * 8);
 		spots.forEach((s, i) => {
-			if (!s || i === 0) return;
+			if (!s || slides[i].no === 1) return;
 			const d = Math.max(Math.abs(s.x - bx), Math.abs(s.y - by));
 			if (d > 12 && d <= 80) slides[i].findings.push({ rule: "titlePos", kind: "layout", msg: say("auditTitlePos", { d }), fix: `the slide title ${quote(s.text)} sits at x${s.x} y${s.y}, but most slides put it at about x${bx} y${by}; align it.`, boxes: [s.box] });
 		});
 	}
 	for (const s of slides) s.findings = s.findings.filter((f) => kinds.includes(f.kind));
-	let report: AuditReport = { at: new Date().toISOString(), template: tpl?.name ?? null, kinds, note: await readAuditNote(dir), margins: pm, slides };
+	let report: AuditReport = { at: new Date().toISOString(), template: tpl?.name ?? null, kinds, note: await readAuditNote(dir), margins: pm, slides, ...(scope.length < deck.slides.length ? { scope: scope.map((i) => deck.slides[i].id) } : {}) };
 	if (review) {
 		const { runReview } = await import("./review");
-		const n = deck.slides.length;
+		const n = scope.length;
 		try { report = (await runReview(dir, deck, report, per.map((p) => p.nodes), (t) => step(n, n, t))) ?? { ...report, reviewError: tNow("reviewStopped") }; }
 		catch (e) { report = { ...report, reviewError: String(e instanceof Error ? e.message : e) }; }
 	}

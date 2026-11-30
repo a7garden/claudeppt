@@ -6,11 +6,12 @@
 // 2026.11.30 : 제목 줄 오른쪽의 단추(페이지 설정 · 점검 · 내보내기 · 버전 만들기)가 같은 무게로 서 있었다.
 //              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 덱마다 한 번 정하는 페이지 설정 · 폴더 열기는 덱 이름 옆 메뉴로 옮겼다
 import { save } from "@tauri-apps/plugin-dialog";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { api, join } from "../lib/api";
 import { type Margins, repageCss, safeName } from "../lib/deck";
-import { AUDIT_KINDS, type AuditKind, type AuditReport } from "../lib/audit";
+import { AUDIT_KINDS, type AuditKind, type AuditReport, type Finding } from "../lib/audit";
 import { findingKey, focus, hideCheck, runCheck, toggleSkip, useCheck, useGuides } from "../lib/checkView";
+import { parseRange, rangeText } from "../lib/range";
 import { type Key, useT } from "../lib/i18n";
 import { deckTemplate, pageMargins } from "../lib/prompt";
 import { useSettings } from "../lib/settings";
@@ -163,33 +164,44 @@ const savedKinds = (): AuditKind[] => {
 	return AUDIT_KINDS;
 };
 
-/** 점검 — 누르면 먼저 무엇을 볼지(갈래 · 추가 지시)를 정하고 「점검 시작」. 결과의 항목을 누르면 그 쪽으로 가서 걸린 요소를 무대에 표시한다.
- *  2026.11.26 : 누르자마자 돌던 것을 시작 화면으로 바꿨다. 규칙 점검은 자동이고, 사람이 적은 지시는 「Claude 에게 고치기」에 함께 실린다 */
+/** 점검 — 누르면 먼저 무엇을 볼지(범위 · 갈래 · 추가 지시)를 정하고 「점검 시작」. 결과의 항목을 누르면 그 쪽으로 가서 걸린 요소를 무대에 표시한다.
+ *  2026.11.26 : 누르자마자 돌던 것을 시작 화면으로 바꿨다. 규칙 점검은 자동이고, 사람이 적은 지시는 「Claude 에게 고치기」에 함께 실린다
+ *  2026.11.30 : 범위를 더했다 — 전체 · 지금 슬라이드 · 지정(3-8, 11). 긴 덱에서 고친 몇 장만 다시 보거나, 몇 분 걸리는 Claude 검토를 몇 장에만 돌린다 */
 function AuditPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const dir = useDeck((s) => s.dir);
 	const report = useCheck((s) => s.report);
-	const pages = useDeck((s) => s.deck?.slides.length ?? 0);
+	const slides = useDeck((s) => s.deck?.slides ?? []);
+	const current = useDeck((s) => s.current);
+	const pages = slides.length;
 	const [setup, setSetup] = useState(!report);
 	const [kinds, setKinds] = useState<AuditKind[]>(savedKinds);
+	// 범위 — 지난번 점검이 범위를 정했으면 그 범위로 연다
+	const lastNos = report?.scope ? slides.map((s, i) => (report.scope!.includes(s.id) ? i + 1 : 0)).filter(Boolean) : [];
+	const [scope, setScope] = useState<"all" | "cur" | "pick">(lastNos.length ? "pick" : "all");
+	const [range, setRange] = useState(lastNos.length ? rangeText(lastNos) : "");
+	const picked = scope === "pick" ? parseRange(range, pages) : null;
+	const only: string[] | null = scope === "all" ? null : scope === "cur" ? [slides[current]?.id].filter(Boolean) : (picked ?? []).map((n) => slides[n - 1].id);
+	const count = only ? only.length : pages;
 	// 추가 지시 — 덱 안 파일에 둔다. 읽기 전에는 null
 	const [note, setNote] = useState<string | null>(null);
 	const loaded = useRef("");
 	useEffect(() => { import("../lib/audit").then((a) => a.readAuditNote(dir)).then((n) => { loaded.current = n; setNote(n); }); }, [dir]);
 	const [step, setStep] = useState<[number, number, string?] | null>(null);
 	const [kind, setKind] = useState<AuditKind | "all">("all");
-	const run = async (ks?: AuditKind[]) => {
+	/** ks · sel 을 주지 않으면 지난번 갈래 · 범위로 (결과의 「다시 점검」) */
+	const run = async (ks?: AuditKind[], sel?: string[] | null) => {
 		const { deck, notify } = useDeck.getState();
 		if (!deck) return;
 		try { localStorage.setItem(KINDS_KEY, JSON.stringify(kinds)); } catch {}
-		setStep([0, deck.slides.length]);
+		setStep([0, sel?.length ?? deck.slides.length]);
 		try {
 			if (note !== null && note.trim() !== loaded.current) {
 				const { writeAuditNote } = await import("../lib/audit");
 				await writeAuditNote(dir, note);
 				loaded.current = note.trim();
 			}
-			await runCheck((i, n, msg) => setStep([i, n, msg]), ks);
+			await runCheck((i, n, msg) => setStep([i, n, msg]), ks, sel);
 			setKind("all");
 			setSetup(false);
 		} catch (e) { notify(String(e), "err"); }
@@ -219,12 +231,25 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 	}
 
 	if (setup || !report) {
-		// 2026.11.30 : 결과 화면과 같은 판 — 머리 · 갈래 띠 · 추가 지시 · 바닥 결정. 넣기 체크도 결과처럼 줄 끝에 둔다
+		const bad = scope === "pick" && range.trim() !== "" && !picked;
 		return (
 			<div className="pop audit">
 				<div className="audit-verdict">
 					<p className="big title">{t("audit")}</p>
 					<span className="meta wrap">{t("auditIntro")}</span>
+				</div>
+				{/* 범위 — 세 갈래를 바로 보이게. 「지정」은 칸에 적기 시작하면 저절로 골라진다 */}
+				<div className="audit-scope" role="radiogroup" aria-label={t("auditScope")}>
+					<span className="lbl">{t("auditScope")}</span>
+					<button role="radio" aria-checked={scope === "all"} onClick={() => setScope("all")}>{t("auditScopeAll").replace("{n}", String(pages))}</button>
+					<button role="radio" aria-checked={scope === "cur"} onClick={() => setScope("cur")}>{t("auditScopeCur")}<span className="mono">{current + 1}</span></button>
+					<label className={"pick" + (scope === "pick" ? " on" : "") + (bad ? " bad" : "")}>
+						<input type="radio" name="audit-scope" checked={scope === "pick"} onChange={() => setScope("pick")} aria-label={t("auditScopePick")} />
+						<span>{t("auditScopePick")}</span>
+						<input className="mono" value={range} placeholder={t("auditScopePh")} onFocus={() => setScope("pick")} onChange={(e) => { setRange(e.target.value); setScope("pick"); }}
+							aria-invalid={bad} aria-label={t("auditScopePh")} />
+					</label>
+					{bad && <span className="err">{t("auditScopeBad").replace("{n}", String(pages))}</span>}
 				</div>
 				<div className="audit-pick" role="group" aria-label={t("auditWhat")}>
 					{PICKABLE.map((x) => (
@@ -241,7 +266,7 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 				</label>
 				<div className="audit-foot">
 					{report ? <button className="ghost" onClick={() => setSetup(false)}>{t("auditBack")}</button> : <button className="ghost" onClick={onDone}>{t("cancel")}</button>}
-					<button className="send" disabled={!kinds.length || note === null} onClick={() => run(kinds)}>{t("auditStart").replace("{n}", String(pages))}</button>
+					<button className="send" disabled={!kinds.length || note === null || !count} onClick={() => run(kinds, only)}>{t("auditStart").replace("{n}", String(count))}</button>
 				</div>
 			</div>
 		);
@@ -250,14 +275,38 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 	return <AuditResult report={report} kind={kind} setKind={setKind} onSetup={() => setSetup(true)} onAgain={() => run()} onDone={onDone} />;
 }
 
-/** 점검 결과 — 위는 덱 띠(쪽마다 걸린 건수를 갈래 색으로 쌓은 칸), 아래는 쪽별 항목.
- *  2026.11.30 : 쪽 목록만으로는 어느 쪽에 몰렸는지 끝까지 내려야 알았다. 덱 차례대로 칸을 세워 몰린 곳이 먼저 보이게 하고,
- *               항목마다 체크를 두어 일부러 그렇게 둔 것은 고치기에서 뺀다 (단추에 보낼 건수가 붙는다). 갈래를 하나만 고르면 줄마다 갈래 이름을 떼고,
- *               점검 뒤 고친 쪽은 「점검 뒤 고침」으로 알린다 — 이미 고쳤을 수 있는 항목이다
- *  2026.11.30 : 판정표처럼 다시 짰다 — 머리는 큰 숫자(고른 갈래의 건수), 띠 아래 쪽 번호, 갈래 탭은 띠의 범례로 합쳤다.
- *               메시지가 줄 머리에 오고 갈래 이름은 줄 끝으로. 설정 · 다시 점검은 머리로 올려 바닥에는 수정 요청 하나만 둔다.
- *               기본 체크박스와 갈래 색 점을 「갈래 색 체크」(.tick) 하나로 합쳤다 — 줄 앞에 점 · 체크 두 개가 서서 내용보다 먼저 읽혔다.
- *               숫자 · 띠 · 갈래 건수는 넣은 것(보낼 것)만 센다. 머리 숫자와 단추 건수가 달라 보이던 것을 맞췄다 */
+/** 문제 — 묶음 머리의 이름과 왜 문제인지. 차례가 곧 목록 순서다:
+ *  Claude 검토 → 보는 사람이 못 읽는 것(잘림 · 흐린 글 · 여백) → 일관성(제목 자리 · 서식) → 표현 */
+const RULES: [string, Key, Key][] = [
+	["review", "auditRuleReview", "auditRuleReviewWhy"],
+	["overflow", "auditRuleOverflow", "auditRuleOverflowWhy"],
+	["contrast", "auditRuleContrast", "auditRuleContrastWhy"],
+	["margin", "auditRuleMargin", "auditRuleMarginWhy"],
+	["titlePos", "auditRuleTitlePos", "auditRuleTitlePosWhy"],
+	["font", "auditRuleFont", "auditRuleFontWhy"],
+	["color", "auditRuleColor", "auditRuleColorWhy"],
+	["size", "auditRuleSize", "auditRuleSizeWhy"],
+	["levels", "auditRuleLevels", "auditRuleLevelsWhy"],
+	["radius", "auditRuleRadius", "auditRuleRadiusWhy"],
+	["shadow", "auditRuleShadow", "auditRuleShadowWhy"],
+	["dash", "auditRuleDash", "auditRuleDashWhy"],
+	["emoji", "auditRuleEmoji", "auditRuleEmojiWhy"],
+	["gradient", "auditRuleGradient", "auditRuleGradientWhy"],
+	["glow", "auditRuleGlow", "auditRuleGlowWhy"],
+];
+const groupOf = (rule: string) => (rule.startsWith("review:") ? "review" : rule);
+/** 템플릿 회색이 흐린 것 — 쪽이 아니라 템플릿 탓이라 Claude 에게 보내지 않는다 (audit.ts auditFixPrompt) */
+const MANUAL = "contrastTpl";
+/** 목록 묶기 — 이 PC 에 기억한다 */
+const VIEW_KEY = "cppt.checkGroup";
+
+type Item = { f: Finding; i: number; key: string; s: { id: string; no: number; title?: string } };
+
+/** 점검 결과 — 머리(보낼 건수) · 덱 띠(어디에 몰렸나) · 목록(무엇이 걸렸나) · 바닥(수정 요청).
+ *  2026.11.30 : 목록을 문제별로 묶었다. 슬라이드 차례대로 쏟아 놓으면 같은 문제가 여러 슬라이드에 흩어져 읽혔고,
+ *               넣고 빼는 판단도 대개 문제 단위다(「그라데이션은 일부러, 흐린 글은 모두 고쳐」). 묶음 머리에 이름 · 왜 문제인지 · 묶음 체크를 두고,
+ *               아래에 걸린 슬라이드를 한 줄씩(번호 · 제목 · 값). 슬라이드별 보기는 전환으로 남긴다.
+ *               템플릿 탓이라 Claude 가 고칠 수 없는 것은 「직접 고칠 것」으로 떼어 맨 아래에 둔다 */
 function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	report: AuditReport; kind: AuditKind | "all"; setKind: (k: AuditKind | "all") => void;
 	onSetup: () => void; onAgain: () => void; onDone: () => void;
@@ -267,22 +316,24 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	const revs = useCheck((s) => s.revs);
 	const rev = useDeck((s) => s.rev);
 	const cur = useDeck((s) => s.deck?.slides[s.current]?.id);
+	const [view, setView] = useState<"issue" | "slide">(() => { try { return localStorage.getItem(VIEW_KEY) === "slide" ? "slide" : "issue"; } catch { return "issue"; } });
+	const pickView = (v: "issue" | "slide") => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch {} };
 	const off = new Set(skip);
 	const stale = (id: string) => (rev[id] || 0) !== (revs[id] || 0);
 	const keep = (k: AuditKind | "all") => (f: { kind: AuditKind }) => k === "all" || f.kind === k;
-	const pick = (k: AuditKind | "all") => report.slides.map((s) => ({ ...s, findings: s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i) })).filter((x) => keep(k)(x.f)) })).filter((s) => s.findings.length);
-	const shown = pick(kind);
-	// 건수 · 덱 띠 · 수정 요청은 넣은 것만 센다 — Claude 검토가 의도한 것으로 본 것(ok) · 체크를 푼 것(skip)은 뺀다 (목록에는 제자리에 흐리게 남는다)
-	const todo = (x: { f: { ok?: string }; key: string }) => !x.f.ok && !off.has(x.key);
-	const count = (k: AuditKind | "all") => pick(k).reduce((n, s) => n + s.findings.filter(todo).length, 0);
-	const found = (k: AuditKind | "all") => pick(k).reduce((n, s) => n + s.findings.filter((x) => !x.f.ok).length, 0);
-	const live = (k: AuditKind | "all") => pick(k).filter((s) => s.findings.some(todo));
+	const items = (k: AuditKind | "all"): Item[] => report.slides.flatMap((s) => s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i), s })).filter((x) => keep(k)(x.f)));
+	// 건수 · 덱 띠 · 수정 요청은 넣은 것만 센다 — Claude 가 의도한 것으로 본 것(ok) · 체크를 푼 것(skip) · 직접 고칠 것(템플릿)은 뺀다
+	const sendable = (x: Item) => !x.f.ok && x.f.rule !== MANUAL;
+	const todo = (x: Item) => sendable(x) && !off.has(x.key);
+	const count = (k: AuditKind | "all") => items(k).filter(todo).length;
+	const found = (k: AuditKind | "all") => items(k).filter((x) => !x.f.ok).length;
+	const all = items(kind);
 	const total = count("all");
 	const sending = count(kind);
-	const left = found(kind) - sending;
-	const strip = (s: AuditReport["slides"][number]) => s.findings.map((f, i) => ({ f, i, key: findingKey(s.id, i) })).filter((x) => keep(kind)(x.f) && todo(x));
-	// 덱 띠의 칸 높이 — 가장 많이 남은 슬라이드를 꽉 차게
-	const most = Math.max(1, ...report.slides.map((s) => strip(s).length));
+	const left = all.filter((x) => sendable(x) && off.has(x.key)).length;
+	const slidesHit = new Set(all.filter(todo).map((x) => x.s.id)).size;
+	const strip = (id: string) => all.filter((x) => x.s.id === id && todo(x));
+	const most = Math.max(1, ...report.slides.map((s) => strip(s.id).length));
 	const go = (slide: string, i: number) => { focus(slide, i); onDone(); };
 	const fix = async () => {
 		const { auditFixPrompt } = await import("../lib/audit");
@@ -293,15 +344,53 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 		useDeck.getState().send(text);
 	};
 	const canFix = sending > 0 || !!report.note;
-	const slidesHit = live(kind).length;
-	// 띠 아래 번호 — 칸이 좁아 번호가 겹치는 긴 덱에서는 걸린 쪽 · 지금 쪽만 단다
 	const dense = report.slides.length > 24;
+	const scopeNos = report.scope ? report.slides.map((s) => s.no) : null;
+
+	// 문제별 묶음 — RULES 차례, 모르는 규칙은 뒤에
+	const manual = all.filter((x) => x.f.rule === MANUAL);
+	const byRule = new Map<string, Item[]>();
+	for (const x of all) if (x.f.rule !== MANUAL) byRule.set(groupOf(x.f.rule), [...(byRule.get(groupOf(x.f.rule)) || []), x]);
+	const order = (g: string) => { const k = RULES.findIndex((r) => r[0] === g); return k < 0 ? RULES.length : k; };
+	const groups = [...byRule.entries()].sort((a, b) => order(a[0]) - order(b[0]));
+	// Claude 검토는 무거운 것부터
+	const SEV = { high: 0, medium: 1, low: 2 };
+	const rows = (g: string, xs: Item[]) => (g === "review" ? [...xs].sort((a, b) => SEV[a.f.sev ?? "medium"] - SEV[b.f.sev ?? "medium"]) : xs);
+
+	/** 묶음 · 슬라이드 머리 체크 — 안의 보낼 항목을 한꺼번에. 일부만 넣었으면 가로줄 */
+	const groupTick = (xs: Item[], cls: string, label: string) => {
+		const keys = xs.filter(sendable).map((x) => x.key);
+		if (!keys.length) return <span />;
+		const on = keys.filter((k) => !off.has(k)).length;
+		return <input type="checkbox" className={cls} checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }}
+			onChange={() => toggleSkip(keys)} aria-label={label} title={label} />;
+	};
+	/** 항목 한 줄 — lead 는 줄 머리(문제별: 슬라이드 번호 · 제목, 슬라이드별: 문제 이름), body 는 그 뒤 */
+	const line = (x: Item, lead: ReactNode, body: ReactNode, tail?: ReactNode) => x.f.ok ? (
+		// Claude 검토가 의도한 것으로 본 규칙 결과 — 체크 자리에 점선 고리, 까닭을 흐리게. 수정 요청에는 실리지 않는다
+		<li key={x.key} className="ok">
+			<i className={"tick-ph k-" + x.f.kind} aria-hidden />
+			<div className="fi">{lead}<span className="msg"><s>{body}</s><span className="why">{t("reviewIntended")} · {x.f.ok}</span></span></div>
+		</li>
+	) : (
+		<li key={x.key} className={off.has(x.key) ? "off" : undefined}>
+			<input type="checkbox" className={"tick k-" + x.f.kind} checked={!off.has(x.key)} onChange={() => toggleSkip([x.key])} aria-label={t("auditInclude")} title={t("auditInclude")} />
+			<button className="fi" onClick={() => go(x.s.id, x.i)} title={t("auditShow")}>
+				{lead}
+				<span className="msg">{x.f.sev === "high" && <em className="sev">{t("reviewHigh")}</em>}{body}</span>
+				{tail}
+			</button>
+		</li>
+	);
+	const slideLead = (x: Item) => <span className="sno mono">{String(x.s.no).padStart(2, "0")}</span>;
+	const ruleName = (f: Finding) => { const r = RULES.find((x) => x[0] === groupOf(f.rule)); return r ? t(r[1]) : f.msg; };
+
 	return (
 		<div className="pop audit">
 			{/* 머리 — 판정 숫자가 가장 먼저 읽히게. 다시 돌리는 일(설정 · 다시 점검)은 여기에, 바닥에는 결정(수정 요청) 하나만 둔다 */}
 			<div className="audit-verdict">
 				{found("all") ? (
-					<p className="big"><b className="mono">{count(kind)}</b><span>{t("auditSummaryTail").replace("{s}", String(slidesHit))}</span></p>
+					<p className="big"><b className="mono">{sending}</b><span>{t("auditSummaryTail").replace("{s}", String(slidesHit))}</span></p>
 				) : (
 					<p className="big clean"><i aria-hidden>✓</i><span>{t("auditClean")}</span></p>
 				)}
@@ -309,7 +398,7 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 					<button onClick={onSetup}>{t("auditSetup")}</button>
 					<button onClick={onAgain}>{t("auditAgain")}</button>
 				</span>
-				<span className="meta">{report.template ? t("auditOf").replace("{v}", report.template) : t("auditNoTemplate")}</span>
+				<span className="meta">{[scopeNos && t("auditScopeOf").replace("{v}", rangeText(scopeNos)), report.template ? t("auditOf").replace("{v}", report.template) : t("auditNoTemplate")].filter(Boolean).join(" · ")}</span>
 				{report.note && <span className="audit-noted" title={report.note}><b>{t("auditNote")}</b>{report.note.replace(/\s+/g, " ")}</span>}
 				{report.reviewError && <span className="audit-err" title={report.reviewError}>{t("reviewFailed")}: {report.reviewError}</span>}
 			</div>
@@ -317,7 +406,7 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 				<div className="audit-deck">
 					<div className="audit-strip" role="group" aria-label={t("auditStrip")}>
 						{report.slides.map((s) => {
-							const fs = strip(s);
+							const fs = strip(s.id);
 							const tip = `${s.no}. ${s.title || t("untitled")} · ${fs.length ? t("auditCount").replace("{n}", String(fs.length)) : t("auditNone")}`;
 							return (
 								<button key={s.id} className={(s.id === cur ? "on" : "") + (stale(s.id) ? " stale" : "")} disabled={!fs.length} title={tip} aria-label={tip}
@@ -330,66 +419,90 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 							);
 						})}
 					</div>
-					{/* 갈래 — 띠의 범례이자 거르기. 2026.11.30 : 띠 · 갈래 탭 · 머리 한 줄이 같은 갈래를 세 번 말해, 범례 하나로 합쳤다 */}
-					{report.kinds.length > 1 && (
-						<div className="audit-kinds" role="group" aria-label={t("auditFilter")}>
-							<button aria-pressed={kind === "all"} onClick={() => setKind("all")}>{t("auditAll")}<span className="mono">{total}</span></button>
-							{KINDS.filter((x) => report.kinds.includes(x.k)).map((x) => (
-								<button key={x.k} aria-pressed={kind === x.k} disabled={!found(x.k)} onClick={() => setKind(kind === x.k ? "all" : x.k)}>
-									<i className={"dot k-" + x.k} aria-hidden />{t(x.label)}<span className="mono">{count(x.k)}</span>
-								</button>
-							))}
+					<div className="audit-deck-row">
+						{/* 갈래 — 띠의 범례이자 거르기 */}
+						{report.kinds.length > 1 ? (
+							<div className="audit-kinds" role="group" aria-label={t("auditFilter")}>
+								<button aria-pressed={kind === "all"} onClick={() => setKind("all")}>{t("auditAll")}<span className="mono">{total}</span></button>
+								{KINDS.filter((x) => report.kinds.includes(x.k)).map((x) => (
+									<button key={x.k} aria-pressed={kind === x.k} disabled={!found(x.k)} onClick={() => setKind(kind === x.k ? "all" : x.k)}>
+										<i className={"dot k-" + x.k} aria-hidden />{t(x.label)}<span className="mono">{count(x.k)}</span>
+									</button>
+								))}
+							</div>
+						) : <span />}
+						<div className="audit-view" role="radiogroup" aria-label={t("auditView")}>
+							<button role="radio" aria-checked={view === "issue"} onClick={() => pickView("issue")}>{t("auditByIssue")}</button>
+							<button role="radio" aria-checked={view === "slide"} onClick={() => pickView("slide")}>{t("auditBySlide")}</button>
 						</div>
-					)}
+					</div>
 				</div>
 			)}
-			{shown.length > 0 && (
+			{all.length > 0 && (
 				<div className="audit-list">
-					{shown.map((s) => {
-						const keys = s.findings.filter((x) => !x.f.ok).map((x) => x.key);
-						const on = keys.filter((k) => !off.has(k)).length;
-						const first = s.findings.find(todo) ?? s.findings[0];
+					{view === "issue" ? groups.map(([g, xs]) => {
+						const r = RULES.find((x) => x[0] === g);
+						const n = xs.filter(todo).length;
+						return (
+							<section key={g} className="grp">
+								<div className="slide-row grp-head">
+									{groupTick(xs, "tick k-" + xs[0].f.kind, t("auditIncludeGroup"))}
+									<div className="gt">
+										<b>{r ? t(r[1]) : g}</b>
+										{r && <span className="why">{t(r[2])}</span>}
+									</div>
+									{n > 0 && <span className="n mono">{n}</span>}
+								</div>
+								<ul>
+									{/* 규칙 묶음은 슬라이드 번호 · 제목 · 값(글꼴 · 색 · 곳 수), Claude 검토는 짚은 말 그대로 */}
+									{rows(g, xs).map((x) => g === "review"
+										? line(x, slideLead(x), x.f.msg)
+										: line(x, slideLead(x), <>{x.s.title || t("untitled")}{stale(x.s.id) && <span className="tag">{t("auditEdited")}</span>}</>, x.f.detail ? <span className="kn">{x.f.detail}</span> : undefined))}
+								</ul>
+							</section>
+						);
+					}) : report.slides.map((s) => {
+						const xs = all.filter((x) => x.s.id === s.id && x.f.rule !== MANUAL);
+						if (!xs.length) return null;
+						const n = xs.filter(todo).length;
 						return (
 							<section key={s.id} className={s.id === cur ? "cur" : undefined}>
 								<div className="slide-row">
-									{/* 슬라이드 체크 — 같은 원을 중립색으로. 일부만 뺐으면 가로줄 */}
-									{keys.length ? <input type="checkbox" className="tick" checked={on > 0} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }}
-										onChange={() => toggleSkip(keys)} aria-label={t("auditIncludeSlide")} title={t("auditIncludeSlide")} /> : <span />}
-									<button onClick={() => go(s.id, first.i)} title={s.title}>
+									{groupTick(xs, "tick", t("auditIncludeSlide"))}
+									<button onClick={() => go(s.id, (xs.find(todo) ?? xs[0]).i)} title={s.title}>
 										<span className="no mono">{String(s.no).padStart(2, "0")}</span><span className="t">{s.title || t("untitled")}</span>
 										{stale(s.id) && <span className="tag">{t("auditEdited")}</span>}
 									</button>
-									{on > 0 && <span className="n mono">{on}</span>}
+									{n > 0 && <span className="n mono">{n}</span>}
 								</div>
 								<ul>
-									{s.findings.map(({ f, i, key }) => f.ok ? (
-										// Claude 검토가 의도한 것으로 본 규칙 결과 — 체크 자리에 점선 고리, 왜 그렇게 봤는지 흐리게. 수정 요청에는 실리지 않는다
-										<li key={i} className="ok">
-											<i className={"tick-ph k-" + f.kind} aria-hidden />
-											<div className="fi">
-												<span className="msg"><s>{f.msg}</s><span className="why">{t("reviewIntended")} · {f.ok}</span></span>
-												{kind === "all" && <span className="kn">{t(kindLabel(f.kind))}</span>}
-											</div>
-										</li>
-									) : (
-										<li key={i} className={off.has(key) ? "off" : undefined}>
-											{/* 갈래 색 체크 — 갈래 표시와 넣기 체크를 한 원으로. 넣으면 갈래 색으로 차고, 빼면 빈 고리 */}
-											<input type="checkbox" className={"tick k-" + f.kind} checked={!off.has(key)} onChange={() => toggleSkip([key])} aria-label={t("auditInclude")} title={t("auditInclude")} />
-											<button className="fi" onClick={() => go(s.id, i)} title={t("auditShow")}>
-												<span className="msg">{f.sev === "high" && <em className="sev">{t("reviewHigh")}</em>}{f.msg}</span>
-												{kind === "all" && <span className="kn">{t(kindLabel(f.kind))}</span>}
-											</button>
-										</li>
-									))}
+									{xs.map((x) => line(x, null, x.f.kind === "review" ? x.f.msg : <>{ruleName(x.f)}{x.f.detail && <span className="dv"> {x.f.detail}</span>}</>, kind === "all" ? <span className="kn">{t(kindLabel(x.f.kind))}</span> : undefined))}
 								</ul>
 							</section>
 						);
 					})}
+					{manual.length > 0 && (
+						// 직접 고칠 것 — 템플릿 회색처럼 쪽이 아니라 템플릿을 고쳐야 풀리는 것. 체크가 없다(Claude 에게 보내지 않는다)
+						<section className="grp manual">
+							<div className="slide-row grp-head">
+								<i className="tick-ph" aria-hidden />
+								<div className="gt"><b>{t("auditManual")}</b><span className="why">{t("auditManualHint")}</span></div>
+							</div>
+							<ul>
+								{manual.map((x) => (
+									<li key={x.key}>
+										<span />
+										<button className="fi" onClick={() => go(x.s.id, x.i)} title={t("auditShow")}>{slideLead(x)}<span className="msg">{x.f.msg}</span></button>
+									</li>
+								))}
+							</ul>
+						</section>
+					)}
 				</div>
 			)}
 			{(canFix || left > 0) && (
 				<div className="audit-foot">
-					{left > 0 && <span className="left">{t("auditLeft").replace("{n}", String(left))}<button onClick={() => toggleSkip(shown.flatMap((s) => s.findings.map((x) => x.key)).filter((k) => off.has(k)))} title={t("auditRestore")}>{t("auditRestoreShort")}</button></span>}
+					{left > 0 && <span className="left">{t("auditLeft").replace("{n}", String(left))}<button onClick={() => toggleSkip(all.filter((x) => off.has(x.key)).map((x) => x.key))} title={t("auditRestore")}>{t("auditRestoreShort")}</button></span>}
 					{canFix && <button className="send" onClick={fix}>{sending ? t("auditFix").replace("{n}", String(sending)) : t("auditFixNote")}</button>}
 				</div>
 			)}

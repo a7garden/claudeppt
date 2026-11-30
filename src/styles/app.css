@@ -829,8 +829,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-strip .bar i.k-review, .dot.k-review { background: var(--k-review); }
 .dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; }
 /* 갈래 범례 = 거르기. 상자로 두르지 않고 글자 단추로 — 고른 것만 바탕을 깐다. 고른 갈래를 다시 누르면 전체로 */
-.audit-kinds { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -6px; }
-.audit-kinds button { height: 24px; padding: 0 8px 0 7px; border-radius: 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+.audit-kinds { display: flex; flex-wrap: wrap; gap: 0; margin: 0 -6px; min-width: 0; }
+.audit-deck-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.audit-view { flex: none; display: inline-flex; padding: 2px; border-radius: var(--r-ctl); background: var(--hair); }
+.audit-view button { height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; color: var(--dim); }
+.audit-view button[aria-checked="true"] { background: var(--raise-2); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+.audit-kinds button { height: 24px; padding: 0 6px; border-radius: 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .audit-kinds button:hover:not(:disabled) { color: var(--text); }
 .audit-kinds button[aria-pressed="true"] { color: var(--text); background: var(--hair-2); }
 .audit-kinds button:disabled { opacity: 0.45; cursor: default; }
@@ -852,9 +856,13 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-list .slide-row .tag::before { content: "· "; color: var(--faint); }
 .audit-list ul { list-style: none; margin: 1px 0 0; padding: 0; display: grid; }
 .audit-list li > .tick, .audit-list li > .tick-ph { margin-top: 5px; }
-.audit-list .fi { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 10px; width: 100%; min-width: 0; text-align: left; padding: 3px 6px; border-radius: 5px; font-size: 12.5px; line-height: 1.5; color: color-mix(in srgb, var(--text) 82%, var(--raise-2)); }
+.audit-list .fi { display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0; text-align: left; padding: 3px 6px; border-radius: 5px; font-size: 12.5px; line-height: 1.5; color: color-mix(in srgb, var(--text) 82%, var(--raise-2)); }
+.audit-list .fi .msg { flex: 1; min-width: 0; }
+.audit-list .fi .sno { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.audit-list .fi .dv { color: var(--faint); }
+.audit-list .fi .tag { margin-left: 8px; font-size: 11px; color: var(--dim); }
 .audit-list button.fi:hover { background: var(--hair); color: var(--text); }
-.audit-list .fi .kn { font-size: 11px; color: var(--faint); white-space: nowrap; }
+.audit-list .fi .kn { flex: none; font-size: 11px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* 뺀 줄 — 체크가 빈 고리가 되고 글은 지운 줄로 흐리게. 색만으로 가르지 않는다 */
 .audit-list li.off .fi { color: var(--faint); }
 .audit-list li.off .msg { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 70%, transparent); }
@@ -862,6 +870,16 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-list .sev { font-style: normal; font-weight: 600; font-size: 11px; color: var(--accent); margin-right: 7px; }
 .audit-list li.ok .fi { color: var(--faint); }
 .audit-list li.ok .msg { display: grid; gap: 1px; }
+/* 문제 묶음 — 머리는 묶음 체크 · 이름(굵게) · 왜 문제인지(흐리게 한 줄) · 넣은 건수. 아래 줄은 걸린 슬라이드 */
+.audit-list .grp-head { align-items: start; }
+.audit-list .grp-head > .tick, .audit-list .grp-head > .tick-ph { margin-top: 3px; }
+.audit-list .gt { display: grid; gap: 1px; min-width: 0; padding: 0 6px; }
+.audit-list .gt b { font-size: 13px; font-weight: 600; }
+.audit-list .gt .why { font-size: 11.5px; color: var(--faint); line-height: 1.45; }
+.audit-list .grp-head .n { align-self: start; padding-top: 2px; }
+.audit-list .grp ul { margin-top: 3px; }
+/* 직접 고칠 것 — 보내지 않는 묶음이라 바탕을 한 단 내려 다른 자리임을 보인다 */
+.audit-list .grp.manual { background: color-mix(in srgb, var(--well) 18%, transparent); }
 .audit-list li.ok s { text-decoration-color: color-mix(in srgb, var(--faint) 70%, transparent); }
 .audit-list li.ok .why { font-size: 11.5px; color: var(--dim); }
 /* 갈래 색 체크 — 2026.11.30 : 기본 체크박스와 갈래 색 점이 줄마다 나란히 서 내용보다 먼저 읽혔다. 둘을 원 하나로 합쳤다.
@@ -906,6 +924,19 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-verdict .big.title { font-size: 15px; font-weight: 600; color: var(--text); }
 .audit-verdict .meta.wrap { white-space: normal; line-height: 1.5; }
 .audit-pick { display: grid; padding: 6px 8px; background: color-mix(in srgb, var(--well) 22%, transparent); border-block: 1px solid var(--hair); }
+/* 범위 — 2026.11.30 : 전체 · 지금 슬라이드 · 지정. 지정 칸은 PowerPoint 인쇄의 「슬라이드 지정」 꼴(3-8, 11) */
+.audit-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 14px 10px; }
+.audit-scope .lbl { font-size: 12px; font-weight: 600; margin-right: 6px; }
+.audit-scope > button, .audit-scope .pick { height: 28px; padding: 0 10px; border-radius: var(--r-ctl); display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); box-shadow: inset 0 0 0 1px var(--hair-2); cursor: pointer; }
+.audit-scope > button .mono { font-size: 11px; color: var(--faint); }
+.audit-scope > button:hover, .audit-scope .pick:hover { color: var(--text); }
+.audit-scope > button[aria-checked="true"], .audit-scope .pick.on { color: var(--text); background: var(--hair); box-shadow: inset 0 0 0 1.5px var(--text); }
+.audit-scope .pick { padding-right: 4px; }
+.audit-scope .pick input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; }
+.audit-scope .pick:has(input:focus-visible) { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.audit-scope .pick input.mono { width: 96px; height: 22px; padding: 0 6px; border-radius: 5px; border: none; background: var(--raise); font-size: 12px; outline: none; }
+.audit-scope .pick.bad { box-shadow: inset 0 0 0 1.5px var(--err); }
+.audit-scope .err { flex-basis: 100%; font-size: 11.5px; color: var(--err); padding-left: 42px; }
 .audit-pick label { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; align-items: start; padding: 7px 6px; border-radius: 7px; cursor: pointer; color: var(--faint); }
 .audit-pick label:hover { background: var(--hair); }
 .audit-pick label .tick { margin-top: 2px; }

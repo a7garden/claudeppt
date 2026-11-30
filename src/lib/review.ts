@@ -99,7 +99,8 @@ export const slideText = (nodes: Node[]) => {
 /** 요청 — 덱 · 서식 규칙 · 추가 지시 · 쪽마다 그림 · 파일 · 글 · 규칙 점검이 짚은 것 */
 export function reviewPrompt(deck: Deck, r: AuditReport, per: Node[][], style: string) {
 	const slides = r.slides.map((s, i) => {
-		const ref = deck.slides[i];
+		// 범위를 정해 점검하면 r.slides 가 덱의 일부라 차례가 아니라 id 로 찾는다
+		const ref = deck.slides.find((x) => x.id === s.id);
 		const rules = s.findings.map((f) => `  - [${f.rule}] ${f.fix}`).join("\n");
 		return `## Slide ${s.no}${s.title ? ` "${s.title.replace(/\s+/g, " ").slice(0, 60)}"` : ""}
 Picture: ${SHOTS}/${s.no}.png · HTML: ${ref?.file ?? `slides/${s.id}.html`}

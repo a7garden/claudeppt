@@ -60,12 +60,14 @@ export function stepCheck(by: 1 | -1) {
 export const hideCheck = () => useCheck.setState({ show: false, active: null });
 
 /** 점검을 돌린다 — 점검 상자의 「점검 시작」 · 「다시 점검」과 무대 띠의 「다시 점검」이 같은 길이다. kinds 를 주지 않으면 지난번 갈래 */
-export async function runCheck(step: (i: number, n: number, note?: string) => void, kinds?: AuditKind[]) {
+export async function runCheck(step: (i: number, n: number, note?: string) => void, kinds?: AuditKind[], only?: string[] | null) {
 	const { deck, dir, id } = useDeck.getState();
 	if (!deck) return null;
 	const { runAudit } = await import("./audit");
 	const tpl = deckTemplate(useSettings.getState().s, deck);
-	const r = await runAudit(dir, id, deck, tpl, step, { kinds: kinds ?? useCheck.getState().report?.kinds, margins: pageMargins(deck, tpl) });
+	// only 를 주지 않으면 지난번 범위 (null 이면 전체). 지난 범위의 슬라이드가 지워졌으면 남은 것만
+	const prev = useCheck.getState().report?.scope?.filter((x) => deck.slides.some((s) => s.id === x));
+	const r = await runAudit(dir, id, deck, tpl, step, { kinds: kinds ?? useCheck.getState().report?.kinds, margins: pageMargins(deck, tpl), only: only === undefined ? prev : only ?? undefined });
 	setReport(dir, r);
 	return r;
 }
