@@ -39,7 +39,9 @@ pub fn fs_write_text(root: String, rel: String, text: String) -> Res<()> {
 	std::fs::write(p, text).map_err(err)
 }
 
-#[tauri::command]
+// 2026.11.30 : 큰 바이트 쓰기는 UI 스레드 밖에서 — 수백 MB PPTX 를 OneDrive 문서 폴더에 쓰는 몇 초 동안 창이 「응답 없음」이 됐다.
+//              글 쓰기(fs_write_text)는 그대로 둔다 — 기다리지 않고 잇달아 쓰는 곳(talk.json · pins.json)이 있어 차례가 뒤바뀌면 옛 글이 남는다
+#[tauri::command(async)]
 pub fn fs_write_base64(root: String, rel: String, data: String) -> Res<()> {
 	let p = inside(&root, &rel)?;
 	ensure_parent(&p)?;
@@ -59,7 +61,7 @@ pub fn abs_read_bytes(path: String) -> Res<tauri::ipc::Response> {
 }
 
 /// 본문은 날바이트, 경로는 머리글(x-root · x-rel)로 받는다. 머리글은 ASCII 만 되므로 JS 가 encodeURIComponent 로 싸서 보낸다.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_write_bytes(request: tauri::ipc::Request) -> Res<()> {
 	let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("본문이 바이트가 아니다".into()) };
 	let p = inside(&header(&request, "x-root")?, &header(&request, "x-rel")?)?;
@@ -76,7 +78,7 @@ pub fn abs_copy_in(src: String, root: String, rel: String) -> Res<()> {
 }
 
 /// 내보낸 PPTX 를 사용자가 고른 자리에 쓴다. 경로는 머리글 x-path (fs_write_bytes 와 같은 꼴).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn abs_write_bytes(request: tauri::ipc::Request) -> Res<()> {
 	let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("본문이 바이트가 아니다".into()) };
 	let p = PathBuf::from(header(&request, "x-path")?);
