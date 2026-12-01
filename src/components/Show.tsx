@@ -21,6 +21,8 @@ import { useT } from "../lib/i18n";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
 import { ask, tell } from "../lib/frames";
+import { linkIndex, parseLink } from "../lib/links";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { remote } from "../lib/transport";
 import type { AudienceMsg } from "./Audience";
 import { useDeck } from "../lib/store";
@@ -335,6 +337,45 @@ export function SlideShow() {
 	closeRef.current = close;
 	// 휠은 무대와 같이 모아서 한 쪽씩 — 터치패드 한 번 밀기 · 고해상도 휠이 사건을 수십 개 보낸다
 	const wheel = useWheelNav(go);
+	// 링크 · 동작 설정 (2026.12.01) — 쪽 창은 덮개 밑이라 누름이 닿지 않는다. 누른 자리를 쪽 좌표로 바꿔 쪽 창에 묻고(rt.js linkAt),
+	// 링크면 따라가고 아니면 다음으로. 마우스를 올리면 링크 위에서 손가락 커서 · 「마우스를 위로 가져갈 때」 동작
+	const sheetRef = useRef<HTMLDivElement | null>(null);
+	const [onLink, setOnLink] = useState(false);
+	const hover = useRef({ at: 0, href: null as string | null });
+	const linkAt = async (cx: number, cy: number, over = false): Promise<{ href: string | null; any: boolean } | null> => {
+		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
+		if (!win || !el || !d || ended) return null;
+		const r = el.getBoundingClientRect(), k = r.width / d.size.w;
+		if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return null;
+		try { return await ask(win, { t: "linkAt", x: (cx - r.left) / k, y: (cy - r.top) / k, hover: over }, 400); } catch { return null; }
+	};
+	const follow = (href: string) => {
+		const t = parseLink(href);
+		if (!t) return false;
+		if (t.kind === "url") { void openUrl(t.url).catch(() => { window.open(t.url, "_blank", "noopener"); }); return true; }
+		const st = useDeck.getState();
+		const i = linkIndex(t, st.current, st.deck?.slides || []);
+		if (i < 0) return false;
+		setEnded(false);
+		st.setCurrent(i);
+		return true;
+	};
+	const click = async (e: React.MouseEvent) => {
+		const at = await linkAt(e.clientX, e.clientY);
+		if (at?.href && follow(at.href)) return;
+		go(1);
+	};
+	const move = (e: React.MouseEvent) => {
+		const now = performance.now();
+		if (now - hover.current.at < 120) return;
+		hover.current.at = now;
+		void linkAt(e.clientX, e.clientY, true).then((at) => {
+			setOnLink(!!at?.any);
+			// 같은 동작 위에 머무는 동안 다시 하지 않는다 — 벗어났다가 다시 올리면 한다
+			if (at?.href && at.href !== hover.current.href) { hover.current.href = at.href; follow(at.href); }
+			else if (!at?.href) hover.current.href = null;
+		});
+	};
 	if (!deck || !n || !slide) return null;
 	// 발표자 보기 — 왼쪽 62% 에 지금 쪽, 오른쪽에 다음 쪽 · 메모. 위 · 아래 띠의 높이
 	const HEAD = 48, FOOT = 52, PAD = 16;
@@ -343,8 +384,8 @@ export function SlideShow() {
 	const w = deck.size.w * s, h = deck.size.h * s;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
-		: <div className="show-sheet" style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
-				onClick={presenter ? () => go(1) : undefined}>
+		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
+				onClick={presenter ? (e) => void click(e) : undefined} onMouseMove={move}>
 				{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
 				{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
 					<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
@@ -397,7 +438,7 @@ export function SlideShow() {
 	}
 	return (
 		<div className="show" role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
-			onClick={() => go(1)} onContextMenu={(e) => { e.preventDefault(); go(-1); }}
+			onClick={(e) => void click(e)} onContextMenu={(e) => { e.preventDefault(); go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
 			{sheet}
 			<span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>
