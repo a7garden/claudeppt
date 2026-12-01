@@ -46,6 +46,7 @@
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
 //   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
+//   bleed {left, top}   무대 창만: 쪽 둘레 작업 영역 — 창 안에서 쪽을 그만큼 안쪽에 둔다. 주고받는 자리(hit · menu · selHit)는 그대로 쪽 기준
 //                                              eqEdit {src}          수식을 두 번 눌렀다 — 앱이 수식 편집 상자를 연다
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
@@ -2080,7 +2081,29 @@
 			if (tt) return startEdit(tt, { x: e.clientX, y: e.clientY });
 		}
 	}, true);
-	addEventListener("pointermove", (e) => {
+	// 끄는 동안 포인터를 이 창에 붙잡는다 — 슬라이드 창(iframe) 밖으로 나가도 move · up 이 여기로 온다 (PowerPoint 는 쪽 밖에서 놓아도 끌기가 끝난다).
+	// 누르는 순간이 아니라 처음 움직일 때 잡는다: 누를 때 잡으면 click · dblclick 의 대상이 문서 뿌리로 바뀌어 두 번 눌러 고치기가 끊긴다
+	// 2026.12.01 : 범위 선택 · 옮기기 · 넣기 · 잉크가 쪽 밖으로 나가면 move 가 끊기고, 밖에서 뗀 up 을 못 받아 손을 뗀 뒤에도 끌기가 남았다
+	// 붙잡기만으로는 모자란 웹뷰가 있다 (iframe 밖으로 나가면 move 가 앱 창으로 간다) — 앱에 끌기 중임을 알려(grab) 앱 창이 받은 move · up 을 넘겨받는다(ptr · Workspace.tsx relay)
+	let grabbed = false;
+	const hold = (e, cap) => {
+		if (cap) try { if (e.pointerId != null && !document.documentElement.hasPointerCapture(e.pointerId)) document.documentElement.setPointerCapture(e.pointerId); } catch {}
+		if (!grabbed) { grabbed = true; post({ t: "grab", on: true }); }
+	};
+	const busy = () => !!(drag || band || size || turn || ptDrag || stroke || (place && place.x0 != null));
+	// 끄는 자리를 이 창(무대의 작업 영역) 안으로 묶는다 — 포인터가 쪽 목록 · 대화 칸까지 나가도 개체는 보이는 작업 영역 끝에 선다.
+	// 묶지 않으면 보이지 않는 곳에 놓여 다시 잡을 수 없다 (무대는 쪽 밖으로 굴러가지 않는다)
+	const inView = (e) => {
+		const x = Math.min(Math.max(e.clientX, 0), innerWidth - 1), y = Math.min(Math.max(e.clientY, 0), innerHeight - 1);
+		if (x === e.clientX && y === e.clientY) return e;
+		return { clientX: x, clientY: y, buttons: e.buttons, button: e.button, pointerType: e.pointerType, pointerId: e.pointerId, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, target: e.target, preventDefault: () => e.preventDefault() };
+	};
+	function move(e) {
+		e = inView(e);
+		// 단추를 뗀 채 움직인다 — 붙잡기가 풀려(창 밖 · 다른 창으로 전환) up 을 못 받았다. 거기서 끌기를 마친다
+		if (!e.buttons && e.pointerType === "mouse" && busy()) return up(e);
+		// 크기 · 회전 손잡이 · 꼭짓점은 누를 때 손잡이가 이미 붙잡았다 — 앱 창 넘겨받기만 건다
+		if (e.buttons && busy()) hold(e, !(size || turn || ptDrag));
 		if (pathDraw) { pathDraw.at = slideXY(e); drawPathDraft(); return; }
 		if (inkMove(e)) return;
 		if (ptDrag) return ptMove(e);
@@ -2185,8 +2208,11 @@
 			it.el.style.top = Math.round(it.t + dy) + "px";
 		}
 		placeHandles();
-	});
-	addEventListener("pointerup", (e) => {
+	}
+	addEventListener("pointermove", move);
+	function up(e) {
+		e = inView(e);
+		if (grabbed) { grabbed = false; post({ t: "grab", on: false }); }
 		if (inkUp()) return;
 		if (ptDrag) return ptUp();
 		if (place && place.x0 != null) return finishPlace(e);
@@ -2262,7 +2288,10 @@
 			else if (drag.hit !== drag.el) select(drag.hit);
 		}
 		drag = null;
-	});
+	}
+	addEventListener("pointerup", up);
+	// 웹뷰가 포인터를 거둬 갔다(창 전환 · 터치 스크롤) — 거기서 끌기를 마친다. 남겨 두면 다음 움직임에 요소가 손에 붙어 따라온다
+	addEventListener("pointercancel", up);
 	/** 그 자리의 낱말 범위 — 띄어쓰기로 가른다 (한글은 어절) */
 	const wordAt = (x, y) => {
 		const r = document.caretRangeFromPoint(x, y);
@@ -2301,7 +2330,8 @@
 		if (e.target.isContentEditable) return;
 		e.preventDefault();
 		const el = e.target.nodeType === 1 && root.contains(e.target) ? (sel && sel.contains(e.target) ? sel : e.target) : root;
-		post({ t: "menu", x: e.clientX, y: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el) });
+		// x · y 는 쪽 기준 자리, cx · cy 는 이 창 기준 자리 (작업 영역만큼 다르다 · frames.ts refire 가 우클릭을 다시 쏠 자리)
+		post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el) });
 	});
 	// 아직 파일에 쓰지 않은 방향키 이동을 바로 쓴다 — 되돌리기 · 쪽 넘김 전에 (늦게 쓰이면 되돌림을 덮거나, 쪽을 넘긴 뒤에 쓰인다)
 	// ── PowerPoint 단축키 ── Ctrl+E · L · R · J 맞춤, Ctrl+] · [ (Ctrl+Shift+> · <) 글자 크기, Ctrl+Shift+C · V 서식 복사 · 붙여 넣기
@@ -3843,7 +3873,9 @@
 	// 자리는 PowerPoint 기본과 같다: 날짜 왼쪽 · 바닥글 가운데 · 번호 오른쪽, 쪽 여백 안쪽 아래
 	const hfBox = document.createElement("div");
 	hfBox.id = "deck-hf";
+	let hfLast = null;
 	const drawHf = (v) => {
+		hfLast = v;
 		hfBox.replaceChildren();
 		const parts = [["dt", v?.date], ["ft", v?.footer], ["sn", v?.num]].filter(([, x]) => x);
 		if (!parts.length) return hfBox.remove();
@@ -3851,6 +3883,30 @@
 		Object.assign(hfBox.style, { left: r.left + scrollX + "px", top: r.top + scrollY + "px", width: r.width + "px", height: r.height + "px" });
 		for (const [k, x] of parts) { const d = document.createElement("div"); d.className = k; d.textContent = x; hfBox.appendChild(d); }
 		if (!hfBox.isConnected) document.documentElement.appendChild(hfBox);
+	};
+
+	// ── 작업 영역 ── 무대는 이 창을 무대 전체 크기로 띄우고, 쪽을 (l, t) 만큼 안쪽에 둔다 (Workspace.tsx bleedOf).
+	// 쪽 밖으로 옮긴 개체도 보이고 다시 잡히며, 쪽 밖을 눌러 범위 선택을 시작할 수 있다 — PowerPoint 의 회색 작업 영역과 같다.
+	// 쪽 둘레 바깥은 투명하게 비워 무대 바탕이 보이게 한다: 쪽 바탕을 <body> 에만 칠한 쪽이면 그 칠을 쪽에 옮긴다.
+	// 쇼 · 쪽 목록 · 내보내기 · 굽기 창은 이것을 받지 않아 지금처럼 쪽 크기로 잘린다 (2026.12.01)
+	let bleed = { l: 0, t: 0 };
+	const bleedCss = document.createElement("style");
+	bleedCss.id = "deck-bleed";
+	const setBleed = (l, t) => {
+		bleed = { l: Math.max(0, Math.round(+l || 0)), t: Math.max(0, Math.round(+t || 0)) };
+		const de = document.documentElement, on = root !== document.body && (bleed.l > 0 || bleed.t > 0);
+		bleedCss.remove();
+		de.style.removeProperty("padding");
+		if (!on) return void (placeHandles(), hfLast && drawHf(hfLast));
+		// 쪽 바탕 — 쪽 자신이 칠하지 않았으면 <body> · <html> 의 칠, 그것도 없으면 흰 바탕 (전에 iframe 이 깔던 바탕)
+		const bare = (s) => (s.backgroundColor === "rgba(0, 0, 0, 0)" || s.backgroundColor === "transparent") && s.backgroundImage === "none";
+		const own = css(root), paint = [document.body, de].map(css).find((s) => !bare(s));
+		const bg = !bare(own) ? "" : paint ? `background-color:${paint.backgroundColor}!important;background-image:${paint.backgroundImage}!important;background-size:${paint.backgroundSize}!important;background-position:${paint.backgroundPosition}!important;background-repeat:${paint.backgroundRepeat}!important` : "background:#fff!important";
+		bleedCss.textContent = `html{color-scheme:normal!important}html,body{background:transparent!important}body{overflow:visible!important}.slide{overflow:visible!important;${bg}}`;
+		document.head.appendChild(bleedCss);
+		de.style.setProperty("padding", `${bleed.t}px 0 0 ${bleed.l}px`, "important");
+		placeHandles();
+		if (hfLast) drawHf(hfLast);
 	};
 
 	// 쇼가 연 쪽 — 그리기 전에 숨긴다 (메시지를 기다리면 다 보였다가 사라진다)
@@ -3956,7 +4012,15 @@
 		if (!m || !m.__deck) return;
 		if (m.t === "css") {
 			document.querySelectorAll("link[rel=stylesheet]").forEach((l) => { l.href = l.href.split("?")[0] + "?t=" + Date.now(); });
-			setTimeout(placeHandles, 300);
+			// 쪽 바탕을 <body> 에서 옮겨 칠했으면 새 서식으로 다시 잰다 (작업 영역)
+			setTimeout(() => { if (bleed.l || bleed.t) setBleed(bleed.l, bleed.t); else placeHandles(); }, 300);
+		} else if (m.t === "ptr") {
+			// 앱 창이 넘겨준 끌기 move · up — 포인터가 이 창 밖에 있다. 자리는 이 창 기준 (Workspace.tsx relay)
+			if (!grabbed) return;
+			const e = { clientX: +m.x || 0, clientY: +m.y || 0, buttons: m.type === "up" ? 0 : +m.buttons || 1, button: 0, pointerType: "mouse", shiftKey: !!m.shift, ctrlKey: !!m.ctrl, altKey: !!m.alt, target: document.documentElement, preventDefault() {} };
+			if (m.type === "up") up(e); else move(e);
+		} else if (m.t === "bleed") {
+			setBleed(m.left, m.top);
 		} else if (m.t === "mode") {
 			mode = m.mode;
 			if (m.ink) setInk(mode === "edit" ? m.ink : null);
@@ -4063,7 +4127,8 @@
 			badges = !!m.on;
 			drawBadges();
 		} else if (m.t === "hit") {
-			const el = document.elementFromPoint(m.x, m.y) || root;
+			// 앱이 주는 자리는 쪽 기준이다 — 작업 영역만큼 밀어 창 기준으로
+			const el = document.elementFromPoint(m.x + bleed.l, m.y + bleed.t) || root;
 			post({ t: "hit", req: m.req, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el), cls: el.className && typeof el.className === "string" ? el.className : "" });
 		} else if (m.t === "selHit") {
 			// 고른 요소 — 「요청에 넣기」가 그 요소 가운데에 핀을 꽂는다 (자리 · 경로 · 글). 글을 고치는 중이면 고치는 요소
@@ -4071,7 +4136,7 @@
 			if (!el || el === root) post({ t: "selHit", req: m.req, none: true });
 			else {
 				const r = el.getBoundingClientRect();
-				post({ t: "selHit", req: m.req, path: pathOf(el), tag: el.tagName.toLowerCase(), text: label(el), x: r.left + r.width / 2, y: r.top + r.height / 2 });
+				post({ t: "selHit", req: m.req, path: pathOf(el), tag: el.tagName.toLowerCase(), text: label(el), x: r.left + r.width / 2 - bleed.l, y: r.top + r.height / 2 - bleed.t });
 			}
 		} else if (m.t === "snapshot") {
 			// 비교 검사용 — 슬라이드 전체를 1:1 로 굽는다

@@ -1,12 +1,15 @@
 // 사용자 제목 줄 — 끌어서 창 옮기기 · 두 번 눌러 최대화(Tauri 의 끌기 영역이 맡는다). Windows 데스크톱 앱(PowerPoint) 꼴의 세 칸:
-//   왼쪽   앱 표시 · 빠른 실행(처음 화면 · 실행 취소 · 다시 실행)
+//   왼쪽   빠른 실행(처음 화면 · 실행 취소 · 다시 실행). 처음 화면에서는 앱 이름
 //   가운데 덱 이름과 그 메뉴(이름 바꾸기 · 페이지 설정 · 폴더) · 줄과 변경 번호(누르면 변경 기록 그래프)
-//   오른쪽 덱 일(공유 · 점검 · 내보내기) | 앱 일(새 판 · 설정) | 창 단추
+//   오른쪽 덱 일(공유 · 내보내기) · 새 판 | 창 단추
 // 2026.11.18 : 가운데의 보기 · 핀 · 편집 모드를 걷었다 — 무대 도구 띠(고르기 · 펜 · 화살표 · 범위) 하나로 합쳤다.
 //              무대 아래 판 줄기(눈금 띠)도 걷고 판 번호를 누르면 여는 판 목록으로 옮겼다 — 눈금이 거의 안 보이면서 자리만 먹었다.
 // 2026.12.01 : 「홈 / 덱 이름 · 번호 · 되돌리기」가 왼쪽에 한 줄로 붙어 웹 페이지의 길 표시처럼 읽혔다. 문서 이름은 Office 처럼 가운데로,
 //              편집 명령은 왼쪽 빠른 실행으로 나눴다. 덱 일과 앱 일 사이에는 가는 세로줄을 두어 설정이 덱 단추의 하나로 읽히지 않게 했다.
 //              덱 일을 PowerPoint 처럼 리본 탭 줄 오른쪽에 두지 않은 까닭: 리본은 가운데 열에만 있어 가장 좁은 창(1080)에서 548px 이고 탭만으로 찬다
+// 2026.12.01 : 왼쪽 앱 표시와 오른쪽 설정 단추를 걷었다. 앱 표시는 누를 수도 없이 빠른 실행 앞자리를 먹었고,
+//              설정은 Office 처럼 「파일 › 옵션」 · Ctrl+, · 대화칸 /settings · 처음 화면 단추에서 연다. 덱 일과 나란히 서서 덱 단추의 하나로 읽혔다.
+//              빠른 실행 단추는 28px 정사각으로 맞춰 쪽 목록 왼쪽 끝과 줄을 맞춘다
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -20,13 +23,6 @@ import DeckActions, { DeckMenu } from "./DeckActions";
 import { History } from "./History";
 import { unsentOk } from "./Trust";
 
-export const Mark = () => (
-	<svg className="mark" viewBox="0 0 16 16" aria-hidden>
-		<rect x="1.5" y="4" width="11" height="7.5" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
-		<circle cx="12.6" cy="4.2" r="2.6" fill="var(--accent)" />
-	</svg>
-);
-
 /** 덱을 닫기 전에(처음 화면으로 · 창 닫기) — 끝나지 않은 작업 · 보내지 않은 요청 글 · 들어와 있는 팀원이 있으면 묻는다. 닫아도 되면 true.
  *  2026.11.27 : 전에는 묻지 않고 돌던 Claude 요청을 멈추고, 쓰던 요청 글을 버렸다 */
 async function leaveOk(to: "home" | "quit"): Promise<boolean> {
@@ -37,7 +33,7 @@ async function leaveOk(to: "home" | "quit"): Promise<boolean> {
 	return ask(msg, { title: label, kind: "warning", okLabel: label, cancelLabel: tNow("cancel") }).catch(() => true);
 }
 
-export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () => void; settingsOpen: boolean }) {
+export default function TitleBar() {
 	const t = useT();
 	const deck = useDeck((s) => s.deck);
 	const versions = useDeck((s) => s.versions);
@@ -77,7 +73,6 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 		// 2026.12.01 : 머리 자신에 걸었던 두 번 누르기(최대화)를 걷었다 — Tauri 끌기 영역이 이미 두 번 누르기로 최대화해, 빈 가운데를 두 번 누르면 두 번 바뀌어 제자리였다
 		<header className="titlebar" data-tauri-drag-region>
 			<div className="left" data-tauri-drag-region>
-				<Mark />
 				{deck ? (
 					<span className="qat">
 						{!remote && <button className="tb-btn icon" onClick={async () => { if (await leaveOk("home")) close(); }} title={t("rbFileHome")} aria-label={t("rbFileHome")}>
@@ -126,12 +121,7 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 				{/* 덱 일 — 공유 칩은 공유 중이면 처음 화면에서도 · 협업 브라우저에서는 들어온 사람 목록으로 선다 */}
 				<CollabChip />
 				{deck && !remote && <DeckActions />}
-				{/* 앱 일 — 덱이 열려 있을 때만 덱 일과 가른다 */}
-				{deck && !remote && <i className="tb-sep" aria-hidden />}
 				{!remote && <UpdateChip />}
-				{!remote && <button className={"tb-btn" + (settingsOpen ? " on" : "")} onClick={onSettings} title={t("settings") + " (Ctrl+,)"} aria-label={t("settings")} data-settings-toggle>
-					<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /><circle cx="10.5" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><circle cx="5.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
-				</button>}
 				{win && <div className="win">
 					<button onClick={() => win.minimize()} aria-label={t("minimize")}><svg width="10" height="10" aria-hidden><path d="M0 5.5h10" stroke="currentColor" /></svg></button>
 					<button onClick={() => win.toggleMaximize()} aria-label={t("maximize")}>

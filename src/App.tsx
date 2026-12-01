@@ -85,7 +85,7 @@ export default function App() {
 	if (!loaded) return <div className="app" />;
 	return (
 		<div className="app">
-			<TitleBar onSettings={() => setSettings((v) => !v)} settingsOpen={settings} />
+			<TitleBar />
 			{/* 제목 줄 밖에서 오류를 받는다 — 제목 줄이 남아야 창을 닫거나 옮길 수 있다 */}
 			<Crash>
 				{open ? <Workspace /> : remote ? <RemoteWaiting /> : <Home onSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettings(true); }} />}

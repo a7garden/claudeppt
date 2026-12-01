@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: {} }));
 import { locate } from "./edits";
 import { pinLine } from "./prompt";
+import { aimAt, badgeAt } from "./markup";
 
 const SLIDE = `<!doctype html><html><head></head><body><section class="slide">
 <h1>분기 <b>실적</b> 보고</h1>
@@ -47,5 +48,32 @@ describe("핀이 가리킨 요소", () => {
 		expect(line).toContain("That element now: <p>매출 120억</p>");
 		expect(line).toContain("change it (and what is inside it) only");
 		expect(pinLine({ ...base, target: { tag: "p", text: "매출 120억", path: [1, 0] } })).toContain('on <p> "매출 120억"');
+	});
+});
+
+describe("표시 번호 자리 · 가리킨 자리 (2026.12.01)", () => {
+	it("화살표 번호는 몸통 가운데 옆(위 · 세로면 오른쪽)에 놓여 두 끝을 덮지 않고, 가리킨 요소는 화살촉에서 잡는다", () => {
+		const arrow = { kind: "arrow" as const, pts: [100, 100, 300, 100] };
+		expect(badgeAt(arrow, 15)).toEqual({ x: 200, y: 85 });
+		expect(badgeAt({ kind: "arrow", pts: [300, 100, 100, 100] }, 15)).toEqual({ x: 200, y: 85 });
+		const down = badgeAt({ kind: "arrow", pts: [100, 100, 100, 300] }, 15);
+		expect(down.x).toBeCloseTo(115);
+		expect(down.y).toBeCloseTo(200);
+		expect(aimAt(arrow)).toEqual({ x: 300, y: 100 });
+	});
+
+	it("화살표는 꼬리 요소를 함께 말하고, 머리 요소는 「head is on」으로 가른다", async () => {
+		const { pinLine } = await import("./prompt");
+		const line = pinLine({ n: 4, slide: "s1", slideNo: 1, x: 700, y: 424, text: "", target: { tag: "div", text: "원", path: [2] }, shape: { kind: "arrow", pts: [939, 612, 700, 424], from: { tag: "p", text: "나타내기" } } });
+		expect(line).toContain('its tail is on <p> "나타내기"');
+		expect(line).toContain('its head is on <div> "원"');
+	});
+
+	it("펜 번호는 그은 범위의 오른쪽 위 바깥 — 밑줄 · 동그라미 위에 얹히지 않는다", () => {
+		const pen = { kind: "pen" as const, pts: [100, 200, 150, 210, 200, 205] };
+		const b = badgeAt(pen, 16);
+		expect(b.x).toBeGreaterThan(200);
+		expect(b.y).toBeLessThan(200);
+		expect(aimAt(pen)).toEqual({ x: 150, y: 205 });
 	});
 });

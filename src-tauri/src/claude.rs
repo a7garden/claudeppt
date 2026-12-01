@@ -11,6 +11,11 @@
 //                            「Claude 검토」(mode = "review")는 읽기 · 찾기만 준다. 검토는 짚기만 하고, 고치기는 사람이 「Claude 에게 고치기」로 따로 맡긴다
 //   --permission-prompts none 물어볼 일이 생기면 기다리지 않고 거절한다 (헤드리스라 답할 사람이 없다)
 // 구독 로그인(OAuth)은 그대로 쓴다. --bare 는 API 키만 받아 쓰지 않는다.
+//
+// 2026.12.01 : 격리를 끌 수 있다 (화면 「설정 › Claude › 격리」 · 덱 주인의 대화 요청만). 끄면 --safe-mode · --setting-sources · --strict-mcp-config ·
+//              --disable-slash-commands 를 빼 사용자의 CLAUDE.md · 스킬 · 플러그인 · 훅 · MCP · 슬래시 명령을 그대로 쓰고, 스킬을 부를 수 있게 Skill 도구를 더한다.
+//              시스템 프롬프트 · 셸 · 웹 없음은 그대로다 — 내보내기 규칙이 빠지면 PPTX 가 깨지고, 셸이 있으면 덱 폴더 밖을 건드린다.
+//              팀원 PC 실행(runner.rs) · 글꼴 찾기 · 점검 검토는 늘 격리다 — 남의 요청이 내 설정(MCP · 훅)으로 돌거나, 앱이 기대한 답 꼴이 사용자 설정에 흔들리면 안 된다.
 
 use crate::{AppState, Res, err};
 use serde::{Deserialize, Serialize};
@@ -22,6 +27,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 const TOOLS: &str = "Read,Edit,Write,Glob,Grep";
 const FONT_TOOLS: &str = "WebSearch,WebFetch";
 const REVIEW_TOOLS: &str = "Read,Glob,Grep";
+/// 격리를 끈 대화 요청 — 사용자의 스킬을 부를 길을 더한다 (머리말 2026.12.01)
+const OPEN_TOOLS: &str = "Read,Edit,Write,Glob,Grep,Skill";
 
 #[derive(Serialize)]
 pub struct Detected {
@@ -177,6 +184,8 @@ pub struct RunSpec {
 	session_id: Option<String>,
 	/// None 이면 쪽 고치기. "fonts" 면 글꼴 찾기 · "review" 면 점검의 Claude 검토 (위 머리말)
 	mode: Option<String>,
+	/// false 면 사용자 Claude 설정을 쓴다 (머리말 2026.12.01). 주지 않으면 격리 — 쪽 고치기 밖의 mode 는 이 값을 보지 않는다
+	isolated: Option<bool>,
 }
 
 // ── 세션 기록 지키기 ──
@@ -314,6 +323,8 @@ pub struct Job<'a> {
 	pub resume: Option<&'a str>,
 	pub session_id: Option<&'a str>,
 	pub mode: Mode,
+	/// 사용자 Claude 설정과 떼어 돌린다 (머리말). Mode::Edit 에서만 false 가 먹는다
+	pub isolated: bool,
 }
 
 /// 무엇을 하러 띄우는가 — 줄 도구가 갈린다 (머리말)
@@ -339,15 +350,19 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 	let sys_file = run_dir.join("system.md");
 	std::fs::write(&sys_file, job.system).map_err(err)?;
 
-	let mut args: Vec<String> = [
-		"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-		"--safe-mode", "--setting-sources", "",
-		"--strict-mcp-config", "--disable-slash-commands",
-		"--tools", match job.mode { Mode::Edit => TOOLS, Mode::Fonts => FONT_TOOLS, Mode::Review => REVIEW_TOOLS },
-		"--permission-mode", "acceptEdits", "--permission-prompts", "none",
-	]
-	.map(String::from)
-	.to_vec();
+	// 격리를 끄는 것은 쪽 고치기만 — 글꼴 찾기 · 검토는 앱이 답 꼴을 기대한다 (머리말)
+	let open = !job.isolated && job.mode == Mode::Edit;
+	let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].map(String::from).to_vec();
+	if !open {
+		args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"].map(String::from));
+	}
+	args.extend(
+		[
+			"--tools", match job.mode { Mode::Edit if open => OPEN_TOOLS, Mode::Edit => TOOLS, Mode::Fonts => FONT_TOOLS, Mode::Review => REVIEW_TOOLS },
+			"--permission-mode", "acceptEdits", "--permission-prompts", "none",
+		]
+		.map(String::from),
+	);
 	if job.mode == Mode::Fonts {
 		// 웹 도구는 acceptEdits 로 허락되지 않는다 — 물어볼 사람이 없으니 미리 허락해 둔다
 		args.extend(["--allowedTools".into(), FONT_TOOLS.into()]);
@@ -430,6 +445,7 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 		resume,
 		session_id: spec.session_id.as_deref(),
 		mode: match spec.mode.as_deref() { Some("fonts") => Mode::Fonts, Some("review") => Mode::Review, _ => Mode::Edit },
+		isolated: spec.isolated.unwrap_or(true),
 	};
 	let ended = execute(job, move |line| { let _ = app2.emit("claude", Line { turn: turn2.clone(), line }); }, |pid| { runs.lock().unwrap().insert(turn.clone(), pid); }).await;
 	state.runs.lock().unwrap().remove(&turn);

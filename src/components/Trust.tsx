@@ -153,8 +153,10 @@ export function TrustLine({ dir }: { dir: string }) {
 	const theirs = sync?.props.filter((p) => !p.mine) ?? [];
 	return (
 		<section className={"hist-trust" + (warn ? " warn" : "")}>
-			<button className="sum" aria-expanded={open} onClick={() => setOpen(!open)}>
-				<span>{t("trustSum").replace("{names}", approvers.map((p) => p.name).join(", ")).replace("{n}", String(v.n))}</span>
+			{/* 2026.12.01 : 문제가 있으면 할 일을 요약 줄 오른쪽 단추로 바로 낸다 — 펴서 긴 설명을 읽어야 무엇을 할지 알 수 있었다 (사용자 화면 확인) */}
+			<div className="sum">
+			<button className="tog" aria-expanded={open} onClick={() => setOpen(!open)} title={t("trustSumHint").replace("{n}", String(v.n))}>
+				<span>{t("trustSum").replace("{names}", approvers.map((p) => p.name).join(", "))}</span>
 				{sync && !sync.member && <b>{t("syncNotMemberShort")}</b>}
 				{sync?.member && !v.approver && <b>{t("trustNotApprover")}</b>}
 				{v.approver && v.fragile && <b>{t("trustFragile")}</b>}
@@ -164,6 +166,9 @@ export function TrustLine({ dir }: { dir: string }) {
 				{v.approver && !!sync?.joins.length && <i className="badge">{t("syncJoinsN").replace("{n}", String(sync.joins.length))}</i>}
 				{v.approver && v.pending.some((p) => !p.mine) && <i className="badge">{t("pendN").replace("{n}", String(v.pending.filter((p) => !p.mine).length))}</i>}
 			</button>
+			{!open && v.approver && v.fragile && <button className="send" disabled={busy} onClick={() => { setOpen(true); makeKey(); }}>{t("trustMakeKey")}</button>}
+			{!open && sync && !sync.member && <button className="send" disabled={busy} onClick={() => { setOpen(true); setText(""); setAsk("join"); }}>{t("syncJoinMake")}</button>}
+			</div>
 			{open && (
 				<div className="more">
 					<ul>
@@ -200,7 +205,7 @@ export function TrustLine({ dir }: { dir: string }) {
 					) : (
 						<div className="acts">
 							{me && <button disabled={busy} onClick={() => { setText(me.name); setAsk("name"); }}>{t("trustRename")}</button>}
-							{v.approver && <button disabled={busy || !!secret} onClick={makeKey}>{t("trustMakeKey")}</button>}
+							{v.approver && <button className={v.fragile ? "send" : ""} disabled={busy || !!secret} onClick={makeKey}>{t("trustMakeKey")}</button>}
 							{sync && !sync.member && <button className="send" disabled={busy} onClick={() => { setText(""); setAsk("join"); }}>{t("syncJoinMake")}</button>}
 							{!v.approver && <button disabled={busy} onClick={() => { setText(""); setAsk("recover"); }}>{t("trustRecover")}</button>}
 						</div>
@@ -252,8 +257,9 @@ export function TrustLine({ dir }: { dir: string }) {
 							<button disabled={busy} onClick={() => exportTo(true)} title={t("syncExportFullHint")}>{t("syncExportFull")}</button>
 							<button disabled={busy} onClick={importFrom}>{t("syncImport")}</button>
 						</div>
-						<p>{sync?.mailbox ? t("syncMailboxAt").replace("{dir}", sync.mailbox) : t("syncMailboxNone")}</p>
-						<div className="acts">
+						{/* 우편함 설명은 길어 마우스를 올릴 때만 — 펼 때마다 세 줄 설명이 단추보다 먼저 읽혔다 */}
+						<div className="row" title={t("syncMailboxHint")}>
+							<span>{sync?.mailbox ? t("syncMailboxAt").replace("{dir}", sync.mailbox) : t("syncMailboxNone")}</span>
 							<button disabled={busy} onClick={pickBox}>{t("syncMailboxPick")}</button>
 							{sync?.mailbox && <button disabled={busy} onClick={runBox}>{t("syncMailboxRun")}</button>}
 							{sync?.mailbox && <button disabled={busy} onClick={() => run(() => api.syncMailboxSet(dir, null))}>{t("syncMailboxOff")}</button>}

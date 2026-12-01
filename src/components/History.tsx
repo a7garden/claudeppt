@@ -36,6 +36,7 @@ export function History({ onClose }: { onClose: () => void }) {
 	const versions = useDeck((s) => s.versions);
 	const sians = useDeck((s) => s.sians);
 	const holds = useDeck((s) => s.holds);
+	const deck = useDeck((s) => s.deck);
 	const preview = useDeck((s) => s.preview);
 	const running = useDeck((s) => s.running);
 	const [g, setG] = useState<Graph | null>(null);
@@ -45,6 +46,7 @@ export function History({ onClose }: { onClose: () => void }) {
 	const [name, setName] = useState("");
 	const [clash, setClash] = useState<Clash | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [dropSure, setDropSure] = useState<string | null>(null);
 	const ref = useRef<HTMLDivElement>(null);
 	const main = line?.main ?? dir;
 	const head = versions[0];
@@ -147,6 +149,11 @@ export function History({ onClose }: { onClose: () => void }) {
 		} },
 	]);
 	const sian = line?.sian ? sians.find((s) => s.id === line.sian) : null;
+	/** 충돌한 파일을 슬라이드 번호로 — 파일 이름(slides/03-a.html)은 사람이 읽는 말이 아니다 */
+	const heldWhere = (files: string[]) => files.map((f) => {
+		const no = (deck?.slides.findIndex((s) => s.file === f) ?? -1) + 1;
+		return no ? t("slideNo").replace("{n}", String(no)) : f.split("/").pop();
+	}).join(" · ");
 
 	return (
 		<div className="pop history" ref={ref} role="dialog" aria-label={t("versions")}>
@@ -201,6 +208,22 @@ export function History({ onClose }: { onClose: () => void }) {
 					</div>
 				</section>
 			)}
+			{/* 2026.12.01 : 충돌한 변경은 그래프 행의 작은 표시와 우클릭 메뉴로만 다뤘다 — 있는지도, 무엇을 할지도 보이지 않아 그래프 위에 단추와 함께 낸다 */}
+			{!remote && holds.length > 0 && (
+				<section className="hist-held" role="alert" aria-label={t("heldTitle")}>
+					{holds.map((h) => (
+						<div key={h.name} className="it">
+							<p><b className="flag">{t("heldTag")}</b><span className="sub" title={h.subject}>{h.subject}</span></p>
+							<p className="why">{t("heldBar").replace("{where}", heldWhere(h.conflicts.length ? h.conflicts : h.files))}</p>
+							<div className="acts">
+								<button disabled={busy} title={t("heldRetryHint")} onClick={() => run(() => st.holdRetry(h.name))}>{t("heldRetry")}</button>
+								<button disabled={busy} title={t("heldTakeHint")} onClick={() => run(() => st.holdTake(h.name))}>{t("heldTake")}</button>
+								<button className="rm" disabled={busy} onClick={() => (dropSure === h.name ? run(() => st.holdDrop(h.name)) : setDropSure(h.name))}>{t(dropSure === h.name ? "heldDropSure" : "heldDrop")}</button>
+							</div>
+						</div>
+					))}
+				</section>
+			)}
 			{ask && (
 				<form className="hist-ask" onSubmit={(e) => { e.preventDefault(); submit(); }}>
 					<label>
@@ -239,8 +262,9 @@ export function History({ onClose }: { onClose: () => void }) {
 						const c = onLine(n.hash);
 						const hs = headsAt.get(n.hash) ?? [];
 						const rel = n.tags.find((x) => /^r\d+$/.test(x));
+						const held = hs.some((h) => h.kind === "hold");
 						return (
-							<button key={n.hash} role="option" aria-selected={on} className={"hist-row" + (on ? " on" : "") + (who && who !== n.author ? " dim" : "")}
+							<button key={n.hash} role="option" aria-selected={on} className={"hist-row" + (on ? " on" : "") + (held ? " held" : "") + (who && who !== n.author ? " dim" : "")}
 								style={{ top: i * ROW, height: ROW, paddingLeft: width + 6 }} onClick={() => pick(n)} onContextMenu={(e) => menu(e, n)}>
 								<span className="no">{c ? `#${c.n}` : n.short}</span>
 								<span className="s">

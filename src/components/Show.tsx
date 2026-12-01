@@ -30,7 +30,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { remote } from "../lib/transport";
 import type { AudienceMsg } from "./Audience";
 import { useDeck } from "../lib/store";
-import { setViewMode, useSorter } from "./Sorter";
+import { setViewMode } from "./Sections";
 import { showKeyAction, type Stroke } from "../lib/ink";
 import { showOrder } from "../lib/showSetup";
 import { RehearseBar, useShowSetup } from "./ShowSetup";
@@ -140,31 +140,33 @@ const Ico = ({ d }: { d: string }) => <svg width="14" height="14" viewBox="0 0 1
 /** 안내 글의 [키] 를 키 모양으로 — 글 사이에서 누를 키가 먼저 눈에 띈다 */
 const Keys = ({ text }: { text: string }) => <>{text.split(/\[([^\]]+)\]/).map((x, i) => (i % 2 ? <kbd key={i}>{x}</kbd> : x))}</>;
 
+// 2026.12.01 : 상태 표시줄의 단추를 모두 아이콘으로 — PowerPoint 상태 표시줄처럼. 글자 단추(한 장씩 · 이어 보기 · 여러 슬라이드 · 발표자 메모 · 슬라이드 쇼)가
+//              조작 안내 자리를 밀어내 좁은 창에서는 안내가 보이지 않았다. 이름은 마우스를 올리면 보인다
 export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; hint?: string }) {
 	const t = useT();
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const current = useDeck((s) => s.current);
 	const flow = useDeck((s) => s.flow);
-	const sorter = useSorter((s) => s.on);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	return (
 		<div className="stage-status" role="toolbar" aria-label={t("viewBar")}>
 			<span className="dim mono">{t("slideOf").replace("{n}", String(Math.min(current + 1, n))).replace("{m}", String(n))}</span>
-			{/* 보기 전환 — 2026.11.30 : 제목 줄 가운데에서 옮겨 왔다. 발표자 메모 · 슬라이드 쇼 · 확대와 같은 「어떻게 보나」 묶음이다 */}
-			<i className="sep" />
-			<span className="view-seg" role="group" aria-label={t("flow")}>
-				<button aria-pressed={!flow && !sorter} onClick={() => setViewMode("normal")} title={`${t("single")} (S)`}>{t("single")}</button>
-				<button aria-pressed={flow && !sorter} onClick={() => setViewMode("flow")} title={`${t("flow")} (S)`}>{t("flow")}</button>
-				<button aria-pressed={sorter} onClick={() => setViewMode(sorter ? "normal" : "sorter")} title={t("sorterHint")}>{t("sorter")}</button>
-			</span>
 			<i className="sep" />
 			{/* 조작 안내 — 자리를 고정해 글이 바뀌어도 옆 단추가 움직이지 않는다. 좁으면 끝을 줄여 보이고, 올리면 전체 글 */}
 			<span className="st-hint" role="status" title={hint?.replace(/[[\]]/g, "")}>{hint && <Keys text={hint} />}</span>
-			<button aria-pressed={notes} onClick={toggleNotes} title={t("notesHint")}>
-				<Ico d="M3 3.5h10v9H3zM5.5 6.5h5M5.5 9h3.5" /><span>{t("notes")}</span>
+			<button aria-pressed={notes} onClick={toggleNotes} title={`${t("notes")}: ${t("notesHint")}`} aria-label={t("notes")}>
+				<Ico d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
 			</button>
-			<button onClick={() => startShow()} title={`${t("showFromHere")} (Shift+F5)`}>
-				<Ico d="M5 3.5l7 4.5-7 4.5z" /><span>{t("slideShow")}</span>
+			<i className="sep" />
+			{/* 보기 전환 — 발표자 메모 · 슬라이드 쇼 · 확대와 같은 「어떻게 보나」 묶음이다 */}
+			<button aria-pressed={!flow} onClick={() => setViewMode("normal")} title={`${t("single")} (S)`} aria-label={t("single")}>
+				<Ico d="M1.5 3h13v10h-13zM5.5 3v10" />
+			</button>
+			<button aria-pressed={flow} onClick={() => setViewMode("flow")} title={`${t("flow")} (S)`} aria-label={t("flow")}>
+				<Ico d="M3.5 1.5h9v5.5h-9zM3.5 9h9v5.5h-9z" />
+			</button>
+			<button onClick={() => startShow()} title={`${t("showFromHere")} (Shift+F5)`} aria-label={t("slideShow")}>
+				<Ico d="M1.5 2.5h13v9h-13zM8 11.5v2M5 13.5h6M6.8 4.8l2.8 2.2-2.8 2.2z" />
 			</button>
 			<i className="sep" />
 			<button onClick={() => zoomStep(-1, fit)} title={`${t("zoomOut")} (Ctrl+${t("wheel")})`} aria-label={t("zoomOut")}><Ico d="M3.5 8h9" /></button>

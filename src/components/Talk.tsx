@@ -9,21 +9,28 @@
 // 2026.11.25 : 요청칸 아랫줄을 「범위 줄」(ScopeLine)로 바꿨다. 보내기 바로 옆에 이 요청이 닿는 곳(덱 전체 · @쪽 · @판)을 보인다.
 //              전에는 범위가 어디에도 안 보였고, @쪽을 쓰면 아랫줄에 같은 칩이 한 번 더 나올 뿐이었다. 「@ 로 쪽 지정」은 안내 글에만 있어
 //              글을 쓰기 시작하면 사라졌다. 빈 대화의 큰 제목 · 단추 셋도 걷고 범위 줄이 하지 않는 일 둘만 요청칸 바로 위에 남겼다.
+// 2026.12.01 : 요청칸에서 ↑ ↓ 로 지난 요청을 꺼낸다(셸 · Claude Code 처럼). 「/」 로 시작하면 명령 창 — 새 대화 · 내보내기 · 점검 · 변경 기록 · 설정 · 슬라이드 쇼.
+//              목록에 없는 /명령은 글 그대로 Claude 에게 간다(격리를 끄면 내 스킬 · 명령이 받는다 · claude.rs 머리말).
+//              범위 줄은 한 줄을 지킨다. 좁은 대화칸에서 클립이 둘째 줄로 떨어졌다. 클립을 맨 앞에 두고, 칩이 넘치면 옆으로 민다.
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { api, deckUrl, join } from "../lib/api";
+import { type AppCmd, appCmd } from "../lib/appCmd";
 import { TAKE_EXT, attachName, isImage, useAttach } from "../lib/attach";
-import { useT } from "../lib/i18n";
+import { type Key, tNow, useT } from "../lib/i18n";
 import { isVersionQuery, mentionCandidates, mentionTokens, typingMention, versionCandidates, versionTokens } from "../lib/mention";
 import { CommentsButton } from "./Collab";
 import { Trail } from "./Trail";
+import { Markdown } from "./Markdown";
 import { UsageChip } from "./Usage";
 import { copyText, openMenu } from "./ContextMenu";
 import { SLIDE_MIME, SlideFrame } from "./Workspace";
+import { SKETCH_ICON } from "./RibbonTabs";
+import { startShow } from "./Show";
 import { useSettings } from "../lib/settings";
 import { bindKey, inPool, isMine, me, sessionBy, type Turn, useDeck, usePinHot } from "../lib/store";
-import { MARK_GLYPH } from "../lib/markup";
+import { MARK_GLYPH, pointed } from "../lib/markup";
 import { noteDraft } from "../lib/updater";
 import { appWindow, remote } from "../lib/transport";
 import { useCollab, useMine, usePool, useRole } from "../lib/collab";
@@ -115,9 +122,9 @@ export default function Talk() {
 					<Comments />
 					{/* Claude 남은 사용량 — 가장 많이 쓴 한도의 남은 %. 누르면 한도마다 (Usage.tsx) */}
 					<Usage />
-					<button className="talk-new" disabled={fresh} onClick={() => { setList(false); useDeck.getState().newTalk(); }} title={fresh ? t("newTalkEmpty") : team ? t("newTalkHintTeam") : t("newTalkHint")}>
-						<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-						{t("newTalk")}
+					{/* 2026.12.01 : 테를 두른 「＋ 새 대화」 글 단추를 아이콘으로 — 대화 머리에서 가장 무거워 보여 제목 줄의 내보내기와 겨뤘다 (/new 로도 연다) */}
+					<button className="talk-new" disabled={fresh} onClick={() => { setList(false); useDeck.getState().newTalk(); }} aria-label={t("newTalk")} title={`${t("newTalk")} (/new) · ${fresh ? t("newTalkEmpty") : team ? t("newTalkHintTeam") : t("newTalkHint")}`}>
+						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M13.5 9v3.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H7M11.2 2.3a1.1 1.1 0 0 1 1.6 0l.9.9a1.1 1.1 0 0 1 0 1.6L8.6 9.9 6.2 10.4l.5-2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 					</button>
 					<button className="talk-fold" onClick={() => useTalkFold.getState().set(true)} aria-expanded={true} title={`${t("talkFold")} (Ctrl+B)`} aria-label={t("talkFold")}>
 						<PanelIcon open />
@@ -351,7 +358,7 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 			)}
 			{/* 작업 과정 — 생각 · 읽고 고친 슬라이드 · 지금 하는 일 (Trail.tsx). 이 칸이 생기기 전의 턴은 그리지 않는다 */}
 			<Trail turn={turn} />
-			{(turn.reply || (live && !turn.trail)) && <div className="reply">{turn.reply}</div>}
+			{(turn.reply || (live && !turn.trail)) && <div className="reply"><Markdown text={turn.reply} caret={live} /></div>}
 			{turn.error && <div className="err">{turn.error}</div>}
 			{turn.held && <HeldBox held={turn.held} />}
 			{/* 끝줄 — 이 턴이 남긴 판(지금 판은 채움) · 고친 쪽. 도는 중이면 뛰는 점과 지금 하는 일 */}
@@ -420,6 +427,21 @@ const ComposerOrLock = memo(function ComposerOrLock() {
 	return <Composer />;
 });
 
+const TRAY_KEY = "claudeppt.pintray";
+/** 요청칸의 「/」 명령. name 은 영어(Claude Code 와 같은 버릇) · label 은 화면 이름 — 둘 다로 찾는다.
+ *  local 은 덱 주인 앱에만 있는 창이다(공유 덱 브라우저에는 받는 쪽이 없다) */
+const SLASH: { name: string; alias?: string; label: Key; local?: boolean; run: () => void }[] = [
+	{ name: "new", alias: "clear", label: "newTalk", run: () => useDeck.getState().newTalk() },
+	...([["export", "export", "export"], ["check", "audit", "audit"], ["history", "versions", "history"], ["settings", "settings", "settings"]] as [string, Key, AppCmd][]).map(([name, label, cmd]) => ({
+		name, label, local: true, run: () => appCmd(cmd),
+	})),
+	{ name: "show", label: "slideShow", run: () => startShow() },
+];
+const slashList = (q: string) => {
+	const k = q.toLowerCase();
+	return SLASH.filter((c) => !(remote && c.local)).filter((c) => !k || c.name.startsWith(k) || !!c.alias?.startsWith(k) || tNow(c.label).includes(q));
+};
+
 function Composer() {
 	const t = useT();
 	// 요청칸 위 초안은 내가 꽂은 열린 핀만 — 다른 사람의 의견은 무대 · 의견 목록에 (Collab.tsx)
@@ -451,6 +473,39 @@ function Composer() {
 	const ta = useRef<HTMLTextAreaElement>(null);
 	// @ 고르기 창 — start 는 @ 자리, sel 은 고른 줄
 	const [pick, setPick] = useState<{ start: number; q: string; sel: number } | null>(null);
+	// 「/」 명령 창 — 요청칸 글 전체가 「/낱말」 하나일 때만 뜬다. 글 가운데의 / (날짜 · 경로)는 글이다
+	const [slash, setSlash] = useState<{ q: string; sel: number } | null>(null);
+	const cmds = useMemo(() => (slash ? slashList(slash.q) : []), [slash?.q]);
+	const runCmd = (i: number) => {
+		const c = cmds[i];
+		if (!c) return;
+		setText("");
+		setSlash(null);
+		c.run();
+	};
+	// 지난 요청 — ↑ ↓ 로 꺼낸다. 이 덱의 내 요청을 오래된 차례로, 같은 글이 잇따르면 하나로.
+	// at 은 꺼내 보는 자리(null 이면 쓰던 글), draft 는 꺼내기 전에 쓰던 글 — 맨 아래로 내려오면 되살린다
+	const allTurns = useDeck((s) => s.turns);
+	const asked = useMemo(() => {
+		const out: string[] = [];
+		for (const x of allTurns) if (x.request?.trim() && (!x.by || x.by === meName) && out.at(-1) !== x.request) out.push(x.request);
+		return out;
+	}, [allTurns, meName]);
+	const recall = useRef<{ at: number; draft: string } | null>(null);
+	/** 지난 요청 d 칸(−1 위 · +1 아래)으로. 움직였으면 true */
+	const walk = (d: -1 | 1) => {
+		const r = recall.current;
+		const at = (r ? r.at : asked.length) + d;
+		if (at < 0 || at > asked.length || (!r && d > 0)) return false;
+		const draft = r ? r.draft : text;
+		const next = at === asked.length ? draft : asked[at];
+		recall.current = at === asked.length ? null : { at, draft };
+		setText(next);
+		setPick(null);
+		setSlash(null);
+		requestAnimationFrame(() => ta.current?.setSelectionRange(next.length, next.length));
+		return true;
+	};
 	const versions = useDeck((s) => s.versions);
 	// 「@v…」 를 적는 중이면 판 고르기, 아니면 쪽 고르기
 	const vpick = !!pick && isVersionQuery(pick.q);
@@ -460,6 +515,8 @@ function Composer() {
 	const sense = (value: string, caret: number) => {
 		const m = typingMention(value, caret);
 		setPick(m ? { ...m, sel: 0 } : null);
+		const s = /^\/([^\s/]*)$/.exec(value);
+		setSlash(s && !m ? { q: s[1], sel: 0 } : null);
 	};
 	// 범위 — 이 요청이 닿는 쪽 · 참고할 판 (「@6」 · 「@v12」 꼴). 글 밖에 따로 쥐고 보낼 때 글 앞에 붙인다.
 	// 2026.11.26 : 전에는 범위를 고르면 요청 글에 「@6」이 끼어들었다. 글은 사람이 쓴 그대로 두고, 범위는 칩으로만 보인다.
@@ -573,6 +630,8 @@ function Composer() {
 		setText("");
 		setScope([]);
 		setPick(null);
+		setSlash(null);
+		recall.current = null;
 		useAttach.getState().clear();
 	};
 	// 붙여 넣은 파일(그림 · PDF · 글)은 .claudeppt/attach 에 두고 경로를 요청에 붙인다 (attach.ts). 글자만 붙이면 그대로 글이다
@@ -583,6 +642,15 @@ function Composer() {
 		useAttach.getState().addBlobs(files);
 	};
 	const slideNo = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;
+	// 핀 목록 접힘 — 이 PC 에 남긴다
+	const [trayFold, setTrayFold] = useState(() => { try { return localStorage.getItem(TRAY_KEY) === "1"; } catch { return false; } });
+	const foldTray = (v: boolean) => { setTrayFold(v); try { localStorage.setItem(TRAY_KEY, v ? "1" : "0"); } catch {} };
+	// 슬라이드 차례로 묶는다 — 묶음 안은 꽂은 차례
+	const trayGroups = useMemo(() => {
+		const m = new Map<string, typeof pins>();
+		for (const p of pins) m.set(p.slide, [...(m.get(p.slide) || []), p]);
+		return [...m.entries()].sort((a, b) => slideNo(a[0]) - slideNo(b[0]));
+	}, [pins, deck]);
 
 	// 지금 대화가 돌고 있고 쓴 것이 없으면 멈춤. 쓰고 있으면 보내기(그 세션 앞 턴이 끝난 뒤 돈다)
 	const sendBtn = myRun && !can ? (
@@ -601,31 +669,56 @@ function Composer() {
 						onBlur={(e) => saveName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveName(e.currentTarget.value); }} />
 				</div>
 			)}
-			{/* 핀 목록 — 2026.12.01 : 한 줄에 쪽 · 가리킨 글 · 의견을 붙여 쓰던 것을 두 줄(어디 · 무엇)로 나눴다.
-			    번호는 무대 핀과 같은 덱 전체 차례다 — 전에는 내 핀끼리 1 부터 세어, 남의 핀이 섞이면 무대의 ③ 이 목록의 ② 였다.
-			    가리킨 글은 머리 줄에 두고 입력칸 안내문으로 쓰지 않는다 — 적은 의견처럼 읽혔다. 줄에 마우스를 올리면 무대의 그 핀이 반짝인다 */}
+			{/* 핀 목록 — 2026.12.01 : 핀 하나에 두 줄(어디 · 무엇)을 쓰던 것을 한 줄(번호 · 의견 · 가리킨 것)로 줄이고, 접을 수 있게 했다.
+			    핀이 쌓이면 목록이 요청칸을 밀어 올려 대화가 보이지 않았다. 접으면 머리 한 줄에 번호만 남고, 번호를 누르면 펴서 그 핀 칸으로 간다.
+			    여러 슬라이드에 꽂았으면 슬라이드마다 묶는다(머리를 누르면 그 슬라이드로). 번호는 무대 핀과 같은 덱 전체 차례다.
+			    가리킨 글은 줄 오른쪽에 흐리게 두고 입력칸 안내문으로 쓰지 않는다 — 적은 의견처럼 읽혔다. 줄에 마우스를 올리면 무대의 그 핀이 반짝인다 */}
 			{pins.length > 0 && (
-				<div className="tray" aria-label={t("pins")} onMouseLeave={() => usePinHot.setState({ id: null })}>
-					<div className="tray-head"><b>{t("pins")} {pins.length}</b><span>{t("pinTrayHead")}</span></div>
-					{pins.map((p) => {
-						const n = allPins.indexOf(p) + 1;
-						const no = slideNo(p.slide);
-						return (
-							<div className="tray-pin" key={p.id} onMouseEnter={() => usePinHot.setState({ id: p.id })}>
-								<span className="n">{n}</span>
-								<button className="where" onClick={() => setCurrent(no - 1)} title={t("slideNo").replace("{n}", String(no))}>
-									<span className="sl">{t("slideNo").replace("{n}", String(no))}</span>
-									{p.shape && <i>{MARK_GLYPH[p.shape.kind]}</i>}
-									{p.target?.text && <span className="tg">{p.target.text}</span>}
-								</button>
-								<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")} title={t("delete")}>
-									<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
-								</button>
-								<input data-pin={p.id} defaultValue={p.text} key={p.text} placeholder={(p.target?.text || p.shape) ? t("pinTrayEmpty") : t("pinPlaceholder")} aria-label={`${t("pin")} ${n}`} onBlur={(e) => { if (e.target.value !== p.text) update(p.id, e.target.value); }}
-									onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); if (e.ctrlKey) go(); } }} />
-							</div>
-						);
-					})}
+				<div className={"tray" + (trayFold ? " folded" : "")} aria-label={t("pins")} onMouseLeave={() => usePinHot.setState({ id: null })}>
+					<div className="tray-head">
+						<button className="tray-fold" onClick={() => foldTray(!trayFold)} aria-expanded={!trayFold} title={trayFold ? t("pinTrayUnfold") : t("pinTrayFold")}>
+							<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d={trayFold ? "M3.5 2l3 3-3 3" : "M2 3.5l3 3 3-3"} /></svg>
+							<b>{t("pins")} {pins.length}</b>
+						</button>
+						{trayFold ? (
+							<span className="tray-chips">
+								{pins.map((p) => {
+									const n = allPins.indexOf(p) + 1;
+									return (
+										<button key={p.id} className={p.text.trim() ? "" : "empty"} onMouseEnter={() => usePinHot.setState({ id: p.id })} title={p.text || pointed(p.target, p.shape) || undefined}
+											onClick={() => { setCurrent(slideNo(p.slide) - 1); foldTray(false); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`.tray input[data-pin="${p.id}"]`)?.focus()); }}>{n}</button>
+									);
+								})}
+							</span>
+						) : <span className="tray-note">{t("pinTrayHead")}</span>}
+					</div>
+					{!trayFold && (
+						<div className="tray-list">
+							{trayGroups.map(([slide, list]) => (
+								<div key={slide} role="group" aria-label={t("slideNo").replace("{n}", String(slideNo(slide)))}>
+									{trayGroups.length > 1 && <button className="tray-slide" onClick={() => setCurrent(slideNo(slide) - 1)}>{t("slideNo").replace("{n}", String(slideNo(slide)))}</button>}
+									{list.map((p) => {
+										const n = allPins.indexOf(p) + 1;
+										const what = pointed(p.target, p.shape);
+										return (
+											<div className="tray-pin" key={p.id} onMouseEnter={() => usePinHot.setState({ id: p.id })}>
+												<span className="n">{n}</span>
+												<input data-pin={p.id} defaultValue={p.text} key={p.text} placeholder={(p.target?.text || p.shape) ? t("pinTrayEmpty") : t("pinPlaceholder")} aria-label={`${t("pin")} ${n}`} onBlur={(e) => { if (e.target.value !== p.text) update(p.id, e.target.value); }}
+													onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); if (e.ctrlKey) go(); } }} />
+												<button className="where" onClick={() => setCurrent(slideNo(p.slide) - 1)} title={[t("slideNo").replace("{n}", String(slideNo(p.slide))), what].filter(Boolean).join(" · ")}>
+													{p.shape && <i>{MARK_GLYPH[p.shape.kind]}</i>}
+													{what && <span className="tg">{what}</span>}
+												</button>
+												<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")} title={t("delete")}>
+													<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+												</button>
+											</div>
+										);
+									})}
+								</div>
+							))}
+						</div>
+					)}
 				</div>
 			)}
 			<div className={"box" + (dropping ? " dropping" : "")} data-drop={t("dropMention")}
@@ -640,6 +733,20 @@ function Composer() {
 				}}>
 				{/* 첨부는 범위 줄(어디에 닿는가)과 따로, 글 위 한 줄에. 「무엇을 함께 보내는가」 */}
 				{attach.length > 0 && <div className="attach-row">{attach.map((a) => <AttachTile key={a} rel={a} onRemove={() => useAttach.getState().remove(a)} />)}</div>}
+				{slash && (
+					<div className="picker slash" role="listbox" aria-label={t("slashPass")}>
+						{cmds.length === 0 && <div className="none">{t("slashNone")}</div>}
+						{cmds.map((c, i) => (
+							<button key={c.name} role="option" aria-selected={i === slash.sel} className={i === slash.sel ? "on" : ""}
+								onMouseDown={(e) => { e.preventDefault(); runCmd(i); }}
+								onMouseEnter={() => setSlash({ ...slash, sel: i })}>
+								<span className="mono">/{c.name}</span>
+								<span className="title">{t(c.label)}</span>
+								</button>
+						))}
+						<div className="foot">{t("slashPass")}</div>
+					</div>
+				)}
 				{pick && (
 					<div className="picker" role="listbox" aria-label={t("slides")}>
 						{count === 0 && <div className="none">{vpick ? t("mentionVersionNone") : t("mentionNone")}</div>}
@@ -666,9 +773,9 @@ function Composer() {
 					</div>
 				)}
 				<textarea ref={ta} rows={2} value={text} placeholder={t("composerHint")} onPaste={onPaste}
-					onChange={(e) => { setText(e.target.value); sense(e.target.value, e.target.selectionStart); }}
+					onChange={(e) => { recall.current = null; setText(e.target.value); sense(e.target.value, e.target.selectionStart); }}
 					onClick={(e) => sense(text, e.currentTarget.selectionStart)}
-					onBlur={cancelPick}
+					onBlur={() => { cancelPick(); setSlash(null); }}
 					onKeyDown={(e) => {
 						if (e.nativeEvent.isComposing) return;
 						// 고르기 창이 떠 있으면 위아래 · Enter · Tab · Esc 는 창이 쓴다
@@ -677,6 +784,22 @@ function Composer() {
 							if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(pick.sel, e.currentTarget.selectionStart); return; }
 						}
 						if (pick && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelPick(); return; }
+						// 명령 창 — 고른 명령을 돌린다. 맞는 것이 없으면 Enter 는 글 그대로 보낸다
+						if (slash && cmds.length) {
+							if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSlash({ ...slash, sel: (slash.sel + (e.key === "ArrowDown" ? 1 : cmds.length - 1)) % cmds.length }); return; }
+							if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); runCmd(slash.sel); return; }
+						}
+						if (slash && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setSlash(null); return; }
+						// 지난 요청 — 커서가 첫 줄(↑) · 끝 줄(↓)에 있을 때만. 여러 줄 글 안에서 줄을 옮기는 ↑ ↓ 는 그대로 둔다.
+						// 쓰던 글이 있으면 ↑ 는 커서가 맨 앞일 때만 꺼낸다. 글 끝에서 무심코 누른 ↑ 가 쓰던 글을 덮지 않게
+						if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+							const el = e.currentTarget;
+							const up = e.key === "ArrowUp";
+							const edge = up
+								? !text.slice(0, el.selectionStart).includes("\n") && (!!recall.current || !text.trim() || el.selectionStart === 0)
+								: !text.slice(el.selectionEnd).includes("\n") && !!recall.current;
+							if (edge && walk(up ? -1 : 1)) { e.preventDefault(); return; }
+						}
 						if (e.key === "Enter" && (e.ctrlKey || !e.shiftKey)) { e.preventDefault(); go(); }
 					}}
 					onKeyUp={(e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) sense(text, e.currentTarget.selectionStart); }} />
@@ -717,6 +840,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const setPreview = useDeck((s) => s.setPreview);
 	const [menu, setMenu] = useState(false);
+	const sketching = useDeck((s) => s.tool === "sketch");
 	const wrap = useRef<HTMLSpanElement>(null);
 	useEffect(() => {
 		if (!menu) return;
@@ -778,6 +902,15 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 	const here = `@${current + 1}`;
 	return (
 		<div className="scope" aria-label={t("scope")}>
+			{/* 클립은 맨 앞 — 칩이 늘어도 자리가 바뀌지 않고, 줄이 넘치지 않는다 */}
+			{!remote && <button className="scope-btn clip" onClick={choose} title={t("attachAdd")} aria-label={t("attachAdd")}>
+				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M10.5 4.5 5.4 9.6a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.3 7.7a4.4 4.4 0 0 0 6.2 6.2l4-4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+			</button>}
+			{/* 스케치로 요청 (2026.12.01) — 그린 배치를 그림으로 붙여 보내는 일이라 첨부 곁에 둔다 (Sketch.tsx). 무대 도구 띠에서 옮겨 왔다 */}
+			<button className={"scope-btn clip" + (sketching ? " on" : "")} aria-pressed={sketching} onClick={() => useDeck.getState().setTool(sketching ? "select" : "sketch")} title={t("sketchOpen")} aria-label={t("sketchOpen")}>
+				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">{SKETCH_ICON}</svg>
+			</button>
+			<span className="scope-chips" onWheel={(e) => { if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}>
 			{chips.map((x) => (
 				<span className="scope-chip" key={x.key}>
 					<button onClick={() => { if (x.v) { const c = versions.find((k) => k.n === x.v); if (c) setPreview(c); } else setCurrent(x.from - 1); }}
@@ -785,9 +918,11 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 					<button className="x" onClick={x.drop} aria-label={`${label(x)} ${t("delete")}`}>×</button>
 				</span>
 			))}
+			</span>
 			<span className="scope-wrap" ref={wrap}>
 				<button className={"scope-btn pick" + (menu ? " on" : "")} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu" title={t("scopeMenu")}>
-					{chips.length ? t("scopeMore") : t("scopeAll")}<span className="caret" aria-hidden>▾</span>
+					<span className="lbl">{chips.length ? t("scopeMore") : t("scopeAll")}</span>
+					<svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 				</button>
 				{menu && (
 					<div className="scope-menu" role="menu">
@@ -808,9 +943,6 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 					</div>
 				)}
 			</span>
-			{!remote && <button className="scope-btn clip" onClick={choose} title={t("attachAdd")} aria-label={t("attachAdd")}>
-				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M10.5 4.5 5.4 9.6a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.3 7.7a4.4 4.4 0 0 0 6.2 6.2l4-4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-			</button>}
 		</div>
 	);
 }
