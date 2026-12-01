@@ -55,6 +55,7 @@ import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { sectionItems } from "./Sorter";
 import { ChartInsert, ChartTab } from "./ChartTab";
+import { useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
@@ -656,7 +657,7 @@ function HomeTab(c: Ctx) {
 					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("replace")} title={`${t("rbReplace")} (Ctrl+H)`}>
 						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}
 					</button>
-					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }])}>
+					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }, { label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) }])}>
 						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />
 					</button>
 				</Col>
@@ -700,14 +701,15 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 							</>
 						)}
 					</Pop>
-					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-pressed={skip} onClick={hide} title={`${t("skipSlide")} · ${current + 1}`}><Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />{t("skipSlide")}</button>
 					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
 				</Col>
 			)}
-			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다 */}
+			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다.
+			    2026.12.01 : 「슬라이드 복제」 를 이 열로 옮겼다 — 앞 열이 네 줄이라 홈 탭만 리본이 한 줄 더 높아 탭을 바꿀 때마다 슬라이드가 위아래로 뛰었다. 리본 한 열은 세 줄까지다 */}
 			{full && (
 				<Col>
+					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-haspopup="menu" onClick={(e) => openMenu(e, sectionItems(t, st().current))} title={t("rbSection")}>
 						<Icon><rect x="1.5" y="2.5" width="13" height="3" rx=".5" /><path d="M3 8.5h10M3 11h10M3 13.5h6" /></Icon>{t("rbSection")}<Caret />
 					</button>
@@ -825,7 +827,7 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const many = (info?.count ?? 0) > 1;
 	return (
 		<>
-			<button disabled={!info?.abs && !info?.groupable && !info?.grouped} title={t("rbArrange")} aria-label={t("rbArrange")}
+			<button title={t("rbArrange")} aria-label={t("rbArrange")}
 				onClick={(e) => openMenu(e, [
 					{ label: t("rbFront"), run: () => send("arrange", "front"), disabled: !info?.abs },
 					{ label: t("rbForward"), run: () => send("arrange", "forward"), disabled: !info?.abs },
@@ -834,6 +836,8 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 					"-",
 					{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => send("group"), disabled: !info?.groupable },
 					{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => send("ungroup"), disabled: !info?.grouped },
+					"-",
+					{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
 				])}>
 				<Icon><rect x="2" y="2" width="8" height="8" rx="1" /><path d="M12 6h2v8H6v-2" /></Icon><Caret />
 			</button>

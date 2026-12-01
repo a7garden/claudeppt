@@ -21,8 +21,8 @@ import { SlideMaster } from "./SlideMaster";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
-import { anchor, bbox, MARK, type Shape, shapePath, tiny, type Tool } from "../lib/markup";
-import { type Pin, useDeck } from "../lib/store";
+import { anchor, bbox, MARK, MARK_GLYPH, type Shape, shapePath, tiny, type Tool } from "../lib/markup";
+import { type Pin, useDeck, usePinHot } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
 import { FormatBar, Ribbon, type SelInfo } from "./Ribbon";
@@ -34,6 +34,7 @@ import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
+import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
@@ -497,6 +498,7 @@ function Stage() {
 	const [placing, setPlacing] = useState<string | null>(null);
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
+	const selPane = useSelPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
@@ -546,6 +548,7 @@ function Stage() {
 		if (now && m.t === "placing") return setPlacing(m.kind);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
+		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
 		if (preview) return;
@@ -704,6 +707,8 @@ function Stage() {
 			</div>
 			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
 			{animPane && !preview && !flow && !sorter && !compare && <AnimPane win={win} />}
+			{/* 선택 창 — 애니메이션 창과 같은 자리. 둘 다 열면 나란히 선다 (2026.12.01) */}
+			{selPane && !preview && !flow && !sorter && !compare && <SelPane win={win} />}
 			</div>
 			{!preview && box.w > 0 && !sorter && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
@@ -767,7 +772,7 @@ function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark }
 		<div className="overlay">
 			<MarkLayer marks={mine} w={w} h={h} scale={scale} drawing={drawing} active={active} onMark={onMark} />
 			{mine.map((p) => (
-				<PinMark key={p.id} pin={p} n={pins.indexOf(p) + 1} scale={scale} flip={p.x * scale > w * scale - 290} open={active === p.id} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />
+				<PinMark key={p.id} pin={p} n={pins.indexOf(p) + 1} scale={scale} flip={p.x * scale > w * scale - 290} up={p.y * scale > h * scale - 190} open={active === p.id} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />
 			))}
 		</div>
 	);
@@ -823,15 +828,41 @@ function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { t
 	return t("hintOne");
 }
 
+/** 도구 띠의 자리 · 접힘 — 이 PC 에만 남긴다. pos 가 없으면 슬라이드 왼쪽 위 모서리에 붙어 다닌다 */
+const TOOLS_KEY = "claudeppt.stagetools";
+type ToolsDock = { pos: { x: number; y: number } | null; fold: boolean };
+function readDock(): ToolsDock {
+	try {
+		const v = JSON.parse(localStorage.getItem(TOOLS_KEY) || "null");
+		const pos = v?.pos && Number.isFinite(v.pos.x) && Number.isFinite(v.pos.y) ? { x: v.pos.x, y: v.pos.y } : null;
+		return { pos, fold: !!v?.fold };
+	} catch { return { pos: null, fold: false }; }
+}
+
 /** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 도구(고르기 · 펜 · 화살표 · 상자 · 스케치).
  *  2026.11.30 : 「서식」 단추를 걷었다 — 서식은 무대 맨 위 리본과 요소 곁 미니 도구 모음이 맡는다. 「요청에 넣기」도 미니 도구 모음으로 옮겼다.
  *  같은 날 「삽입」 단추 · 그 아래 상자도 걷었다 — 리본의 「삽입」 탭이 맡는다
  *  2026.11.30 : 오른쪽 끝에 늘 떠 있던 「비교」를 걷었다 — 비교는 고친 직후에 쓰는 일이라 대화의 턴 끝줄 · 변경 기록 머리에 둔다 (단축키 C 는 그대로)
+ *  2026.12.01 : 왼쪽 손잡이로 끌어 옮기고 오른쪽 꺾쇠로 접는다 (자리 · 접힘은 이 PC 에 남는다)
  *  슬라이드에서 손이 멀리 가지 않고, 옆 여백(36px)보다 넓은 위아래 여백을 쓴다 */
 function StageTools({ left, top, onUndo, canUndo }: { left: number; top: number; onUndo: () => void; canUndo: boolean }) {
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
+	const ref = useRef<HTMLDivElement>(null);
+	// 2026.12.01 : 끌어 옮기고 접는다 — 띠가 슬라이드 왼쪽 위를 늘 가려 그 자리의 제목 · 로고를 고치거나 핀을 꽂기 어려웠다는 요청.
+	//   옮긴 자리는 무대 안 좌표로 남기고, 무대가 줄면 안쪽으로 당겨 그린다(--tw · --th 로 CSS clamp). 손잡이를 두 번 누르면 슬라이드 모서리로 돌아간다
+	const [dock, setDockState] = useState(readDock);
+	const setDock = (d: ToolsDock) => { setDockState(d); try { localStorage.setItem(TOOLS_KEY, JSON.stringify(d)); } catch {} };
+	// x0 · y0 — 누른 자리. 거의 안 움직였으면 누르기로 보고 자리를 남기지 않는다 (누르기만 해도 슬라이드 모서리에서 떨어졌다)
+	const [drag, setDrag] = useState<{ dx: number; dy: number; x: number; y: number; x0: number; y0: number } | null>(null);
+	const lastDown = useRef(0);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		el.style.setProperty("--tw", el.offsetWidth + "px");
+		el.style.setProperty("--th", el.offsetHeight + "px");
+	});
 	const y = top > 50 ? top - 44 : top + 8;
 	const tools: { k: Tool | "select" | "sketch"; key: string; label: string; icon: React.ReactNode }[] = [
 		{ k: "select", key: "V", label: t("toolSelect"), icon: <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" /> },
@@ -840,25 +871,71 @@ function StageTools({ left, top, onUndo, canUndo }: { left: number; top: number;
 		{ k: "box", key: "3", label: t("toolBox"), icon: <rect x="2.5" y="4" width="11" height="8" rx="1" /> },
 		{ k: "sketch", key: "4", label: t("sketch"), icon: <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 6h4M4.5 9h7" /></> },
 	];
-	// 위 여백이 좁으면(창이 낮을 때) 슬라이드 안쪽 위에 겹쳐 둔다
+	const shown = dock.fold ? tools.filter((x) => x.k === tool) : tools;
+	// 누르기만 한 동안은 제자리 그대로 그린다
+	const at = drag && (drag.x !== drag.x0 || drag.y !== drag.y0) ? { x: drag.x, y: drag.y } : dock.pos;
+	// 옮긴 자리 — 무대 밖으로 나가지 않게 4px 안쪽에 가둔다
+	const style = at
+		? { left: `clamp(4px, ${at.x}px, calc(100% - var(--tw, 0px) - 4px))`, top: `clamp(4px, ${at.y}px, calc(100% - var(--th, 0px) - 4px))` }
+		: { left, top: y };
+	const grab = (e: React.PointerEvent<HTMLSpanElement>) => {
+		if (e.button !== 0 || !ref.current) return;
+		// 두 번 누르기 — 제자리로 (onDoubleClick 과 함께). 끌다가 놓은 뒤 곧바로 다시 누른 것도 잡는다
+		const now = e.timeStamp;
+		if (now - lastDown.current < 350) { lastDown.current = 0; setDrag(null); return setDock({ ...dock, pos: null }); }
+		lastDown.current = now;
+		// 끄는 동안 슬라이드 iframe 이 포인터를 가로채지 않게 손잡이가 붙잡는다 (Splitter 와 같다)
+		e.currentTarget.setPointerCapture(e.pointerId);
+		const el = ref.current;
+		setDrag({ dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop, x: el.offsetLeft, y: el.offsetTop, x0: el.offsetLeft, y0: el.offsetTop });
+	};
+	const move = (e: React.PointerEvent) => {
+		if (!drag || !ref.current?.offsetParent) return;
+		const box = ref.current.offsetParent as HTMLElement;
+		const x = Math.max(4, Math.min(box.clientWidth - ref.current.offsetWidth - 4, e.clientX - drag.dx));
+		const yy = Math.max(4, Math.min(box.clientHeight - ref.current.offsetHeight - 4, e.clientY - drag.dy));
+		setDrag({ ...drag, x, y: yy });
+	};
+	const drop = () => {
+		if (!drag) return;
+		setDrag(null);
+		if (Math.abs(drag.x - drag.x0) + Math.abs(drag.y - drag.y0) < 3) return;
+		setDock({ ...dock, pos: { x: Math.round(drag.x), y: Math.round(drag.y) } });
+	};
+	// 키보드로도 옮긴다 — 손잡이에 포커스를 두고 방향키(Shift 는 크게), Home 은 제자리
+	const nudge = (e: React.KeyboardEvent) => {
+		const d = e.shiftKey ? 40 : 8;
+		const k = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+		if (e.key === "Home") { e.preventDefault(); return setDock({ ...dock, pos: null }); }
+		if (!k || !ref.current) return;
+		e.preventDefault();
+		const el = ref.current;
+		setDock({ ...dock, pos: { x: el.offsetLeft + k[0], y: el.offsetTop + k[1] } });
+	};
 	return (
-		<>
-			<div className="stagetools" role="toolbar" aria-label={t("tools")} style={{ left, top: y }}>
-				{tools.map((x) => (
-					<button key={x.k} aria-pressed={tool === x.k} onClick={() => setTool(x.k)} title={`${x.label} (${x.key})`} aria-label={x.label}>
-						<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{x.icon}</svg>
+		<div ref={ref} className={"stagetools" + (dock.fold ? " folded" : "") + (drag ? " dragging" : "") + (at ? " moved" : "")} role="toolbar" aria-label={t("tools")} style={style}>
+			<span className="grip" role="button" tabIndex={0} title={t("toolsMove")} aria-label={t("toolsMove")}
+				onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop} onDoubleClick={() => setDock({ ...dock, pos: null })} onKeyDown={nudge}>
+				<svg width="6" height="14" viewBox="0 0 6 14" aria-hidden><circle cx="1.5" cy="2" r="1" /><circle cx="4.5" cy="2" r="1" /><circle cx="1.5" cy="7" r="1" /><circle cx="4.5" cy="7" r="1" /><circle cx="1.5" cy="12" r="1" /><circle cx="4.5" cy="12" r="1" /></svg>
+			</span>
+			{shown.map((x) => (
+				<button key={x.k} aria-pressed={tool === x.k} onClick={() => (dock.fold ? setDock({ ...dock, fold: false }) : setTool(x.k))} title={dock.fold ? `${x.label} · ${t("toolsUnfold")}` : `${x.label} (${x.key})`} aria-label={x.label}>
+					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{x.icon}</svg>
+				</button>
+			))}
+			{!dock.fold && tool !== "select" && tool !== "sketch" && (
+				<>
+					<i />
+					<button onClick={onUndo} disabled={!canUndo} title={`${t("undoMark")} (Ctrl+Z)`} aria-label={t("undoMark")}>
+						<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M5 3L2 6l3 3M2.5 6H10a3.5 3.5 0 010 7H6" /></svg>
 					</button>
-				))}
-				{tool !== "select" && tool !== "sketch" && (
-					<>
-						<i />
-						<button onClick={onUndo} disabled={!canUndo} title={`${t("undoMark")} (Ctrl+Z)`} aria-label={t("undoMark")}>
-							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M5 3L2 6l3 3M2.5 6H10a3.5 3.5 0 010 7H6" /></svg>
-						</button>
-					</>
-				)}
-			</div>
-		</>
+				</>
+			)}
+			{/* 접기 — 지금 도구 하나만 남긴다. 단축키(V · 1~4)는 접어도 그대로 듣는다 */}
+			<button className="fold" onClick={() => setDock({ ...dock, fold: !dock.fold })} title={dock.fold ? t("toolsUnfold") : t("toolsFold")} aria-label={dock.fold ? t("toolsUnfold") : t("toolsFold")} aria-expanded={!dock.fold}>
+				<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d={dock.fold ? "M4.5 2.5L8 6l-3.5 3.5" : "M7.5 2.5L4 6l3.5 3.5"} /></svg>
+			</button>
+		</div>
 	);
 }
 
@@ -973,41 +1050,61 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 	return <div ref={ref} className="flow-sheet">{near && <SlideFrame {...p} />}<div className="flow-cover" /></div>;
 }
 
-function PinMark({ pin, n, scale, flip, open, onOpen, onClose }: { pin: Pin; n: number; scale: number; flip: boolean; open: boolean; onOpen: () => void; onClose: () => void }) {
+function PinMark({ pin, n, scale, flip, up, open, onOpen, onClose }: { pin: Pin; n: number; scale: number; flip: boolean; up?: boolean; open: boolean; onOpen: () => void; onClose: () => void }) {
 	const t = useT();
 	const update = useDeck((s) => s.updatePin);
 	const remove = useDeck((s) => s.removePin);
 	const meName = useSettings((x) => x.s.me).trim();
+	// 대화 칸 핀 목록에서 이 핀에 마우스를 올렸다 — 무대에서 반짝인다
+	const hot = usePinHot((h) => h.id === pin.id);
+	const mine = !(pin.by && pin.by !== meName);
+	const [text, setText] = useState(pin.text);
+	useEffect(() => setText(pin.text), [pin.text]);
+	const commit = () => { if (text !== pin.text) update(pin.id, text); };
+	// 바로 고치기 (2026.11.27) — 적은 말을 이 핀 하나만 실어 바로 Claude 에게. 전에는 Enter 가 적어 두기뿐이라 요청칸에서 따로 보내야 했다
+	const run = () => { commit(); onClose(); useDeck.getState().sendPin(pin.id); };
+	// 2026.12.01 : 메모 상자를 머리(번호 · 가리킨 것 · 닫기) · 글 · 단추 줄로 나눴다. 전에는 단축키 안내가 입력칸 안내문에 뭉쳐 두 줄로 꺾였고,
+	//   가리킨 것이 단추 줄 구석에 흐리게 붙어 무엇에 다는 의견인지 읽히지 않았다. 아래쪽 핀은 위로 연다 — 슬라이드 아래에서 잘렸다
+	const side: React.CSSProperties = { ...(flip ? { left: "auto", right: 18 } : {}), ...(up ? { top: "auto", bottom: -14 } : {}) };
+	const head = (
+		<div className="pn-head">
+			<b className="pn-n">{n}</b>
+			{!mine && <span className="pn-by">{pin.by}</span>}
+			<span className="pn-at" title={pin.target?.text || undefined}>
+				{pin.shape ? <i>{MARK_GLYPH[pin.shape.kind]}</i> : null}
+				{pin.target?.text || (pin.target?.tag ? `<${pin.target.tag}>` : "")}
+			</span>
+			<button className="pn-x" onClick={() => { if (mine) commit(); onClose(); }} aria-label={t("close")} title={`${t("close")} (Esc)`}>
+				<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+			</button>
+		</div>
+	);
 	// 다른 사람의 의견 — 고치지 않고 읽는다. 해결하거나 이 쪽 세션에 보낼 수 있다
-	if (pin.by && pin.by !== meName) {
+	if (!mine) {
 		return (
-			<div className="pinmark other" style={{ left: pin.x * scale, top: pin.y * scale }} onClick={(e) => e.stopPropagation()}>
+			<div className={"pinmark other" + (hot ? " hot" : "")} style={{ left: pin.x * scale, top: pin.y * scale }} onClick={(e) => e.stopPropagation()}>
 				<button className="dot" onClick={onOpen} aria-label={`${t("pin")} ${n} · ${pin.by}`} title={pin.by}><span>{n}</span></button>
 				{open && (
-					<div className="pin-note" style={flip ? { left: "auto", right: 16 } : undefined}>
-						<div className="by">{pin.by}</div>
+					<div className="pin-note" style={side} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+						{head}
 						<p className="txt">{pin.text || "…"}</p>
-						<div className="row">
-							<span className="at" title={pin.target?.text || undefined}>{pin.target?.text || ""}</span>
-							<button onClick={() => { useDeck.getState().resolvePin(pin.id, true); onClose(); }}>{t("resolve")}</button>
-							<button onClick={() => { useDeck.getState().sendPin(pin.id); onClose(); }} title={t("pinSendHint")}>{t("pinSendShort")}</button>
+						<div className="pn-act">
+							<span className="grow" />
+							<button className="pn-keep" onClick={() => { useDeck.getState().resolvePin(pin.id, true); onClose(); }}>{t("resolve")}</button>
+							<button className="go" onClick={() => { useDeck.getState().sendPin(pin.id); onClose(); }} title={t("pinSendHint")}>{t("pinSendShort")}</button>
 						</div>
 					</div>
 				)}
 			</div>
 		);
 	}
-	const [text, setText] = useState(pin.text);
-	useEffect(() => setText(pin.text), [pin.text]);
-	const commit = () => { if (text !== pin.text) update(pin.id, text); };
-	// 바로 고치기 (2026.11.27) — 적은 말을 이 핀 하나만 실어 바로 Claude 에게. 전에는 Enter 가 적어 두기뿐이라 요청칸에서 따로 보내야 했다
-	const run = () => { commit(); onClose(); useDeck.getState().sendPin(pin.id); };
 	return (
-		<div className={"pinmark" + (pin.text ? "" : " draft")} style={{ left: pin.x * scale, top: pin.y * scale }} onClick={(e) => e.stopPropagation()}>
+		<div className={"pinmark" + (pin.text ? "" : " draft") + (hot ? " hot" : "")} style={{ left: pin.x * scale, top: pin.y * scale }} onClick={(e) => e.stopPropagation()}>
 			<button className="dot" onClick={onOpen} aria-label={`${t("pin")} ${n}`}><span>{n}</span></button>
 			{open && (
-				<div className="pin-note" style={flip ? { left: "auto", right: 16 } : undefined}>
-					<textarea autoFocus value={text} placeholder={t("pinPlaceholder")} onChange={(e) => setText(e.target.value)} onBlur={commit}
+				<div className="pin-note" style={side}>
+					{head}
+					<textarea autoFocus value={text} placeholder={t("pinPlaceholder")} aria-label={`${t("pin")} ${n}`} onChange={(e) => setText(e.target.value)} onBlur={commit}
 						onKeyDown={(e) => {
 							// 2026.12.01 : 칸에서 고친 것이 없으면(방금 꽂은 핀이면 빈 칸) Ctrl+Z · Ctrl+Y 는 앱의 되돌리기 — 핀을 꽂자마자 Ctrl+Z 로 걷는다.
 							//   전에는 커서가 이 칸에 있어 아무 일도 없었다. 적은 글이 있으면 칸의 되돌리기(글자)를 쓰고, 처음 글로 돌아오면 그다음부터 앱 되돌리기다
@@ -1023,11 +1120,14 @@ function PinMark({ pin, n, scale, flip, open, onOpen, onClose }: { pin: Pin; n: 
 							if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); onClose(); }
 							if (e.key === "Escape") { e.stopPropagation(); commit(); onClose(); }
 						}} />
-					<div className="row">
-						{/* 가리킨 자리의 글 — 좌표 · 태그 이름은 Claude 에게만 간다 */}
-						<span className="at" title={pin.target?.text || undefined}>{pin.target?.text || ""}</span>
-						<button onClick={() => { remove(pin.id); onClose(); }}>{t("delete")}</button>
-						<button className="send" onClick={run} disabled={!text.trim() && !pin.shape} title={t("pinRunHint")}>{t("pinRunNow")}</button>
+					<div className="pn-act">
+						<button className="pn-del" onClick={() => { remove(pin.id); onClose(); }} title={t("delete")} aria-label={t("delete")}>
+							<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" /></svg>
+						</button>
+						<span className="grow" />
+						{/* 모아 두기 — 요청칸 위 핀 목록에 남고, 요청칸의 「핀 모아 보내기」로 다른 핀과 함께 간다 (Enter) */}
+						<button className="pn-keep" onClick={() => { commit(); onClose(); }} title={t("pinKeepHint")}>{t("pinKeep")}<kbd>↵</kbd></button>
+						<button className="go" onClick={run} disabled={!text.trim() && !pin.shape} title={t("pinRunHint")}>{t("pinRunNow")}<kbd>Ctrl↵</kbd></button>
 					</div>
 				</div>
 			)}
