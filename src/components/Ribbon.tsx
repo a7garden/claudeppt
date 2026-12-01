@@ -20,6 +20,7 @@
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
 //     TableTab    행 · 열 넣기와 지우기 · 표 지우기 · 칸 채우기
+//     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
 //   ColorPop      색 고르기 — 테마 색(덱 theme.css 변수) · 표준 색 · 없음 · 다른 색
 //   insertImage   그림 파일을 assets/ 에 복사하고 쪽 가운데에 넣는다
@@ -39,6 +40,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
+import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
 import { fontIndex } from "../lib/fonts";
 import { appCmd } from "../lib/appCmd";
@@ -48,6 +50,7 @@ import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { useFind } from "./Find";
+import { ChartInsert, ChartTab } from "./ChartTab";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
@@ -117,13 +120,15 @@ export interface SelInfo {
 	flipV: boolean;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
 	anim: (Anim & { no: number; slot: number; count: number }) | null;
+	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
+	chart: ChartSpec | null;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "table";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "table" | "chart";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "table"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "table", "chart"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -173,7 +178,7 @@ const CM = 2.54 / 96;
 /** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
 const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
-const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
+export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
 	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
@@ -323,7 +328,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : [])];
 	const tab: Tab = tabs.some(([k]) => k === saved) ? saved : "home";
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert, placing, win, onDone: done };
 	const dim = off && EDIT_TABS.has(tab);
@@ -358,7 +363,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "table" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "table" || k === "chart" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -384,6 +389,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "view" && <ViewTab {...c} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
+					{tab === "chart" && <ChartTab {...c} />}
 				</div>
 			)}
 		</div>
@@ -835,6 +841,7 @@ function InsertTab(c: Ctx) {
 			</Grp>
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
+				<ChartInsert {...c} toSelect={toSelect} />
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
@@ -1010,7 +1017,7 @@ function TableTab({ t, info, send, vars }: Ctx) {
 }
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
-function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	children: (close: () => void) => React.ReactNode;
 }) {
