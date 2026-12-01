@@ -119,6 +119,12 @@ export interface SelInfo {
 	heads: { begin: string; end: string; size: string } | null;
 	/** 바탕이 그라데이션 · 그림 · 질감이면 그 갈래 */
 	fillKind: "gradient" | "picture" | "texture" | null;
+	/** 도형 효과 (rt.js fxOf) — 네온 · 부드러운 가장자리(px) · 반사 · 그림자(box-shadow 층) */
+	fx: { glow: { r: number; color: string } | null; soft: number; reflect: string | null; shadow: string | null } | null;
+	/** 글자 효과 — 텍스트 그림자 · 텍스트 윤곽선 · 위/아래 첨자 */
+	tshadow: boolean;
+	tstroke: { w: number; hex: string | null } | null;
+	script: "sup" | "sub" | null;
 	/** 함께 고른 수 (Shift · Ctrl 누르기 · 범위 끌기 · Ctrl+A). 서식 띠에 보이는 값은 첫째 것 */
 	count: number;
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
@@ -587,6 +593,9 @@ function HomeTab(c: Ctx) {
 					<button disabled={noText} aria-pressed={!!info?.italic} onMouseDown={hold} onClick={() => send("toggle", "italic")} title={`${t("rbItalic")} (Ctrl+I)`} aria-label={t("rbItalic")}><i className="glyph">가</i></button>
 					<button disabled={noText} aria-pressed={!!info?.underline} onMouseDown={hold} onClick={() => send("toggle", "underline")} title={`${t("rbUnderline")} (Ctrl+U)`} aria-label={t("rbUnderline")}><u className="glyph">가</u></button>
 					<button disabled={noText} aria-pressed={!!info?.strike} onMouseDown={hold} onClick={() => send("toggle", "strike")} title={t("rbStrike")} aria-label={t("rbStrike")}><s className="glyph">가</s></button>
+					<button disabled={noText} aria-pressed={!!info?.tshadow} onMouseDown={hold} onClick={() => send("tshadow", !info?.tshadow)} title={t("rbTextShadow")} aria-label={t("rbTextShadow")}><span className="glyph" style={{ textShadow: "1.5px 1.5px 1px rgba(0,0,0,.45)" }}>S</span></button>
+					<button disabled={noText} aria-pressed={info?.script === "sup"} onMouseDown={hold} onClick={() => send("script", "sup")} title={t("rbSuper")} aria-label={t("rbSuper")}><span className="glyph">x<sup>2</sup></span></button>
+					<button disabled={noText} aria-pressed={info?.script === "sub"} onMouseDown={hold} onClick={() => send("script", "sub")} title={t("rbSub")} aria-label={t("rbSub")}><span className="glyph">x<sub>2</sub></span></button>
 					<button disabled={noText} title={t("rbSpacing")} aria-label={t("rbSpacing")}
 						onClick={(e) => openMenu(e, SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })))}>
 						<Icon d="M2 13.5L5 4l3 9.5M3 10.5h4M10 6.5h4M10 6.5l1.5-1.5M10 6.5L11.5 8M14 6.5L12.5 5M14 6.5L12.5 8" /><Caret />
@@ -643,12 +652,11 @@ function HomeTab(c: Ctx) {
 			<Grp label={t("rbDrawing")}>
 				<ShapeGallery {...c} />
 				<Col><Arrange t={t} info={info} send={send} /></Col>
+				<QuickStylePop {...c} />
 				<Col>
 					<FillPop {...c} />
 					<OutlinePop {...c} />
-					<button disabled={none || !!info?.image} aria-pressed={!!info?.shadow} onClick={() => send("shadow", !info?.shadow)} title={t("rbShadow")} aria-label={t("rbShadow")}>
-						<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1" /><path d="M13.5 5.5v8h-8" /></Icon>
-					</button>
+					<EffectsPop {...c} />
 				</Col>
 				<Col>
 					<button disabled={none} onClick={() => send("dup")} title={`${t("rbDup")} (Ctrl+D)`} aria-label={t("rbDup")}>
@@ -943,6 +951,103 @@ function OutlinePop({ t, info, send, vars }: Ctx) {
 			}>
 			<Icon><rect x="3" y="3" width="10" height="10" rx="1" strokeDasharray="2 1.6" /></Icon>
 		</ColorPop>
+	);
+}
+
+// ── 빠른 스타일 · 도형 효과 (2026.12.01) ──
+// 빠른 스타일은 PowerPoint 처럼 테마 색 × 여섯 세기(윤곽선 · 채우기 · 채우기만 · 연한 채우기 · 그라데이션 · 강한 효과). 고르면 채우기 · 윤곽선 · 글자 색 · 그림자를 한 번에 (되돌리기 한 칸)
+// 도형 효과는 그림자 · 네온 · 부드러운 가장자리 · 반사 — 내보내면 PowerPoint 도형 효과(effectLst)가 된다 (rt.js setFx · exportPptx putEffects)
+type QStyle = { fill: string; line: { w: number; color: string } | null; text: string; shadow?: boolean };
+const QS_NAMES: Key[] = ["qs_outline", "qs_fill", "qs_fillOnly", "qs_light", "qs_grad", "qs_intense"];
+/** 밝은 색 위에는 짙은 글자, 짙은 색 위에는 흰 글자 */
+const textOn = (hex: string) => {
+	const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? "#222222" : "#ffffff";
+};
+export function quickStyles(c: string): QStyle[] {
+	const tc = textOn(c);
+	return [
+		{ fill: "#ffffff", line: { w: 1, color: c }, text: "#222222" },
+		{ fill: c, line: { w: 1, color: mix(c, "#000000", 0.3) }, text: tc },
+		{ fill: c, line: null, text: tc },
+		{ fill: mix(c, "#ffffff", 0.8), line: { w: 1, color: c }, text: mix(c, "#000000", 0.45) },
+		{ fill: `linear-gradient(180deg, ${mix(c, "#ffffff", 0.45)} 0%, ${c} 100%)`, line: null, text: tc },
+		{ fill: c, line: null, text: tc, shadow: true },
+	];
+}
+/** 테마 색 — 글자 색 · 강조 색 · 보조 색(--c1 …), 일곱까지 */
+function themeColors(vars: Record<string, string>) {
+	const keys = ["--ink", "--accent", ...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort()].filter((v) => vars[v]);
+	const list = [...new Set(keys.map((v) => cssHex(vars[v]).toLowerCase()))];
+	for (const f of ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"]) if (list.length < 7 && !list.includes(f)) list.push(f);
+	return list.slice(0, 7);
+}
+function QuickStylePop({ t, info, send, vars }: Ctx) {
+	const colors = themeColors(vars);
+	return (
+		<Pop label={t("rbQuickStyles")} big={t("rbQuickStyles")} disabled={!info || !!info.image || !!info.arrow} className="rb-qs"
+			icon={<Icon><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M5 6.5h6M5 9.5h4" /></Icon>}>
+			{(close) => (
+				<div className="rb-qsgrid" style={{ gridTemplateColumns: `repeat(${colors.length}, 1fr)` }}>
+					{QS_NAMES.flatMap((name, row) => colors.map((c) => {
+						const q = quickStyles(c)[row];
+						return (
+							<button key={name + c} onMouseDown={hold} onClick={() => { send("qstyle", q); close(); }} title={t(name)} aria-label={t(name)}
+								style={{ background: q.fill, border: q.line ? `${q.line.w}px solid ${q.line.color}` : "1px solid transparent", color: q.text, boxShadow: q.shadow ? "0 2px 5px rgba(0,0,0,.35)" : undefined }}>가</button>
+						);
+					}))}
+				</div>
+			)}
+		</Pop>
+	);
+}
+const SHADOWS: [string, Key][] = [["0 4px 8px rgba(0,0,0,0.3)", "sh_down"], ["4px 4px 8px rgba(0,0,0,0.3)", "sh_dr"], ["0 0 10px rgba(0,0,0,0.35)", "sh_center"], ["-4px 4px 8px rgba(0,0,0,0.3)", "sh_dl"], ["0 -4px 8px rgba(0,0,0,0.3)", "sh_up"]];
+/** 네온 크기 (pt) — PowerPoint 갤러리의 5 · 8 · 11pt. 쪽 px 로는 pt ÷ 0.75 */
+const GLOWS = [5, 8, 11];
+const SOFTS = [1.25, 2.5, 5, 10, 25];
+const REFLECTS: [string, Key][] = [["tight", "rf_tight"], ["half", "rf_half"], ["full", "rf_full"]];
+/** 두 CSS 색이 같은가 — 표기(0.6 · .6 · 띄어쓰기)가 달라도 캔버스가 같은 꼴로 읽는다 */
+const sameColor = (a: string, b: string) => { const x = document.createElement("canvas").getContext("2d")!; x.fillStyle = a; const p = String(x.fillStyle); x.fillStyle = b; return p === String(x.fillStyle); };
+const rgba = (hex: string, a: number) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")}, ${a})`;
+function EffectsPop({ t, info, send, vars }: Ctx) {
+	const fx = info?.fx;
+	const colors = themeColors(vars).slice(1, 7);
+	const px = (pt: number) => Math.round((pt / 0.75) * 10) / 10;
+	const tile = (key: string, title: string, style: React.CSSProperties, on: boolean, run: () => void, close: () => void) => (
+		<button key={key} className="rb-fxt" aria-pressed={on} onMouseDown={hold} onClick={() => { run(); close(); }} title={title} aria-label={title}><i style={style} /></button>
+	);
+	return (
+		<Pop label={t("rbShapeEffects")} disabled={!info || !!info.image || !!info.arrow} className="rb-fx"
+			icon={<Icon><rect x="3" y="3" width="8.5" height="8.5" rx="1.5" /><path d="M13.5 5.5v8h-8" /><path d="M12.5 1.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z" strokeWidth="1" /></Icon>}>
+			{(close) => (
+				<>
+					<h4>{t("rbFxShadow")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxNone"), {}, !fx?.shadow, () => send("fx", { shadow: null }), close)}
+						{SHADOWS.map(([v, k]) => tile(k, t(k), { boxShadow: v.replace(/(\d+)px/g, (_, n) => `${Math.round(+n / 2)}px`) }, fx?.shadow === v, () => send("fx", { shadow: v }), close))}
+					</div>
+					<h4>{t("rbFxGlow")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxNone"), {}, !fx?.glow, () => send("fx", { glow: null }), close)}
+					</div>
+					{GLOWS.map((pt) => (
+						<div key={pt} className="rb-row rb-fxrow">
+							{colors.map((c) => tile(c + pt, `${t("rbFxGlow")} ${pt}pt`, { boxShadow: `0 0 ${Math.round(px(pt) / 2)}px ${Math.round(px(pt) / 6)}px ${rgba(c, 0.6)}` }, !!fx?.glow && Math.abs(fx.glow.r - px(pt)) < 0.5 && sameColor(fx.glow.color, rgba(c, 0.6)), () => send("fx", { glow: { r: px(pt), color: rgba(c, 0.6) } }), close))}
+						</div>
+					))}
+					<h4>{t("rbFxSoft")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxNone"), {}, !fx?.soft, () => send("fx", { soft: 0 }), close)}
+						{SOFTS.map((pt) => tile("s" + pt, `${pt}pt`, { boxShadow: `inset 0 0 ${Math.max(1, px(pt) / 2)}px ${Math.max(1, px(pt) / 3)}px var(--raise)` }, !!fx?.soft && Math.abs(fx.soft - px(pt)) < 0.5, () => send("fx", { soft: px(pt) }), close))}
+					</div>
+					<h4>{t("rbFxReflect")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxNone"), {}, !fx?.reflect, () => send("fx", { reflect: null }), close)}
+						{REFLECTS.map(([k, name]) => tile(k, t(name), { WebkitBoxReflect: `below ${k === "half" ? 2 : 0}px linear-gradient(transparent ${k === "tight" ? 65 : k === "half" ? 45 : 10}%, rgba(255,255,255,.5))` } as React.CSSProperties, fx?.reflect === k, () => send("fx", { reflect: k }), close))}
+					</div>
+				</>
+			)}
+		</Pop>
 	);
 }
 
@@ -1241,11 +1346,10 @@ function ShapeTab(c: Ctx) {
 					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
 			</Grp>
 			<Grp label={t("rbShapeStyle")}>
+				<QuickStylePop {...c} />
 				<FillPop {...c} />
 				<OutlinePop {...c} />
-				<button disabled={none || !!info?.image} aria-pressed={!!info?.shadow} onClick={() => send("shadow", !info?.shadow)} title={t("rbShadow")} aria-label={t("rbShadow")}>
-					<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1" /><path d="M13.5 5.5v8h-8" /></Icon>
-				</button>
+				<EffectsPop {...c} />
 				<button disabled={none} title={t("rbRadius")} aria-label={t("rbRadius")}
 					onClick={(e) => openMenu(e, RADII.map(([v, k]) => ({ label: t(k), checked: info ? (v === "9999px" ? info.round || info.radius >= 999 : !info.round && Math.abs(info.radius - parseFloat(v)) < 1) : false, run: () => send("radius", v) })))}>
 					<Icon d="M2.5 13.5V8a5.5 5.5 0 0 1 5.5-5.5h5.5" /><Caret />
@@ -1253,6 +1357,31 @@ function ShapeTab(c: Ctx) {
 				<button disabled={none} title={t("rbOpacity")} aria-label={t("rbOpacity")}
 					onClick={(e) => openMenu(e, [0, 25, 50, 75].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))}>
 					<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5v11" /><path d="M8 4.5h3.5M8 7h5M8 9.5h5M8 12h3" strokeWidth="1" /></Icon><Caret />
+				</button>
+			</Grp>
+			{/* WordArt 스타일 — 텍스트 채우기(글꼴 색) · 텍스트 윤곽선 · 텍스트 그림자 (2026.12.01). 글자를 골랐으면 그 글자에 */}
+			<Grp label={t("rbWordArt")}>
+				<ColorPop label={t("rbTextFill")} current={info?.color} disabled={none || !info?.text} vars={c.vars} onPick={(v) => send("color", v)}>
+					<span className="glyph" style={{ fontWeight: 700 }}>A</span>
+				</ColorPop>
+				<ColorPop label={t("rbTextOutline")} current={info?.tstroke?.hex} disabled={none || !info?.text} vars={c.vars}
+					onPick={(v) => send("tstroke", { color: v, w: info?.tstroke?.w || 1 })} onNone={() => send("tstroke", null)}
+					extra={
+						<>
+							<h4>{t("rbWeight")}</h4>
+							<div className="rb-row">
+								{[0.5, 1, 1.5, 2, 3].map((w) => (
+									<button key={w} className="rb-w" aria-pressed={info?.tstroke?.w === w} onMouseDown={hold} onClick={() => send("tstroke", { color: info?.tstroke?.hex ? "#" + info.tstroke.hex : "#000000", w })} title={`${w}px`}>
+										<span style={{ height: Math.max(1, w) }} />
+									</button>
+								))}
+							</div>
+						</>
+					}>
+					<span className="glyph" style={{ fontWeight: 700, color: "transparent", WebkitTextStroke: "1px var(--text)" } as React.CSSProperties}>A</span>
+				</ColorPop>
+				<button disabled={none || !info?.text} aria-pressed={!!info?.tshadow} onMouseDown={hold} onClick={() => send("tshadow", !info?.tshadow)} title={t("rbTextShadow")} aria-label={t("rbTextShadow")}>
+					<span className="glyph" style={{ fontWeight: 700, textShadow: "1.5px 1.5px 1px rgba(0,0,0,.45)" }}>A</span>
 				</button>
 			</Grp>
 			{/* 자동 맞춤 — PowerPoint 는 도형 서식 창 › 텍스트 상자에 둔다. 따로 창이 없으니 띠에 (2026.12.01) */}
