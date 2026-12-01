@@ -447,6 +447,19 @@ input, textarea, select { font: inherit; color: inherit; }
 .ap-list .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 .ap-list .del { visibility: hidden; display: inline-flex; padding: 2px; color: var(--dim); border-radius: var(--r-ctl); }
 .ap-list li:hover .del { visibility: visible; }
+/* 선택 창 (SelPane) — 애니메이션 창과 같은 틀. 숨긴 개체는 흐리게, 붙인 이름은 진하게 */
+.sp-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--hair); }
+.sp-bar i { flex: 1; }
+.sp-bar button { display: inline-flex; align-items: center; height: 24px; padding: 0 7px; color: var(--dim); border-radius: var(--r-ctl); font-size: 12px; }
+.sp-bar button:hover:not([disabled]) { color: var(--text); background: var(--hair); }
+.sp-bar button[disabled] { opacity: 0.4; }
+.sp-list li { grid-template-columns: minmax(0, 1fr) 22px; }
+.sp-list li.off .lbl { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--hair-2); }
+.sp-list .lbl.named { color: var(--text); }
+.sp-list .eye { display: inline-flex; padding: 2px; color: var(--faint); border-radius: var(--r-ctl); visibility: hidden; }
+.sp-list li:hover .eye, .sp-list .eye.shut { visibility: visible; }
+.sp-list .eye:hover { color: var(--text); background: var(--hair-2); }
+.sp-name { width: 100%; height: 22px; padding: 0 5px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: var(--r-ctl); }
 .ap-list .del:hover { color: var(--text); background: var(--hair-2); }
 /* 애니메이션 갤러리의 갈래 단추 (나타내기 · 강조 · 끝내기) — 고른 갈래만 칠한다 */
 .rb-cls { display: flex; flex-direction: column; gap: 2px; margin-right: 4px; }

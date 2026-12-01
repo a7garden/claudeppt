@@ -34,6 +34,7 @@ import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
+import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
@@ -500,6 +501,7 @@ function Stage() {
 	const [placing, setPlacing] = useState<string | null>(null);
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
+	const selPane = useSelPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
@@ -549,6 +551,7 @@ function Stage() {
 		if (now && m.t === "placing") return setPlacing(m.kind);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
+		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
 		if (preview) return;
@@ -705,6 +708,8 @@ function Stage() {
 			</div>
 			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
 			{animPane && !preview && !flow && !sorter && !compare && <AnimPane win={win} />}
+			{/* 선택 창 — 애니메이션 창과 같은 자리. 둘 다 열면 나란히 선다 (2026.12.01) */}
+			{selPane && !preview && !flow && !sorter && !compare && <SelPane win={win} />}
 			</div>
 			{!preview && box.w > 0 && !sorter && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
