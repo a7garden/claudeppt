@@ -23,7 +23,7 @@ import { ask, offscreen } from "./frames";
 import { tNow } from "./i18n";
 import { fillGenerated } from "./imagegen";
 import { describe, markedPictures } from "./markup";
-import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, templateRules } from "./prompt";
+import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, templateRules, WRITING_RULES } from "./prompt";
 import { templateOf, useSettings } from "./settings";
 import { makeRelease, OUTSIDE_MS, type Pin, type Release, sameDir, useDeck } from "./store";
 
@@ -116,7 +116,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const s = useSettings.getState().s;
 		const deck = await readDeck(dir);
 		const tpl = deckTemplate(s, deck);
-		return { template: tpl?.name ?? null, imported: !tpl, images: s.image.provider, style: houseStyle(s, deck) + "\n\n" + imageRules(s, tpl, true) };
+		return { template: tpl?.name ?? null, imported: !tpl, images: s.image.provider, style: WRITING_RULES + "\n\n" + houseStyle(s, deck) + "\n\n" + imageRules(s, tpl, true) };
 	},
 
 	pins: async ({ dir, slides, marks }) => {
@@ -203,7 +203,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		}
 		// 바깥 세션은 앱의 시스템 프롬프트를 받지 않는다 — 같은 스타일로 만들게 템플릿 규칙을 돌려준다
 		const used = templateOf(s, deck.template);
-		return { dir, title: t, opened, template: used.name, style: templateRules(used) };
+		return { dir, title: t, opened, template: used.name, style: WRITING_RULES + "\n\n" + templateRules(used) };
 	},
 
 	import: async ({ path, open }) => {

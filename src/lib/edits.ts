@@ -51,11 +51,11 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 }
 
 /** 리본 「애니메이션」이 쓰는 속성 (deck.ts Anim) */
-export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|more))?$/.test(k);
+export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|path|trigger|more))?$/.test(k);
 /** attr 연산이 쓸 수 있는 속성 — 애니메이션 · 미디어 재생 설정 · 차트 값 · 자동 맞춤 · 선택 창 · 도형 링크와 동작 · 대체 텍스트(2026.12.01) */
-// 2026.12.01 : 선택 창의 숨기기(data-hide) · 이름(data-name)을 더했다
+// 2026.12.01 : 선택 창의 숨기기(data-hide) · 이름(data-name), 표 스타일 이름 · 켠 옵션(data-tbl-style · data-tbl-opts — 표 디자인 탭 · tableStyle.ts)을 더했다
 export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|vol|hide))?$/.test(k) || k === "data-chart" || k === "data-fit" || k === "data-hide" || k === "data-name" ||
-	k === "data-link" || k === "data-link-hover" || k === "alt" || k === "aria-label" || k === "data-deco" || k === "data-shape" || k === "data-path";
+	k === "data-link" || k === "data-link-hover" || k === "alt" || k === "aria-label" || k === "data-deco" || k === "data-shape" || k === "data-path" || k === "data-tbl-style" || k === "data-tbl-opts";
 /** 그 속성에 쓸 수 있는 값인가 — 링크는 웹 · 메일 · 이 문서의 슬라이드 주소만 (javascript: 같은 주소를 심지 못하게) */
 export const okRibbonValue = (k: string, v: string | null) => v == null || ((k !== "data-link" && k !== "data-link-hover") || isLinkHref(v));
 

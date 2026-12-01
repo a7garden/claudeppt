@@ -24,20 +24,26 @@ import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, writeDeck } from "./deck";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
+import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
-import type { HeaderFooter } from "./headerFooter";
+import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { layoutHtml, type LayoutId, type PhName, PH_PROMPT, relayout } from "./layouts";
+import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
 import { tell } from "./frames";
 import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
-import { askClaude, linkFonts } from "./fonts";
+import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "./fonts";
+import { open as pickFiles } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
+import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
+import { type Step, closeAll, toolInfo } from "./trail";
 import { templateOf, useSettings } from "./settings";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
@@ -68,6 +74,11 @@ export interface Turn {
 	version?: { n: number; short: string; hash: string };
 	error?: string;
 	phase?: string;
+	/** 작업 과정 (2026.12.01 trail.ts) — 생각 · 도구 · 앱이 한 일을 시간순으로. 이 칸이 생기기 전의 턴에는 없다 */
+	trail?: Step[];
+	/** 실제로 돌기 시작한 때 · 끝난 때 (기다린 시간은 빼고) — 걸린 시간을 보인다 */
+	startedAt?: number;
+	endedAt?: number;
 	/** 보낸 팀원 — 그 기기의 설정 「내 이름」 */
 	by?: string;
 	/** 이 턴이 이어 쓴 세션 (Session.key) */
@@ -153,7 +164,7 @@ interface S {
 	busy: string | null;
 	/** busy 와 달리 화면을 막지 않는 일. 프로젝트를 닫아도 남는다 */
 	jobs: Job[];
-	toast: { text: string; kind: "ok" | "err"; action?: { label: string; run: () => void }; sticky?: boolean } | null;
+	toast: { text: string; kind: "ok" | "err"; action?: { label: string; run: () => void }; more?: { label: string; run: () => void }[]; sticky?: boolean } | null;
 	frames: Set<Window>;
 	/** 판 비교 — 고른 판(base)과 지금. 켜져 있으면 무대가 비교 렌즈, 쪽 목록이 바뀐 쪽을 보인다 */
 	vdiff: VersionDiff | null;
@@ -171,8 +182,14 @@ interface S {
 	refill: (text: string) => void;
 	/** 새 슬라이드 — layout 이 없으면 PowerPoint 처럼 지금 쪽과 같은 틀(제목 슬라이드 다음이면 제목 및 내용) */
 	addSlide: (at: number, layout?: LayoutId) => Promise<void>;
+	/** 요약 확대/축소 — 고른 쪽들을 구역의 시작으로 삼고, 첫째 앞에 구역 확대/축소를 모은 요약 쪽을 넣는다 (zoom.ts). 미리 보기 그림은 부른 쪽이 먼저 굽는다 */
+	addZoomSummary: (starts: string[]) => Promise<void>;
 	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
 	setLayout: (i: number, layout: LayoutId) => Promise<void>;
+	/** 「레이아웃 › 다시 설정」 — 개체 틀의 자리 · 크기 · 서식을 틀대로 (내용 · 개체 틀 밖 요소는 그대로). 틀로 만든 쪽이 아니면 false */
+	resetLayout: (i: number) => Promise<boolean>;
+	/** 「디자인 › 슬라이드 크기」 — deck.json 크기 · theme.css .slide 크기와, 맞춤 · 최대화면 모든 쪽 내용의 배율 · 자리. 한 걸음 */
+	setSlideSize: (size: { w: number; h: number }, mode: "fit" | "max") => Promise<void>;
 	/** 덱의 theme.css 를 통째로 바꾼다 — 「슬라이드 마스터」. 되돌리기 한 걸음 */
 	setThemeCss: (css: string) => Promise<void>;
 	duplicateSlide: (i: number) => Promise<void>;
@@ -182,8 +199,12 @@ interface S {
 	toggleSkip: (i: number) => void;
 	/** 화면 전환 — ids 의 쪽에 같은 값을 쓴다(「모두 적용」이면 모든 쪽). null 이면 걷는다. 한 걸음으로 되돌린다 */
 	setTransition: (ids: string[], tr: Transition | null) => Promise<void>;
+	/** deck.json 을 한 번에 고친다 — 되돌리기 한 칸 (슬라이드 쇼 설정 · 쇼 재구성 · 예행 연습 시간) */
+	editDeck: (fn: (d: Deck) => Deck) => Promise<void>;
 	/** 머리글/바닥글 — "all" 이면 덱 값으로 쓰고 쪽마다 다르게 둔 것을 걷는다(「모두 적용」), ids 면 그 쪽만 다르게(「적용」). 한 걸음으로 되돌린다 */
 	setHeaderFooter: (hf: HeaderFooter, scope: "all" | string[]) => Promise<void>;
+	/** 머리글/바닥글 「메모 및 유인물」 — 덱에 하나 (인쇄가 쓴다) */
+	setNotesHeaderFooter: (hf: NotesHF) => Promise<void>;
 	/** 찾기 — 쪽마다 찾은 수 (글자만, 태그 · 속성은 보지 않는다) */
 	findText: (q: string, cs: boolean) => Promise<number[]>;
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 쪽마다 되돌리기 한 걸음 */
@@ -258,12 +279,15 @@ interface S {
 	sendToOrigin: (name: string) => Promise<void>;
 	/** 사본 폴더의 변경을 이 덱의 가지로 가져온다 */
 	fetchFork: (from: string, name: string) => Promise<void>;
+	/** 여러 파일(쪽 HTML · theme.css · deck.json)을 한 걸음으로 쓴다 — Ctrl+Z 한 번에 모두 돌아간다. 바뀐 파일 수를 돌려준다 */
+	writeFiles: (files: { file: string; text: string }[]) => Promise<number>;
 	exportTo: (path: string, exact?: boolean) => Promise<void>;
 	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
 	exportPdf: (path: string) => Promise<void>;
 	release: (name: string, notes: string) => Promise<void>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
-	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; sticky?: boolean }) => void;
+	/** more — 단추가 둘 이상 필요한 알림 (글꼴: 대체 글꼴로 바꾸기 · 파일로 설치 · 받는 곳 열기) */
+	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; more?: { label: string; run: () => void }[]; sticky?: boolean }) => void;
 	/** 못 찾은 글꼴을 Claude 에게 맡긴다 — 사용자가 알림의 「맡기기」를 눌렀을 때만 부른다 */
 	fixFonts: (missing: string[]) => Promise<void>;
 	saveDeck: (deck: Deck) => Promise<void>;
@@ -289,7 +313,8 @@ let directTimer: ReturnType<typeof setTimeout> | undefined;
 // 협업: 걸음마다 고친 사람(by)을 단다 — 되돌리기는 사람마다 제 것만 (팀원의 Ctrl+Z 가 다른 사람이 고친 것을 걷지 않게)
 // 협업: after 는 그 걸음 직후의 파일 글 — 되돌릴 때 파일이 아직 그 글이어야 되쓴다. 그 사이 다른 사람이 같은 쪽을 고쳤으면
 // 파일을 통째로 되쓰면 그 사람이 고친 것까지 사라진다 (2026.11.25 협업 시험에서 찾음) — 그때는 되돌리지 않고 알린다
-type FileSnap = { file: string; text: string; after: string | null; by: string };
+/** group — 여러 파일을 한 번에 바꾼 걸음(writeFiles)의 번호. 되돌리기 · 다시 하기는 같은 번호의 걸음을 함께 넘긴다 (2026.12.01) */
+type FileSnap = { file: string; text: string; after: string | null; by: string; group?: number };
 /** 핀 한 걸음 — 그 핀의 앞(was) · 뒤(now) 모습. null 은 없음(꽂기 앞 · 지우기 뒤). 파일이 아니라 앱이 쥔 핀 목록을 되돌린다 (2026.12.01) */
 type PinSnap = { pin: string; was: Pin | null; now: Pin | null; by: string; idx?: number };
 type Snap = FileSnap | PinSnap;
@@ -336,6 +361,79 @@ function refreshCompare(get: () => S, set: (p: Partial<S>) => void) {
 		const next = await diffVersion(dir, id, deck, vdiff.base).catch(() => null);
 		if (next && get().vdiff?.base.hash === vdiff.base.hash) set({ vdiff: next });
 	}, 800);
+}
+
+type Setter = (p: Partial<S>) => void;
+
+/** 새로 이은 글꼴이 이미 그린 글자에 늦게 입히는 일이 있어 쪽을 모두 다시 띄운다 */
+function redrawSlides(get: () => S, set: Setter) {
+	const now = Date.now(), rev = { ...get().rev };
+	for (const s of get().deck?.slides || []) rev[s.id] = now;
+	set({ rev });
+}
+
+/** 까닭에 들어온 주소 · 긴 글을 걷는다 — 알림 한 줄에 URL 이 그대로 찍혀 읽기 어려웠다 (2026.11.30) */
+const shortReason = (r: string) => {
+	const s = r.replace(/\(?https?:\/\/\S+\)?/g, "").replace(/\s+/g, " ").trim();
+	return s.length > 40 ? s.slice(0, 39) + "…" : s;
+};
+
+/**
+ * 글꼴 설정 뒤에도 남은 글꼴을 알리고 끝낼 길을 단추로 준다.
+ * 대체 글꼴이 깔렸으면 「바꾸기」, 아니면 「파일로 설치」(손으로 받은 파일) + 「받는 곳 열기」.
+ * 2026.11.30 : 전에는 까닭만 길게 늘어놓고 끝나, 무엇을 해야 하는지 알 수 없었다
+ */
+function fontGaps(get: () => S, set: Setter, head: string, gaps: FontGap[]) {
+	const subs = gaps.filter((g) => g.substitute);
+	const rest = gaps.filter((g) => !g.substitute);
+	const lines = gaps.map((g) => `${g.name}: ${g.substitute ? `유료 글꼴 · ${g.substitute} 로 바꿀 수 있습니다` : shortReason(g.reason)}`);
+	const text = `${head}. 아직 없는 글꼴 ${gaps.length}개 · ${lines.join(" / ")}`;
+	const pages = [...new Set(rest.map((g) => g.page).filter((p): p is string => !!p))];
+	const action = subs.length
+		? { label: subs.length === 1 ? `${subs[0].substitute} 로 바꾸기` : "대체 글꼴로 바꾸기", run: () => void swapToSubstitutes(get, set, subs, rest) }
+		: { label: "파일로 설치", run: () => void installPicked(get, set) };
+	const more = [
+		...(subs.length && rest.length ? [{ label: "파일로 설치", run: () => void installPicked(get, set) }] : []),
+		// 페이지를 연 뒤에도 알림을 다시 띄운다 — 받은 다음 「파일로 설치」를 눌러야 한다
+		...(pages.length ? [{ label: "받는 곳 열기", run: () => { for (const p of pages.slice(0, 3)) void openUrl(p).catch(() => {}); setTimeout(() => fontGaps(get, set, head, gaps)); } }] : []),
+	];
+	get().notify(text, "err", { action, more, sticky: true });
+}
+
+async function swapToSubstitutes(get: () => S, set: Setter, subs: FontGap[], rest: FontGap[]) {
+	const { dir, deck } = get();
+	if (!deck) return;
+	try {
+		await replaceFonts(dir, deck, Object.fromEntries(subs.map((g) => [g.name, g.substitute!])));
+		if (get().dir !== dir) return;
+		if (!get().running) await api.commit(dir, "글꼴 바꾸기").catch(() => null);
+		redrawSlides(get, set);
+		const done = subs.map((g) => `${g.name} → ${g.substitute}`).join(" · ");
+		if (rest.length) fontGaps(get, set, `글꼴을 바꿨습니다 (${done})`, rest);
+		else get().notify(`글꼴을 바꿨습니다 · ${done}`, "ok");
+	} catch (e) {
+		get().notify(String(e), "err", { sticky: true });
+	}
+}
+
+/** 사용자가 받은 글꼴 파일을 골라 깐다 */
+async function installPicked(get: () => S, set: Setter) {
+	const { dir, deck } = get();
+	if (!deck) return;
+	const picked = await pickFiles({ multiple: true, title: "받은 글꼴 파일 고르기", filters: [{ name: "글꼴 (zip · ttf · otf · ttc)", extensions: ["zip", "ttf", "otf", "ttc"] }] }).catch(() => null);
+	const paths = (Array.isArray(picked) ? picked : picked ? [picked] : []).map(String);
+	if (!paths.length) return;
+	try {
+		const r = await installFiles(dir, deck, paths);
+		if (get().dir !== dir) return;
+		if (!get().running) await api.commit(dir, "글꼴 연결").catch(() => null);
+		redrawSlides(get, set);
+		const head = r.installed.length ? `글꼴 파일 ${r.installed.length}개를 설치했습니다` : `설치하지 못했습니다${r.errors.length ? ` · ${shortReason(r.errors[0])}` : ""}`;
+		if (!r.missing.length) get().notify(head, "ok");
+		else get().notify(`${head}. 아직 없는 글꼴: ${r.missing.join(" · ")}`, "err", { action: { label: "파일로 설치", run: () => void installPicked(get, set) }, sticky: true });
+	} catch (e) {
+		get().notify(String(e), "err", { sticky: true });
+	}
 }
 
 /**
@@ -424,14 +522,21 @@ async function step(get: () => S, from: Snap[], to: Snap[], by: string) {
 	}
 	await api.writeText(dir, snap.file, snap.text);
 	lastOut.set(snap.file, { text: snap.text, by });
-	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by });
+	findCache.delete(dir + "|" + snap.file);
+	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by, group: snap.group });
 	syncHist();
 	// 되돌린 쪽이 다른 쪽이면 그 쪽으로 간다 — 보이지 않는 곳에서 바뀌면 되돌렸는지 알 수 없다 (호스트 화면만 — 팀원의 되돌리기로 호스트가 보는 쪽이 넘어가지 않게)
 	const i = deck.slides.findIndex((x) => x.file === snap.file);
 	if (by === me() && i >= 0 && i !== get().current) get().setCurrent(i);
 	markEditing(get, deck.slides[i]?.id, by);
 	directCommit(dir, get, by);
+	// 묶음 걸음 — 같은 번호의 다음 걸음도 넘긴다 (글꼴 바꾸기 · 개요의 쪽 합치기 · 슬라이드 크기 맞춤이 Ctrl+Z 한 번에 돌아간다)
+	if (snap.group != null) {
+		const k2 = from.map((x) => x.by).lastIndexOf(by);
+		if (k2 >= 0 && "file" in from[k2] && (from[k2] as FileSnap).group === snap.group) return step(get, from, to, by);
+	}
 }
+let groupSeq = 0;
 
 /** 쪽 HTML(글 또는 문서)의 .slide 안 글 조각 — 찾기 · 바꾸기가 본다. 스크립트 · 스타일 글은 뺀다 */
 function textNodes(src: string | Document): Text[] {
@@ -526,7 +631,7 @@ export const persistTalk = (dir: string, st: Pick<S, "turns" | "sessions" | "bin
 		talkKey: st.talkKey,
 		sessionId: st.sessions.find((x) => x.key === st.talkKey)?.claude ?? null,
 		// 기다리던 턴도 멈춘 것으로 — 다시 켜면 줄이 비어 있어 「대기 중」인 채 영영 돌지 않는다 (2026.11.27). 멈춘 턴은 「요청 다시 쓰기」로 되살린다
-		turns: st.turns.map((t) => (t.status === "running" || t.status === "queued" ? { ...t, status: "stopped" } : t)),
+		turns: st.turns.map((t) => (t.status === "running" || t.status === "queued" ? { ...t, status: "stopped", trail: closeAll(t.trail) } : t)),
 	};
 	return api.writeText(dir, ".claudeppt/talk.json", JSON.stringify(file, null, 1)).catch(() => {});
 };
@@ -589,8 +694,7 @@ export function routeOf(st: Pick<S, "deck" | "current" | "pins" | "bind" | "sess
 	return { key: talk, targets };
 }
 /** 답 글자 조각을 잠깐(30ms) 모았다 한 번에 넣는다. 조각마다 turns 를 바꾸면 대화 · 쪽 목록이 조각 수만큼 다시 그려진다.
- *  requestAnimationFrame 이 아니라 타이머 — 창을 내리거나 가려도 글자가 쌓이게 */
-const pendingText = new Map<string, string>();
+ *  requestAnimationFrame 이 아니라 타이머 — 창을 내리거나 가려도 글자가 쌓이게. 생각 글(think)도 같은 길로 모은다 */
 let textTimer: ReturnType<typeof setTimeout> | undefined;
 function flushText(get: () => S, set: (p: Partial<S>) => void) {
 	clearTimeout(textTimer);
@@ -598,10 +702,28 @@ function flushText(get: () => S, set: (p: Partial<S>) => void) {
 	if (!pendingText.size) return;
 	const add = new Map(pendingText);
 	pendingText.clear();
-	set({ turns: get().turns.map((t) => (add.has(t.id) ? { ...t, reply: t.reply + add.get(t.id) } : t)) });
+	set({ turns: get().turns.map((t) => {
+		const a = add.get(t.id);
+		if (!a) return t;
+		// 생각 글은 하는 중인 생각 단계 끝에 붙인다 (trail.ts)
+		let trail = t.trail;
+		if ((a.think || a.tokens != null) && trail?.length) {
+			const i = trail.length - 1, s = trail[i];
+			if (s.k === "think" && s.end == null) trail = [...trail.slice(0, i), { ...s, text: s.text + a.think, tokens: a.tokens ?? s.tokens }];
+		}
+		return { ...t, reply: t.reply + a.text, trail };
+	}) });
 }
-function queueText(get: () => S, set: (p: Partial<S>) => void, turn: string, text: string) {
-	pendingText.set(turn, (pendingText.get(turn) ?? "") + text);
+const pendingText = new Map<string, { text: string; think: string; tokens?: number }>();
+const pendingOf = (turn: string) => { const p = pendingText.get(turn) ?? { text: "", think: "" }; pendingText.set(turn, p); return p; };
+function queueText(get: () => S, set: (p: Partial<S>) => void, turn: string, text: string, think = false) {
+	const p = pendingOf(turn);
+	if (think) p.think += text; else p.text += text;
+	textTimer ??= setTimeout(() => flushText(get, set), 30);
+}
+/** 생각 토큰 어림 수 — 생각 글이 비어 오는 모델에서는 이것만이 「생각이 나아간다」는 표시다 */
+function queueTokens(get: () => S, set: (p: Partial<S>) => void, turn: string, n: number) {
+	pendingOf(turn).tokens = n;
 	textTimer ??= setTimeout(() => flushText(get, set), 30);
 }
 
@@ -647,7 +769,8 @@ function clash(key: string, slides: string[], before: Waiting[]) {
 function startRun(get: () => S, set: (p: Partial<S>) => void, w: Waiting) {
 	setRuns(set, { ...get().runs, [w.key]: w.turn });
 	runSlides[w.key] = w.slides;
-	set({ turns: get().turns.map((t) => (t.id === w.turn && t.status === "queued" ? { ...t, status: "running" } : t)) });
+	// 걸린 시간은 여기서부터 — 기다린 시간은 「대기 중」으로 따로 보인다
+	set({ turns: get().turns.map((t) => (t.id === w.turn ? { ...t, status: t.status === "queued" ? "running" : t.status, startedAt: Date.now(), trail: t.trail ?? [] } : t)) });
 	const dir = get().dir;
 	w.exec().finally(() => {
 		const runs = { ...get().runs };
@@ -795,6 +918,12 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 	persistTalk(dir, get());
 	from?.onStart?.({ key, via: route.via, turn: turn.id });
 	const patch = (fn: (t: Turn) => Turn) => set({ turns: get().turns.map((t) => (t.id === turn.id ? fn(t) : t)) });
+	// 앱이 하는 일 — 끝줄의 phase 와 함께 작업 과정(trail.ts)에 한 단계로 남긴다. 빈 label 이면 하던 일을 닫기만 한다
+	const stage = (label?: string) => patch((t) => {
+		const now = Date.now();
+		const trail = (t.trail ?? []).map((x) => (x.k === "phase" && x.end == null ? { ...x, end: now } : x));
+		return { ...t, phase: label, trail: label ? [...trail, { k: "phase", at: now, label }] : trail };
+	});
 
 	// 실행 — 자리가 나면 돈다. 세션의 Claude id · 덱은 돌 때 읽는다 (앞 턴이 그 세션을 열었거나 쪽을 바꿨을 수 있다)
 	const exec = async () => {
@@ -814,9 +943,9 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			const seen = hidden?.deck ?? deck;
 			// 표시가 있으면 그 쪽 그림 위에 그려 붙인다. 못 만들어도 좌표 글은 가므로 턴은 그대로 돈다
 			if (notes.some((n) => n.shape)) {
-				patch((t) => ({ ...t, phase: tNow("marking") }));
+				stage(tNow("marking"));
 				attachments = [...attachments, ...(await markedPictures(dir, get().id, deck, notes).catch(() => []))];
-				patch((t) => ({ ...t, phase: undefined }));
+				stage();
 			}
 			// 핀이 가리킨 요소를 사본의 쪽 파일에서 찾아 CSS 경로 · HTML 조각을 붙인다 (2026.11.27) — 태그 · 글만 주면 Claude 가 쪽 전체를 보고 짐작했다
 			for (const n of notes) {
@@ -852,10 +981,11 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 장표의 맥락이 끊긴다 — 이 세션의 지난 요청 · 답을 요약해 앞에 붙여 새 Claude 세션으로 한 번 더 돌린다
 			if (session.claude && r.code !== 0 && /No conversation found|requires a valid session ID/i.test(r.stderr) && get().turns.find((t) => t.id === turn.id)?.status !== "stopped") {
 				set({ sessions: get().sessions.map((x) => (x.key === key ? { ...x, claude: null } : x)) });
-				patch((t) => ({ ...t, error: undefined, reply: "", tools: [], cost: undefined, phase: tNow("sessionRecovering") }));
+				patch((t) => ({ ...t, error: undefined, reply: "", tools: [], cost: undefined, trail: closeAll(t.trail) }));
+				stage(tNow("sessionRecovering"));
 				r = await run(recapOf(get().turns, key, turn.id) + prompt, null);
 				flushText(get, set);
-				patch((t) => ({ ...t, phase: undefined }));
+				stage();
 				// 협업이 꺼져 있으면 세션 번호가 화면에 없다 — 번호 없이 알린다
 				get().notify(team() ? tNow("sessionRecovered").replace("{n}", key.slice(1)) : tNow("sessionRecoveredOne"), "ok");
 			}
@@ -877,7 +1007,8 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 그림 자리 채우기 — 사본에서. 덱에는 얹을 때 함께 들어간다
 			const fresh = await readDeck(work).catch(() => deck);
 			if (status !== "stopped" && s.image.provider !== "svg") {
-				const errs = await fillGenerated(work, fresh, s, (p) => patch((t) => ({ ...t, phase: `${tNow("generating")} · ${p}` })));
+				const errs = await fillGenerated(work, fresh, s, (p) => stage(`${tNow("generating")} · ${p}`));
+				stage();
 				if (errs.length) patch((t) => ({ ...t, error: [t.error, ...errs].filter(Boolean).join("\n") }));
 			}
 			// 이 턴이 처음 고친 쪽은 이 세션으로 확정한다 — 이미 다른 세션에 확정된 쪽은 그대로 둔다
@@ -888,6 +1019,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			const summary = (text.trim() || notes.map((n) => n.text).join(" · ") || "핀").replace(/\s+/g, " ").slice(0, 72);
 			// 덱 위에 얹는다 — 손 편집과 같은 줄에 서서(serial), 남은 손 편집을 먼저 판으로 남긴 뒤 3방향으로. 그 사이 남이 같은 곳을 고쳤으면
 			// 덱은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다)
+			if (status !== "stopped") stage(tNow("trailLanding"));
 			const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, turn.id, summary, by); });
 			if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
 			if (landed.kind === "held") {
@@ -897,13 +1029,17 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				if (get().dir === dir) get().notify(tNow("heldToast").replace("{files}", files.join(", ")), "err", { sticky: true });
 			}
 			const c = landed.kind === "applied" ? landed.commit : null;
-			patch((t) => ({ ...t, status, phase: undefined, version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
+			patch((t) => ({ ...t, status, phase: undefined, trail: closeAll(t.trail), endedAt: Date.now(), version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
+			// 슬라이드 위 표시를 걷고, 덱에 얹혔으면 바뀐 자리를 잠깐 빛낸다 (live.ts)
+			liveFinish(turn.id, landed.kind === "applied" && status !== "stopped");
 		} catch (e) {
-			patch((t) => ({ ...t, status: "failed", error: String(e) }));
+			patch((t) => ({ ...t, status: "failed", error: String(e), phase: undefined, trail: closeAll(t.trail), endedAt: Date.now() }));
 		} finally {
 			// 도중에 멈췄어도 비워 둔 쪽은 되돌려 둔다 — 다음 턴이 사본을 맞출 때 남은 것을 보류로 옮기므로, 빈 쪽이 보류에 실려 남지 않게
 			await hidden?.restore().catch(() => {});
 			workOf.delete(turn.id);
+			// 실패 · 멈춤 — 걷기만 한다 (얹힌 턴은 위에서 이미 걷었다)
+			liveFinish(turn.id, false);
 		}
 	};
 
@@ -1045,7 +1181,8 @@ export const useDeck = create<S>()((set, get) => ({
 				try { m = JSON.parse(line); } catch { return; }
 				// 지금 이 프로젝트에서 돌고 있는 턴의 사건만 받는다 — 다른 턴의 세션 id 가 섞이면 다음 턴이 엉뚱한 대화를 잇는다
 				if (!Object.values(get().runs).includes(turn)) return;
-				const delta = m.type === "stream_event" && m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta";
+				// 생각 조각 · 생각 토큰 수도 글자처럼 모은다 — 조각마다 오므로 하나씩 넣으면 대화가 조각 수만큼 다시 그려진다
+				const delta = (m.type === "stream_event" && m.event?.type === "content_block_delta" && (m.event.delta?.type === "text_delta" || m.event.delta?.type === "thinking_delta" || m.event.delta?.type === "input_json_delta")) || (m.type === "system" && m.subtype === "thinking_tokens");
 				// 글자가 아닌 사건(새 말 덩이 · 도구 · 끝) 앞에서는 모아 둔 글자를 먼저 넣는다 — 순서가 바뀌지 않게
 				if (!delta) flushText(get, set);
 				const patch = (fn: (t: Turn) => Turn) => set({ turns: get().turns.map((t) => (t.id === turn ? fn(t) : t)) });
@@ -1054,20 +1191,58 @@ export const useDeck = create<S>()((set, get) => ({
 					const key = get().turns.find((t) => t.id === turn)?.session;
 					if (key) set({ sessions: get().sessions.map((x) => (x.key === key ? { ...x, claude: sid } : x)) });
 				};
+				// 작업 과정 (trail.ts) — 마지막 단계를 고치거나 새 단계를 잇는다
+				const step = (fn: (trail: Step[]) => Step[]) => patch((t) => ({ ...t, trail: fn(t.trail ?? []) }));
+				// 경로는 그 턴의 작업 사본 기준 — 사본 밖(덱 폴더 경로가 남은 옛 기록)이면 덱 기준으로도 본다
+				const rel = (p?: string) => { const w = workOf.get(turn); return relOf(w && p && within(w, p) ? w : get().dir, p); };
+				const now = Date.now();
+				const ev = m.type === "stream_event" ? m.event : null;
 				if (m.type === "system" && m.subtype === "init" && m.session_id) keep(m.session_id);
-				else if (m.type === "stream_event" && m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta") {
-					queueText(get, set, turn, m.event.delta.text);
-				} else if (m.type === "stream_event" && m.event?.type === "message_start") {
+				else if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+					queueText(get, set, turn, ev.delta.text);
+				} else if (ev?.type === "content_block_delta" && ev.delta?.type === "thinking_delta") {
+					// 생각 글은 모델 · 설정에 따라 빈 조각만 온다 — 그때는 아래 토큰 수만 보인다
+					if (ev.delta.thinking) queueText(get, set, turn, ev.delta.thinking, true);
+				} else if (m.type === "system" && m.subtype === "thinking_tokens") {
+					if (typeof m.estimated_tokens === "number") queueTokens(get, set, turn, m.estimated_tokens);
+				} else if (ev?.type === "content_block_start") {
+					const b = ev.content_block;
+					// 도구는 입력이 다 오기 전에 이름부터 세운다 — 「고치는 중」이 입력(새 HTML)을 다 받을 때까지 기다리지 않게
+					if (b?.type === "thinking") step((tr) => [...tr, { k: "think", at: now, text: "" }]);
+					else if (b?.type === "tool_use") {
+						step((tr) => [...tr, { k: "tool", at: now, id: b.id, name: b.name }]);
+						// 슬라이드 위 표시 (live.ts) — 고칠 글이 흘러오는 동안 그 자리를 짚으려고 이름부터 세운다
+						liveStart(turn, ev.index, b.id, b.name);
+					}
+					else if (b?.type === "text") step((tr) => [...tr, { k: "say", at: now }]);
+				} else if (ev?.type === "content_block_stop") {
+					// 생각 · 답 덩이는 여기서 끝난다. 도구는 결과(tool_result)가 와야 끝난다
+					step((tr) => { const s = tr.at(-1); return s && s.end == null && (s.k === "think" || s.k === "say") ? [...tr.slice(0, -1), { ...s, end: now }] : tr; });
+				} else if (ev?.type === "content_block_delta" && ev.delta?.type === "input_json_delta") {
+					liveDelta(turn, ev.index, ev.delta.partial_json || "", rel);
+				} else if (ev?.type === "message_start") {
+					liveMessage(turn);
 					// 도구를 쓴 뒤 새 말 덩이 — 앞 덩이와 띄운다
 					patch((t) => ({ ...t, reply: t.reply && !t.reply.endsWith("\n\n") ? t.reply + "\n\n" : t.reply }));
 				} else if (m.type === "assistant") {
 					const uses = (m.message?.content || []).filter((c: any) => c.type === "tool_use");
-					// 경로는 그 턴의 작업 사본 기준 — 사본 밖(덱 폴더 경로가 남은 옛 기록)이면 덱 기준으로도 본다
-					const rel = (p?: string) => { const w = workOf.get(turn); return relOf(w && p && within(w, p) ? w : get().dir, p); };
-					if (uses.length) patch((t) => ({ ...t, tools: [...t.tools, ...uses.map((u: any) => ({ name: u.name, file: rel(u.input?.file_path || u.input?.path || u.input?.pattern) }))] }));
+					for (const u of uses) liveInput(u.id, u.name, u.input, rel);
+					if (uses.length) patch((t) => {
+						const info = new Map<string, ReturnType<typeof toolInfo>>(uses.map((u: any) => [u.id, toolInfo(u.name, u.input, rel)]));
+						// 시작 사건을 못 받은 도구(팀원 PC 에서 돈 옛 판 · 끊겼다 이어짐)는 여기서 세운다
+						const known = new Set((t.trail ?? []).flatMap((s) => (s.k === "tool" ? [s.id] : [])));
+						const trail = [...(t.trail ?? []).map((s) => (s.k === "tool" && info.has(s.id) ? { ...s, ...info.get(s.id) } : s)),
+							...uses.filter((u: any) => !known.has(u.id)).map((u: any): Step => ({ k: "tool", at: now, id: u.id, name: u.name, ...info.get(u.id) }))];
+						return { ...t, trail, tools: [...t.tools, ...uses.map((u: any) => ({ name: u.name, file: rel(u.input?.file_path || u.input?.path || u.input?.pattern) }))] };
+					});
+				} else if (m.type === "user" && Array.isArray(m.message?.content)) {
+					// 도구 결과 — 그 도구 단계를 닫는다. 실패면 표시해 둔다 (Claude 가 보통 다시 해 본다)
+					const res = new Map<string, boolean>(m.message.content.filter((c: any) => c.type === "tool_result").map((c: any) => [c.tool_use_id, !!c.is_error]));
+					for (const [id, err] of res) liveEnd(id, err);
+					if (res.size) step((tr) => tr.map((s) => (s.k === "tool" && s.end == null && res.has(s.id) ? { ...s, end: now, err: res.get(s.id) || undefined } : s)));
 				} else if (m.type === "result") {
 					if (m.session_id) keep(m.session_id);
-					patch((t) => ({ ...t, cost: m.total_cost_usd, reply: (t.reply.trim() || m.result || "").trim(), error: m.is_error ? m.result || "error" : t.error }));
+					patch((t) => ({ ...t, cost: m.total_cost_usd, reply: (t.reply.trim() || m.result || "").trim(), error: m.is_error ? m.result || "error" : t.error, trail: closeAll(t.trail) }));
 				}
 			}),
 		]);
@@ -1137,6 +1312,30 @@ export const useDeck = create<S>()((set, get) => ({
 		await get().saveDeck({ ...deck, slides: s });
 		get().setCurrent(at);
 	}),
+	addZoomSummary: (starts) => deckStep(get, async () => {
+		const { dir, deck } = get();
+		if (!deck || !starts.length) return;
+		const at = Math.min(...starts.map((s) => deck.slides.findIndex((x) => x.id === s)).filter((i) => i >= 0));
+		if (!Number.isFinite(at)) return;
+		const settings = useSettings.getState().s;
+		const name = tNow("zoomSummaryTitle");
+		// 제목만 틀에 제목을 채우고, 제목 아래에 구역 확대/축소를 늘어놓는다
+		const doc = new DOMParser().parseFromString(layoutHtml("titleOnly", phPrompt, templateOf(settings, deck.template).layouts), "text/html");
+		const sec = doc.querySelector("section.slide");
+		if (!sec) return;
+		const title = sec.querySelector('[data-ph="title"]');
+		if (title) title.textContent = name;
+		const rects = zoomGrid(starts.length, deck.size.w, deck.size.h, 170);
+		sec.insertAdjacentHTML("beforeend", starts.map((s, k) => zoomHtml("section", s, deck.slides.find((x) => x.id === s)?.title || `${k + 1}`, rects[k])).join(""));
+		const id = newId();
+		await api.writeText(dir, `slides/${id}.html`, slideHtml(sec.outerHTML, settings.lang));
+		const slides = [...deck.slides];
+		slides.splice(at, 0, { id, file: `slides/${id}.html`, layout: "titleOnly", title: name });
+		// 요약 쪽은 제 구역(「요약」)에 둔다 — 첫 구역은 늘 첫 쪽에서 시작하므로(sections.ts normalize) 그냥 두면 고른 구역의 시작을 빼앗는다
+		const sections = [...summarySections({ ...deck, slides }, starts).filter((x) => x.start !== id), { name, start: id }];
+		await get().saveDeck({ ...deck, slides, sections: normalize(slides, sections) });
+		get().setCurrent(at);
+	}),
 	setLayout: async (i, layout) => {
 		const { dir, deck } = get();
 		const ref = deck?.slides[i];
@@ -1152,10 +1351,45 @@ export const useDeck = create<S>()((set, get) => ({
 		// 틀로 만든 쪽이 아니면(Claude 가 자유롭게 짠 쪽) 배치를 Claude 에게 — 내용을 잃지 않게 옮기는 일은 글을 읽어야 한다
 		if (!out) void get().send(`@${i + 1} ${tNow("layoutAsk").replace("{name}", tNow(`lay_${layout}` as Key))}`);
 	},
+	resetLayout: async (i) => {
+		const { dir, deck } = get();
+		const ref = deck?.slides[i];
+		if (!deck || !ref?.file) return false;
+		const src = await api.readText(dir, ref.file).catch(() => "");
+		const lay = (/data-layout="([\w]+)"/.exec(src)?.[1] ?? ref.layout) as LayoutId | undefined;
+		const out = src && lay ? relayout(src, lay, phPrompt) : null;
+		if (!out) return false;
+		await get().writeFiles([{ file: ref.file, text: out }]);
+		return true;
+	},
+	setSlideSize: async (size, mode) => {
+		const { dir, deck } = get();
+		if (!deck || (deck.size.w === size.w && deck.size.h === size.h)) return;
+		const { k, dx, dy } = fitPlan(deck.size, size, mode);
+		const files: { file: string; text: string }[] = [];
+		const theme = deck.theme || "theme.css";
+		const css = await api.readText(dir, theme).catch(() => null);
+		if (css != null) files.push({ file: theme, text: resizeThemeCss(css, size, k) });
+		for (const sl of deck.slides) {
+			if (!sl.file) continue;
+			const src = await api.readText(dir, sl.file).catch(() => null);
+			if (src != null) files.push({ file: sl.file, text: fitSlideHtml(src, k, dx, dy) });
+		}
+		const next = { ...deck, size: { w: size.w, h: size.h } };
+		const { updated: _, ...plain } = next as Deck & { updated?: unknown };
+		files.push({ file: "deck.json", text: JSON.stringify(plain, null, 2) + "\n" });
+		await get().writeFiles(files);
+		set({ deck: next, cssRev: get().cssRev + 1 });
+		for (const w of get().frames) w.postMessage({ __deck: 1, t: "css" }, "*");
+	},
 	toggleSkip: (i) => void deckStep(get, async () => {
 		const deck = get().deck;
 		if (!deck?.slides[i]) return;
 		await get().saveDeck({ ...deck, slides: deck.slides.map((s, k) => (k === i ? { ...s, skip: s.skip ? undefined : true } : s)) });
+	}),
+	editDeck: (fn) => deckStep(get, async () => {
+		const deck = get().deck;
+		if (deck) await get().saveDeck(fn(deck));
 	}),
 	setTransition: (ids, tr) => deckStep(get, async () => {
 		const deck = get().deck;
@@ -1168,6 +1402,10 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck) return;
 		if (scope === "all") await get().saveDeck({ ...deck, hf, slides: deck.slides.map(({ hf: _, ...s }) => s) });
 		else { const on = new Set(scope); await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (on.has(s.id) ? { ...s, hf } : s)) }); }
+	}),
+	setNotesHeaderFooter: (hfNotes) => deckStep(get, async () => {
+		const deck = get().deck;
+		if (deck) await get().saveDeck({ ...deck, hfNotes });
 	}),
 	findText: async (q, cs) => {
 		const { dir, deck } = get();
@@ -1463,6 +1701,26 @@ export const useDeck = create<S>()((set, get) => ({
 		directCommit(dir, get, by);
 	}),
 
+	writeFiles: (files) => serial(async () => {
+		const { dir } = get();
+		if (!dir || get().preview) return 0;
+		const by = me(), group = ++groupSeq;
+		let n = 0;
+		for (const f of files) {
+			const before = await api.readText(dir, f.file).catch(() => null);
+			if (before === f.text) continue;
+			await api.writeText(dir, f.file, f.text);
+			lastOut.set(f.file, { text: f.text, by });
+			findCache.delete(dir + "|" + f.file);
+			if (before != null) undoStack.push({ file: f.file, text: before, after: f.text, by, group });
+			const id = get().deck?.slides.find((x) => x.file === f.file)?.id;
+			markEditing(get, id, by);
+			n++;
+		}
+		while (undoStack.length > UNDO_MAX) undoStack.shift();
+		if (n) { redoStack = redoStack.filter((x) => x.by !== by); syncHist(); directCommit(dir, get, by); }
+		return n;
+	}),
 	undo: (by = me()) => serial(() => step(get, undoStack, redoStack, by)),
 	redo: (by = me()) => serial(() => step(get, redoStack, undoStack, by)),
 
@@ -1673,7 +1931,7 @@ export const useDeck = create<S>()((set, get) => ({
 
 	notify: (text, kind = "ok", opt = {}) => {
 		const sticky = opt.sticky ?? !!opt.action;
-		const toast = { text, kind, action: opt.action, sticky };
+		const toast = { text, kind, action: opt.action, more: opt.more, sticky };
 		set({ toast });
 		// 누를 단추가 있거나 꼭 읽어야 할 글이면 사용자가 닫을 때까지 둔다 — 다른 일을 하다 돌아와도 놓치지 않게.
 		// 단추가 있어도 sticky: false 면(「폴더에서 보기」 같은 덤) 조금 길게 두고 스스로 닫는다
@@ -1691,11 +1949,12 @@ export const useDeck = create<S>()((set, get) => ({
 		note("시작");
 		try {
 			const r = await askClaude(dir, deck, missing, note);
-			if (get().dir === dir && !get().running) await api.commit(dir, "글꼴 연결").catch(() => null);
-			const parts = [r.installed.length ? `글꼴 파일 ${r.installed.length}개를 설치했습니다` : "설치한 글꼴이 없습니다"];
-			if (r.missing.length) parts.push(`아직 없는 글꼴: ${r.missing.join(" · ")}`);
-			if (r.reasons.length) parts.push(r.reasons.join(" / "));
-			get().notify(parts.join(". "), r.missing.length ? "err" : "ok", { sticky: !!(r.missing.length || r.reasons.length) });
+			if (get().dir !== dir) return;
+			if (!get().running) await api.commit(dir, "글꼴 연결").catch(() => null);
+			redrawSlides(get, set);
+			const done = r.installed.length ? `글꼴 파일 ${r.installed.length}개를 설치했습니다` : "설치한 글꼴이 없습니다";
+			if (!r.gaps.length) return get().notify(done, "ok");
+			fontGaps(get, set, done, r.gaps);
 		} catch (e) {
 			get().notify(`글꼴 설정에 실패했습니다. ${String(e)}`, "err", { sticky: true });
 		} finally {

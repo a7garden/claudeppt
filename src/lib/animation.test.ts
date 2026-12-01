@@ -3,9 +3,9 @@
 // 요소 → 도형 · 그룹 번호 잇기(groupSlides)는 여기서 재지 못한다: happy-dom 은 XML 이름공간 찾기(getElementsByTagNameNS)가 비어 나온다.
 // 그것은 앱과 같은 Chromium 에서 실제 내보내기로 본다
 import { describe, expect, it } from "vitest";
-import { type Anim, animAttrs, animOf, animsOf, animSort, animSteps } from "./deck";
+import { type Anim, animAttrs, animOf, animsOf, animSort, animSteps, pathPreset, pathSegs } from "./deck";
 import { applyOpText } from "./edits";
-import { animTiming, putTiming, putTransition } from "./exportPptx";
+import { animTiming, pptxPath, putTiming, putTransition } from "./exportPptx";
 
 const A = (attrs: Record<string, string>) => animOf((k) => attrs[k])!;
 const item = (attrs: Record<string, string>) => ({ anim: A(attrs) });
@@ -112,7 +112,7 @@ describe("한 개체에 효과 여럿 · 강조 · 끝내기 (2026.12.01)", () =
 		const list = animsOf(get({ "data-anim": "fade", "data-anim-order": "2", "data-anim-more": "kind=fly-out order=4 dir=left start=after; kind=grow order=7" }));
 		const attrs = animAttrs(list);
 		expect(attrs).toEqual({
-			"data-anim": "fade", "data-anim-order": "2", "data-anim-start": null, "data-anim-dur": null, "data-anim-delay": null, "data-anim-dir": null, "data-anim-by": null,
+			"data-anim": "fade", "data-anim-order": "2", "data-anim-start": null, "data-anim-dur": null, "data-anim-delay": null, "data-anim-dir": null, "data-anim-by": null, "data-anim-path": null, "data-anim-trigger": null,
 			"data-anim-more": "kind=fly-out order=4 start=after dir=left; kind=grow order=7",
 		});
 		expect(animsOf((k) => attrs[k] ?? null)).toEqual(list);
@@ -139,5 +139,59 @@ describe("한 개체에 효과 여럿 · 강조 · 끝내기 (2026.12.01)", () =
 		const out = applyOpText(SRC, [0], { t: "attr", attrs: { "data-anim": "fade", "data-anim-by": "p", "data-anim-more": "kind=spin order=2" } })!;
 		expect(out).toContain(`data-anim-by="p"`);
 		expect(out).toContain(`data-anim-more="kind=spin order=2"`);
+	});
+});
+
+describe("이동 경로 · 트리거 (2026.12.01)", () => {
+	it("경로 효과는 경로를 갖고, 없으면 기본 꼴 · 꼴이 틀리면 기본 꼴", () => {
+		expect(A({ "data-anim": "path-line" }).path).toBe(pathPreset("path-line"));
+		expect(A({ "data-anim": "path-custom", "data-anim-path": "M0,0L0.1,-0.2C0.2,0,0.3,0.1,0.4,0" }).path).toBe("M0,0L0.1,-0.2C0.2,0,0.3,0.1,0.4,0");
+		expect(A({ "data-anim": "path-line", "data-anim-path": "M 0 0 L 1 1" }).path).toBe(pathPreset("path-line"));
+		// 경로가 아닌 효과에는 경로가 없다
+		expect(A({ "data-anim": "fade", "data-anim-path": "M0,0L0,0.25" }).path).toBeUndefined();
+	});
+	it("기본 꼴은 쪽 높이로 그려 너비 비율로 바꾼다 — 원은 처음 자리로 돌아온다", () => {
+		expect(pathPreset("path-line")).toBe("M0,0L0,0.25");
+		const c = pathSegs(pathPreset("path-circle"));
+		expect(c.at(-1)!.v.slice(-2)).toEqual([0, 0]);
+		expect(pptxPath("M0,0L0,0.25C0.1,0.2,0.2,0.3,0.3,0.25")).toBe("M 0 0 L 0 0.25 C 0.1 0.2 0.2 0.3 0.3 0.25 E");
+	});
+	it("트리거 이름 · 경로가 묶음 속성으로 오가고, 이상한 이름은 버린다", () => {
+		const list = animsOf((k) => ({ "data-anim": "fade", "data-anim-trigger": "단추", "data-anim-more": "kind=path-arc order=2 path=M0,0L0.2,0 trigger=단추" } as Record<string, string>)[k]);
+		expect(list.map((a) => [a.kind, a.trigger, a.path])).toEqual([["fade", "단추", undefined], ["path-arc", "단추", "M0,0L0.2,0"]]);
+		const back = animAttrs(list);
+		expect(back["data-anim-trigger"]).toBe("단추");
+		expect(back["data-anim-more"]).toBe("kind=path-arc order=2 path=M0,0L0.2,0 trigger=단추");
+		expect(A({ "data-anim": "fade", "data-anim-trigger": "두 낱말" }).trigger).toBeUndefined();
+	});
+	it("이동 경로 → animMotion (presetClass path)", () => {
+		const x = animTiming([{ spid: 3, anim: A({ "data-anim": "path-line" }) }]);
+		expect(x).toContain(`presetID="42" presetClass="path"`);
+		expect(x).toContain(`<p:animMotion origin="layout" path="M 0 0 L 0 0.25 E" pathEditMode="relative">`);
+		expect(x).toMatch(/<p:animMotion [^>]*><p:cBhvr><p:cTn id="\d+" dur="2000" fill="hold"\/>/);
+	});
+	it("트리거 효과는 주 순서에서 빠지고 그 도형을 누를 때 도는 대화형 순서로", () => {
+		const x = animTiming([
+			{ spid: 3, anim: A({ "data-anim": "fade" }) },
+			{ spid: 4, anim: A({ "data-anim": "zoom", "data-anim-trigger": "b" }), trig: 7 },
+			{ spid: 5, anim: A({ "data-anim": "spin", "data-anim-start": "with" }), trig: 7 },
+		]);
+		const main = x.slice(0, x.indexOf("</p:seq>"));
+		expect(main).toContain(`spid="3"`);
+		expect(main).not.toContain(`spid="4"`);
+		expect(x).toContain(`nodeType="interactiveSeq"><p:stCondLst><p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cond></p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync>`);
+		expect(x).toContain(`<p:nextCondLst><p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cond></p:nextCondLst>`);
+		// 트리거를 누르자마자 첫 묶음 · 둘째 효과는 함께
+		const seq = x.slice(x.indexOf("interactiveSeq"));
+		expect(seq).toMatch(/<p:childTnLst><p:par><p:cTn id="\d+" fill="hold"><p:stCondLst><p:cond delay="0"\/>/);
+		expect(seq).toContain(`nodeType="withEffect"`);
+		const doc = new DOMParser().parseFromString(x.replace("<p:timing>", `<p:timing xmlns:p="urn:p">`), "application/xml");
+		expect(doc.getElementsByTagName("parsererror").length).toBe(0);
+	});
+	it("형태 변환 전환이 있으면 타이밍은 감싼 것 뒤에", () => {
+		const SLD = `<p:sld><p:cSld/><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+		const both = putTiming(putTransition(SLD, { kind: "morph", dur: 2 }), animTiming([{ spid: 2, anim: A({ "data-anim": "fade" }) }]));
+		expect(both.indexOf("</mc:AlternateContent>")).toBeLessThan(both.indexOf("<p:timing>"));
+		expect(both.slice(both.indexOf("<mc:Choice"), both.indexOf("</mc:Choice>"))).not.toContain("p:timing");
 	});
 });

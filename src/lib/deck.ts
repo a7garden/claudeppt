@@ -16,7 +16,7 @@
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { api } from "./api";
 import type { Section } from "./sections";
-import type { HeaderFooter } from "./headerFooter";
+import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -31,14 +31,15 @@ export interface SlideRef { id: string; file: string; title?: string; notes?: st
 /** 화면 전환 — 이름은 대개 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 다른 것: uncover → <p:pull/> · morph → <p159:morph/>.
  *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다.
  *  dir — 효과 옵션 (TRANSITION_DIRS). 없으면 PowerPoint 기본(밀어내기 · 닦아내기 · 덮기 · 벗기기는 오른쪽에서, 나누기는 가로 바깥쪽, 블라인드는 가로)
- *  2026.12.01 : 잘라내기 · 벗기기 · 도형(원) · 바퀴(살 하나) · 블라인드 · 형태 변환과 방향을 더했다 */
-export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "uncover" | "zoom" | "cut" | "circle" | "wheel" | "blinds" | "morph";
+ *  2026.12.01 : 잘라내기 · 벗기기 · 도형(원) · 바퀴(살 하나) · 블라인드 · 형태 변환과 방향을 더했다
+ *  2026.12.01 : "none" 을 더했다 — 효과 없이 「다음 시간 후」만 둔 쪽 (PowerPoint 「없음」 · 예행 연습이 시간을 적는다). 갤러리(TRANSITIONS)에는 없다 */
+export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "uncover" | "zoom" | "cut" | "circle" | "wheel" | "blinds" | "morph" | "none";
 /** l · r · u · d 는 PPTX dir 값 그대로 — 움직이는 쪽이다(l = 왼쪽으로 = 오른쪽에서 들어온다). 나누기는 「방향-안팎」, 블라인드는 horz · vert */
 export type TransitionDir = "l" | "r" | "u" | "d" | "horz-out" | "horz-in" | "vert-out" | "vert-in" | "horz" | "vert";
 export interface Transition { kind: TransitionKind; dur: number; after?: number; dir?: TransitionDir }
 export const TRANSITIONS: TransitionKind[] = ["morph", "fade", "push", "wipe", "split", "cover", "uncover", "zoom", "circle", "wheel", "blinds", "cut"];
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
-export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, uncover: 1, zoom: 0.5, cut: 0, circle: 2, wheel: 2, blinds: 1.6, morph: 2 };
+export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, uncover: 1, zoom: 0.5, cut: 0, circle: 2, wheel: 2, blinds: 1.6, morph: 2, none: 0 };
 /** 효과 옵션 — 고를 수 있는 방향. 첫째가 기본값이다 */
 export const TRANSITION_DIRS: Partial<Record<TransitionKind, TransitionDir[]>> = {
 	push: ["l", "r", "u", "d"], wipe: ["l", "r", "u", "d"], cover: ["l", "r", "u", "d"], uncover: ["l", "r", "u", "d"],
@@ -49,6 +50,8 @@ export const trDir = (tr: Transition): TransitionDir | undefined => {
 	const all = TRANSITION_DIRS[tr.kind];
 	return all ? (tr.dir && all.includes(tr.dir) ? tr.dir : all[0]) : undefined;
 };
+/** 그릴 전환이 있는가 — 「없음」(시간만 둔 쪽)은 그리지 않는다 */
+export const drawsTransition = (tr: Transition | undefined): tr is Transition => !!tr && tr.kind !== "none";
 
 /** 애니메이션 (PowerPoint 「애니메이션」 탭) — 쪽 HTML 의 요소 속성에 적는다. deck.json 이 아니라 요소에 두는 까닭은
  *  Claude 가 쪽을 고쳐 요소를 옮기거나 지워도 효과가 그 요소를 따라가야 해서다 (자식 번호 길 · id 로 가리키면 고칠 때마다 어긋난다).
@@ -60,35 +63,65 @@ export const trDir = (tr: Transition): TransitionDir | undefined => {
  *    data-anim-delay="0.25"    지연(초) — 없으면 0
  *    data-anim-dir="left"      날아오기 · 닦아내기 · 날아가기의 방향 (bottom · top · left · right) — 없으면 아래 (PowerPoint 기본)
  *    data-anim-by="p"          단락별로 — 안의 문단 · 목록 항목마다 따로 나온다. 없으면 하나의 개체로
+ *    data-anim-path="M0,0L0,0.25"  이동 경로 (path-*) — 요소의 지금 자리에서 얼마나 옮기나. 쪽 너비 · 높이에 대한 비율(PowerPoint 와 같은 단위), M · L · C 만
+ *    data-anim-trigger="btn"   트리거 — 쇼에서 이 data-name(없으면 id)의 개체를 누를 때 돈다. 없으면 차례대로 (2026.12.01)
  *  둘째 효과부터는 한 속성에 「;」로 잇는다 (2026.12.01 「애니메이션 추가」). 값의 이름은 위와 같다:
  *    data-anim-more="kind=spin order=4 start=with; kind=fade-out order=6 dur=1"
  *  슬라이드 쇼가 rt.js 로 그리고, PPTX 에는 PowerPoint 효과(<p:timing>)로 나간다 (exportPptx.ts animTiming) */
-export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float" | "pulse" | "spin" | "grow" | "teeter" | "disappear" | "fade-out" | "fly-out" | "zoom-out";
-/** 효과 갈래 — PowerPoint presetClass 이름 그대로 (나타내기 · 강조 · 끝내기) */
-export type AnimClass = "entr" | "emph" | "exit";
+export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float" | "pulse" | "spin" | "grow" | "teeter" | "disappear" | "fade-out" | "fly-out" | "zoom-out"
+	| "path-line" | "path-arc" | "path-turn" | "path-circle" | "path-loop" | "path-custom";
+/** 효과 갈래 — PowerPoint presetClass 이름 그대로 (나타내기 · 강조 · 끝내기 · 이동 경로) */
+export type AnimClass = "entr" | "emph" | "exit" | "path";
 export type AnimStart = "click" | "with" | "after";
 export type AnimDir = "bottom" | "top" | "left" | "right";
 /** one 하나의 개체로 · p 단락별로 */
 export type AnimBy = "one" | "p";
-export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null; by: AnimBy }
+/** path — 이동 경로 (쪽 비율, 「M0,0L0,0.25」) · trigger — 누르면 이 효과가 도는 개체의 data-name 또는 id */
+export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null; by: AnimBy; path?: string; trigger?: string }
 export const ANIM_GROUPS: Record<AnimClass, AnimKind[]> = {
 	entr: ["appear", "fade", "fly", "wipe", "zoom", "float"],
 	emph: ["pulse", "spin", "grow", "teeter"],
 	exit: ["disappear", "fade-out", "fly-out", "zoom-out"],
+	path: ["path-line", "path-arc", "path-turn", "path-circle", "path-loop", "path-custom"],
 };
-export const ANIMS: AnimKind[] = [...ANIM_GROUPS.entr, ...ANIM_GROUPS.emph, ...ANIM_GROUPS.exit];
-export const animClass = (k: AnimKind): AnimClass => (ANIM_GROUPS.emph.includes(k) ? "emph" : ANIM_GROUPS.exit.includes(k) ? "exit" : "entr");
+export const ANIMS: AnimKind[] = [...ANIM_GROUPS.entr, ...ANIM_GROUPS.emph, ...ANIM_GROUPS.exit, ...ANIM_GROUPS.path];
+export const animClass = (k: AnimKind): AnimClass => (ANIM_GROUPS.emph.includes(k) ? "emph" : ANIM_GROUPS.exit.includes(k) ? "exit" : ANIM_GROUPS.path.includes(k) ? "path" : "entr");
 /** PowerPoint 가 효과마다 처음 주는 재생 시간(초) — 나타내기 · 사라지기는 시간이 없다 */
 export const ANIM_DUR: Record<AnimKind, number> = {
 	appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1,
 	pulse: 0.5, spin: 2, grow: 2, teeter: 1,
 	disappear: 0, "fade-out": 0.5, "fly-out": 0.5, "zoom-out": 0.5,
+	"path-line": 2, "path-arc": 2, "path-turn": 2, "path-circle": 2, "path-loop": 2, "path-custom": 2,
 };
 /** 방향을 고를 수 있는 효과 */
 const FOUR: AnimDir[] = ["bottom", "left", "right", "top"];
 export const ANIM_DIRS: Partial<Record<AnimKind, AnimDir[]>> = { fly: FOUR, wipe: FOUR, "fly-out": FOUR };
 /** 첫 효과의 낱 속성과 둘째부터의 묶음 속성 — 리본이 쓰고 지우는 것은 이것뿐이다 (edits.ts isAnimAttr) */
-export const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-more"];
+export const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-path", "data-anim-trigger", "data-anim-more"];
+
+/** 이동 경로 꼴 — 「M0,0L0,0.25」(쉼표로 x,y · 띄어쓰기 없음: data-anim-more 가 띄어쓰기로 값을 가른다) */
+const PATH_RE = /^M-?[\d.]+,-?[\d.]+([LC](-?[\d.]+,-?[\d.]+)(,-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+)?)+$/;
+/** 트리거 이름 — data-name · id 그대로. 띄어쓰기 · 「;」 · 「=」는 묶음 속성을 깨므로 받지 않는다 */
+const TRIGGER_RE = /^[^\s;=]{1,80}$/;
+/** 이동 경로 갤러리의 기본 꼴 — 쪽 높이에 대한 길이로 그려 쪽 비율(aspect = 너비/높이)로 바꾼다. rt.js pathPreset 과 같다.
+ *  선은 아래로 · 호는 아래로 볼록 · 회전은 아래로 가다 오른쪽 · 도형은 원(시계 방향) · 루프는 한 바퀴 돌아 오른쪽으로 (PowerPoint 갤러리 첫 칸) */
+export function pathPreset(kind: AnimKind, aspect = 16 / 9): string {
+	const k = 0.5523, r = 0.12;
+	const P: Record<string, number[][]> = {
+		"path-line": [[0, 0], [0, 0.25]],
+		"path-arc": [[0, 0], [0, 0.2, 0.3, 0.2, 0.3, 0]],
+		"path-turn": [[0, 0], [0, 0.2, 0.05, 0.25, 0.2, 0.25]],
+		"path-circle": [[0, 0], [k * r, 0, r, r - k * r, r, r], [r, r + k * r, k * r, 2 * r, 0, 2 * r], [-k * r, 2 * r, -r, r + k * r, -r, r], [-r, r - k * r, -k * r, 0, 0, 0]],
+		"path-loop": [[0, 0], [0.2, 0, 0.22, 0.2, 0.1, 0.2], [-0.02, 0.2, 0, 0, 0.3, 0.05]],
+	};
+	const segs = P[kind] ?? P["path-line"];
+	const f = (v: number, i: number) => String(Math.round((i % 2 ? v : v / aspect) * 10000) / 10000);
+	return segs.map((s, i) => (i ? (s.length > 2 ? "C" : "L") : "M") + s.map(f).join(",")).join("");
+}
+/** 이동 경로 꼴 → 점 목록 [명령, 수...] — 쇼 · 내보내기 · 무대 그리기가 함께 쓴다 */
+export function pathSegs(p: string): { c: "M" | "L" | "C"; v: number[] }[] {
+	return [...p.matchAll(/([MLC])([-\d.,]+)/g)].map((m) => ({ c: m[1] as "M" | "L" | "C", v: m[2].split(",").map(Number) }));
+}
 
 /** 효과 하나 — get 은 이름(kind · order · start · dur · delay · dir · by) → 값 */
 function animOne(get: (name: string) => string | null | undefined): Anim | null {
@@ -104,6 +137,8 @@ function animOne(get: (name: string) => string | null | undefined): Anim | null 
 		dur: still ? 0 : num(get("dur"), ANIM_DUR[kind]), delay: num(get("delay"), 0),
 		dir: ANIM_DIRS[kind]?.includes(dir) ? dir : "bottom", order: Number.isFinite(order) ? order : null,
 		by: get("by") === "p" ? "p" : "one",
+		...(ANIM_GROUPS.path.includes(kind) ? { path: PATH_RE.test(get("path") ?? "") ? get("path")! : pathPreset(kind) } : {}),
+		...(TRIGGER_RE.test(get("trigger") ?? "") ? { trigger: get("trigger")! } : {}),
 	};
 }
 
@@ -127,6 +162,7 @@ export function animAttrs(list: Anim[]): Record<string, string | null> {
 		kind: a.kind, order: a.order != null ? String(a.order) : null, start: a.start === "click" ? null : a.start,
 		dur: a.kind === "appear" || a.kind === "disappear" || a.dur === ANIM_DUR[a.kind] ? null : String(a.dur),
 		delay: a.delay ? String(a.delay) : null, dir: ANIM_DIRS[a.kind] && a.dir !== "bottom" ? a.dir : null, by: a.by === "p" ? "p" : null,
+		path: animClass(a.kind) === "path" && a.path ? a.path : null, trigger: a.trigger || null,
 	});
 	if (!list.length) return out;
 	for (const [k, v] of Object.entries(fields(list[0]))) out[k === "kind" ? "data-anim" : `data-anim-${k}`] = v;
@@ -159,8 +195,24 @@ export function animSteps<T extends { anim: Anim }>(sorted: T[]): { auto: boolea
 	}
 	return { auto: !!sorted.length && sorted[0].anim.start !== "click", steps };
 }
-/** 슬라이드 쇼 설정 — 쇼 중 펜 색 · 레이저 포인터 색 (#rrggbb). 없으면 PowerPoint 기본(빨강) */
-export interface ShowSettings { penColor?: string; laserColor?: string }
+/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」 창) — 없는 값은 PowerPoint 기본값이다 (showSetup.ts)
+ *  type        보기 형식: speaker 발표자가 진행(전체 화면) · window 웹 형식 창에서(앱 창 안) · kiosk 대화형 자동 진행(전체 화면 · 반복 · 누르기로 넘기지 않는다)
+ *  loop        Esc 키를 누를 때까지 계속 실행 · noNarration 내레이션 없이 보기 · noAnimation 애니메이션 없이 보기
+ *  range       슬라이드 범위 — {from, to} (1 부터) 또는 {custom: 쇼 재구성 이름}. 없으면 모두
+ *  manual      화면 전환을 수동으로 — 「다음 시간 후」를 쓰지 않는다
+ *  penColor · laserColor   쇼 중 펜 · 레이저 포인터 색 (#rrggbb) */
+export interface ShowSettings {
+	type?: "speaker" | "window" | "kiosk";
+	loop?: boolean;
+	noNarration?: boolean;
+	noAnimation?: boolean;
+	range?: { from: number; to: number } | { custom: string };
+	manual?: boolean;
+	penColor?: string;
+	laserColor?: string;
+}
+/** 쇼 재구성 (PowerPoint 「슬라이드 쇼 재구성」) — 이름과 쪽 id 차례 */
+export interface CustomShow { name: string; slides: string[] }
 export interface Deck {
 	format: string;
 	title: string;
@@ -176,10 +228,14 @@ export interface Deck {
 	sections?: Section[];
 	/** 머리글/바닥글 — 「모두 적용」한 값 (headerFooter.ts) */
 	hf?: HeaderFooter;
+	/** 머리글/바닥글 「메모 및 유인물」 — 슬라이드 노트 · 유인물 인쇄에 쓴다 (headerFooter.ts NotesHF) · 2026.12.01 */
+	hfNotes?: NotesHF;
 	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
 	show?: ShowSettings;
+	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
+	customShows?: CustomShow[];
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;

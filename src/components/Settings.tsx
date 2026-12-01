@@ -14,6 +14,7 @@ import { addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/temp
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
 import { SharePanel } from "./Collab";
+import { ColorSuggest } from "./ColorSuggest";
 import { ExtSettings } from "./Extensions";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
@@ -282,6 +283,7 @@ function Templates() {
 				))}
 				{sh.palette.length < 6 && <button className="ghost" onClick={() => put({ palette: [...sh.palette, sh.accent] })}>+ {t("addColor")}</button>}
 			</Row>
+			<ColorSuggest sh={sh} put={put} />
 			<div className="row" style={{ alignItems: "start" }}>
 				<div className="k" style={{ paddingTop: 8 }}>{t("typeScale")}</div>
 				<div className="v tscale">
