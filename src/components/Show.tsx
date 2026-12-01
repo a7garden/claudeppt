@@ -13,6 +13,7 @@
 //                 발표자 보기(presenter)면 왼쪽에 지금 쪽을 크게, 오른쪽에 다음 쪽 · 메모를, 위에 경과 시간 · 시각 · 쪽 번호를 둔다 (PowerPoint Alt+F5).
 //                 모니터가 둘 이상이면 다른 모니터에 보는 사람 화면을 띄워(audience.rs · Audience.tsx) 쪽 · 애니메이션 · 전환 · 끝 화면을 사건으로 맞춘다.
 //                 하나면 발표자 보기만 연다 — 한 화면에서 연습하거나, 화면 공유로 지금 쪽만 내보낼 때 (2026.12.01)
+//                 쇼 중 도구(ShowTools.tsx) — 펜 · 형광펜 · 지우개 · 레이저 · 확대 · 검은/흰 화면 · 모든 슬라이드 보기 · 단추 줄. 키는 ink.ts showKeyAction (2026.12.01)
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -25,6 +26,8 @@ import { remote } from "../lib/transport";
 import type { AudienceMsg } from "./Audience";
 import { useDeck } from "../lib/store";
 import { setViewMode, useSorter } from "./Sorter";
+import { showKeyAction, type Stroke } from "../lib/ink";
+import { clearInk, InkLayer, ShowGrid, ShowScreen, ShowToolbar, useShowTools } from "./ShowTools";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
@@ -253,6 +256,9 @@ export function SlideShow() {
 			aud.current = true;
 			sendSlide(null);
 			if (build.current.win) toAud({ t: "anim", shown: build.current.shown, play: false });
+			// 쇼 도구 — 창이 늦게 떠도 지금 쪽의 잉크 · 검은 화면 · 확대가 맞게
+			const tl = useShowTools.getState(), sl = useDeck.getState().deck?.slides[useDeck.getState().current];
+			toAud({ t: "tools", strokes: (sl && tl.ink[sl.id]) || [], on: tl.inkOn, screen: tl.screen, zoom: tl.zoom });
 			toAud({ t: "ended", on: endedRef.current });
 		});
 		// 보는 사람 화면에서 누른 키 · 누르기 — 발표자 보기에서 누른 것과 같다
@@ -319,6 +325,25 @@ export function SlideShow() {
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const st = useDeck.getState();
+			const tl = useShowTools.getState();
+			const done = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+			// 모든 슬라이드 보기가 열려 있으면 그 창의 키만 — Esc · G 로 닫는다
+			if (tl.grid) { if (["Escape", "g", "G", "-"].includes(e.key)) tl.set({ grid: false }); return done(); }
+			const act = preview ? null : showKeyAction(e);
+			if (act) {
+				if (act.a === "tool") tl.set({ tool: act.tool, laser: null, zoom: null });
+				else if (act.a === "clearInk") clearInk();
+				else if (act.a === "screen") tl.set({ screen: tl.screen === act.v ? null : act.v });
+				else if (act.a === "grid") tl.set({ grid: true });
+				else if (act.a === "inkVisible") tl.set({ inkOn: !tl.inkOn });
+				else if (act.a === "hideUi") tl.set({ uiOn: !tl.uiOn });
+				typed.current = "";
+				return done();
+			}
+			// 검은 · 흰 화면에서 다른 키를 누르면 쪽으로 돌아오고 그 키를 마저 한다 (Esc 는 돌아오기만)
+			if (tl.screen) { tl.set({ screen: null }); if (e.key === "Escape") return done(); }
+			// Esc 는 먼저 확대 · 펜을 내려놓는다 — 쇼는 그다음 Esc 로 끝난다 (PowerPoint 와 같다)
+			if (e.key === "Escape" && (tl.zoom || tl.tool !== "arrow")) { tl.set({ zoom: null, tool: "arrow", laser: null }); return done(); }
 			if (/^\d$/.test(e.key)) { typed.current += e.key; }
 			else if (e.key === "Enter" && typed.current) { setEnded(false); st.setCurrent(+typed.current - 1); typed.current = ""; }
 			else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(e.key)) go(1);
@@ -334,6 +359,16 @@ export function SlideShow() {
 		addEventListener("keydown", k, true);
 		return () => removeEventListener("keydown", k, true);
 	});
+	useEffect(() => {
+		if (preview) return;
+		useShowTools.getState().start(useDeck.getState().deck?.show?.penColor);
+		return () => useShowTools.getState().finish();
+	}, []);
+	// 쇼 도구 상태 — 보는 사람 화면에 지금 쪽의 잉크 · 화면 · 확대를 보낸다
+	const tl = useShowTools();
+	const inkNow = slide ? tl.ink[slide.id] : undefined;
+	useEffect(() => { toAud({ t: "tools", strokes: inkNow || [], on: tl.inkOn, screen: tl.screen, zoom: tl.zoom }); }, [slide?.id, inkNow, tl.inkOn, tl.screen, tl.zoom]);
+	const onInk = (_: Stroke[], laser: [number, number] | null) => toAud({ t: "laser", p: laser });
 	// 전체 화면을 Esc 로 웹뷰가 먼저 풀면 쇼도 닫는다
 	useEffect(() => {
 		// 읽기용 보기는 처음부터 전체 화면이 아니다 — 전체 화면이 풀렸다는 알림으로 닫지 않는다
@@ -362,19 +397,26 @@ export function SlideShow() {
 	const area = presenter ? { x: PAD, y: HEAD + PAD, w: box.w * 0.62 - PAD * 1.5, h: box.h - HEAD - FOOT - PAD * 2 } : reading ? { x: 0, y: 0, w: box.w, h: box.h - BAR } : { x: 0, y: 0, w: box.w, h: box.h };
 	const s = Math.min(area.w / deck.size.w, area.h / deck.size.h);
 	const w = deck.size.w * s, h = deck.size.h * s;
+	// 확대 — 누른 곳을 두 배로 (그 점이 제자리에 남는다)
+	const zoomStyle: React.CSSProperties | undefined = tl.zoom ? { transformOrigin: `${(tl.zoom[0] / deck.size.w) * 100}% ${(tl.zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
 		: <div className="show-sheet" style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
-				onClick={presenter ? () => go(1) : undefined}>
-				{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
-				{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
-					<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
-						<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
-					</div>
-				))}
-				{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
-				<div className="show-cover" />
+				onClick={presenter ? () => { if (useShowTools.getState().tool === "arrow") go(1); } : undefined}>
+				<div className="show-zoom" style={zoomStyle}>
+					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
+					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
+						<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
+							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
+						</div>
+					))}
+					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
+					<div className="show-cover" />
+					{!preview && <InkLayer slideId={slide.id} w={deck.size.w} h={deck.size.h} laserColor={deck.show?.laserColor} onChange={onInk} />}
+				</div>
+				{presenter && <ShowScreen />}
 			</div>;
+	const pick = (i: number) => { setEnded(false); useDeck.getState().setCurrent(i); };
 	if (presenter) {
 		// 다음에 나올 쪽 — 숨긴 슬라이드는 건너뛴다. 이 쪽에 클릭(애니메이션)이 남았으면 이름표가 그 수를 알린다 — 빈 칸보다 다음 쪽이 낫다
 		let ni = current + 1;
@@ -407,18 +449,19 @@ export function SlideShow() {
 					<div className="pv-notes" style={{ fontSize: noteSize }}>{slide.notes?.trim() || <span className="dim">{t("pvNoNotes")}</span>}</div>
 				</div>
 				<div className="pv-foot" style={{ height: FOOT }}>
-					<button onClick={() => go(-1)} title={t("pvPrev")} aria-label={t("pvPrev")}><Ico d="M10 3.5L5.5 8l4.5 4.5" /></button>
-					<button onClick={() => go(1)} title={t("pvNextBtn")} aria-label={t("pvNextBtn")}><Ico d="M6 3.5L10.5 8 6 12.5" /></button>
+					<ShowToolbar go={go} close={close} />
 					<i className="sep" />
 					<button onClick={() => setNoteSize((x) => Math.max(12, x - 2))} title={t("pvSmaller")} aria-label={t("pvSmaller")}><span className="glyph">가</span><Ico d="M4 8h8" /></button>
 					<button onClick={() => setNoteSize((x) => Math.min(48, x + 2))} title={t("pvBigger")} aria-label={t("pvBigger")}><span className="glyph">가</span><Ico d="M4 8h8M8 4v8" /></button>
 				</div>
+				<ShowGrid onPick={pick} />
 			</div>
 		);
 	}
 	return (
-		<div className="show" role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
-			onClick={() => go(1)} onContextMenu={(e) => { e.preventDefault(); go(-1); }}
+		<div className={"show" + (tl.tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
+			onClick={() => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow") go(1); }}
+			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen) go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
 			{sheet}
 			{reading
@@ -430,6 +473,10 @@ export function SlideShow() {
 					<button onClick={close} title={`${t("rbNormal")} (Esc)`}>{t("rbNormal")}</button>
 				</div>
 				: <span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>}
+			{/* 읽기용 보기는 아래 상태 줄이 그 자리다 — 쇼 도구 띠는 쇼에서만 */}
+			{!preview && !reading && <ShowToolbar go={go} close={close} faint />}
+			<ShowScreen />
+			<ShowGrid onPick={pick} />
 		</div>
 	);
 }
