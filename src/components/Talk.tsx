@@ -17,6 +17,7 @@ import { TAKE_EXT, attachName, isImage, useAttach } from "../lib/attach";
 import { useT } from "../lib/i18n";
 import { isVersionQuery, mentionCandidates, mentionTokens, typingMention, versionCandidates, versionTokens } from "../lib/mention";
 import { CommentsButton } from "./Collab";
+import { Trail } from "./Trail";
 import { UsageChip } from "./Usage";
 import { copyText, openMenu } from "./ContextMenu";
 import { SLIDE_MIME, SlideFrame } from "./Workspace";
@@ -348,17 +349,20 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 					)}
 				</div>
 			)}
-			{(turn.reply || live) && <div className="reply">{turn.reply}</div>}
+			{/* 작업 과정 — 생각 · 읽고 고친 슬라이드 · 지금 하는 일 (Trail.tsx). 이 칸이 생기기 전의 턴은 그리지 않는다 */}
+			<Trail turn={turn} />
+			{(turn.reply || (live && !turn.trail)) && <div className="reply">{turn.reply}</div>}
 			{turn.error && <div className="err">{turn.error}</div>}
 			{turn.held && <HeldBox held={turn.held} />}
 			{/* 끝줄 — 이 턴이 남긴 판(지금 판은 채움) · 고친 쪽. 도는 중이면 뛰는 점과 지금 하는 일 */}
-			{(live || turn.version || changed || turn.status === "stopped" || turn.status === "failed" || turn.status === "queued" || turn.phase) && (
+			{((live && !turn.trail) || turn.version || changed || turn.status === "stopped" || turn.status === "failed" || turn.status === "queued" || (turn.phase && !turn.trail)) && (
 				<div className="foot" title={detail}>
 					{/* 기다리는 턴 — 같은 세션의 앞 턴이 끝나면(또는 동시에 도는 수에 자리가 나면) 돈다. 멈춤으로 줄에서 뺄 수 있다 */}
 					{turn.status === "queued" && <><span className="phase">{t("queued")}</span><button className="more" onClick={() => useDeck.getState().stop(turn.id)}>{t("cancel")}</button></>}
-					{live && <span className="run" aria-label={t("working")} />}
+					{/* 작업 과정이 있는 턴은 지금 하는 일을 거기서 보인다 — 여기 뛰는 점 · 단계 글은 그 전 턴(협업 상대의 옛 앱)만 */}
+					{live && !turn.trail && <span className="run" aria-label={t("working")} />}
 					{turn.version && <button className={"node" + (isHead ? " head" : "")} onClick={onVersion} title={`${turn.version.short}${turn.cost != null ? ` · $${turn.cost.toFixed(3)}` : ""}`}>#{turn.version.n}</button>}
-					{turn.phase && <span className="phase">{turn.phase}</span>}
+					{turn.phase && !turn.trail && <span className="phase">{turn.phase}</span>}
 					{changed && <span className="lbl">{t("changedSlides")}</span>}
 					{touched.map((no) => <button key={no} className="mention" onClick={() => setCurrent(no - 1)}>{t("slideNo").replace("{n}", String(no))}</button>)}
 					{/* 마지막 턴이 고친 것을 바로 견준다 — 2026.11.30 : 무대 위 「비교」 단추를 걷고 고친 결과가 보고되는 이 자리로 옮겼다 */}

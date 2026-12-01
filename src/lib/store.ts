@@ -40,6 +40,7 @@ import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
+import { type Step, closeAll, toolInfo } from "./trail";
 import { templateOf, useSettings } from "./settings";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
@@ -70,6 +71,11 @@ export interface Turn {
 	version?: { n: number; short: string; hash: string };
 	error?: string;
 	phase?: string;
+	/** 작업 과정 (2026.12.01 trail.ts) — 생각 · 도구 · 앱이 한 일을 시간순으로. 이 칸이 생기기 전의 턴에는 없다 */
+	trail?: Step[];
+	/** 실제로 돌기 시작한 때 · 끝난 때 (기다린 시간은 빼고) — 걸린 시간을 보인다 */
+	startedAt?: number;
+	endedAt?: number;
 	/** 보낸 팀원 — 그 기기의 설정 「내 이름」 */
 	by?: string;
 	/** 이 턴이 이어 쓴 세션 (Session.key) */
@@ -548,7 +554,7 @@ export const persistTalk = (dir: string, st: Pick<S, "turns" | "sessions" | "bin
 		talkKey: st.talkKey,
 		sessionId: st.sessions.find((x) => x.key === st.talkKey)?.claude ?? null,
 		// 기다리던 턴도 멈춘 것으로 — 다시 켜면 줄이 비어 있어 「대기 중」인 채 영영 돌지 않는다 (2026.11.27). 멈춘 턴은 「요청 다시 쓰기」로 되살린다
-		turns: st.turns.map((t) => (t.status === "running" || t.status === "queued" ? { ...t, status: "stopped" } : t)),
+		turns: st.turns.map((t) => (t.status === "running" || t.status === "queued" ? { ...t, status: "stopped", trail: closeAll(t.trail) } : t)),
 	};
 	return api.writeText(dir, ".claudeppt/talk.json", JSON.stringify(file, null, 1)).catch(() => {});
 };
@@ -611,8 +617,7 @@ export function routeOf(st: Pick<S, "deck" | "current" | "pins" | "bind" | "sess
 	return { key: talk, targets };
 }
 /** 답 글자 조각을 잠깐(30ms) 모았다 한 번에 넣는다. 조각마다 turns 를 바꾸면 대화 · 쪽 목록이 조각 수만큼 다시 그려진다.
- *  requestAnimationFrame 이 아니라 타이머 — 창을 내리거나 가려도 글자가 쌓이게 */
-const pendingText = new Map<string, string>();
+ *  requestAnimationFrame 이 아니라 타이머 — 창을 내리거나 가려도 글자가 쌓이게. 생각 글(think)도 같은 길로 모은다 */
 let textTimer: ReturnType<typeof setTimeout> | undefined;
 function flushText(get: () => S, set: (p: Partial<S>) => void) {
 	clearTimeout(textTimer);
@@ -620,10 +625,28 @@ function flushText(get: () => S, set: (p: Partial<S>) => void) {
 	if (!pendingText.size) return;
 	const add = new Map(pendingText);
 	pendingText.clear();
-	set({ turns: get().turns.map((t) => (add.has(t.id) ? { ...t, reply: t.reply + add.get(t.id) } : t)) });
+	set({ turns: get().turns.map((t) => {
+		const a = add.get(t.id);
+		if (!a) return t;
+		// 생각 글은 하는 중인 생각 단계 끝에 붙인다 (trail.ts)
+		let trail = t.trail;
+		if ((a.think || a.tokens != null) && trail?.length) {
+			const i = trail.length - 1, s = trail[i];
+			if (s.k === "think" && s.end == null) trail = [...trail.slice(0, i), { ...s, text: s.text + a.think, tokens: a.tokens ?? s.tokens }];
+		}
+		return { ...t, reply: t.reply + a.text, trail };
+	}) });
 }
-function queueText(get: () => S, set: (p: Partial<S>) => void, turn: string, text: string) {
-	pendingText.set(turn, (pendingText.get(turn) ?? "") + text);
+const pendingText = new Map<string, { text: string; think: string; tokens?: number }>();
+const pendingOf = (turn: string) => { const p = pendingText.get(turn) ?? { text: "", think: "" }; pendingText.set(turn, p); return p; };
+function queueText(get: () => S, set: (p: Partial<S>) => void, turn: string, text: string, think = false) {
+	const p = pendingOf(turn);
+	if (think) p.think += text; else p.text += text;
+	textTimer ??= setTimeout(() => flushText(get, set), 30);
+}
+/** 생각 토큰 어림 수 — 생각 글이 비어 오는 모델에서는 이것만이 「생각이 나아간다」는 표시다 */
+function queueTokens(get: () => S, set: (p: Partial<S>) => void, turn: string, n: number) {
+	pendingOf(turn).tokens = n;
 	textTimer ??= setTimeout(() => flushText(get, set), 30);
 }
 
@@ -669,7 +692,8 @@ function clash(key: string, slides: string[], before: Waiting[]) {
 function startRun(get: () => S, set: (p: Partial<S>) => void, w: Waiting) {
 	setRuns(set, { ...get().runs, [w.key]: w.turn });
 	runSlides[w.key] = w.slides;
-	set({ turns: get().turns.map((t) => (t.id === w.turn && t.status === "queued" ? { ...t, status: "running" } : t)) });
+	// 걸린 시간은 여기서부터 — 기다린 시간은 「대기 중」으로 따로 보인다
+	set({ turns: get().turns.map((t) => (t.id === w.turn ? { ...t, status: t.status === "queued" ? "running" : t.status, startedAt: Date.now(), trail: t.trail ?? [] } : t)) });
 	const dir = get().dir;
 	w.exec().finally(() => {
 		const runs = { ...get().runs };
@@ -817,6 +841,12 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 	persistTalk(dir, get());
 	from?.onStart?.({ key, via: route.via, turn: turn.id });
 	const patch = (fn: (t: Turn) => Turn) => set({ turns: get().turns.map((t) => (t.id === turn.id ? fn(t) : t)) });
+	// 앱이 하는 일 — 끝줄의 phase 와 함께 작업 과정(trail.ts)에 한 단계로 남긴다. 빈 label 이면 하던 일을 닫기만 한다
+	const stage = (label?: string) => patch((t) => {
+		const now = Date.now();
+		const trail = (t.trail ?? []).map((x) => (x.k === "phase" && x.end == null ? { ...x, end: now } : x));
+		return { ...t, phase: label, trail: label ? [...trail, { k: "phase", at: now, label }] : trail };
+	});
 
 	// 실행 — 자리가 나면 돈다. 세션의 Claude id · 덱은 돌 때 읽는다 (앞 턴이 그 세션을 열었거나 쪽을 바꿨을 수 있다)
 	const exec = async () => {
@@ -836,9 +866,9 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			const seen = hidden?.deck ?? deck;
 			// 표시가 있으면 그 쪽 그림 위에 그려 붙인다. 못 만들어도 좌표 글은 가므로 턴은 그대로 돈다
 			if (notes.some((n) => n.shape)) {
-				patch((t) => ({ ...t, phase: tNow("marking") }));
+				stage(tNow("marking"));
 				attachments = [...attachments, ...(await markedPictures(dir, get().id, deck, notes).catch(() => []))];
-				patch((t) => ({ ...t, phase: undefined }));
+				stage();
 			}
 			// 핀이 가리킨 요소를 사본의 쪽 파일에서 찾아 CSS 경로 · HTML 조각을 붙인다 (2026.11.27) — 태그 · 글만 주면 Claude 가 쪽 전체를 보고 짐작했다
 			for (const n of notes) {
@@ -874,10 +904,11 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 장표의 맥락이 끊긴다 — 이 세션의 지난 요청 · 답을 요약해 앞에 붙여 새 Claude 세션으로 한 번 더 돌린다
 			if (session.claude && r.code !== 0 && /No conversation found|requires a valid session ID/i.test(r.stderr) && get().turns.find((t) => t.id === turn.id)?.status !== "stopped") {
 				set({ sessions: get().sessions.map((x) => (x.key === key ? { ...x, claude: null } : x)) });
-				patch((t) => ({ ...t, error: undefined, reply: "", tools: [], cost: undefined, phase: tNow("sessionRecovering") }));
+				patch((t) => ({ ...t, error: undefined, reply: "", tools: [], cost: undefined, trail: closeAll(t.trail) }));
+				stage(tNow("sessionRecovering"));
 				r = await run(recapOf(get().turns, key, turn.id) + prompt, null);
 				flushText(get, set);
-				patch((t) => ({ ...t, phase: undefined }));
+				stage();
 				// 협업이 꺼져 있으면 세션 번호가 화면에 없다 — 번호 없이 알린다
 				get().notify(team() ? tNow("sessionRecovered").replace("{n}", key.slice(1)) : tNow("sessionRecoveredOne"), "ok");
 			}
@@ -899,7 +930,8 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 그림 자리 채우기 — 사본에서. 덱에는 얹을 때 함께 들어간다
 			const fresh = await readDeck(work).catch(() => deck);
 			if (status !== "stopped" && s.image.provider !== "svg") {
-				const errs = await fillGenerated(work, fresh, s, (p) => patch((t) => ({ ...t, phase: `${tNow("generating")} · ${p}` })));
+				const errs = await fillGenerated(work, fresh, s, (p) => stage(`${tNow("generating")} · ${p}`));
+				stage();
 				if (errs.length) patch((t) => ({ ...t, error: [t.error, ...errs].filter(Boolean).join("\n") }));
 			}
 			// 이 턴이 처음 고친 쪽은 이 세션으로 확정한다 — 이미 다른 세션에 확정된 쪽은 그대로 둔다
@@ -910,6 +942,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			const summary = (text.trim() || notes.map((n) => n.text).join(" · ") || "핀").replace(/\s+/g, " ").slice(0, 72);
 			// 덱 위에 얹는다 — 손 편집과 같은 줄에 서서(serial), 남은 손 편집을 먼저 판으로 남긴 뒤 3방향으로. 그 사이 남이 같은 곳을 고쳤으면
 			// 덱은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다)
+			if (status !== "stopped") stage(tNow("trailLanding"));
 			const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, turn.id, summary, by); });
 			if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
 			if (landed.kind === "held") {
@@ -919,9 +952,9 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				if (get().dir === dir) get().notify(tNow("heldToast").replace("{files}", files.join(", ")), "err", { sticky: true });
 			}
 			const c = landed.kind === "applied" ? landed.commit : null;
-			patch((t) => ({ ...t, status, phase: undefined, version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
+			patch((t) => ({ ...t, status, phase: undefined, trail: closeAll(t.trail), endedAt: Date.now(), version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
 		} catch (e) {
-			patch((t) => ({ ...t, status: "failed", error: String(e) }));
+			patch((t) => ({ ...t, status: "failed", error: String(e), phase: undefined, trail: closeAll(t.trail), endedAt: Date.now() }));
 		} finally {
 			// 도중에 멈췄어도 비워 둔 쪽은 되돌려 둔다 — 다음 턴이 사본을 맞출 때 남은 것을 보류로 옮기므로, 빈 쪽이 보류에 실려 남지 않게
 			await hidden?.restore().catch(() => {});
@@ -1067,7 +1100,8 @@ export const useDeck = create<S>()((set, get) => ({
 				try { m = JSON.parse(line); } catch { return; }
 				// 지금 이 프로젝트에서 돌고 있는 턴의 사건만 받는다 — 다른 턴의 세션 id 가 섞이면 다음 턴이 엉뚱한 대화를 잇는다
 				if (!Object.values(get().runs).includes(turn)) return;
-				const delta = m.type === "stream_event" && m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta";
+				// 생각 조각 · 생각 토큰 수도 글자처럼 모은다 — 조각마다 오므로 하나씩 넣으면 대화가 조각 수만큼 다시 그려진다
+				const delta = (m.type === "stream_event" && m.event?.type === "content_block_delta" && (m.event.delta?.type === "text_delta" || m.event.delta?.type === "thinking_delta")) || (m.type === "system" && m.subtype === "thinking_tokens");
 				// 글자가 아닌 사건(새 말 덩이 · 도구 · 끝) 앞에서는 모아 둔 글자를 먼저 넣는다 — 순서가 바뀌지 않게
 				if (!delta) flushText(get, set);
 				const patch = (fn: (t: Turn) => Turn) => set({ turns: get().turns.map((t) => (t.id === turn ? fn(t) : t)) });
@@ -1076,20 +1110,49 @@ export const useDeck = create<S>()((set, get) => ({
 					const key = get().turns.find((t) => t.id === turn)?.session;
 					if (key) set({ sessions: get().sessions.map((x) => (x.key === key ? { ...x, claude: sid } : x)) });
 				};
+				// 작업 과정 (trail.ts) — 마지막 단계를 고치거나 새 단계를 잇는다
+				const step = (fn: (trail: Step[]) => Step[]) => patch((t) => ({ ...t, trail: fn(t.trail ?? []) }));
+				const now = Date.now();
+				const ev = m.type === "stream_event" ? m.event : null;
 				if (m.type === "system" && m.subtype === "init" && m.session_id) keep(m.session_id);
-				else if (m.type === "stream_event" && m.event?.type === "content_block_delta" && m.event.delta?.type === "text_delta") {
-					queueText(get, set, turn, m.event.delta.text);
-				} else if (m.type === "stream_event" && m.event?.type === "message_start") {
+				else if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+					queueText(get, set, turn, ev.delta.text);
+				} else if (ev?.type === "content_block_delta" && ev.delta?.type === "thinking_delta") {
+					// 생각 글은 모델 · 설정에 따라 빈 조각만 온다 — 그때는 아래 토큰 수만 보인다
+					if (ev.delta.thinking) queueText(get, set, turn, ev.delta.thinking, true);
+				} else if (m.type === "system" && m.subtype === "thinking_tokens") {
+					if (typeof m.estimated_tokens === "number") queueTokens(get, set, turn, m.estimated_tokens);
+				} else if (ev?.type === "content_block_start") {
+					const b = ev.content_block;
+					// 도구는 입력이 다 오기 전에 이름부터 세운다 — 「고치는 중」이 입력(새 HTML)을 다 받을 때까지 기다리지 않게
+					if (b?.type === "thinking") step((tr) => [...tr, { k: "think", at: now, text: "" }]);
+					else if (b?.type === "tool_use") step((tr) => [...tr, { k: "tool", at: now, id: b.id, name: b.name }]);
+					else if (b?.type === "text") step((tr) => [...tr, { k: "say", at: now }]);
+				} else if (ev?.type === "content_block_stop") {
+					// 생각 · 답 덩이는 여기서 끝난다. 도구는 결과(tool_result)가 와야 끝난다
+					step((tr) => { const s = tr.at(-1); return s && s.end == null && (s.k === "think" || s.k === "say") ? [...tr.slice(0, -1), { ...s, end: now }] : tr; });
+				} else if (ev?.type === "message_start") {
 					// 도구를 쓴 뒤 새 말 덩이 — 앞 덩이와 띄운다
 					patch((t) => ({ ...t, reply: t.reply && !t.reply.endsWith("\n\n") ? t.reply + "\n\n" : t.reply }));
 				} else if (m.type === "assistant") {
 					const uses = (m.message?.content || []).filter((c: any) => c.type === "tool_use");
 					// 경로는 그 턴의 작업 사본 기준 — 사본 밖(덱 폴더 경로가 남은 옛 기록)이면 덱 기준으로도 본다
 					const rel = (p?: string) => { const w = workOf.get(turn); return relOf(w && p && within(w, p) ? w : get().dir, p); };
-					if (uses.length) patch((t) => ({ ...t, tools: [...t.tools, ...uses.map((u: any) => ({ name: u.name, file: rel(u.input?.file_path || u.input?.path || u.input?.pattern) }))] }));
+					if (uses.length) patch((t) => {
+						const info = new Map<string, ReturnType<typeof toolInfo>>(uses.map((u: any) => [u.id, toolInfo(u.name, u.input, rel)]));
+						// 시작 사건을 못 받은 도구(팀원 PC 에서 돈 옛 판 · 끊겼다 이어짐)는 여기서 세운다
+						const known = new Set((t.trail ?? []).flatMap((s) => (s.k === "tool" ? [s.id] : [])));
+						const trail = [...(t.trail ?? []).map((s) => (s.k === "tool" && info.has(s.id) ? { ...s, ...info.get(s.id) } : s)),
+							...uses.filter((u: any) => !known.has(u.id)).map((u: any): Step => ({ k: "tool", at: now, id: u.id, name: u.name, ...info.get(u.id) }))];
+						return { ...t, trail, tools: [...t.tools, ...uses.map((u: any) => ({ name: u.name, file: rel(u.input?.file_path || u.input?.path || u.input?.pattern) }))] };
+					});
+				} else if (m.type === "user" && Array.isArray(m.message?.content)) {
+					// 도구 결과 — 그 도구 단계를 닫는다. 실패면 표시해 둔다 (Claude 가 보통 다시 해 본다)
+					const res = new Map<string, boolean>(m.message.content.filter((c: any) => c.type === "tool_result").map((c: any) => [c.tool_use_id, !!c.is_error]));
+					if (res.size) step((tr) => tr.map((s) => (s.k === "tool" && s.end == null && res.has(s.id) ? { ...s, end: now, err: res.get(s.id) || undefined } : s)));
 				} else if (m.type === "result") {
 					if (m.session_id) keep(m.session_id);
-					patch((t) => ({ ...t, cost: m.total_cost_usd, reply: (t.reply.trim() || m.result || "").trim(), error: m.is_error ? m.result || "error" : t.error }));
+					patch((t) => ({ ...t, cost: m.total_cost_usd, reply: (t.reply.trim() || m.result || "").trim(), error: m.is_error ? m.result || "error" : t.error, trail: closeAll(t.trail) }));
 				}
 			}),
 		]);
