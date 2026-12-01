@@ -1638,9 +1638,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .perm .limit { font-size: 11.5px; }
 .rail-mine:hover { color: var(--text); }
 .rail-mine.on { color: var(--text); outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
-.collab-members .row { flex-wrap: wrap; }
-.collab-members .perm { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding-left: 30px; font-size: 11.5px; }
-.collab-members .perm .field { height: 26px; font-size: 12px; padding: 0 6px; }
 .assigned { display: inline-flex; flex-wrap: wrap; gap: 3px; }
 .assigned button { min-width: 20px; padding: 1px 5px; border-radius: 4px; font-size: 11px; color: var(--dim); background: var(--hair); }
 .assigned button:hover { color: var(--text); background: var(--hair-2); }
@@ -1663,7 +1660,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .collab-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
 .collab-chip.off .dot { background: var(--faint); }
 .collab-pop { width: 240px; }
-.collab-pop .row, .collab-members .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.collab-pop .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .collab-pop .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .collab-pop em { font-style: normal; color: var(--faint); }
 
@@ -1672,51 +1669,80 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 협업 브라우저 — 호스트가 덱을 열기 전 · 끊긴 동안 */
 .remote-wait { flex: 1; display: grid; place-items: center; color: var(--dim); font-size: 14px; }
 .collab-sec { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hair); }
-.collab-members .nm { flex: 1; min-width: 0; }
-.collab-members .st { font-size: 11px; color: var(--faint); }
-.collab-members .st.on { color: var(--ok); }
-/* 공유 창 (Collab.tsx SharePanel) — 제목 줄 「공유」. 맨 위 초대 링크 하나가 주인공이고, 링크 더 만들기 · 브라우저 팀원은 펼쳐서 본다 */
-.pop.share { width: 400px; gap: 12px; padding: 14px; max-height: calc(100vh - 80px); overflow-y: auto; }
-.share-set { flex: 1; display: grid; gap: 12px; max-width: 460px; padding: 12px; border-radius: 8px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
-.share-h { font-size: 14px; }
-.share-name { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
-.share-name .field { flex: 1; min-width: 0; }
-.share-go { justify-self: start; height: 32px; padding: 0 16px; }
-.share-claude { align-items: flex-start; font-size: 12.5px; }
-.share-claude small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dim); line-height: 1.5; }
-.share-other { display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; outline: 1px solid var(--accent); outline-offset: -1px; }
-.share-other button { justify-self: start; }
-.share-via { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.share-via button { display: grid; gap: 2px; padding: 8px 10px; text-align: left; border-radius: 8px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
-.share-via button b { font-size: 12.5px; font-weight: 600; }
-.share-via button span { font-size: 11px; color: var(--faint); line-height: 1.35; }
-.share-via button:hover:not([disabled]) { background: var(--hair); }
-.share-via button[aria-checked="true"] { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--raise); }
-.share-via button[disabled] { opacity: 0.45; }
+/* 공유 창 (Collab.tsx SharePanel) — 제목 줄 「공유」.
+   2026.12.01 : 글을 덜고 짜임을 다시 했다. 맨 위 덱 제목과 상태 → 여는 곳 세 갈래(붙은 탭) → 그 밑 초대 링크(움푹한 띠) → 사실 한 줄 → 사람 한 줄씩.
+   설명은 툴팁으로 갔다. 판 경계는 선 두 개(사람 위 · 맨 아래)만 둔다 */
+.pop.share { width: 384px; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.share-set { flex: 1; display: grid; gap: 14px; max-width: 460px; padding: 14px; border-radius: 8px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.share-top { display: grid; gap: 3px; min-width: 0; }
+.share-deck { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); }
+.share-top.live .share-state { color: var(--text); }
+.share-state .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
 .share .lbl { font-size: 12px; color: var(--dim); }
+.share .lbl em { font-style: normal; color: var(--faint); margin-left: 6px; }
 .share section { display: grid; gap: 6px; }
-.share .field-row { display: flex; align-items: center; gap: 8px; }
-.share .field-row .field { flex: 1; min-width: 0; font-size: 12px; }
 .share .note { font-size: 11.5px; color: var(--dim); line-height: 1.5; margin: 0; }
-.share .collab-members { border-top: 1px solid var(--hair); padding-top: 10px; }
-.share .collab-members .check { font-size: 12px; margin-top: 2px; }
+.share-way { gap: 8px !important; }
+/* 여는 곳 — 한 줄로 붙은 세 탭. 고른 탭이 떠오르고, 링크 띠가 바로 그 밑에 붙는다 */
+.share-via { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 9px; background: var(--well); }
+.share-via button { height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-via button:hover:not([disabled]):not([aria-checked="true"]) { color: var(--text); background: var(--hair); }
+.share-via button[aria-checked="true"] { background: var(--raise-2); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.share-via button[disabled] { opacity: 0.4; }
+/* 초대 링크 — 움푹한 띠 안에 주소, 끝에 복사. 주소는 눌러 고르면 통째로 골라진다 */
+.share-link { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border-radius: 9px; background: var(--well); outline: 1px solid var(--hair); outline-offset: -1px; }
+.share-link input { flex: 1; min-width: 0; height: 30px; border: 0; background: none; color: var(--text); font-size: 12px; outline: none; text-overflow: ellipsis; }
+.share-link .send { height: 30px; padding: 0 14px; }
+.share-link.none { display: block; padding: 10px 12px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
+/* 사실 한 줄 — 「암호화」(초록) · 「암호화 안 됨」(노랑)이 맨 앞. 색을 빼도 글로 읽힌다 */
+.share-facts { display: flex; flex-wrap: wrap; margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--faint); }
+.share-facts span + span::before { content: "·"; margin: 0 6px; }
+.share-facts .enc { color: var(--ok); font-weight: 600; }
+.share-facts .plain { color: var(--k-layout); font-weight: 600; }
+.share-fetch { display: grid; gap: 6px; font-size: 11.5px; color: var(--dim); }
+.share-fetch i { height: 4px; border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) no-repeat left / 0 100%, var(--hair); transition: background-size 0.2s; }
+.share-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.share-row > .field { flex: 1; max-width: 220px; min-width: 0; }
+.share-row .seg button { font-size: 12px; padding: 3px 10px; }
+.share-row .check { font-size: 12px; color: var(--dim); }
+.share-go { height: 34px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.share-other { display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; outline: 1px solid var(--accent); outline-offset: -1px; }
+.share-other p { margin: 0; font-size: 12px; line-height: 1.5; }
+.share-other button { justify-self: start; font-size: 12px; }
+/* 사람 — 한 줄에 얼굴 · 이름과 지금 어디 · 권한 · ⋯. 나간 사람은 얼굴이 옅어진다 */
+.share .collab-members { gap: 2px; border-top: 1px solid var(--hair); padding-top: 12px; }
+.share .collab-members > .share-row { margin-bottom: 4px; }
+.person { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 5px 0; }
+.person:not(.on) .face { opacity: 0.45; }
+.person .nm { display: grid; gap: 1px; min-width: 0; }
+.person .nm b { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person .nm small { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person.on .nm small { color: var(--ok); }
+.person .nm small em { font-style: normal; color: var(--faint); }
+.person .assigned { margin-top: 3px; }
+.person .field { height: 26px; font-size: 12px; padding: 0 6px; }
+.person .more { width: 24px; height: 24px; border-radius: 6px; color: var(--faint); }
+.person .more:hover { color: var(--text); background: var(--hair); }
 .share .rm { font-size: 12px; color: var(--faint); }
 .share .rm:hover { color: var(--err); }
-.share-more { display: flex; gap: 14px; border-top: 1px solid var(--hair); padding-top: 10px; }
-.share-more button { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 6px; }
-.share-more button::after { content: "▾"; font-size: 9px; color: var(--faint); }
-.share-more button[aria-expanded="true"] { color: var(--text); }
-.share-more button[aria-expanded="true"]::after { content: "▴"; }
-.share-more .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .share-sub { background: var(--raise); border-radius: 8px; padding: 10px; }
 .share-sub .link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 6px; font-size: 12px; }
 .share-sub .link-row .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .share-sub .link-row .when { font-size: 11px; }
 .share-sub .link-row.expired .who { opacity: 0.5; text-decoration: line-through; }
-.share-sub .link-new { display: flex; gap: 6px; }
-.share-sub .link-new .field:first-child { flex: 1; min-width: 0; }
-.share-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--hair); padding-top: 10px; font-size: 11.5px; }
-.share-foot button:hover { color: var(--err); }
+.share-sub .link-new { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.share-sub .link-new .field:first-child { flex: 1 1 100%; min-width: 0; }
+.share-sub .link-new select { flex: 1; min-width: 0; }
+.share-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--hair); padding-top: 10px; font-size: 12px; }
+.share-links { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+.share-links em { font-style: normal; font-size: 11px; color: var(--faint); }
+.share-links::after { content: ""; width: 5px; height: 5px; border-right: 1.2px solid currentColor; border-bottom: 1.2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.share-links[aria-expanded="true"] { color: var(--text); }
+.share-links[aria-expanded="true"]::after { transform: translateY(1px) rotate(-135deg); }
+.share-links:hover, .share-foot .stop { color: var(--dim); }
+.share-links:hover { color: var(--text); }
+.share-foot .stop:hover { color: var(--err); }
 
 /* 리본 (Ribbon.tsx Ribbon) — 무대 맨 위에 붙어 있다. 2026.11.30 : 띄움 상자에서 되돌렸다 (PowerPoint 와 같은 자리).
    펼침 · 접힘(탭만) 두 상태. 접혀 있을 때 탭을 누르면 도구 줄이 슬라이드 위로 잠깐 내려온다(.peek) */

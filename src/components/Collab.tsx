@@ -8,7 +8,7 @@ import { useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
-import { copyText, type MenuItem } from "./ContextMenu";
+import { below, copyText, openMenu, type MenuItem } from "./ContextMenu";
 
 /** 사람 머리글자 — 한글 이름은 앞 글자, 영어는 첫 글자 대문자 */
 const initial = (name: string) => (name.trim()[0] || "?").toUpperCase();
@@ -219,7 +219,8 @@ export function CollabChip() {
 	const ref = useRef<HTMLSpanElement>(null);
 	useEffect(() => {
 		if (!open) return;
-		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+		// 사람 줄 ⋯ 메뉴는 창 밖(화면 맨 위)에 뜬다 — 메뉴를 눌러도 공유 창은 닫지 않는다
+		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".ctxmenu")) setOpen(false); };
 		addEventListener("mousedown", k);
 		return () => removeEventListener("mousedown", k);
 	}, [open]);
@@ -269,9 +270,18 @@ function MembersPop() {
 	);
 }
 
-/** 공유 창 — 맨 위에서 링크를 어떻게 내줄지(앱 · 웹 사무실 · 웹 어디서나) 고르고, 그 아래 초대 링크 하나. 꺼져 있으면 고른 길로 시작.
- *  「설정 › 협업」도 같은 것을 쓴다(bare: 제목 · 이름 칸은 설정 쪽 줄이 맡는다) — 2026.11.27 : 공유를 제목 줄에만 두니 덱을 열기 전에는 공유를 만들 곳이 없었다.
- *  2026.11.27 : 「브라우저로 들어오게 하기」 펼침(사무실 망 · 바깥 길 따로 켜기)을 세 갈래 고르기로 바꿨다 — 링크가 어느 길 것인지 한눈에 보이고 바꾸기도 한 번이다 */
+/** 길마다 참여자가 알아야 할 것 — 암호화 여부(색으로도) · 누가 어디서 여는지. 긴 설명은 단추 툴팁이 맡는다 */
+const VIA = {
+	app: { label: "shareViaApp", facts: "shareViaAppNote", hint: "shareViaAppHint", safe: true },
+	office: { label: "shareViaOffice", facts: "shareViaOfficeNote", hint: "shareViaOfficeHint", safe: false },
+	internet: { label: "shareViaInternet", facts: "shareViaInternetNote", hint: "shareViaInternetHint", safe: true },
+} as const;
+
+/** 공유 창 — 맨 위에 무엇을(덱 제목) · 지금 상태, 그 아래 참여자가 여는 곳 세 갈래와 초대 링크 하나가 주인공이다. 꺼져 있으면 고른 길로 시작.
+ *  「설정 › 협업」도 같은 것을 쓴다(bare: 이름 칸은 설정 쪽 줄이 맡는다) — 2026.11.27 : 공유를 제목 줄에만 두니 덱을 열기 전에는 공유를 만들 곳이 없었다.
+ *  2026.11.27 : 「브라우저로 들어오게 하기」 펼침(사무실 망 · 바깥 길 따로 켜기)을 세 갈래 고르기로 바꿨다 — 링크가 어느 길 것인지 한눈에 보이고 바꾸기도 한 번이다.
+ *  2026.12.01 : 안내 문단(소개 · 길마다 설명 · Claude 설명 · 담당 방법 · 링크 설명 · 끝내기 설명)이 창의 절반을 덮어 링크와 사람이 묻혔다.
+ *  길마다 사실 두세 개(암호화 · 어디서 · 무엇으로)만 링크 밑 한 줄에 두고, 설명은 툴팁으로 옮겼다. 사람 줄은 한 줄(얼굴 · 이름 · 어디 · 권한 · ⋯)로 접었다 */
 export function SharePanel({ bare }: { bare?: boolean }) {
 	const t = useT();
 	const { info, members } = useCollab();
@@ -280,6 +290,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	const shareClaude = useSettings((s) => s.s.collab.shareClaude);
 	const deck = useDeck((s) => s.deck);
 	const dir = useDeck((s) => s.dir);
+	const assign = useDeck((s) => s.assign);
 	const notify = useDeck((s) => s.notify);
 	const [busy, setBusy] = useState(false);
 	const [more, setMore] = useState(false);
@@ -287,7 +298,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	const [hours, setHours] = useState(0);
 	const [tools, setTools] = useState<TunnelTools | null>(null);
 	useEffect(() => { collabTools().then(setTools, () => {}); }, []);
-	// 2026.11.27 : 깔린 연결 도구가 없으면 「웹 · 어디서나」를 처음 켤 때 앱이 cloudflared 를 받는다(tunnel.rs). 55MB 라 비율을 보인다
+	// 2026.11.27 : 깔린 연결 도구가 없으면 「인터넷 브라우저」를 처음 켤 때 앱이 cloudflared 를 받는다(tunnel.rs). 55MB 라 진행 막대를 보인다
 	const [fetchPct, setFetchPct] = useState<number | null>(null);
 	useEffect(() => {
 		if (remote) return;
@@ -296,49 +307,89 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	}, []);
 	const run = async (f: () => Promise<unknown>) => {
 		setBusy(true);
-		// 받기가 끝났으면 다음부터는 「받아 둡니다」 안내가 필요 없다. 도구를 다시 찾는다
+		// 받기가 끝났으면 다음부터는 「처음 한 번 받습니다」가 필요 없다. 도구를 다시 찾는다
 		try { await f(); } catch (e) { notify(String(e), "err"); } finally { setBusy(false); setFetchPct(null); collabTools().then(setTools, () => {}); }
 	};
 	const copy = (url: string) => { copyText(url); notify(t("collabCopied"), "ok"); };
 	const setMe = (v: string) => useSettings.getState().set((x) => ({ ...x, me: v }));
 	const noTools = !!tools && !tools.tailscale && !tools.cloudflared && !tools.fetch;
 	const willFetch = !!tools && !tools.tailscale && !tools.cloudflared && tools.fetch;
-	const fetching = busy && fetchPct !== null && <p className="note">{t("collabFetching").replace("{pct}", String(fetchPct))}</p>;
+	const online = info ? members.filter((m) => !m.host).length : 0;
+	const v = VIA[via];
 
+	// 머리 — 무엇을 공유하나(덱 제목)와 지금 상태. 켜져 있으면 공유한 덱 제목(다른 덱을 보고 있어도)
+	const title = info ? info.deck.title : deck?.title;
+	const head = (
+		<header className={"share-top" + (info ? " live" : "")}>
+			<b className="share-deck" title={title}>{title ?? t("shareNoDeck")}</b>
+			<span className="share-state">
+				{info && <i className="dot" aria-hidden />}
+				{info ? t("shareStateOn").replace("{n}", String(online)) : deck ? t("shareStateOff") : t("shareNeedDeck")}
+			</span>
+		</header>
+	);
+
+	// 참여자가 여는 곳 — 세 갈래. 켜진 뒤에 바꾸면 링크가 그 길 것으로 바뀐다
 	const pick = (
 		<div className="share-via" role="radiogroup" aria-label={t("shareVia")}>
-			{(["app", "office", "internet"] as const).map((v) => (
-				<button key={v} role="radio" aria-checked={via === v} disabled={busy || (v === "internet" && noTools && via !== v)} title={v === "internet" && noTools ? t("collabNoTools") : undefined}
-					onClick={() => via !== v && run(() => setVia(v))}>
-					<b>{t(v === "app" ? "shareViaApp" : v === "office" ? "shareViaOffice" : "shareViaInternet")}</b>
-					<span>{t(v === "app" ? "shareViaAppSub" : v === "office" ? "shareViaOfficeSub" : "shareViaInternetSub")}</span>
-				</button>
-			))}
+			{(["app", "office", "internet"] as const).map((k) => {
+				const off = k === "internet" && noTools && via !== k;
+				const hint = off ? t("collabNoTools") : t(VIA[k].hint) + (k === "app" && info && via !== "app" ? ` ${t("shareViaWebAlso")}` : "");
+				return (
+					<button key={k} role="radio" aria-checked={via === k} disabled={busy || off} title={hint} onClick={() => via !== k && run(() => setVia(k))}>
+						{t(VIA[k].label)}
+					</button>
+				);
+			})}
 		</div>
 	);
-	// 세션 · Claude 를 함께 쓸지 (2026.11.27) — 기본은 꺼짐: 앱 팀원은 저마다 자기 PC 의 Claude 와 자기 세션
+
+	// 고른 길의 사실 한 줄 — 암호화 여부가 맨 앞(사무실 길은 노란 색). 처음 켤 때만 필요한 것(방화벽 · 도구 받기 · 바뀌는 주소)은 그때만 붙인다
+	const extra =
+		via === "office" ? t("collabFirewall")
+		: via === "internet" && info?.tunnel?.kind === "cloudflare" ? t("collabCloudflareNote")
+		: via === "internet" && !info && willFetch ? t("collabFetchNote")
+		: "";
+	const facts = (
+		<p className="share-facts">
+			<span className={v.safe ? "enc" : "plain"}>{t(v.safe ? "shareFactEnc" : "shareFactPlain")}</span>
+			<span>{t(v.facts)}</span>
+			{extra && <span>{extra}</span>}
+		</p>
+	);
+	const fetching = busy && fetchPct !== null && (
+		<div className="share-fetch" role="progressbar" aria-valuenow={fetchPct} aria-valuemin={0} aria-valuemax={100}>
+			<i style={{ backgroundSize: `${fetchPct}% 100%, auto` }} />
+			<span>{t("collabFetching").replace("{pct}", String(fetchPct))}</span>
+		</div>
+	);
+
+	// Claude 와 대화를 누가 쓰나 (2026.11.27) — 기본은 각자: 앱 참여자는 저마다 자기 PC 의 Claude 와 자기 대화
 	const claude = (
-		<label className="check share-claude">
-			<input type="checkbox" checked={shareClaude} onChange={() => setShareClaude(!shareClaude)} />
-			<span>{t("shareClaude")}<small>{t(shareClaude ? "shareClaudeOn" : "shareClaudeOff")}</small></span>
-		</label>
+		<div className="share-row">
+			<span className="lbl">{t("shareClaude")}</span>
+			<div className="seg" role="radiogroup" aria-label={t("shareClaude")}>
+				<button role="radio" aria-checked={!shareClaude} title={t("shareClaudeOffHint")} onClick={() => shareClaude && setShareClaude(false)}>{t("shareClaudeOff")}</button>
+				<button role="radio" aria-checked={shareClaude} title={t("shareClaudeOnHint")} onClick={() => !shareClaude && setShareClaude(true)}>{t("shareClaudeOn")}</button>
+			</div>
+		</div>
 	);
 
 	if (!info) {
 		return (
 			<>
-				{!bare && <b className="share-h">{t("shareTitle")}</b>}
-				<p className="note">{t("shareIntro")}</p>
-				{/* 공유는 덱 하나에 묶인다 (2026.11.27) — 무엇이 나가는지 켜기 전에 보인다 */}
-				<p className="note">{deck ? t("shareThisDeck").replace("{title}", deck.title) : t("shareNeedDeck")}</p>
-				{pick}
-				{via === "internet" && noTools && <p className="note">{t("collabNoTools")}</p>}
-				{via === "internet" && willFetch && !fetching && <p className="note">{t("collabFetchNote")}</p>}
+				{head}
+				<section className="share-way">
+					<span className="lbl">{t("shareVia")}</span>
+					{pick}
+					{via === "internet" && noTools ? <p className="note">{t("collabNoTools")}</p> : facts}
+				</section>
 				{fetching}
 				{claude}
-				{!bare && (
-					<label className="share-name">
-						<span>{t("myName")}</span>
+				{/* 이름이 비어 있을 때만 묻는다 — 참여자 화면 · 변경 기록에 남는다. 고치는 곳은 「설정 › 협업」 */}
+				{!bare && !me.trim() && (
+					<label className="share-row">
+						<span className="lbl">{t("myName")}</span>
 						<input className="field" value={me} placeholder={t("myNamePh")} onChange={(e) => setMe(e.target.value)} />
 					</label>
 				)}
@@ -354,8 +405,8 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	// 다른 덱을 보고 있다 — 공유한 덱은 그대로 두고(팀원에게는 「자리 비움」), 바꾸려면 끄고 이 덱으로 다시 켠다
 	const other = info.deck.dir !== dir && (
 		<section className="share-other">
-			<p className="note">{t("shareOther").replace("{title}", info.deck.title)}</p>
-			{deck && <button disabled={busy} title={t("shareSwitchNote")} onClick={() => run(async () => { await stopHost(); await startHost(); })}>{t("shareSwitch")}</button>}
+			<p>{t("shareOther")}</p>
+			{deck && <button disabled={busy} title={t("shareSwitchNote")} onClick={() => run(async () => { await stopHost(); await startHost(); })}>{t("shareSwitch").replace("{title}", deck.title)}</button>}
 		</section>
 	);
 
@@ -364,72 +415,73 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	const linkOf = (l: InviteLink) => (via === "app" ? l.app : l.url);
 	const pub = info.links.find((l) => !l.name && !l.expired) ?? info.links[0];
 	const link = pub && ready ? linkOf(pub) : null;
-	const online = (id: string) => members.find((m) => m.device === id);
+	const onlineOf = (id: string) => members.find((m) => m.device === id);
 	const slideNo = (id: string | null) => (deck && id ? deck.slides.findIndex((s) => s.id === id) + 1 : 0);
-	const expiry = (l: InviteLink) => (l.expired ? t("collabExpired") : l.expires ? t("collabUntil").replace("{at}", new Date(l.expires).toLocaleString()) : t("collabNoExpiry"));
+	const expiry = (l: InviteLink) => (l.expired ? t("collabExpired") : l.expires ? t("collabUntil").replace("{at}", new Date(l.expires).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })) : t("collabNoExpiry"));
 	// 지금 들어와 있는 사람이 위로
-	const people = [...info.devices].sort((a, b) => Number(!!online(b.id)) - Number(!!online(a.id)));
-	const note =
-		via === "app" ? t("shareViaAppNote")
-		: via === "office" ? `${t("shareViaOfficeNote")} ${t("collabFirewall")}`
-		: `${t("shareViaInternetNote")}${info.tunnel?.kind === "cloudflare" ? ` ${t("collabCloudflareNote")}` : ""}`;
+	const people = [...info.devices].sort((a, b) => Number(!!onlineOf(b.id)) - Number(!!onlineOf(a.id)));
+	const hasSlides = (name: string) => Object.values(assign).some((ns) => ns.includes(name));
+	// 「담당 슬라이드만」 권한인데 맡은 슬라이드가 없는 사람이 있을 때만 정하는 곳을 알린다
+	const needAssign = people.some((d) => d.role === "assigned" && !hasSlides(d.name));
+	// 사람마다 드물게 쓰는 것(담당 슬라이드만 보이기 · 퇴장) — ⋯ 메뉴. 권한은 자주 바꿔 줄에 그대로 둔다
+	const personMenu = (el: Element, d: (typeof people)[number]) => openMenu(below(el), [
+		{ label: t("limitLabel"), checked: d.limit, disabled: busy, run: () => run(() => collabLimit(d.id, !d.limit)) },
+		"-",
+		{ label: t("collabKick"), danger: true, disabled: busy, run: async () => { if (await ask(t("collabKickAsk").replace("{name}", d.name), { title: t("collabKick"), kind: "warning", okLabel: t("collabKick"), cancelLabel: t("cancel") })) run(() => collabKick(d.id)); } },
+	]);
 	return (
 		<>
+			{head}
 			{other}
-			{pick}
-			{fetching}
-			<section className="share-link">
-				<span className="lbl">{t("shareLink")}</span>
+			<section className="share-way">
+				{pick}
+				{fetching}
 				{link ? (
-					<div className="field-row">
-						<input className="field mono" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label={t("shareLink")} />
+					<div className="share-link">
+						<input className="mono" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label={t("shareLink")} />
 						<button className="send" onClick={() => copy(link)}>{t("collabCopy")}</button>
 					</div>
-				) : <p className="note">{via === "app" ? t("shareNoApp") : via === "internet" && noTools ? t("collabNoTools") : t("shareViaClosed")}</p>}
-				<p className="note">{note}</p>
-				{via !== "app" && <p className="note">{t("shareViaWebAlso")}</p>}
+				) : <p className="share-link none">{via === "app" ? t("shareNoApp") : via === "internet" && noTools ? t("collabNoTools") : t("shareViaClosed")}</p>}
+				{facts}
 			</section>
-			{claude}
 
 			<section className="collab-members">
-				<span className="lbl">{t("collabPeople")}</span>
+				<div className="share-row">
+					<span className="lbl">{t("collabPeople")}{people.length > 0 && <em className="mono">{people.length}</em>}</span>
+					<label className="check" title={t("collabLockNote")}>
+						<input type="checkbox" checked={info.locked} disabled={busy} onChange={() => run(() => collabLock(!info.locked))} />
+						<span>{t("collabLock")}</span>
+					</label>
+				</div>
 				{people.length === 0 && <p className="dim">{t("collabNobody")}</p>}
 				{people.map((d) => {
-					const m = online(d.id);
+					const m = onlineOf(d.id);
 					const no = slideNo(m?.slide ?? null);
 					return (
-						<div className="row" key={d.id}>
+						<div className={"person" + (m ? " on" : "")} key={d.id}>
 							<Face m={{ conn: 0, device: d.id, name: d.name, slide: null, host: false, since: d.seen }} />
-							<span className="nm">{d.name}{m?.runner && <em title={t("runnerUseHint")}> · {t("runnerMine")}</em>}</span>
-							<span className={"st" + (m ? " on" : "")}>{m ? (no > 0 ? `${t("collabOnline")} · ${t("slideNo").replace("{n}", String(no))}` : t("collabOnline")) : new Date(d.seen).toLocaleDateString()}</span>
-							<button className="rm" disabled={busy} title={t("collabKickHint")}
-								onClick={async () => { if (await ask(t("collabKickAsk").replace("{name}", d.name), { title: t("collabKick"), kind: "warning", okLabel: t("collabKick"), cancelLabel: t("cancel") })) run(() => collabKick(d.id)); }}>{t("collabKick")}</button>
-							{/* 권한 · 맡은 쪽 (2026.11.27) — 담당은 쪽 목록에서 쪽을 우클릭해 정한다 */}
-							<div className="perm">
-								<select className="field" value={d.role} disabled={busy} aria-label={`${d.name} · ${t("roleH")}`} title={t((roleKey(d.role) + "Note") as "roleEditNote")}
-									onChange={(e) => run(() => collabRole(d.id, e.target.value as Role))}>
-									{ROLES.map((r) => <option key={r} value={r}>{t(roleKey(r))}</option>)}
-								</select>
-								{/* 담당 쪽만 보이기 (2026.11.27) — 권한과 따로. 켜면 그 사람에게 남의 쪽은 잠긴 자리로만 간다(서버가 막는다) */}
-								<label className="check limit" title={t("limitHint")}>
-									<input type="checkbox" checked={d.limit} disabled={busy} onChange={() => run(() => collabLimit(d.id, !d.limit))} />
-									<span>{t("limitLabel")}</span>
-								</label>
-								{deck && <AssignedSlides name={d.name} />}
-							</div>
+							<span className="nm">
+								<b>{d.name}</b>
+								<small>
+									{m ? (no > 0 ? t("slideNo").replace("{n}", String(no)) : t("collabOnline")) : new Date(d.seen).toLocaleDateString()}
+									{m?.runner && <em title={t("runnerUseHint")}> · {t("runnerMine")}</em>}
+									{d.limit && <em title={t("limitHint")}> · {t("limitShort")}</em>}
+								</small>
+								{/* 맡은 슬라이드 (2026.11.27) — 담당은 슬라이드 목록에서 우클릭해 정한다. 없으면 줄을 비운다 */}
+								{deck && hasSlides(d.name) && <AssignedSlides name={d.name} />}
+							</span>
+							<select className="field" value={d.role} disabled={busy} aria-label={`${d.name} · ${t("roleH")}`} title={t((roleKey(d.role) + "Note") as "roleEditNote")}
+								onChange={(e) => run(() => collabRole(d.id, e.target.value as Role))}>
+								{ROLES.map((r) => <option key={r} value={r}>{t(roleKey(r))}</option>)}
+							</select>
+							<button className="more" aria-label={`${d.name} · ${t("shareMore")}`} title={t("shareMore")} onClick={(e) => personMenu(e.currentTarget, d)}>⋯</button>
 						</div>
 					);
 				})}
-				{people.length > 0 && <p className="note">{t("assignHowTo")}</p>}
-				<label className="check" title={t("collabLockNote")}>
-					<input type="checkbox" checked={info.locked} disabled={busy} onChange={() => run(() => collabLock(!info.locked))} />
-					<span>{t("collabLock")}</span>
-				</label>
+				{needAssign && <p className="note">{t("assignHowTo")}</p>}
 			</section>
 
-			<div className="share-more" role="group">
-				<button aria-expanded={more} onClick={() => setMore(!more)}>{t("shareMoreLinks")}</button>
-			</div>
+			{claude}
 
 			{more && (
 				<section className="share-sub">
@@ -444,7 +496,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 							</div>
 						);
 					})}
-					<div className="link-new">
+					<div className="link-new" title={t("collabLinkNote")}>
 						<input className="field" placeholder={t("collabPersonalPh")} value={who} onChange={(e) => setWho(e.target.value)} aria-label={t("collabPersonalPh")} />
 						<select className="field" value={hours} onChange={(e) => setHours(Number(e.target.value))} aria-label={t("collabExpiry")}>
 							<option value={0}>{t("collabNoExpiry")}</option>
@@ -453,14 +505,13 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 						</select>
 						<button disabled={busy} onClick={() => run(async () => { await collabLinkNew(who.trim() || null, hours || null); setWho(""); })}>{who.trim() ? t("collabMakePersonal") : t("collabMakePublic")}</button>
 					</div>
-					<p className="note">{t("collabLinkNote")}</p>
 				</section>
 			)}
 
 			<div className="share-foot">
-				<span className="dim">{t("shareStopNote")}</span>
+				<button className="share-links" aria-expanded={more} onClick={() => setMore(!more)}>{t("shareMoreLinks")}<em className="mono">{info.links.length}</em></button>
 				{/* 들어와 있는 팀원이 있으면 묻는다 — 모두 끊기고 팀원이 돌리던 Claude 요청도 멈춘다 (2026.11.27) */}
-				<button disabled={busy} onClick={async () => {
+				<button className="stop" disabled={busy} onClick={async () => {
 					const n = useCollab.getState().members.filter((m) => !m.host).length;
 					if (n && !(await ask(t("shareStopAsk").replace("{n}", String(n)), { title: t("shareStop"), kind: "warning", okLabel: t("shareStop"), cancelLabel: t("cancel") }))) return;
 					run(stopHost);
