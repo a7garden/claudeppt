@@ -86,7 +86,9 @@ pub fn run() {
 		})
 		.register_asynchronous_uri_scheme_protocol("deck", |ctx, req, responder| {
 			let app = ctx.app_handle().clone();
-			std::thread::spawn(move || responder.respond(serve(&app, req.uri().path())));
+			// Range — 비디오 · 오디오는 건너뛰기 · 이어 읽기를 조각 요청(206)으로 한다. 없으면 통째로
+			let range = req.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
+			std::thread::spawn(move || responder.respond(serve(&app, req.uri().path(), range.as_deref())));
 		})
 		.invoke_handler(tauri::generate_handler![
 			fsx::fs_read_text,
@@ -196,7 +198,7 @@ pub fn run() {
 }
 
 /// deck://localhost/<id>[@<커밋>]/<경로>
-fn serve(app: &tauri::AppHandle, raw: &str) -> Response<Vec<u8>> {
+fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec<u8>> {
 	let path = percent_decode(raw);
 	let path = path.trim_start_matches('/');
 	if path == "__rt.js" {
@@ -212,6 +214,10 @@ fn serve(app: &tauri::AppHandle, raw: &str) -> Response<Vec<u8>> {
 	};
 	// 슬라이드 안 스크립트가 ..\ · %5C · 절대 경로로 프로젝트 밖 파일을 읽지 못하게 — fs 명령과 같은 검사를 쓴다
 	let Ok(full) = fsx::inside(&root.to_string_lossy(), rel) else { return status(StatusCode::FORBIDDEN) };
+	// 비디오 · 오디오 — 파일을 통째로 읽지 않고 요청한 조각만 (2026.12.01 「삽입 › 미디어」). 수백 MB 영상도 쪽을 열 때 몇 MB 만 읽는다
+	if rev.is_none() && is_media(rel) {
+		return serve_media(&full, mime_of(rel), range);
+	}
 	let bytes = match rev {
 		Some(r) => vcs::show_file(&root, r, &rel.replace('\\', "/")),
 		None => std::fs::read(full).ok(),
@@ -259,7 +265,87 @@ fn mime_of(rel: &str) -> &'static str {
 		"woff" => "font/woff",
 		"ttf" => "font/ttf",
 		"otf" => "font/otf",
+		"mp4" | "m4v" => "video/mp4",
+		"webm" => "video/webm",
+		"mov" => "video/quicktime",
+		"mp3" => "audio/mpeg",
+		"m4a" | "aac" => "audio/mp4",
+		"wav" => "audio/wav",
+		"ogg" | "oga" => "audio/ogg",
 		_ => "application/octet-stream",
+	}
+}
+
+fn is_media(rel: &str) -> bool {
+	let m = mime_of(rel);
+	m.starts_with("video/") || m.starts_with("audio/")
+}
+
+/// 한 번에 내주는 가장 큰 조각 — 「bytes=0-」처럼 끝을 열어 두면 브라우저가 필요한 만큼 이어서 다시 묻는다
+const MEDIA_CHUNK: u64 = 4 * 1024 * 1024;
+
+/// 「bytes=a-b」 · 「bytes=a-」 · 「bytes=-n」(끝에서 n) → 포함 범위 [a, b]. 파일 밖이면 None (416)
+fn parse_range(h: &str, len: u64) -> Option<(u64, u64)> {
+	let spec = h.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
+	let (a, b) = spec.split_once('-')?;
+	if len == 0 {
+		return None;
+	}
+	let (start, end) = if a.is_empty() {
+		let n: u64 = b.parse().ok()?;
+		(len.saturating_sub(n), len - 1)
+	} else {
+		let s: u64 = a.parse().ok()?;
+		let e = if b.is_empty() { (s + MEDIA_CHUNK - 1).min(len - 1) } else { b.parse::<u64>().ok()?.min(len - 1) };
+		(s, e)
+	};
+	(start <= end && start < len).then_some((start, end))
+}
+
+fn serve_media(full: &std::path::Path, mime: &str, range: Option<&str>) -> Response<Vec<u8>> {
+	use std::io::{Read, Seek, SeekFrom};
+	let Ok(mut f) = std::fs::File::open(full) else { return status(StatusCode::NOT_FOUND) };
+	let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+	let base = |s: StatusCode| {
+		Response::builder()
+			.status(s)
+			.header("Content-Type", mime)
+			.header("Accept-Ranges", "bytes")
+			.header("Cache-Control", "no-store")
+			.header("Access-Control-Allow-Origin", "*")
+	};
+	let Some(h) = range else {
+		let mut body = Vec::with_capacity(len as usize);
+		return match f.read_to_end(&mut body) {
+			Ok(_) => base(StatusCode::OK).body(body).unwrap(),
+			Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR),
+		};
+	};
+	let Some((start, end)) = parse_range(h, len) else {
+		return base(StatusCode::RANGE_NOT_SATISFIABLE).header("Content-Range", format!("bytes */{len}")).body(Vec::new()).unwrap();
+	};
+	let mut body = vec![0u8; (end - start + 1) as usize];
+	if f.seek(SeekFrom::Start(start)).is_err() || f.read_exact(&mut body).is_err() {
+		return status(StatusCode::INTERNAL_SERVER_ERROR);
+	}
+	base(StatusCode::PARTIAL_CONTENT).header("Content-Range", format!("bytes {start}-{end}/{len}")).body(body).unwrap()
+}
+
+#[cfg(test)]
+mod range_tests {
+	use super::{MEDIA_CHUNK, parse_range};
+
+	#[test]
+	fn ranges() {
+		assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
+		assert_eq!(parse_range("bytes=900-", 1000), Some((900, 999)));
+		assert_eq!(parse_range("bytes=-100", 1000), Some((900, 999)));
+		assert_eq!(parse_range("bytes=0-5000", 1000), Some((0, 999)), "끝이 파일 밖이면 파일 끝까지");
+		assert_eq!(parse_range("bytes=0-", MEDIA_CHUNK * 3), Some((0, MEDIA_CHUNK - 1)), "끝을 열면 한 조각만");
+		assert_eq!(parse_range("bytes=1000-", 1000), None, "파일 밖에서 시작하면 416");
+		assert_eq!(parse_range("bytes=5-2", 1000), None);
+		assert_eq!(parse_range("items=0-1", 1000), None);
+		assert_eq!(parse_range("bytes=0-1", 0), None);
 	}
 }
 

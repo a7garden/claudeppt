@@ -9,6 +9,7 @@
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
+//   PlaybackTab     (비디오 · 오디오를 골랐을 때) 재생 미리 듣기 · 볼륨 · 시작(클릭할 때 · 자동 실행) · 쇼 동안 숨기기 · 반복 재생
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
 //   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
@@ -330,6 +331,37 @@ export function AnimationsTab({ t, info, send, win }: Ctx) {
 				<Col>
 					<button className="wide" disabled={!a} onClick={() => send("anim", { move: -1 })} title={t("rbMoveEarlier")}><Icon d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" />{t("rbMoveEarlier")}</button>
 					<button className="wide" disabled={!a} onClick={() => send("anim", { move: 1 })} title={t("rbMoveLater")}><Icon d="M8 3.5v9M4.5 9L8 12.5 11.5 9" />{t("rbMoveLater")}</button>
+				</Col>
+			</Grp>
+		</>
+	);
+}
+
+/** 볼륨 — PowerPoint 「볼륨」 목록 */
+const VOLUMES: [Key, number][] = [["rbVolLow", 0.33], ["rbVolMid", 0.66], ["rbVolHigh", 1], ["rbVolMute", 0]];
+
+/** 재생 — 비디오 · 오디오를 골랐을 때 서는 탭 (PowerPoint 「재생」). 설정은 그 요소의 속성에 쓴다 (rt.js mediaSet) */
+export function PlaybackTab({ t, info, send }: Ctx) {
+	const m = info?.media;
+	if (!m) return null;
+	return (
+		<>
+			<Grp label={t("rbPreview")}>
+				<Big icon={<Icon d="M5 3.5l7 4.5-7 4.5z" />} label={t("rbPlay")} title={t("rbPlayHint")} onClick={() => send("mediaPlay")} />
+			</Grp>
+			<Grp label={m.kind === "audio" ? t("rbAudioOpts") : t("rbVideoOpts")}>
+				<Big icon={<Icon d="M2.5 6h3l4-3v10l-4-3h-3zM11.5 5.5a3.5 3.5 0 0 1 0 5" />} label={t("rbVolume")}
+					menu={(e) => openMenu(e, VOLUMES.map(([k, v]) => ({ label: t(k), checked: Math.abs(m.vol - v) < 0.01, run: () => send("mediaSet", { vol: v }) })))} />
+				<Col>
+					<span className="rb-dim">
+						<span>{t("rbAnimStart")}</span>
+						<button className="wide rb-drop" aria-haspopup="menu" title={t("rbAnimStart")}
+							onClick={(e) => openMenu(e, (["click", "auto"] as const).map((s) => ({ label: t(s === "auto" ? "rbAutoPlay" : "st_click"), checked: m.start === s, run: () => send("mediaSet", { start: s }) })))}>
+							<span>{t(m.start === "auto" ? "rbAutoPlay" : "st_click")}</span><Caret />
+						</button>
+					</span>
+					{m.kind === "audio" && <label className="rb-check"><input type="checkbox" checked={m.hide} onChange={(e) => send("mediaSet", { hide: e.target.checked })} />{t("rbHideInShow")}</label>}
+					<label className="rb-check"><input type="checkbox" checked={m.loop} onChange={(e) => send("mediaSet", { loop: e.target.checked })} />{t("rbLoop")}</label>
 				</Col>
 			</Grp>
 		</>

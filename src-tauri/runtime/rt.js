@@ -13,6 +13,7 @@
 //   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
+//   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -251,7 +252,7 @@
 	/** 채우기 · 윤곽선 · 세로 맞춤이 닿는 요소 — 도형 안 글(외동 자식)을 골랐거나 고치는 중이면 그 도형 */
 	const shapeOf = (el) => { let x = el; while (!movable(x) && x.parentElement && x.parentElement !== root && x.parentElement.children.length === 1) x = x.parentElement; return x; };
 	// 수식(data-eq)은 글로 고치지 않는다 — MathML 안을 글자 고치기로 건드리면 식이 깨지고 원문(data-eq)과 어긋난다. 두 번 누르면 수식 편집 상자가 뜬다
-	const NOTEXT = "img, svg, table, video, canvas, iframe, math, [data-eq]";
+	const NOTEXT = "img, svg, table, video, canvas, iframe, math, [data-eq], [data-media]";
 	const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
 	// 글을 고칠 수 있는 요소 — 그림 · 표처럼 글 상자로 다루지 않는 것을 품지 않고, 글이 있거나 비어 있는 것(빈 도형 · 새 글상자).
 	// 비어 있어도 선 · 띠처럼 납작한 것은 뺀다 — 고르고 Enter 를 누르면 선 안에 커서가 서서 선이 부푼다
@@ -296,6 +297,7 @@
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
 			eq: el.closest?.("[data-eq]")?.getAttribute("data-eq") ?? null,
+			media: mediaOf(el.closest?.("[data-media]")),
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			// 자동 맞춤 — 그 상자의 data-fit 과 지금 줄인 비율
 			fit: b.getAttribute?.("data-fit") || null, fitScale: fitScale.get(b) ?? 1,
@@ -1194,6 +1196,9 @@
 		if (cmd === "table") return putTable(v);
 		if (cmd === "eq") return putEq(v);
 		if (cmd === "chart") return chartCmd(v);
+		if (cmd === "media") return putMedia(v);
+		if (cmd === "mediaSet") return mediaSet(v);
+		if (cmd === "mediaPlay") return mediaPlay();
 		if (cmd === "tbl") return tableOp(v);
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
@@ -2252,6 +2257,84 @@
 	//   갈래    나타내기(entr) · 강조(emph: 보이는 채로 움직인다) · 끝내기(exit: 움직인 뒤 숨는다)
 	//   명령    anim {kind} 고른 효과 바꾸기(null 이면 없애기 · 효과가 없으면 넣기) · {add} 효과 더하기 · {start} {dur} {delay} {dir} {by}
 	//           · {move: -1|1} 차례 한 칸 · {moveTo} 차례 그 자리로. at {path, slot} 이 있으면 그 효과에(애니메이션 창), 없으면 고른 것 모두의 고른 효과에
+	// ── 미디어 ── 「삽입 › 미디어 › 비디오 · 오디오」 · 「재생」 탭 (2026.12.01). 설정은 요소 속성에 둔다 — 애니메이션과 같은 까닭(요소를 따라간다)
+	//   <video data-media="click" src poster …>                       비디오 — 쪽에 첫 장면(poster)이 보인다
+	//   <div data-media="click" data-audio …><svg/><audio src></div>   오디오 — 쪽에는 스피커 그림, 소리는 안의 <audio>
+	//   data-media        시작: click(클릭할 때 · 클릭 순서에 든다) · auto(자동 실행 · 쪽이 뜨면)
+	//   data-media-loop   중지할 때까지 반복 · data-media-vol 0~1 볼륨 · data-media-hide 쇼 동안 숨기기(오디오)
+	const MEDIA_ATTRS = ["data-media", "data-media-loop", "data-media-vol", "data-media-hide"];
+	const mediaEl = (box) => (box?.tagName === "VIDEO" || box?.tagName === "AUDIO" ? box : box?.querySelector?.("video, audio")) || null;
+	const mediaOf = (box) => {
+		if (!box?.hasAttribute?.("data-media")) return null;
+		const v = parseFloat(box.getAttribute("data-media-vol"));
+		return {
+			kind: box.hasAttribute("data-audio") ? "audio" : "video", start: box.getAttribute("data-media") === "auto" ? "auto" : "click",
+			loop: box.hasAttribute("data-media-loop"), vol: v >= 0 && v <= 1 ? v : 1, hide: box.hasAttribute("data-media-hide"),
+		};
+	};
+	const SPEAKER = `<svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true"><path d="M10 24h12l14-12v40L22 40H10z" fill="#4a4a4a"/><path d="M44 22a14 14 0 0 1 0 20M50 16a22 22 0 0 1 0 32" fill="none" stroke="#4a4a4a" stroke-width="4" stroke-linecap="round"/></svg>`;
+	/** 넣기 — 앱이 assets/ 에 복사한 파일 주소 · 첫 장면 · 원래 크기를 보낸다. 쪽 가운데, 쪽의 60% 안으로 */
+	const putMedia = (v) => {
+		if (!v || typeof v.src !== "string") return;
+		if (edit) edit.el.blur();
+		const S = root.getBoundingClientRect();
+		let el;
+		if (v.kind === "audio") {
+			const t = document.createElement("template");
+			t.innerHTML = `<div data-media="click" data-audio="" style="position:absolute;left:${P(S.width / 2 - 32)};top:${P(S.height / 2 - 32)};width:64px;height:64px">${SPEAKER}<audio src="${v.src.replace(/"/g, "&quot;")}" preload="metadata"></audio></div>`;
+			el = t.content.firstElementChild;
+		} else {
+			const nw = v.w || 1280, nh = v.h || 720, k = Math.min((S.width * 0.6) / nw, (S.height * 0.6) / nh), w = nw * k, h = nh * k;
+			el = document.createElement("video");
+			el.setAttribute("data-media", "click");
+			el.setAttribute("src", v.src);
+			if (v.poster) el.setAttribute("poster", v.poster);
+			el.setAttribute("preload", "metadata");
+			el.setAttribute("style", `position:absolute;left:${P((S.width - w) / 2)};top:${P((S.height - h) / 2)};width:${P(w)};height:${P(h)};object-fit:contain;background:#000`);
+		}
+		root.appendChild(el);
+		keep(el);
+		post({ t: "append", html: el.outerHTML });
+		select(el);
+	};
+	/** 「재생」 탭 — 고른 미디어의 시작 · 반복 · 볼륨 · 숨기기. 기본값은 적지 않는다 */
+	const mediaSet = (v) => {
+		const box = sel?.closest?.("[data-media]");
+		if (!box || !root.contains(box) || !v || typeof v !== "object") return;
+		const attrs = {};
+		const put = (n, val) => { const now = val == null ? null : String(val); if (box.getAttribute(n) === now) return; if (now == null) box.removeAttribute(n); else box.setAttribute(n, now); attrs[n] = now; };
+		if ("start" in v) put("data-media", v.start === "auto" ? "auto" : "click");
+		if ("loop" in v) put("data-media-loop", v.loop ? "" : null);
+		if ("vol" in v) { const x = Math.round(Math.max(0, Math.min(1, +v.vol || 0)) * 100) / 100; put("data-media-vol", x >= 1 ? null : x); }
+		if ("hide" in v && box.hasAttribute("data-audio")) put("data-media-hide", v.hide ? "" : null);
+		if (!Object.keys(attrs).length) return;
+		keep(box);
+		post({ t: "attr", path: pathOf(box), attrs });
+		announce();
+	};
+	/** 편집 화면 「재생」 — 고른 미디어를 재생 · 일시 중지 (쇼를 열지 않고 들어 본다) */
+	const mediaPlay = () => {
+		const m = mediaEl(sel?.closest?.("[data-media]"));
+		if (!m) return;
+		if (m.paused) void m.play().catch(() => {}); else m.pause();
+	};
+	/** 쇼 — 재생 · 처음으로 되돌리기 */
+	const playMedia = (box) => {
+		const m = mediaEl(box), o = mediaOf(box);
+		if (!m || !o) return;
+		m.loop = o.loop;
+		m.volume = o.vol;
+		void m.play().catch(() => {});
+	};
+	const stopMedia = (box) => { const m = mediaEl(box); if (m) { m.pause(); try { m.currentTime = 0; } catch {} } };
+	/** 클릭 순서에 드는 미디어 — 애니메이션 묶음 뒤에 문서 차례로 (PowerPoint 에서 미디어를 넣으면 애니메이션 창 끝에 붙는 것과 같다) */
+	const clickMedia = () => [...root.querySelectorAll('[data-media="click"]')].filter((el) => mediaOf(el));
+	// 쇼 — 숨길 오디오는 처음부터 숨긴다
+	if (/[?&]anim=start\b/.test(location.search)) for (const el of root.querySelectorAll("[data-media-hide]")) el.style.visibility = "hidden";
+
+	// ── 애니메이션 ── 나타내기 효과 (PowerPoint 「애니메이션」 탭). 속성 · 차례 규칙은 앱의 deck.ts animOf · animSort · animSteps 와 같다 — 한쪽을 고치면 다른 쪽도
+	//   속성    data-anim(효과) · -order(차례) · -start(click · with · after) · -dur · -delay(초) · -dir(bottom · top · left · right)
+	//   명령    anim {kind} 효과 넣기 · 바꾸기(null 이면 없애기) · {start} {dur} {delay} {dir} 타이밍 · {move: -1|1} 차례 앞 · 뒤로. 고른 것 모두에
 	//           차례는 늘 1 부터 빈틈없이 다시 매긴다 — Claude 가 읽는 HTML 에서 차례가 곧 보이는 번호다
 	//   고른 효과  animSlot — 한 요소에 효과가 여럿이면 리본이 다루는 효과 (애니메이션 창에서 고른다 · 요소를 새로 고르면 첫 효과)
 	//   창       편집 모드에서 쪽의 효과 목록을 앱에 알린다(anims) — 리본 「애니메이션 창」이 그린다
@@ -2512,7 +2595,10 @@
 		animRun = [];
 		animHeld = [];
 		const { auto, steps } = animSteps(animItems());
-		shown = Math.max(0, Math.min(shown, steps.length));
+		// 「클릭할 때」 미디어는 애니메이션 묶음 뒤에 한 클릭씩 든다
+		const media = clickMedia();
+		shown = Math.max(0, Math.min(shown, steps.length + media.length));
+		media.forEach((box, k) => { const i = steps.length + k; if (i >= shown) stopMedia(box); else if (play && i === shown - 1) playMedia(box); });
 		const vis = new Map();
 		for (const st of steps) for (const { item } of st) { const c = animClass(item.anim.kind); if (c !== "emph" && !vis.has(item.el)) vis.set(item.el, c === "exit"); }
 		steps.forEach((st, i) => {
@@ -2525,7 +2611,8 @@
 				else if (item.anim.kind === "grow" && !(play && i === shown - 1)) animHeld.push(item.el.animate([{ scale: "1.5" }, { scale: "1.5" }], { duration: 1, fill: "forwards" }));
 			}
 		});
-		const playing = play && shown ? steps[shown - 1] : [];
+		// 미디어 클릭(애니메이션 묶음 뒤)이면 돌릴 효과가 없다
+		const playing = play && shown && shown <= steps.length ? steps[shown - 1] : [];
 		// 지금 도는 끝내기는 다 돌 때까지 보인다
 		for (const { item } of playing) if (animClass(item.anim.kind) === "exit") vis.set(item.el, true);
 		for (const [el, v] of vis) if (v) el.removeAttribute(HIDE); else el.setAttribute(HIDE, "");
@@ -2534,7 +2621,7 @@
 			animRun.push(...runs);
 			if (animClass(item.anim.kind) === "exit") Promise.all(runs.map((x) => x.finished)).then(() => { if (token === animToken) item.el.setAttribute(HIDE, ""); }, () => {});
 		}
-		return { n: steps.length, auto, shown };
+		return { n: steps.length + media.length, auto, shown };
 	};
 	/** 편집 화면 「미리 보기」 · 애니메이션 창 「재생」 — from 효과({path, slot})가 든 묶음부터 차례로 한 번 돌리고 제 모습으로 */
 	const previewAnims = async (from) => {
@@ -2617,6 +2704,8 @@
 			if (mode === "edit") command(m.cmd, m.v, m);
 		} else if (m.t === "anim") {
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
+			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 튼다
+			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
 		} else if (m.t === "animPreview") {
 			if (mode === "edit" && !edit) void previewAnims(m.from);
 		} else if (m.t === "animPick") {
@@ -3179,6 +3268,12 @@
 			}
 			const s = css(ch), r = R(ch.getBoundingClientRect()), op = opacityOf(ch);
 			if (r.w < 0.5 || r.h < 0.5) return;
+			// 미디어 — 파일 주소 · 설정만 넘긴다. 내보내기가 파일을 읽어 PowerPoint 미디어로 넣는다 (exportPptx.ts)
+			if (ch.hasAttribute("data-media")) {
+				const o = mediaOf(ch), me2 = mediaEl(ch);
+				if (o && me2) items.push({ type: "media", ...r, ...o, src: me2.getAttribute("src") || "", poster: ch.getAttribute("poster") || "", dur: Number.isFinite(me2.duration) ? Math.round(me2.duration * 1000) : 0 });
+				return;
+			}
 			// 수식 — 식 원문 · 글자 크기 · 색 · 맞춤만 넘긴다. 내보내기가 PowerPoint 수식(OMML)으로 다시 짓는다 (math.ts · exportPptx.ts putEquations)
 			if (ch.hasAttribute("data-eq")) {
 				const c = color(s.color);

@@ -6,6 +6,7 @@
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
+import { deckUrl } from "./api";
 import { chartPptx } from "./chart";
 import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
@@ -180,10 +181,12 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		const pics: Plan["pics"] = [], fits: Plan["fits"] = [];
 		// 수식 — 이름표를 단 글상자로 먼저 만들고, 다 쓴 뒤 PowerPoint 수식(OMML)으로 바꾼다 (putEquations)
 		const eqs: Plan["eqs"] = [];
-		plan.push({ chains, names: data.groups || {}, anims, pics, fits, eqs });
+		// 비디오 · 오디오 — 이름표로 PowerPoint 미디어 도형을 찾아 재생 설정(시작 · 반복 · 볼륨 · 숨기기)을 타이밍에 붙인다
+		const medias: Plan["medias"] = [];
+		plan.push({ chains, names: data.groups || {}, anims, pics, fits, eqs, medias });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
-			if (["box", "line", "image", "text", "table", "chart", "eq"].includes(it.type)) chains.push(it.g || []);
+			if (["box", "line", "image", "text", "table", "chart", "eq", "media"].includes(it.type)) chains.push(it.g || []);
 			if (it.type === "box") {
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
@@ -235,6 +238,19 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					lineSpacing: it.lineHeight ? PT(it.lineHeight) : undefined,
 					rotate: it.rot || undefined,
 				} as any);
+			} else if (it.type === "media") {
+				// 파일은 덱 주소로 읽어 통째로 담는다 (pptxgenjs 는 base64 만 받는다). 주소는 쪽 파일에서 본 상대 주소다
+				const at = (u: string) => decodeURIComponent(new URL(u, `http://deck/${ref.file}`).pathname.slice(1));
+				const file = at(it.src), ext = file.split(".").pop()!.toLowerCase();
+				const res = await fetch(deckUrl(projectId, file));
+				if (!res.ok) throw new Error(`${i + 1}쪽: ${file} 을 읽지 못했다`);
+				const name = `${it.kind === "audio" ? "Audio" : "Video"} ${medias.length + 1}`;
+				const cover = it.kind === "video" && it.poster ? await dataUrlOf(deckUrl(projectId, at(it.poster))).catch(() => undefined) : await speakerPng();
+				slide.addMedia({
+					type: it.kind === "audio" ? "audio" : "video", data: `${it.kind}/${ext};base64,${b64(new Uint8Array(await res.arrayBuffer()))}`, extn: ext, cover,
+					x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(it.h), objectName: name,
+				} as any);
+				medias.push({ name, kind: it.kind, start: it.start, loop: it.loop, vol: it.vol, hide: it.hide, dur: it.dur || 0 });
 			} else if (it.type === "eq") {
 				const name = `Equation ${eqs.length + 1}`;
 				const rPr = `<a:rPr lang="en-US" sz="${Math.round(PT(it.size) * 100)}"><a:solidFill><a:srgbClr val="${it.color}"/></a:solidFill><a:latin typeface="Cambria Math" panose="02040503050406030204" pitchFamily="18" charset="0"/></a:rPr>`;
@@ -385,11 +401,21 @@ function behaviors(a: Anim, spid: number, n: () => number) {
 }
 
 /** 차례대로 놓인 효과들 → <p:timing>. spid 는 슬라이드 XML 의 도형 · 그룹 번호 */
-export function animTiming(effects: { spid: number; anim: Anim }[]) {
-	if (!effects.length) return "";
+export function animTiming(effects: { spid: number; anim: Anim }[], media: MediaFx[] = []) {
+	if (!effects.length && !media.length) return "";
 	let id = 2;
 	const n = () => ++id;
 	const { auto, steps } = animSteps(effects);
+	// 미디어 재생 — PowerPoint 가 「재생」 효과(mediacall)로 쓰는 꼴. 길이는 그 미디어의 길이(ms)
+	const play = (m: MediaFx, type: string) =>
+		`<p:par><p:cTn id="${n()}" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="${type}"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+		`<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="${n()}" dur="${Math.max(1, m.dur)}" fill="hold"/><p:tgtEl><p:spTgt spid="${m.spid}"/></p:tgtEl></p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
+	const group = (body: string, begin: boolean) =>
+		`<p:par><p:cTn id="${n()}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${begin ? `<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>` : ""}</p:stCondLst><p:childTnLst>` +
+		`<p:par><p:cTn id="${n()}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${body}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+	const autoMedia = media.filter((m) => m.start === "auto");
+	// 「자동 실행」 — 쪽이 뜨자마자 도는 첫 묶음에 함께. 그런 묶음이 없으면 새로 연다
+	const lead = autoMedia.length && !auto ? group(autoMedia.map((m) => play(m, "withEffect")).join(""), true) : "";
 	const clicks = steps.map((step, si) => {
 		// 시간 묶음 — 묶음의 첫 효과와 「다음에」가 새 시간 묶음을 연다. 「함께」는 앞 효과의 시간 묶음에 든다
 		const pars: { at: number; list: { e: (typeof effects)[number] }[] }[] = [];
@@ -407,18 +433,26 @@ export function animTiming(effects: { spid: number; anim: Anim }[]) {
 				const sub = a.kind === "fly" || a.kind === "wipe" || a.kind === "fly-out" ? SUBTYPE[a.dir] : a.kind === "zoom" || a.kind === "zoom-out" ? 16 : 0;
 				return `<p:par><p:cTn id="${n()}" presetID="${PRESET[a.kind]}" presetClass="${animClass(a.kind)}" presetSubtype="${sub}" fill="hold" grpId="0" nodeType="${type}">` +
 					`<p:stCondLst><p:cond delay="${Math.round(a.delay * 1000)}"/></p:stCondLst><p:childTnLst>${behaviors(a, e.spid, n)}</p:childTnLst></p:cTn></p:par>`;
-			}).join("");
+			}).join("") + (si === 0 && auto && !pi ? autoMedia.map((m) => play(m, "withEffect")).join("") : "");
 			return `<p:par><p:cTn id="${pid}" fill="hold"><p:stCondLst><p:cond delay="${Math.round(p.at * 1000)}"/></p:stCondLst><p:childTnLst>${effs}</p:childTnLst></p:cTn></p:par>`;
 		}).join("");
 		// 저절로 도는 첫 묶음은 주 순서(id 2)가 시작할 때 같이 시작한다
 		const begin = si === 0 && auto ? `<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>` : "";
 		return `<p:par><p:cTn id="${outer}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${begin}</p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
 	}).join("");
+	// 「클릭할 때」 — 애니메이션 묶음 뒤에 한 클릭씩 (쇼와 같은 차례 · rt.js showAnims)
+	const clickMedia = media.filter((m) => m.start === "click").map((m) => group(play(m, "clickEffect"), false)).join("");
+	// 미디어 노드 — 볼륨(1/1000 %) · 음소거 · 쇼 동안 숨기기(멈춰 있을 때 숨김) · 반복. 오디오는 쪽을 넘기면 멈춘다
+	const nodes = media.map((m) =>
+		`<p:${m.kind}><p:cMediaNode vol="${Math.round(m.vol * 100000)}"${m.vol === 0 ? ` mute="1"` : ""}${m.hide ? ` showWhenStopped="0"` : ""}>` +
+		`<p:cTn id="${n()}"${m.loop ? ` repeatCount="indefinite"` : ""} fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>` +
+		(m.kind === "audio" ? `<p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst>` : "") +
+		`</p:cTn><p:tgtEl><p:spTgt spid="${m.spid}"/></p:tgtEl></p:cMediaNode></p:${m.kind}>`).join("");
 	const slide = `<p:tgtEl><p:sldTgt/></p:tgtEl>`;
 	return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
-		`<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>` +
+		`<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${lead}${clicks}${clickMedia}</p:childTnLst></p:cTn>` +
 		`<p:prevCondLst><p:cond evt="onPrev" delay="0">${slide}</p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">${slide}</p:cond></p:nextCondLst></p:seq>` +
-		`</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+		`${nodes}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
 }
 
 /** 슬라이드 XML 에 <p:timing> 을 넣는다 — 스키마 차례는 cSld · clrMapOvr · transition · timing. 이미 있으면 바꾼다 */
@@ -638,7 +672,34 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 }
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
-interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[] }
+interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[] }
+/** 미디어 하나 — 도형 이름 · 재생 설정 · 길이(ms) */
+interface Med { name: string; kind: "video" | "audio"; start: "click" | "auto"; loop: boolean; vol: number; hide: boolean; dur: number }
+/** 타이밍에 쓸 미디어 — 도형 번호가 붙은 것 */
+export type MediaFx = Omit<Med, "name"> & { spid: number };
+
+/** 바이트 → base64 — 큰 영상에서 String.fromCharCode(...큰 배열) 은 호출 스택을 넘긴다. 조각으로 */
+function b64(u8: Uint8Array) {
+	let s = "";
+	for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+	return btoa(s);
+}
+async function dataUrlOf(url: string): Promise<string> {
+	const r = await fetch(url);
+	if (!r.ok) throw new Error(url);
+	return `data:${r.headers.get("content-type")?.split(";")[0] || "image/jpeg"};base64,${b64(new Uint8Array(await r.arrayBuffer()))}`;
+}
+/** 오디오 표지 — 쪽의 스피커 그림과 같은 모양 (rt.js SPEAKER) */
+async function speakerPng(): Promise<string> {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><path d="M10 24h12l14-12v40L22 40H10z" fill="#4a4a4a"/><path d="M44 22a14 14 0 0 1 0 20M50 16a22 22 0 0 1 0 32" fill="none" stroke="#4a4a4a" stroke-width="4" stroke-linecap="round"/></svg>`;
+	const img = new Image();
+	img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+	await img.decode();
+	const c = document.createElement("canvas");
+	c.width = c.height = 128;
+	c.getContext("2d")!.drawImage(img, 0, 0, 128, 128);
+	return c.toDataURL("image/png");
+}
 /** 수식 칸 하나 — 글상자 이름(cNvPr name) · OMML · 맞춤 */
 interface Eq { name: string; omml: string; align: "l" | "ctr" | "r" }
 
@@ -668,14 +729,14 @@ export function putEquations(xml: string, eqs: Eq[]) {
 }
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -734,8 +795,18 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> 
 			const parts = anim.by === "p" && paras.length > 1 ? paras : [g];
 			return parts.flatMap((t) => idsOf(t).map((spid, k) => ({ spid, anim: k ? { ...anim, start: "with" as const } : anim })));
 		});
+		// 미디어 — 이름표로 도형 번호를 찾는다
+		const named = new Map([...doc.getElementsByTagNameNS(NS_P, "cNvPr")].map((e) => [e.getAttribute("name") || "", +e.getAttribute("id")!]));
+		const media: MediaFx[] = p.medias.flatMap(({ name, ...m }) => (named.has(name) ? [{ ...m, spid: named.get(name)! }] : []));
 		let xml = new XMLSerializer().serializeToString(doc);
-		if (effects.length) xml = putTiming(xml, animTiming(effects));
+		if (effects.length || media.length) xml = putTiming(xml, animTiming(effects, media));
+		// pptxgenjs 는 오디오도 a:videoFile 로 쓴다 — PowerPoint 가 오디오로 알아보게 a:audioFile 로 (관계는 이미 audio 다)
+		for (const m of p.medias) {
+			if (m.kind !== "audio") continue;
+			const at = xml.indexOf(`name="${m.name}"`), end = xml.indexOf("</p:pic>", at);
+			if (at < 0 || end < 0) continue;
+			xml = xml.slice(0, at) + xml.slice(at, end).replace(/<a:videoFile /, "<a:audioFile ") + xml.slice(end);
+		}
 		zip.file(path, xml);
 		changed = true;
 	}

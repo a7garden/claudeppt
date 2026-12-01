@@ -55,7 +55,7 @@ import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { sectionItems } from "./Sorter";
 import { ChartInsert, ChartTab } from "./ChartTab";
-import { AnimationsTab, DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
+import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
 	tag: string;
@@ -122,6 +122,8 @@ export interface SelInfo {
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
+	/** 고른 것이 비디오 · 오디오면 그 재생 설정 (rt.js mediaOf) — 「재생」 탭이 선다 */
+	media: { kind: "video" | "audio"; start: "click" | "auto"; loop: boolean; vol: number; hide: boolean } | null;
 	/** 고른 것이 수식이면 그 식 원문 (data-eq) — 「삽입 › 수식」이 새로 넣지 않고 그 식을 고친다 */
 	eq: string | null;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
@@ -135,11 +137,11 @@ export interface SelInfo {
 	fitScale: number;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table" | "chart";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table" | "chart" | "playback";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart", "playback"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -339,7 +341,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : [])];
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
 	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
 	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
 	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
@@ -376,7 +378,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "chart" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -404,6 +406,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "picture" && <PictureTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
 					{tab === "chart" && <ChartTab {...c} />}
+					{tab === "playback" && <PlaybackTab {...c} />}
 				</div>
 			)}
 			<EqEditor win={win} />
@@ -929,8 +932,66 @@ function InsertTab(c: Ctx) {
 					)}
 				</Pop>
 			</Grp>
+			{/* 미디어 — 이 PC 의 파일만 (PowerPoint 「이 디바이스」). 온라인 비디오는 쪽이 오프라인이라 넣지 않는다 */}
+			<Grp label={t("rbMedia")}>
+				<Big icon={<Icon><rect x="1.5" y="3.5" width="10" height="9" rx="1" /><path d="M11.5 6.5l3-2v7l-3-2" /></Icon>} label={t("rbVideo")} title={t("rbVideoHint")}
+					onClick={() => { c.onDone(); void insertMedia(win, "video", t); }} />
+				<Big icon={<Icon d="M2.5 6h3l4-3v10l-4-3h-3zM11.5 5.5a3.5 3.5 0 0 1 0 5M13 3.5a6 6 0 0 1 0 9" />} label={t("rbAudio")} title={t("rbAudioHint")}
+					onClick={() => { c.onDone(); void insertMedia(win, "audio", t); }} />
+			</Grp>
 		</>
 	);
+}
+
+/** 넣을 수 있는 비디오 · 오디오 — 웹뷰(WebView2)가 재생하는 꼴. mov 는 H.264 면 재생되지만 아니면 못 한다 */
+const VIDEO_EXT = ["mp4", "m4v", "webm", "mov"];
+const AUDIO_EXT = ["mp3", "m4a", "aac", "wav", "ogg"];
+
+/** 비디오 · 오디오 넣기 — 고른 파일을 assets/ 에 복사하고, 비디오면 첫 장면을 그림으로 떠 둔다(쪽 · PowerPoint 표지).
+ *  첫 장면을 뜨지 못하면(이 웹뷰가 못 여는 꼴) 넣기 전에 알린다 — 쪽에 넣어도 재생되지 않는다 */
+async function insertMedia(win: React.MutableRefObject<Window | null>, kind: "video" | "audio", t: Ctx["t"]) {
+	const st = useDeck.getState();
+	const title = kind === "video" ? t("rbVideo") : t("rbAudio");
+	const picked = await open({ multiple: false, title, filters: [{ name: title, extensions: kind === "video" ? VIDEO_EXT : AUDIO_EXT }] });
+	if (!picked || Array.isArray(picked)) return;
+	const name = (picked.split(/[\\/]/).pop() || kind).replace(/[\\/:*?"<>|#%\s]+/g, "_");
+	const rel = `assets/${Date.now().toString(36)}-${name}`;
+	try {
+		await api.absCopyIn(picked, st.dir, rel);
+	} catch (e) {
+		return st.notify(String(e), "err");
+	}
+	const src = "../" + rel.split("/").map(encodeURIComponent).join("/");
+	if (kind === "audio") return tell(win.current, { t: "cmd", cmd: "media", v: { kind, src } });
+	try {
+		const { jpeg, w, h } = await posterOf(deckUrl(st.id, rel));
+		await api.writeBytes(st.dir, rel + ".poster.jpg", jpeg);
+		tell(win.current, { t: "cmd", cmd: "media", v: { kind, src, poster: src + ".poster.jpg", w, h } });
+	} catch {
+		st.notify(t("rbVideoCannot").replace("{name}", name), "err");
+	}
+}
+
+/** 비디오의 첫 장면 — 0.5초(짧으면 1/10) 자리를 JPEG 로. 덱 주소는 다른 출처라 crossOrigin 으로 연다 (deck:// 이 ACAO * 를 단다) */
+function posterOf(url: string): Promise<{ jpeg: Uint8Array; w: number; h: number }> {
+	return new Promise((ok, no) => {
+		const v = document.createElement("video");
+		v.crossOrigin = "anonymous";
+		v.muted = true;
+		v.preload = "auto";
+		const timer = setTimeout(() => no(new Error("timeout")), 15000);
+		v.onerror = () => { clearTimeout(timer); no(new Error("video")); };
+		v.onloadedmetadata = () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 10); };
+		v.onseeked = () => {
+			clearTimeout(timer);
+			const c = document.createElement("canvas");
+			c.width = v.videoWidth || 1280;
+			c.height = v.videoHeight || 720;
+			c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
+			c.toBlob(async (b) => (b ? ok({ jpeg: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height }) : no(new Error("jpeg"))), "image/jpeg", 0.88);
+		};
+		v.src = url;
+	});
 }
 
 /** 날짜 및 시간의 꼴 — PowerPoint 「날짜 및 시간」 목록처럼 오늘을 여러 꼴로. 한국어면 2026. 11. 30. · 2026년 11월 30일 · 2026년 11월 30일 월요일 · 11월 30일 (월) · 오후 6:40 */

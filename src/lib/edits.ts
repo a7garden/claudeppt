@@ -3,7 +3,7 @@
 //   edit    글자를 고쳤다 (innerHTML)          patch   서식 · 자리 · 크기 (style 속성, 빈 값은 지운다)
 //   remove  지웠다                            append  쪽 맨 위(마지막 자식)에 새 요소 — 서식 띠의 삽입 · 붙여 넣기
 //   after   그 요소 바로 뒤에 새 요소 — 복제     order   같은 부모 안에서 자리(z 순서)를 바꾼다
-//   attr    리본이 쓰는 속성만 쓰고 지운다 (null) — 애니메이션(data-anim*) · 차트 값(data-chart) · 자동 맞춤(data-fit)
+//   attr    리본이 쓰는 속성만 쓰고 지운다 (null) — 애니메이션(data-anim*) · 미디어(data-media*) · 차트 값(data-chart) · 자동 맞춤(data-fit)
 //   batch   여러 요소를 한 번에 (여러 개 고르고 옮기기 · 맞춤 · 묶기). 파일 한 번 쓰기 · 되돌리기 한 칸.
 //           ops 는 런타임이 한 것과 같은 차례로 적용한다. 길은 앞의 op 가 적용된 뒤의 문서에서 잰 것이라 차례가 맞으면 지우기 · 넣기가 섞여도 같은 요소를 찾는다
 import { api } from "./api";
@@ -51,8 +51,8 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 
 /** 리본 「애니메이션」이 쓰는 속성 (deck.ts Anim) */
 export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|more))?$/.test(k);
-/** attr 연산이 쓸 수 있는 속성 — 애니메이션과 차트 값 · 자동 맞춤(2026.12.01) */
-export const isRibbonAttr = (k: string) => isAnimAttr(k) || k === "data-chart" || k === "data-fit";
+/** attr 연산이 쓸 수 있는 속성 — 애니메이션 · 미디어 재생 설정 · 차트 값 · 자동 맞춤(2026.12.01) */
+export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|vol|hide))?$/.test(k) || k === "data-chart" || k === "data-fit";
 
 export async function applyOp(dir: string, file: string, p: number[] | null, op: Op) {
 	const out = applyOpText(await api.readText(dir, file), p, op);

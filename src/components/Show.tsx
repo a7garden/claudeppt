@@ -210,7 +210,7 @@ export function SlideShow() {
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
 		const fwd = enter.current > 0;
 		try {
-			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd ? 0 : 9999, play: false }, 3000);
+			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd ? 0 : 9999, play: false, enter: fwd }, 3000);
 			build.current = { win, n: r.n, auto: r.auto, shown: r.shown };
 			setLeft(r.n - r.shown);
 			// 저절로 도는 첫 묶음 — 전환이 끝난 뒤에 (PowerPoint 와 같다)

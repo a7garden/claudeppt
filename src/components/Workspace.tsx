@@ -90,6 +90,9 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 			// 2026.11.27 : 전에는 공유 덱 창에서만 걸었다. 사본에서 가져온 쪽 · 앞으로 사본으로 받는 쪽은 남이 쓴 HTML 이라 내 앱 창에서도 건다.
 			// 슬라이드와는 postMessage 로만 주고받고(frames.ts), deck:// 는 Access-Control-Allow-Origin: * 를 달아(lib.rs ok) 그림 · 글꼴이 그대로 읽힌다
 			sandbox={SLIDE_SANDBOX}
+			// 비디오 · 오디오 — 슬라이드 창은 다른 출처라 앱 창에서 누른 것(F5 · 클릭 · 「재생」)이 재생 허락으로 넘어가지 않는다.
+			// 자동 재생 권한을 넘겨 주어야 쇼 · 「재생」 단추에서 소리 있는 재생이 막히지 않는다 (2026.12.01 「삽입 › 미디어」)
+			allow="autoplay"
 			title={file}
 			width={w}
 			height={h}
