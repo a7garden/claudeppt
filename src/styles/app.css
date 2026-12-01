@@ -1784,6 +1784,16 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-heads button { min-width: 30px; height: 24px; padding: 0 1px; }
 .ribbon .rb-heads button.wide { min-width: 0; padding: 0 8px; }
 .ribbon .rb-heads svg { width: 28px; height: 12px; stroke: currentColor; stroke-width: 1.4; }
+/* 빠른 스타일 — 테마 색 × 여섯 세기 (2026.12.01) */
+.rb-qsgrid { display: grid; gap: 6px; padding: 2px; }
+.ribbon .rb-qsgrid button { width: 40px; height: 28px; min-width: 0; padding: 0; border-radius: 4px; font-size: 13px; font-weight: 600; box-sizing: border-box; }
+.ribbon .rb-qsgrid button:hover { outline: 2px solid var(--text); outline-offset: 1px; }
+/* 도형 효과 — 효과 그림 칸. 칸 안의 네모가 그 효과를 단 도형이다 */
+.rb-row.rb-fxrow { gap: 6px; margin-bottom: 6px; flex-wrap: nowrap; }
+.ribbon .rb-fxt { width: 34px; height: 30px; min-width: 0; padding: 0; display: grid; place-items: center; border-radius: 5px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.ribbon .rb-fxt:hover { outline: 2px solid var(--text); }
+.ribbon .rb-fxt[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.rb-fxt i { width: 16px; height: 14px; border-radius: 2px; background: var(--dim); }
 .rb-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .rb-foot { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--hair); }
 .ribbon .rb-w { width: 30px; padding: 0 5px; }
