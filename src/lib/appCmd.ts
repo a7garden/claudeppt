@@ -4,7 +4,8 @@
 /** headerFooter — 「삽입 › 머리글/바닥글 · 슬라이드 번호」 창 (Workspace 의 HeaderFooterDialog) */
 /** slideMaster — 「보기 › 슬라이드 마스터」 (Workspace 의 SlideMaster) */
 /** addins: 설정의 「추가 기능」 갈래 (리본 「추가 기능 › 관리」) */
-export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home" | "headerFooter" | "print" | "slideMaster" | "addins";
+/** fontReplace — 「홈 › 편집 › 바꾸기 › 글꼴 바꾸기」 (Workspace 의 FontReplaceDialog · 2026.12.01) */
+export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home" | "headerFooter" | "print" | "slideMaster" | "addins" | "fontReplace";
 
 const bus = new EventTarget();
 
