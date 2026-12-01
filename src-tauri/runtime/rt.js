@@ -307,6 +307,9 @@
 			list: mk ? (/\d/.test(mk.getAttribute("data-bu")) ? "num" : "bu") : null,
 			w: Math.round(br.w), h: Math.round(br.h), radius: parseFloat(bs.borderTopLeftRadius) || 0, round: bs.borderTopLeftRadius.includes("%"),
 			shadow: bs.boxShadow !== "none", opacity: Math.round((+bs.opacity || 1) * 100), dash: side ? bs["border" + side + "Style"] : null,
+			// 도형 효과 · 글자 효과 — 리본의 눌린 칸
+			fx: fxOf(b), tshadow: s.textShadow !== "none", tstroke: (parseFloat(s.webkitTextStrokeWidth) || 0) > 0 ? { w: parseFloat(s.webkitTextStrokeWidth), hex: color(s.webkitTextStrokeColor)?.hex || null } : null,
+			script: scriptAt(edit ? edit.el : el),
 			cell: (!!el.closest?.("td, th") && root.contains(el.closest("td, th"))) || (!!lastCell && lastCell.isConnected && el.contains(lastCell)), painter: !!painter, animPaint: !!animPainter,
 			text: !!edit || !!textAt(el, null), ranged: ranged() || !!lastRange,
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
@@ -762,6 +765,63 @@
 		else if (what === "italic") setStyle(el, { "font-style": cur ? "normal" : "italic" });
 		else if (what === "strike") setStyle(el, { "text-decoration": deco("line-through") });
 		else setStyle(el, { "text-decoration": deco("underline") });
+	};
+	// ── 도형 효과 (2026.12.01 「도형 효과」) ── 그림자 · 네온 · 부드러운 가장자리 · 반사.
+	// 화면에는 CSS 로 그린다: 그림자 · 네온은 box-shadow 층(네온은 늘 마지막 층), 부드러운 가장자리는 네 변을 투명하게 깎는 mask, 반사는 -webkit-box-reflect.
+	// 무엇을 켰는지는 사용자 지정 속성(--fx-glow · --fx-soft · --fx-reflect)에 같이 적는다. --fx- 를 붙이는 까닭: 테마에 --soft 라는 색 변수가 있어 그 이름을 쓰면 요소 안 테마 색을 덮는다 — 내보낼 때 CSS 꼴을 거꾸로 짐작하지 않고 이것으로 PowerPoint 효과를 만든다 (exportPptx putEffects)
+	const REFLECT = { tight: { end: 35, a: 0.5, d: 0 }, half: { end: 55, a: 0.5, d: 5 }, full: { end: 90, a: 0.5, d: 0 } };
+	const glowLayer = (g) => `0 0 ${g.r}px ${Math.round(g.r / 3)}px ${g.color}`;
+	/** 지금 켠 효과 — 네온 { r, color } · 부드러운 가장자리 px · 반사 종류 · 그림자(box-shadow 의 네온 아닌 층) */
+	const fxOf = (el) => {
+		if (!el?.style) return null;
+		const st = el.style, g = st.getPropertyValue("--fx-glow").trim(), soft = parseFloat(st.getPropertyValue("--fx-soft")) || 0, reflect = st.getPropertyValue("--fx-reflect").trim() || null;
+		const gm = /^([\d.]+)px\s+(.+)$/.exec(g);
+		const glow = gm ? { r: +gm[1], color: gm[2] } : null;
+		const layers = splitTop(css(el).boxShadow === "none" ? "" : st.boxShadow || "");
+		if (glow) layers.pop();
+		return { glow, soft, reflect: reflect in REFLECT ? reflect : null, shadow: layers.join(", ") || null };
+	};
+	const setFx = (el, v) => {
+		const cur = fxOf(el) || {};
+		const next = { ...cur, ...v };
+		const shadow = "shadow" in v ? v.shadow : cur.shadow;
+		const st = {
+			"box-shadow": [shadow, next.glow ? glowLayer(next.glow) : null].filter(Boolean).join(", ") || "none",
+			"--fx-glow": next.glow ? `${next.glow.r}px ${next.glow.color}` : "",
+		};
+		if ("soft" in v) {
+			const r = v.soft || 0;
+			// 네 변에서 r 만큼 투명하게 — 가로 · 세로 띠를 겹친다(intersect)
+			const m = r ? `linear-gradient(to right, transparent, #000 ${r}px, #000 calc(100% - ${r}px), transparent), linear-gradient(to bottom, transparent, #000 ${r}px, #000 calc(100% - ${r}px), transparent)` : "";
+			Object.assign(st, { "--fx-soft": r ? r + "px" : "", "mask-image": m, "-webkit-mask-image": m, "mask-composite": r ? "intersect" : "" });
+		}
+		if ("reflect" in v) {
+			const k = REFLECT[v.reflect];
+			Object.assign(st, { "--fx-reflect": k ? v.reflect : "", "-webkit-box-reflect": k ? `below ${k.d}px linear-gradient(transparent ${100 - k.end}%, rgba(255, 255, 255, ${k.a}))` : "" });
+		}
+		setStyle(el, st);
+	};
+	/** 위 · 아래 첨자 — 글자를 골랐으면 그 글자, 아니면 글 전체. 이미 그 첨자면 푼다 */
+	const scriptAt = (host) => {
+		if (!host) return null;
+		const s0 = getSelection();
+		let n = edit && s0.rangeCount ? s0.anchorNode : host.querySelector?.("sup, sub, [style*=vertical-align]") || host;
+		for (let e = n?.nodeType === 3 ? n.parentElement : n; e && host.contains(e); e = e.parentElement) {
+			const va = css(e).verticalAlign;
+			if (va === "super" || va === "sub") return va === "super" ? "sup" : "sub";
+		}
+		return null;
+	};
+	const setScript = (el, kind) => {
+		if (edit && ranged()) return exec(kind === "sup" ? "superscript" : "subscript");
+		const host = edit ? edit.el : textAt(el, null);
+		if (!host) return;
+		const on = scriptAt(host) === kind;
+		// 풀기 — <sup> · <sub> 와 첨자 꾸밈을 걷어 글만 남긴다
+		for (const e of [...host.querySelectorAll("sup, sub")]) e.replaceWith(...e.childNodes);
+		for (const e of [...host.querySelectorAll("span")]) if (/vertical-align/.test(e.getAttribute("style") || "")) { e.style.removeProperty("vertical-align"); e.style.removeProperty("font-size"); if (!e.getAttribute("style")) e.replaceWith(...e.childNodes); }
+		if (!on) { const all = document.createRange(); all.selectNodeContents(host); wrapRange(host, all, { "vertical-align": kind === "sup" ? "super" : "sub", "font-size": "66%" }); }
+		rewrite(host);
 	};
 	/** 윤곽선 — 한 변만 그은 요소(선 · 밑줄 띠)는 그 변만 바꾼다. 네 변을 다 켜면 선이 상자가 된다.
 	 *  늘 묶음 속성(border · border-top …) 전체를 다시 쓴다. `border: 1px solid var(--line)` 처럼 CSS 변수가 든 묶음에서
@@ -1266,7 +1326,7 @@
 		keep(kids[0]);
 	};
 	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
-	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "arrange"]);
+	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "arrange", "fx", "qstyle", "tshadow", "tstroke"]);
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
@@ -1349,7 +1409,13 @@
 		else if (cmd === "indent") indent(el, v);
 		else if (cmd === "radius") setStyle(b, { "border-radius": v });
 		// 그림자는 바깥 그림자 하나: 내보낼 때 PowerPoint 도형 그림자로 그대로 간다 (simpleShadow)
-		else if (cmd === "shadow") setStyle(b, { "box-shadow": v ? "0 4px 14px rgba(0,0,0,0.22)" : "none" });
+		else if (cmd === "shadow") setFx(b, { shadow: v ? "0 4px 14px rgba(0,0,0,0.22)" : null });
+		// 도형 효과 · 빠른 스타일 · 글자 효과 (2026.12.01)
+		else if (cmd === "fx") setFx(b, v || {});
+		else if (cmd === "qstyle") setStyle(b, { background: v.fill, border: v.line ? `${v.line.w}px solid ${v.line.color}` : "none", color: v.text, "box-shadow": v.shadow ? "0 4px 14px rgba(0,0,0,0.22)" : "none", "--fx-glow": "", "--fx-soft": "", "--fx-reflect": "", "mask-image": "", "-webkit-mask-image": "", "-webkit-box-reflect": "" });
+		else if (cmd === "tshadow") textStyle(el, { "text-shadow": v ? "1.5px 1.5px 2px rgba(0,0,0,0.4)" : "none" });
+		else if (cmd === "tstroke") textStyle(el, { "-webkit-text-stroke": v ? `${v.w}px ${v.color}` : "" });
+		else if (cmd === "script") setScript(el, v);
 		else if (cmd === "opacity") setStyle(b, { opacity: v >= 100 ? "" : String(v / 100) });
 		else if (cmd === "dim") {
 			if (!canMove(b)) return;
@@ -4088,11 +4154,31 @@
 	};
 	const pseudoOn = (el, w) => { const c = getComputedStyle(el, w).content; return !!c && c !== "none" && c !== "normal"; };
 	/** 자식까지 통째로 구워야 하는가 — 그 요소의 효과가 자식의 모양까지 바꾼다 */
+	/** 글자 그림자 하나(퍼짐 없음) — PowerPoint 글상자 그림자로 옮긴다. 여럿이면 null (굽는다) */
+	const simpleTextShadow = (s) => {
+		if (!s.textShadow || s.textShadow === "none" || splitTop(s.textShadow).length > 1) return null;
+		const c = color((/rgba?\([^)]*\)|color\([^)]*\)/.exec(s.textShadow) || [])[0]);
+		const n = (s.textShadow.replace(/rgba?\([^)]*\)|color\([^)]*\)/g, "").match(/-?[\d.]+px/g) || []).map(parseFloat);
+		return c && n.length >= 2 ? { x: n[0], y: n[1], blur: n[2] || 0, ...c } : null;
+	};
+	/** 내보낼 도형 효과 — 네온(반지름 px · 색) · 부드러운 가장자리(px) · 반사 종류. 없으면 null */
+	const fxItem = (el) => {
+		const fx = fxOf(el);
+		if (!fx || (!fx.glow && !fx.soft && !fx.reflect)) return null;
+		const gc = fx.glow ? color(fx.glow.color) : null;
+		return { glow: fx.glow && gc ? { r: fx.glow.r, hex: gc.hex, alpha: gc.alpha } : null, soft: fx.soft || 0, reflect: fx.reflect };
+	};
+	/** 도형 효과가 그린 것을 걷어 낸 계산 서식 — 네온 층 · 부드러운 가장자리 mask 는 내보낼 때 PowerPoint 효과로 따로 간다 (fxOf) */
+	const plainStyle = (el, s) => {
+		const fx = el.style?.getPropertyValue("--fx-glow") || el.style?.getPropertyValue("--fx-soft") ? fxOf(el) : null;
+		if (!fx) return s;
+		return new Proxy(s, { get: (t, k) => (k === "boxShadow" ? fx.shadow || "none" : (k === "maskImage" || k === "webkitMaskImage") && fx.soft ? "none" : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+	};
 	const needsDeep = (el, s) =>
 		["IMG", "CANVAS", "VIDEO", "PICTURE", "svg"].includes(el.tagName) ||
 		s.transform !== "none" || s.filter !== "none" || (s.backdropFilter && s.backdropFilter !== "none") || s.mixBlendMode !== "normal" ||
 		(s.clipPath !== "none" && !isGeom(el.getAttribute?.("data-shape"))) || (s.maskImage && s.maskImage !== "none") || (s.webkitMaskImage && s.webkitMaskImage !== "none") ||
-		s.textShadow !== "none" || s.writingMode !== "horizontal-tb" || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
+		(s.textShadow !== "none" && !simpleTextShadow(s)) || s.writingMode !== "horizontal-tb" || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
 		(s.display === "list-item" && s.listStyleType !== "none");
 	/** 바깥 그림자 하나(안쪽 · 퍼짐 없음) — PowerPoint 도형 그림자로 그대로 옮긴다. 그 밖의 그림자는 null (상자를 굽는다).
 	 *  2026.11.24 : 가져온 PPTX 의 도형 그림자를 box-shadow 로 그리게 되어, 굽지 않고 도형 그림자로 내보낸다 */
@@ -4226,11 +4312,16 @@
 						color: c ? c.hex : "000000", alpha: c ? c.alpha : 1, font: fontOf(s),
 						// 글 조각(인라인)의 바탕색 = PowerPoint 의 글자 강조 표시. 문단 · 상자 바탕은 상자가 따로 그린다
 						highlight: s.display.startsWith("inline") && n.parentElement !== el ? color(s.backgroundColor)?.hex || null : null,
+						// 위 · 아래 첨자 — PowerPoint 는 첨자를 스스로 줄여 그린다. 크기는 첨자가 아닌 둘레 글의 크기로 넘긴다 (두 번 줄지 않게)
+						script: (() => { for (let e = n.parentElement; e && e !== el.parentElement; e = e.parentElement) { const va = css(e).verticalAlign; if (va === "super" || va === "sub") return { kind: va, size: parseFloat(css(e.parentElement).fontSize) }; } return null; })(),
+						// 텍스트 윤곽선 (-webkit-text-stroke) — PowerPoint 글자 윤곽선
+						stroke: (parseFloat(s.webkitTextStrokeWidth) || 0) > 0 ? { w: parseFloat(s.webkitTextStrokeWidth), hex: color(s.webkitTextStrokeColor)?.hex || "000000" } : null,
 						// 하이퍼링크 — 그 글 덩이 안의 <a href> (PowerPoint 글 하이퍼링크)
 						link: (() => { const a = n.parentElement.closest("a[href]"); return a && el.contains(a) ? a.getAttribute("href") : null; })(),
 					};
 					let start = 0, soft = false;
-					for (let i = 0; i < raw.length; i++) {
+					// 첨자 글자는 위 · 아래로 비켜 앉아 줄이 바뀐 것처럼 보인다 — 줄 바뀜 판정에서 뺀다 (2026.12.01 : H₂O 의 ₂ 앞에 줄바꿈이 끼었다)
+					for (let i = 0; i < raw.length && !style.script; i++) {
 						if (/\s/.test(raw[i])) continue;
 						const top = topAt(n, i);
 						if (top == null) continue;
@@ -4378,7 +4469,7 @@
 				for (let k = start; k < items.length; k++) turnItem(items[k], cx, cy, deg);
 				return;
 			}
-			const s = css(ch), r = R(ch.getBoundingClientRect()), op = opacityOf(ch);
+			const s = plainStyle(ch, css(ch)), r = R(ch.getBoundingClientRect()), op = opacityOf(ch);
 			if (r.w < 0.5 || r.h < 0.5) return;
 			// 미디어 — 파일 주소 · 설정만 넘긴다. 내보내기가 파일을 읽어 PowerPoint 미디어로 넣는다 (exportPptx.ts)
 			if (ch.hasAttribute("data-media")) {
@@ -4445,7 +4536,7 @@
 			if (bg?.pic) { try { bg = { pic: { ...bg.pic, ...(await picFill(bg.pic.url)), alpha: op } }; } catch (e) { fails.push(`fill ${String(e)}`); bg = null; } }
 			if (!shallow && (fill || bg || (full && bc && bw))) {
 				const geom = isGeom(ch.getAttribute("data-shape")) ? ch.getAttribute("data-shape") : undefined;
-				items.push({ type: "box", ...r, geom, path: geom === "custom" ? parseD(ch.getAttribute("data-path")) : undefined, bg, fill: fill ? { ...fill, alpha: fill.alpha * op } : null, line: !geom && full && bc && bw ? { ...bc, w: bw, dash: s.borderTopStyle } : null, radius: parseFloat(s.borderTopLeftRadius) || 0, round: s.borderTopLeftRadius.includes("%") && parseFloat(s.borderTopLeftRadius) >= 50, shadow: simpleShadow(s) });
+				items.push({ type: "box", ...r, geom, path: geom === "custom" ? parseD(ch.getAttribute("data-path")) : undefined, bg, fill: fill ? { ...fill, alpha: fill.alpha * op } : null, line: !geom && full && bc && bw ? { ...bc, w: bw, dash: s.borderTopStyle } : null, radius: parseFloat(s.borderTopLeftRadius) || 0, round: s.borderTopLeftRadius.includes("%") && parseFloat(s.borderTopLeftRadius) >= 50, shadow: simpleShadow(s), fx: fxItem(ch) });
 			}
 			// 한 변만 그은 선 (구분선 · 밑줄 강조)
 			if (!shallow && !full) {
@@ -4501,7 +4592,7 @@
 					// 글머리 문단: 글상자를 표지 자리(내어쓰기만큼 왼쪽)에서 열고, 글머리와 글 사이를 내어쓰기 너비로 둔다
 					const ti = mark ? Math.min(0, parseFloat(s.textIndent) || 0) : 0;
 					const bullet = mark ? { ...(/^\d+/.test(mark.getAttribute("data-bu")) ? { num: parseInt(mark.getAttribute("data-bu"), 10) } : { char: mark.getAttribute("data-bu") || "•" }), indent: -ti || mark.getBoundingClientRect().width } : undefined;
-					items.push({ type: "text", x: r.x + pl + ti, y: top, w: r.w - pl - pr - ti, h: r.h - pt - pb, runs, bullet, align: align === "start" ? "left" : align === "end" ? "right" : align, valign, lineHeight: lh, baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(s.fontSize), alpha: op });
+					items.push({ type: "text", x: r.x + pl + ti, y: top, w: r.w - pl - pr - ti, h: r.h - pt - pb, runs, bullet, align: align === "start" ? "left" : align === "end" ? "right" : align, valign, lineHeight: lh, baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(s.fontSize), alpha: op, tshadow: simpleTextShadow(s) });
 				}
 				return;
 			}
