@@ -22,12 +22,15 @@ import { useT } from "../lib/i18n";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
 import { ask, tell } from "../lib/frames";
+import { linkIndex, parseLink } from "../lib/links";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { remote } from "../lib/transport";
 import type { AudienceMsg } from "./Audience";
 import { useDeck } from "../lib/store";
 import { setViewMode, useSorter } from "./Sorter";
 import { showKeyAction, type Stroke } from "../lib/ink";
 import { clearInk, InkLayer, ShowGrid, ShowScreen, ShowToolbar, useShowTools } from "./ShowTools";
+import { trClass, useMorph } from "./TransitionFx";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
@@ -224,6 +227,9 @@ export function SlideShow() {
 	// 쇼를 열 때도 첫 쪽의 전환을 검은 화면에서 그린다. from 은 밑에 깔 앞 쪽 (null 이면 검은 화면)
 	const [anim, setAnim] = useState<{ from: SlideRef | null } | null>(() =>
 		tr ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
+	// 형태 변환 — 앞 쪽이 있을 때만. 두 쪽의 창이 떠서 맞춘 뒤(run) 그리기 시작하고, 그때부터 전환 시간을 잰다
+	const morphOn = !!anim && tr?.kind === "morph" && !!anim.from;
+	const morph = useMorph(morphOn, anim?.from?.id ?? null, slide?.id ?? "", tr?.dur ?? 2);
 	const last = useRef(current);
 	// 애니메이션 — 지금 쪽의 슬라이드 창 · 묶음 수 · 보인 묶음 수 · 들어온 방향 (1 앞으로 · -1 뒤로)
 	const build = useRef<{ win: Window | null; n: number; auto: boolean; shown: number }>({ win: null, n: 0, auto: false, shown: 0 });
@@ -274,6 +280,7 @@ export function SlideShow() {
 	}, [presenter, preview]);
 	/** 쇼의 쪽 창이 읽혔다 — 지금 쪽이면 들어온 방향대로 처음 · 끝 모습으로. 밑에 깐 앞 쪽(새로 띄운 것)은 다 보인다 */
 	const onPlay = async (win: Window, id: string) => {
+		morph.register(id, win);
 		const st = useDeck.getState();
 		const here = st.deck?.slides[st.current];
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
@@ -297,10 +304,10 @@ export function SlideShow() {
 	};
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
 	useEffect(() => {
-		if (!anim) return;
+		if (!anim || (morphOn && !morph.run)) return;
 		const id = setTimeout(() => { setAnim(null); if (preview) setShow(false); }, (tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
 		return () => clearTimeout(id);
-	}, [anim]);
+	}, [anim, morph.run]);
 	useEffect(() => {
 		const r = () => setBox({ w: innerWidth, h: innerHeight });
 		addEventListener("resize", r);
@@ -388,6 +395,46 @@ export function SlideShow() {
 	closeRef.current = close;
 	// 휠은 무대와 같이 모아서 한 쪽씩 — 터치패드 한 번 밀기 · 고해상도 휠이 사건을 수십 개 보낸다
 	const wheel = useWheelNav(go);
+	// 링크 · 동작 설정 (2026.12.01) — 쪽 창은 덮개 밑이라 누름이 닿지 않는다. 누른 자리를 쪽 좌표로 바꿔 쪽 창에 묻고(rt.js linkAt),
+	// 링크면 따라가고 아니면 다음으로. 마우스를 올리면 링크 위에서 손가락 커서 · 「마우스를 위로 가져갈 때」 동작
+	const sheetRef = useRef<HTMLDivElement | null>(null);
+	const [onLink, setOnLink] = useState(false);
+	const hover = useRef({ at: 0, href: null as string | null });
+	const linkAt = async (cx: number, cy: number, over = false): Promise<{ href: string | null; any: boolean } | null> => {
+		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
+		if (!win || !el || !d || ended) return null;
+		// 쇼 확대(돋보기) 중이면 쪽이 커져 있다 — 확대 판 안 덮개의 그려진 크기로 잰다
+		const r = (el.querySelector(".show-cover") ?? el).getBoundingClientRect(), k = r.width / d.size.w;
+		if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return null;
+		try { return await ask(win, { t: "linkAt", x: (cx - r.left) / k, y: (cy - r.top) / k, hover: over }, 400); } catch { return null; }
+	};
+	const follow = (href: string) => {
+		const t = parseLink(href);
+		if (!t) return false;
+		if (t.kind === "url") { void openUrl(t.url).catch(() => { window.open(t.url, "_blank", "noopener"); }); return true; }
+		const st = useDeck.getState();
+		const i = linkIndex(t, st.current, st.deck?.slides || []);
+		if (i < 0) return false;
+		setEnded(false);
+		st.setCurrent(i);
+		return true;
+	};
+	const click = async (e: React.MouseEvent) => {
+		const at = await linkAt(e.clientX, e.clientY);
+		if (at?.href && follow(at.href)) return;
+		go(1);
+	};
+	const move = (e: React.MouseEvent) => {
+		const now = performance.now();
+		if (now - hover.current.at < 120) return;
+		hover.current.at = now;
+		void linkAt(e.clientX, e.clientY, true).then((at) => {
+			setOnLink(!!at?.any);
+			// 같은 동작 위에 머무는 동안 다시 하지 않는다 — 벗어났다가 다시 올리면 한다
+			if (at?.href && at.href !== hover.current.href) { hover.current.href = at.href; follow(at.href); }
+			else if (!at?.href) hover.current.href = null;
+		});
+	};
 	if (!deck || !n || !slide) return null;
 	// 발표자 보기 — 왼쪽 62% 에 지금 쪽, 오른쪽에 다음 쪽 · 메모. 위 · 아래 띠의 높이
 	const HEAD = 48, FOOT = 52, PAD = 16;
@@ -401,13 +448,14 @@ export function SlideShow() {
 	const zoomStyle: React.CSSProperties | undefined = tl.zoom ? { transformOrigin: `${(tl.zoom[0] / deck.size.w) * 100}% ${(tl.zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
-		: <div className="show-sheet" style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
-				onClick={presenter ? () => { if (useShowTools.getState().tool === "arrow") go(1); } : undefined}>
+		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
+				onClick={presenter ? (e) => { if (useShowTools.getState().tool === "arrow") void click(e); } : undefined} onMouseMove={move}>
 				<div className="show-zoom" style={zoomStyle}>
 					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
 					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
-						<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
-							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
+						<div key={r.id} className={"show-layer" + (anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "")}>
+							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w}
+								onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} onView={preview ? (win) => morph.register(r.id, win) : undefined} />
 						</div>
 					))}
 					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
@@ -460,7 +508,7 @@ export function SlideShow() {
 	}
 	return (
 		<div className={"show" + (tl.tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
-			onClick={() => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow") go(1); }}
+			onClick={(e) => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow") void click(e); }}
 			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen) go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
 			{sheet}

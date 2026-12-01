@@ -12,6 +12,7 @@ import type { SlideRef } from "../lib/deck";
 import type { Stroke } from "../lib/ink";
 import { tell } from "../lib/frames";
 import { useDeck } from "../lib/store";
+import { trClass, useMorph } from "./TransitionFx";
 import { InkSvg } from "./ShowTools";
 import { SlideFrame } from "./Workspace";
 
@@ -61,12 +62,15 @@ export default function Audience() {
 		addEventListener("keydown", k);
 		return () => { void un.then((f) => f()); removeEventListener("resize", r); removeEventListener("keydown", k); };
 	}, []);
+	// 형태 변환 — 발표자 보기와 같이 두 쪽의 창이 뜨면 맞춘 뒤 그린다
+	const morphOn = tr && !!st?.from && st.slide.transition?.kind === "morph";
+	const morph = useMorph(morphOn, st?.from?.id ?? null, st?.slide.id ?? "", st?.slide.transition?.dur ?? 2);
 	// 전환이 끝나면 앞 쪽을 걷는다
 	useEffect(() => {
-		if (!tr || !st?.slide.transition) return;
+		if (!tr || !st?.slide.transition || (morphOn && !morph.run)) return;
 		const id = setTimeout(() => setTr(false), st.slide.transition.dur * 1000 + 60);
 		return () => clearTimeout(id);
-	}, [tr, st]);
+	}, [tr, st, morph.run]);
 	if (!st) return <div className="show audience" />;
 	const s = Math.min(box.w / st.size.w, box.h / st.size.h);
 	const w = st.size.w * s, h = st.size.h * s;
@@ -79,9 +83,10 @@ export default function Audience() {
 				: <div className="show-sheet" style={{ width: w, height: h, left: (box.w - w) / 2, top: (box.h - h) / 2, ...(tr && t ? { "--tr": `${t.dur}s` } as React.CSSProperties : {}) }}>
 					<div className="show-zoom" style={tools?.zoom ? { transformOrigin: `${(tools.zoom[0] / st.size.w) * 100}% ${(tools.zoom[1] / st.size.h) * 100}%`, transform: "scale(2)" } : undefined}>
 					{layers.map(({ r, rev }) => (
-						<div key={r.id} className={"show-layer" + (tr && t ? (r === st.slide ? ` tr-${t.kind}` : ` tr-${t.kind}-out`) : "")}>
+						<div key={r.id} className={"show-layer" + (tr && t ? trClass(t, r === st.slide, !!st.from, morph.run) : "")}>
 							<SlideFrame file={r.file} rev={rev} w={st.size.w} h={st.size.h} width={w}
 								onPlay={(fw) => {
+									morph.register(r.id, fw);
 									if (r !== st.slide) return void tell(fw, { t: "anim", shown: 9999 });
 									win.current = fw;
 									tell(fw, { t: "anim", shown: shown.current, play: false });

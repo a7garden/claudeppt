@@ -28,13 +28,27 @@ export const FORMAT = "claudeppt/1";
 /** layout — 이 쪽을 만든 슬라이드 레이아웃 (layouts.ts). 제목 슬라이드(머리글/바닥글의 「제목 슬라이드에는 표시 안 함」) · 새 슬라이드의 틀을 정한다 */
 export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string }
 
-/** 화면 전환 — 이름은 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 방향은 PowerPoint 기본(오른쪽에서) 하나만 쓴다.
- *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다 */
-export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "zoom";
-export interface Transition { kind: TransitionKind; dur: number; after?: number }
-export const TRANSITIONS: TransitionKind[] = ["fade", "push", "wipe", "split", "cover", "zoom"];
+/** 화면 전환 — 이름은 대개 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 다른 것: uncover → <p:pull/> · morph → <p159:morph/>.
+ *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다.
+ *  dir — 효과 옵션 (TRANSITION_DIRS). 없으면 PowerPoint 기본(밀어내기 · 닦아내기 · 덮기 · 벗기기는 오른쪽에서, 나누기는 가로 바깥쪽, 블라인드는 가로)
+ *  2026.12.01 : 잘라내기 · 벗기기 · 도형(원) · 바퀴(살 하나) · 블라인드 · 형태 변환과 방향을 더했다 */
+export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "uncover" | "zoom" | "cut" | "circle" | "wheel" | "blinds" | "morph";
+/** l · r · u · d 는 PPTX dir 값 그대로 — 움직이는 쪽이다(l = 왼쪽으로 = 오른쪽에서 들어온다). 나누기는 「방향-안팎」, 블라인드는 horz · vert */
+export type TransitionDir = "l" | "r" | "u" | "d" | "horz-out" | "horz-in" | "vert-out" | "vert-in" | "horz" | "vert";
+export interface Transition { kind: TransitionKind; dur: number; after?: number; dir?: TransitionDir }
+export const TRANSITIONS: TransitionKind[] = ["morph", "fade", "push", "wipe", "split", "cover", "uncover", "zoom", "circle", "wheel", "blinds", "cut"];
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
-export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, zoom: 0.5 };
+export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, uncover: 1, zoom: 0.5, cut: 0, circle: 2, wheel: 2, blinds: 1.6, morph: 2 };
+/** 효과 옵션 — 고를 수 있는 방향. 첫째가 기본값이다 */
+export const TRANSITION_DIRS: Partial<Record<TransitionKind, TransitionDir[]>> = {
+	push: ["l", "r", "u", "d"], wipe: ["l", "r", "u", "d"], cover: ["l", "r", "u", "d"], uncover: ["l", "r", "u", "d"],
+	split: ["horz-out", "horz-in", "vert-out", "vert-in"], blinds: ["horz", "vert"],
+};
+/** 이 전환에 맞는 방향 — 고를 수 없거나 모르는 값이면 기본값 */
+export const trDir = (tr: Transition): TransitionDir | undefined => {
+	const all = TRANSITION_DIRS[tr.kind];
+	return all ? (tr.dir && all.includes(tr.dir) ? tr.dir : all[0]) : undefined;
+};
 
 /** 애니메이션 (PowerPoint 「애니메이션」 탭) — 쪽 HTML 의 요소 속성에 적는다. deck.json 이 아니라 요소에 두는 까닭은
  *  Claude 가 쪽을 고쳐 요소를 옮기거나 지워도 효과가 그 요소를 따라가야 해서다 (자식 번호 길 · id 로 가리키면 고칠 때마다 어긋난다).
