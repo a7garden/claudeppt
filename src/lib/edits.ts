@@ -50,7 +50,7 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 }
 
 /** 리본 「애니메이션」이 쓰는 속성 (deck.ts Anim) */
-export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir))?$/.test(k);
+export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|more))?$/.test(k);
 /** attr 연산이 쓸 수 있는 속성 — 애니메이션과 차트 값(2026.12.01) */
 export const isRibbonAttr = (k: string) => isAnimAttr(k) || k === "data-chart";
 

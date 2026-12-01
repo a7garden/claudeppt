@@ -119,7 +119,7 @@ export interface SelInfo {
 	flipH: boolean;
 	flipV: boolean;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
-	anim: (Anim & { no: number }) | null;
+	anim: (Anim & { no: number; slot: number; count: number }) | null;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 }
