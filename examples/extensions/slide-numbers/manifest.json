@@ -1,0 +1,14 @@
+{
+  "format": "claudeppt-extension/1",
+  "id": "slide-numbers",
+  "name": "슬라이드 번호",
+  "version": "1.0.0",
+  "description": "모든 슬라이드 오른쪽 아래에 번호를 넣거나 지웁니다",
+  "author": "ClaudePPT",
+  "permissions": ["deck.read", "deck.write"],
+  "network": [],
+  "commands": [
+    { "id": "add", "title": "번호 넣기", "description": "모든 슬라이드에 번호를 넣습니다. 다시 누르면 새로 매깁니다", "icon": "M3 13h10M5 3v7M9 6h3v4" },
+    { "id": "remove", "title": "번호 지우기", "description": "이 추가 기능이 넣은 번호를 모두 지웁니다", "icon": "M3 13h10M5 4l6 6M11 4l-6 6" }
+  ]
+}
