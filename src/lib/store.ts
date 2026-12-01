@@ -46,6 +46,8 @@ import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versio
 export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean }
 /** 내 핀인가 — 요청칸 위 초안 · 보내기에 드는 것은 내가 꽂은 열린 핀만 (다른 사람 의견은 무대 · 의견 목록에) */
 export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
+/** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 덱에 남지 않는다 */
+export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
 export interface ToolUse { name: string; file?: string }
 export interface Turn {
 	id: string;
