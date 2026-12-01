@@ -76,8 +76,8 @@ export function TplChip({ tpl, open, onToggle }: { tpl: Template; open: boolean;
 	);
 }
 
-/** 템플릿 한 벌의 표지 — 강조 막대 · 제목(제목 글꼴) · 부제 자리에 본문 글꼴 이름 · 보조 색 점 */
-function Cover({ tpl, title }: { tpl: Template; title: string }) {
+/** 템플릿 한 벌의 표지 (처음 화면 · 설정 › 템플릿 갤러리) — 강조 막대 · 제목(제목 글꼴) · 부제 자리에 본문 글꼴 이름 · 보조 색 점 */
+export function Cover({ tpl, title }: { tpl: Template; title: string }) {
 	const pad = clamp(tpl.margin * K, 9, 16);
 	const head = tpl.headFont || tpl.font;
 	const sub = `color-mix(in srgb, ${tpl.ink} 62%, ${tpl.paper})`;

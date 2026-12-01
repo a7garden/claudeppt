@@ -16,6 +16,8 @@ import { stopHost } from "../lib/collab";
 import { SharePanel } from "./Collab";
 import { ColorSuggest } from "./ColorSuggest";
 import { ExtSettings } from "./Extensions";
+import { below, openMenu } from "./ContextMenu";
+import { Cover } from "./TplPick";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
 
@@ -55,7 +57,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 	return (
 		<>
 		<div className="settings-scrim" aria-hidden />
-		<div className="settings" role="dialog" aria-modal="true" aria-label={t("settings")} ref={ref}>
+		<div className={"settings" + (tab === "templates" ? " wide" : "")} role="dialog" aria-modal="true" aria-label={t("settings")} ref={ref}>
 			<nav>
 				{tabs.map((x) => <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{t(names[x])}</button>)}
 				<button className="close" onClick={onClose}>{t("close")} <span className="mono" style={{ fontSize: 10 }}>Esc</span></button>
@@ -178,17 +180,23 @@ function Images() {
 
 const FONTS = ["Pretendard", "Malgun Gothic", "Noto Sans KR", "KoPubWorld돋움체 Medium", "Nanum Gothic", "Segoe UI"];
 
-/** 템플릿 — 위 목록에서 고칠 것을 고르고, 아래에서 값을 바꾼다. 「새 덱」 표시가 붙은 것이 새로 만드는 덱에 쓰인다.
- *  덱을 열어 두면 템플릿을 그 덱에 입히거나, 그 덱의 글꼴 · 색을 새 템플릿으로 남길 수 있다 (가져온 PPTX 의 모양을 다음 덱에 다시 쓰려고) */
+/** 템플릿 — 위는 템플릿 표지 갤러리(고르기 · 새로 만들기), 아래는 고른 템플릿 한 벌의 편집.
+ *  2026.12.01 : 입력란 열다섯 줄을 위에서 아래로 늘어놓던 것을 다시 짰다. 삭제가 이름 칸 옆(내보내기와 나란히)에 있었고,
+ *    목록 · 「복제」 · 「파일에서」 · 끌어 놓기 안내가 한 덩어리로 섞였으며, 바꾼 결과(견본)는 한참 아래에 있어 고치면서 볼 수 없었다.
+ *    - 갤러리: 처음 화면과 같은 표지로 모양을 보고 고른다. 복제 · 내보내기 · 삭제는 표지의 ⋯(오른쪽 클릭)로 — 그 템플릿 하나에 하는 일이다.
+ *      새로 만들기(복제 · 파일 · 열린 프레젠테이션에서)는 갤러리 끝 「새 템플릿」 한 곳에서 고른다.
+ *    - 머리: 이름(바로 고친다) · 새 프레젠테이션에 쓰는지 · 열린 프레젠테이션에 적용. 적용은 가장 영향이 큰 일이라 맨 아래에서 올렸다.
+ *    - 몸: 왼쪽은 글꼴 · 색 · 글자 위계 · 모양 · Claude 지침 묶음, 오른쪽은 따라다니는 견본(실제 크기 1280×720 을 줄여 그린다).
+ *  덱을 열어 두면 그 덱의 템플릿부터 보인다. 템플릿을 고쳐도 열린 덱은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
 function Templates() {
 	const t = useT();
 	const { s, set } = useSettings();
 	const deck = useDeck((x) => x.deck);
 	const dir = useDeck((x) => x.dir);
 	const notify = useDeck((x) => x.notify);
-	// 덱을 열어 두었으면 그 덱의 템플릿부터 보인다
 	const [edit, setEdit] = useState(() => (deck?.template && s.templates.some((x) => x.id === deck.template) ? deck.template : s.template));
 	const sh = s.templates.find((x) => x.id === edit) || s.templates[0];
+	const nameRef = useRef<HTMLInputElement>(null);
 	const put = (p: Partial<Template>) => set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
 	const add = (from: Template, name: string) => {
 		const n: Template = { ...from, id: templateId(), name };
@@ -196,12 +204,12 @@ function Templates() {
 		setEdit(n.id);
 	};
 	// 지우기 전에 묻는다 — 되살릴 길이 없다 (2026.11.27 : 한 번 누르면 바로 사라졌다)
-	const remove = async () => {
+	const remove = async (x: Template) => {
 		if (s.templates.length < 2) return;
-		if (!(await ask(t("tplDeleteAsk").replace("{name}", sh.name), { title: t("delete"), kind: "warning", okLabel: t("delete"), cancelLabel: t("cancel") }))) return;
-		const rest = s.templates.filter((x) => x.id !== sh.id);
-		set((x) => ({ ...x, templates: rest, template: x.template === sh.id ? rest[0].id : x.template }));
-		setEdit(rest[0].id);
+		if (!(await ask(t("tplDeleteAsk").replace("{name}", x.name), { title: t("delete"), kind: "warning", okLabel: t("delete"), cancelLabel: t("cancel") }))) return;
+		const rest = s.templates.filter((y) => y.id !== x.id);
+		set((v) => ({ ...v, templates: rest, template: v.template === x.id ? rest[0].id : v.template }));
+		if (x.id === sh.id) setEdit(rest[0].id);
 	};
 	const fromDeck = async () => {
 		if (!deck) return;
@@ -215,10 +223,11 @@ function Templates() {
 		try { const n = await addTemplateFromPath(p); setEdit(n.id); notify(`${t("tplAdded")} · ${n.name}`); }
 		catch (e) { notify(String(e), "err"); }
 	};
-	const exportFile = async () => {
-		const p = await save({ defaultPath: `${sh.name}.${TEMPLATE_EXT}`, filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT] }] });
-		if (p) await saveTemplateFile(sh, p).then(() => notify(p.split(/[\\/]/).pop()!), (e) => notify(String(e), "err"));
+	const exportFile = async (x: Template) => {
+		const p = await save({ defaultPath: `${x.name}.${TEMPLATE_EXT}`, filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT] }] });
+		if (p) await saveTemplateFile(x, p).then(() => notify(p.split(/[\\/]/).pop()!), (e) => notify(String(e), "err"));
 	};
+	const useForNew = (id: string) => set((x) => ({ ...x, template: id }));
 	const putLevel = (l: Level, p: Partial<Template["scale"][Level]>) => put({ scale: { ...sh.scale, [l]: { ...sh.scale[l], ...p } } });
 	const lvName: Record<Level, Key> = { display: "lvDisplay", title: "lvTitle", subtitle: "lvSubtitle", body: "lvBody", caption: "lvCaption" };
 	const applyToDeck = async () => {
@@ -230,127 +239,172 @@ function Templates() {
 			notify(`${sh.name} → ${deck.title}`);
 		} catch (e) { notify(String(e), "err"); }
 	};
+	// 표지의 ⋯ · 오른쪽 클릭 — 그 템플릿 하나에 하는 일. 지우기는 줄을 띄워 맨 아래에 둔다
+	const tileMenu = (e: React.MouseEvent | MouseEvent, x: Template) => {
+		setEdit(x.id);
+		openMenu(e, [
+			{ label: t("rename"), run: () => requestAnimationFrame(() => { nameRef.current?.focus(); nameRef.current?.select(); }) },
+			{ label: t("duplicateTemplate"), run: () => add(x, `${x.name} 2`) },
+			{ label: t("useForNew"), run: () => useForNew(x.id), checked: x.id === s.template, disabled: x.id === s.template },
+			{ label: t("tplExport"), run: () => void exportFile(x) },
+			"-",
+			{ label: t("delete"), run: () => void remove(x), danger: true, disabled: s.templates.length < 2 },
+		]);
+	};
+	const newMenu = (e: React.MouseEvent | MouseEvent) => openMenu(e, [
+		{ label: `${t("duplicateTemplate")} · ${sh.name}`, run: () => add(sh, `${sh.name} 2`) },
+		{ label: `${t("tplFromFile")}…`, kbd: "PPTX · POTX", run: () => void addFile() },
+		...(deck ? [{ label: t("templateFromDeck"), run: () => void fromDeck() }] : []),
+	]);
+	const isDef = sh.id === s.template;
+	const onDeck = deck?.template === sh.id;
 	return (
-		<>
-			<div className="tpl-list" role="listbox" aria-label={t("templates")}>
-				{s.templates.map((x) => (
-					<button key={x.id} role="option" aria-selected={x.id === sh.id} onClick={() => setEdit(x.id)}>
-						<span className="dots">{[x.paper, x.ink, x.accent].map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-						<span className="n">{x.name || t("untitled")}</span>
-						{deck?.template === x.id && <span className="tag">{t("thisDeck")}</span>}
-						{x.id === s.template && <span className="tag on">{t("forNewDecks")}</span>}
-					</button>
-				))}
-				<button className="add" onClick={() => add(sh, `${sh.name} 2`)}>+ {t("duplicateTemplate")}</button>
-				<button className="add" onClick={addFile}>+ {t("tplFromFile")}</button>
-			</div>
-			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("tplDropHint")}</span></Row>
-			<Row k={t("name")}>
-				<input className="field" value={sh.name} onChange={(e) => put({ name: e.target.value })} />
-				{sh.id !== s.template && <button className="ghost" onClick={() => set((x) => ({ ...x, template: sh.id }))}>{t("useForNew")}</button>}
-				<button className="ghost" onClick={exportFile}>{t("tplExport")}</button>
-				<button className="ghost" disabled={s.templates.length < 2} onClick={remove}>{t("delete")}</button>
-			</Row>
-			{sh.from && <Row k={t("tplFrom")}><span className="note">{sh.from}</span></Row>}
-			<Row k={t("font")}>
-				<select className="field" value={FONTS.includes(sh.font) ? sh.font : ""} onChange={(e) => e.target.value && put({ font: e.target.value })}>
-					{FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
-					<option value="">…</option>
-				</select>
-				<input className="field" style={{ maxWidth: 160 }} value={sh.font} onChange={(e) => put({ font: e.target.value })} />
-			</Row>
-			<Row k={t("headFont")}>
-				<select className="field" value={!sh.headFont ? "" : FONTS.includes(sh.headFont) ? sh.headFont : "custom"} onChange={(e) => e.target.value !== "custom" && put({ headFont: e.target.value })}>
-					<option value="">{t("sameAsBody")}</option>
-					{FONTS.map((f) => <option key={f} value={f}>{f}</option>)}
-					<option value="custom">…</option>
-				</select>
-				<input className="field" style={{ maxWidth: 160 }} value={sh.headFont} placeholder={sh.font} onChange={(e) => put({ headFont: e.target.value })} />
-			</Row>
-			<Row k={t("palette")}>
-				{(["ink", "paper", "accent"] as const).map((k) => (
-					<label key={k} style={{ display: "flex", gap: 6, alignItems: "center", marginRight: 10 }}>
-						<span className="swatch" style={{ background: sh[k] }}><input type="color" value={sh[k]} onChange={(e) => put({ [k]: e.target.value.toUpperCase() })} aria-label={t(k)} /></span>
-						<span className="note">{t(k)}</span>
-					</label>
-				))}
-			</Row>
-			<Row k={t("paletteMore")}>
-				{/* 2026.11.30 : 색마다 × 로 지운다. 전에는 「−」(이름은 「이 색 삭제」인데 마지막 색을 지웠다) · 우클릭(보이지 않는다)뿐이었다 */}
-				{sh.palette.map((c, i) => (
-					<span key={i} className="swatch-x">
-						<span className="swatch" style={{ background: c }} title={`--c${i + 1} ${c}`}>
-							<input type="color" value={c} onChange={(e) => put({ palette: sh.palette.map((x, j) => (j === i ? e.target.value.toUpperCase() : x)) })} aria-label={`--c${i + 1}`} />
-						</span>
-						<button onClick={() => put({ palette: sh.palette.filter((_, j) => j !== i) })} title={`${t("removeColor")} (${c})`} aria-label={`${t("removeColor")} --c${i + 1}`}>×</button>
-					</span>
-				))}
-				{sh.palette.length < 6 && <button className="ghost" onClick={() => put({ palette: [...sh.palette, sh.accent] })}>+ {t("addColor")}</button>}
-			</Row>
-			<ColorSuggest sh={sh} put={put} />
-			<div className="row" style={{ alignItems: "start" }}>
-				<div className="k" style={{ paddingTop: 8 }}>{t("typeScale")}</div>
-				<div className="v tscale">
-					{LEVELS.map((l) => (
-						<div key={l} className="lv">
-							<span className="n">{t(lvName[l])}</span>
-							<input className="field mono" type="number" min={8} max={200} value={sh.scale[l].size} onChange={(e) => +e.target.value > 0 && putLevel(l, { size: +e.target.value })} aria-label={`${t(lvName[l])} px`} />
-							<span className="note">px</span>
-							<select className="field" value={sh.scale[l].weight} onChange={(e) => putLevel(l, { weight: +e.target.value })} aria-label={t(lvName[l])}>
-								{[300, 400, 500, 600, 700, 800].map((w) => <option key={w} value={w}>{w}</option>)}
-							</select>
-							<span className="eg" style={{ fontFamily: `"${(l === "body" || l === "caption" ? sh.font : sh.headFont || sh.font)}", "Malgun Gothic", sans-serif`, fontWeight: sh.scale[l].weight, fontSize: Math.min(28, Math.max(11, sh.scale[l].size * 0.4)) }}>가나다</span>
+		<div className="tpl-mgr">
+			<div className="tpl-gal" role="listbox" aria-label={t("templates")}>
+				{s.templates.map((x) => {
+					const meta = [x.id === s.template ? t("forNewDecks") : "", deck?.template === x.id ? t("thisDeck") : ""].filter(Boolean).join(" · ");
+					return (
+						<div key={x.id} className={"tpl-tile" + (x.id === sh.id ? " on" : "")} onContextMenu={(e) => tileMenu(e, x)}>
+							<button className="pick" role="option" aria-selected={x.id === sh.id} onClick={() => setEdit(x.id)} title={x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
+								<Cover tpl={x} title={t("tplSampleTitle")} />
+								<span className="nm">{x.name || t("untitled")}</span>
+								{meta && <span className="meta">{meta}</span>}
+							</button>
+							<button className="more" onClick={(e) => tileMenu(below(e.currentTarget), x)} aria-label={`${x.name} · ${t("tplMore")}`} title={t("tplMore")}>
+								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
+							</button>
 						</div>
-					))}
-				</div>
+					);
+				})}
+				<button className="tpl-tile add" onClick={(e) => newMenu(below(e.currentTarget.querySelector(".cover") || e.currentTarget))} title={t("tplDropHint")}>
+					<span className="cover">+</span>
+					<span className="nm">{t("tplNew")}</span>
+					<span className="meta">{t("tplNewMeta")}</span>
+				</button>
 			</div>
-			<Row k={t("margin")}><div className="range"><input type="range" min={0} max={160} step={4} value={sh.margin} onChange={(e) => put({ margin: +e.target.value })} /><span>{sh.margin}px</span></div></Row>
-			<Row k={t("radius")}><div className="range"><input type="range" min={0} max={32} value={sh.radius} onChange={(e) => put({ radius: +e.target.value })} /><span>{sh.radius}px</span></div></Row>
-			<Row k={t("stroke")}><div className="range"><input type="range" min={0.5} max={4} step={0.5} value={sh.stroke} onChange={(e) => put({ stroke: +e.target.value })} /><span>{sh.stroke}px</span></div></Row>
-			<Row k={t("shadow")}><Seg value={sh.shadow} options={[{ v: "none", label: t("none") }, { v: "soft", label: t("soft") }]} onChange={(shadow) => put({ shadow })} /></Row>
-			<Row k={t("iconStyle")}><Seg value={sh.icon} options={[{ v: "line", label: t("line") }, { v: "solid", label: t("solid") }]} onChange={(icon) => put({ icon })} /></Row>
-			<Specimen sh={sh} />
-			<div className="row" style={{ alignItems: "start" }}>
-				<div className="k" style={{ paddingTop: 8 }}>{t("guide")}</div>
-				<div className="v">
-					<textarea className="field" rows={6} placeholder={t("guideHint")} value={sh.guide} onChange={(e) => put({ guide: e.target.value })} />
+
+			<div className="tpl-top">
+				<div className="tpl-id">
+					<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
+					<div className="tpl-state">
+						{isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
+						{sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
+					</div>
 				</div>
+				{deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
 			</div>
-			<Row k={t("imageStyle")}>
-				<input className="field" placeholder="flat editorial illustration, muted palette" value={sh.imageStyle} onChange={(e) => put({ imageStyle: e.target.value })} />
-				{s.image.provider === "svg" && <span className="note">{t("imageStyleSvg")}</span>}
-			</Row>
-			{deck && (
-				<Row k={t("openDeckRow")}>
-					<button className="ghost" onClick={applyToDeck} title={deck.title}>{t("applyToDeck")}</button>
-					<button className="ghost" onClick={fromDeck} title={deck.title}>{t("templateFromDeck")}</button>
-				</Row>
-			)}
-		</>
+
+			<div className="tpl-edit">
+				<div className="tpl-form">
+					<section>
+						<h4>{t("font")}</h4>
+						<Row k={t("lvBody")}>
+							<input className="field" list="tpl-fonts" value={sh.font} onChange={(e) => put({ font: e.target.value })} aria-label={`${t("font")} · ${t("lvBody")}`} />
+						</Row>
+						<Row k={t("tplHeadShort")}>
+							<input className="field" list="tpl-fonts" value={sh.headFont} placeholder={t("sameAsBody")} onChange={(e) => put({ headFont: e.target.value })} aria-label={t("headFont")} />
+						</Row>
+						<datalist id="tpl-fonts">{FONTS.map((f) => <option key={f} value={f} />)}</datalist>
+					</section>
+					<section>
+						<h4>{t("palette")}</h4>
+						<Row k={t("tplBaseColors")}>
+							{(["ink", "paper", "accent"] as const).map((k) => (
+								<label key={k} className="tpl-color">
+									<span className="swatch" style={{ background: sh[k] }}><input type="color" value={sh[k]} onChange={(e) => put({ [k]: e.target.value.toUpperCase() })} aria-label={t(k)} /></span>
+									<span className="note">{t(k)}</span>
+								</label>
+							))}
+						</Row>
+						<Row k={t("paletteMore")}>
+							{/* 2026.11.30 : 색마다 × 로 지운다. 전에는 「−」(이름은 「이 색 삭제」인데 마지막 색을 지웠다) · 우클릭(보이지 않는다)뿐이었다 */}
+							{sh.palette.map((c, i) => (
+								<span key={i} className="swatch-x">
+									<span className="swatch" style={{ background: c }} title={`--c${i + 1} ${c}`}>
+										<input type="color" value={c} onChange={(e) => put({ palette: sh.palette.map((x, j) => (j === i ? e.target.value.toUpperCase() : x)) })} aria-label={`--c${i + 1}`} />
+									</span>
+									<button onClick={() => put({ palette: sh.palette.filter((_, j) => j !== i) })} title={`${t("removeColor")} (${c})`} aria-label={`${t("removeColor")} --c${i + 1}`}>×</button>
+								</span>
+							))}
+							{sh.palette.length < 6 && <button className="swatch add" onClick={() => put({ palette: [...sh.palette, sh.accent] })} title={t("addColor")} aria-label={t("addColor")}>+</button>}
+						</Row>
+						<ColorSuggest sh={sh} put={put} />
+					</section>
+					<section>
+						<h4>{t("typeScale")}</h4>
+						<div className="tscale">
+							{LEVELS.map((l) => (
+								<div key={l} className="lv">
+									<span className="n">{t(lvName[l])}</span>
+									<input className="field mono" type="number" min={8} max={200} value={sh.scale[l].size} onChange={(e) => +e.target.value > 0 && putLevel(l, { size: +e.target.value })} aria-label={`${t(lvName[l])} px`} />
+									<span className="note">px</span>
+									<select className="field" value={sh.scale[l].weight} onChange={(e) => putLevel(l, { weight: +e.target.value })} aria-label={t(lvName[l])}>
+										{[300, 400, 500, 600, 700, 800].map((w) => <option key={w} value={w}>{w}</option>)}
+									</select>
+									<span className="eg" style={{ fontFamily: `"${(l === "body" || l === "caption" ? sh.font : sh.headFont || sh.font)}", "Malgun Gothic", sans-serif`, fontWeight: sh.scale[l].weight, fontSize: Math.min(28, Math.max(11, sh.scale[l].size * 0.4)) }}>가나다</span>
+								</div>
+							))}
+						</div>
+					</section>
+					<section>
+						<h4>{t("tplShape")}</h4>
+						<Row k={t("margin")}><div className="range"><input type="range" min={0} max={160} step={4} value={sh.margin} onChange={(e) => put({ margin: +e.target.value })} /><span>{sh.margin}px</span></div></Row>
+						<Row k={t("radius")}><div className="range"><input type="range" min={0} max={32} value={sh.radius} onChange={(e) => put({ radius: +e.target.value })} /><span>{sh.radius}px</span></div></Row>
+						<Row k={t("stroke")}><div className="range"><input type="range" min={0.5} max={4} step={0.5} value={sh.stroke} onChange={(e) => put({ stroke: +e.target.value })} /><span>{sh.stroke}px</span></div></Row>
+						<Row k={t("shadow")}><Seg value={sh.shadow} options={[{ v: "none", label: t("none") }, { v: "soft", label: t("soft") }]} onChange={(shadow) => put({ shadow })} /></Row>
+						<Row k={t("iconStyle")}><Seg value={sh.icon} options={[{ v: "line", label: t("line") }, { v: "solid", label: t("solid") }]} onChange={(icon) => put({ icon })} /></Row>
+					</section>
+					<section>
+						<h4>{t("tplClaude")}</h4>
+						<p className="note tpl-lead">{t("tplClaudeLead")}</p>
+						<textarea className="field" rows={5} placeholder={t("guideHint")} value={sh.guide} onChange={(e) => put({ guide: e.target.value })} aria-label={t("guide")} />
+						<Row k={t("imageStyle")}>
+							<input className="field" placeholder="flat editorial illustration, muted palette" value={sh.imageStyle} onChange={(e) => put({ imageStyle: e.target.value })} />
+							{s.image.provider === "svg" && <span className="note">{t("imageStyleSvg")}</span>}
+						</Row>
+					</section>
+				</div>
+				<aside className="tpl-side" aria-label={t("tplPreview")}>
+					<Specimen sh={sh} />
+					<p className="note">{t("tplPreviewNote")}</p>
+				</aside>
+			</div>
+		</div>
 	);
 }
 
-/** 지금 설정으로 그린 작은 견본 쪽 — 바꾸는 즉시 따라 바뀐다 */
+/** 견본 쪽 — 이 템플릿으로 만든 슬라이드 한 장을 실제 크기(1280×720)로 그려 줄인다. 글자 크기 · 여백 · 모서리 · 선 · 그림자가 실제 비율 그대로 보인다.
+ *  2026.12.01 : 「Aa 가나 123」 과 빈 상자 셋이던 것을 바꿨다 — 글자 위계 · 여백을 고쳐도 견본이 따라 바뀌지 않았다 */
 function Specimen({ sh }: { sh: Template }) {
+	const t = useT();
 	const sw = sh.stroke;
+	const head = `"${sh.headFont || sh.font}", "Malgun Gothic", sans-serif`;
+	const body = `"${sh.font}", "Malgun Gothic", sans-serif`;
+	const soft = `color-mix(in srgb, ${sh.ink} 16%, ${sh.paper})`;
+	const lv = (l: Level) => ({ fontSize: sh.scale[l].size, fontWeight: sh.scale[l].weight });
 	const icon = (d: string) => sh.icon === "line"
-		? <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={sh.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
-		: <svg width="26" height="26" viewBox="0 0 24 24" fill={sh.ink}><path d={d} /></svg>;
+		? <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={sh.accent} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+		: <svg width="40" height="40" viewBox="0 0 24 24" fill={sh.accent}><path d={d} /></svg>;
+	const bars = [0.55, 0.8, 0.65, 0.95, 0.72, 0.6];
+	const colors = sh.palette.length ? sh.palette : [sh.accent];
+	const lines: [Key, string][] = [["tplSampleLine1", "M4 12h16M12 4v16"], ["tplSampleLine2", "M12 3l8 4.5v9L12 21l-8-4.5v-9z"], ["tplSampleLine3", "M5 19V9m7 10V5m7 14v-7"]];
 	return (
-		<div className="specimen" style={{ background: sh.paper, color: sh.ink, fontFamily: `"${sh.font}", "Malgun Gothic", sans-serif` }}>
-			<div style={{ position: "absolute", left: "6%", top: "14%", fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>Aa 가나 123</div>
-			<div style={{ position: "absolute", left: "6%", top: "34%", fontSize: 11, opacity: 0.6 }}>{sh.font}</div>
-			<div style={{ position: "absolute", left: "6%", bottom: "14%", display: "flex", gap: 10 }}>
-				{[0, 1, 2].map((i) => (
-					<div key={i} style={{ width: 70, height: 46, borderRadius: sh.radius * 0.5, border: `${sw}px solid ${i === 1 ? sh.accent : "color-mix(in srgb, " + sh.ink + " 18%, " + sh.paper + ")"}`, background: i === 1 ? `color-mix(in srgb, ${sh.accent} 10%, ${sh.paper})` : "transparent", boxShadow: sh.shadow === "soft" ? "0 4px 12px rgba(0,0,0,.10)" : "none" }} />
-				))}
+		<div className="specimen" aria-hidden>
+			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin }}>
+				<div style={{ width: 56, height: 8, borderRadius: 4, background: sh.accent, marginBottom: 24 }} />
+				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{t("tplSampleTitle")}</div>
+				<div className="sp-cols" style={{ marginTop: 40, gap: Math.max(24, sh.margin * 0.5) }}>
+					<div style={{ ...lv("body"), lineHeight: 1.5 }}>
+						{lines.map(([k, d]) => <div key={k} className="sp-li">{icon(d)}<span>{t(k)}</span></div>)}
+					</div>
+					<div className="sp-card" style={{ borderRadius: sh.radius, border: `${sw}px solid ${soft}`, boxShadow: sh.shadow === "soft" ? "0 12px 32px rgba(0,0,0,.12)" : "none" }}>
+						<div className="sp-bars">
+							{bars.map((h, i) => <i key={i} style={{ height: `${h * 100}%`, borderRadius: Math.min(sh.radius, 8) / 2, background: colors[i % colors.length] }} />)}
+						</div>
+						<div style={{ ...lv("caption"), marginTop: 14, opacity: 0.65 }}>{t("tplSampleCap")}</div>
+					</div>
+				</div>
 			</div>
-			<div style={{ position: "absolute", right: "6%", top: "16%", display: "flex", gap: 12 }}>
-				{icon("M4 12h16M12 4v16")}
-				{icon("M12 3l8 4.5v9L12 21l-8-4.5v-9z")}
-				{icon("M5 19V9m7 10V5m7 14v-7")}
-			</div>
-			<div style={{ position: "absolute", right: "6%", bottom: "14%", width: 120, height: 8, borderRadius: 4, background: sh.accent }} />
 		</div>
 	);
 }
