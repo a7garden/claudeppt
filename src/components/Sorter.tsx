@@ -14,6 +14,7 @@ import { useT } from "../lib/i18n";
 import { type Range, ranges } from "../lib/sections";
 import { useDeck } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
+import { useOutline } from "./Outline";
 import { ThumbFrame } from "./Workspace";
 
 const SIZE_KEY = "claudeppt.sorterSize";
@@ -40,8 +41,10 @@ export const useSorter = create<{
 }));
 
 /** 보기 바꾸기 — 이어 보기는 덱 상태(이 PC 에 기억), 여러 슬라이드는 앱을 켤 때마다 기본 보기로 돌아온다 (PowerPoint 와 같다) */
-export function setViewMode(m: "normal" | "flow" | "sorter") {
+/** outline — 개요 보기: 쪽 목록 자리에 개요 칸, 무대는 기본 보기 (2026.12.01 · Outline.tsx) */
+export function setViewMode(m: "normal" | "flow" | "sorter" | "outline") {
 	useSorter.getState().setOn(m === "sorter");
+	useOutline.getState().setOn(m === "outline");
 	if (m !== "sorter") useDeck.getState().setFlow(m === "flow");
 }
 

@@ -45,8 +45,14 @@ const ZOOM_SEC = 0.6;
 const PRESENTER_KEY = "claudeppt.presenter";
 /** 보는 사람 화면을 띄울 모니터 — auto(발표자 보기가 없는 모니터) · primary(주 모니터) · 모니터 순번. 이 PC 에 기억 */
 const MONITOR_KEY = "claudeppt.monitor";
-export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; presenter: boolean; usePresenter: boolean; monitor: string; setMonitor: (m: string) => void; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
+/** reading — 읽기용 보기: 쇼를 앱 창 안에서(전체 화면 없이) 아래 상태 줄과 함께 (PowerPoint 「보기 › 읽기용 보기」 · 2026.12.01)
+ *  tone — 보기의 컬러 · 회색조 · 흑백. 화면에만 걸고 파일은 바꾸지 않는다 (PowerPoint 「보기 › 컬러/회색조」) */
+export type Tone = "color" | "gray" | "bw";
+export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; reading: boolean; tone: Tone; setTone: (t: Tone) => void; presenter: boolean; usePresenter: boolean; monitor: string; setMonitor: (m: string) => void; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
 	zoom: null,
+	reading: false,
+	tone: "color",
+	setTone: (tone) => set({ tone }),
 	presenter: false,
 	monitor: (() => { try { return localStorage.getItem(MONITOR_KEY) || "auto"; } catch { return "auto"; } })(),
 	setMonitor: (monitor) => {
@@ -72,7 +78,7 @@ export const useView = create<{ zoom: number | null; notes: boolean; show: boole
 		set({ notes });
 		try { localStorage.setItem(NOTES_KEY, notes ? "1" : "0"); } catch {}
 	},
-	setShow: (show, preview = false, presenter = false) => set({ show, preview: show && preview, presenter: show && !preview && presenter }),
+	setShow: (show, preview = false, presenter = false) => set({ show, preview: show && preview, presenter: show && !preview && presenter, reading: false }),
 }));
 
 // 배율 걸음 (쪽 실제 크기 = 1)
@@ -98,6 +104,16 @@ export function startShow(from?: number, presenter = useView.getState().usePrese
 	window.focus();
 	// 창 전체 화면 — 웹뷰가 받지 않으면 앱 창 안을 채우는 것으로 그친다
 	document.documentElement.requestFullscreen?.().catch(() => {});
+}
+
+/** 읽기용 보기 — 지금 쪽부터 앱 창 안에서. 전체 화면 · 발표자 보기는 쓰지 않는다 */
+export function startReading() {
+	const st = useDeck.getState();
+	if (!st.deck?.slides.length) return;
+	useView.getState().setShow(true);
+	useView.setState({ reading: true });
+	(document.activeElement as HTMLElement | null)?.blur?.();
+	window.focus();
 }
 
 /** 전환 미리 보기 — 지금 쪽의 전환을 앞 쪽(첫 쪽이면 검은 화면)에서 한 번 보인다. 전체 화면은 켜지 않는다 */
@@ -200,6 +216,7 @@ export function SlideShow() {
 	const setShow = useView((s) => s.setShow);
 	const preview = useView((s) => s.preview);
 	const presenter = useView((s) => s.presenter);
+	const readingOn = useView((s) => s.reading);
 	const [box, setBox] = useState({ w: innerWidth, h: innerHeight });
 	// 발표자 보기 — 이 쪽에 남은 클릭(애니메이션 묶음) 수 · 메모 글자 크기 · 경과 시간(멈춘 동안은 세지 않는다)
 	const [left, setLeft] = useState(0);
@@ -386,7 +403,8 @@ export function SlideShow() {
 	const onInk = (_: Stroke[], laser: [number, number] | null) => toAud({ t: "laser", p: laser });
 	// 전체 화면을 Esc 로 웹뷰가 먼저 풀면 쇼도 닫는다
 	useEffect(() => {
-		const f = () => { if (!document.fullscreenElement) setShow(false); };
+		// 읽기용 보기는 처음부터 전체 화면이 아니다 — 전체 화면이 풀렸다는 알림으로 닫지 않는다
+		const f = () => { if (!document.fullscreenElement && !useView.getState().reading) setShow(false); };
 		document.addEventListener("fullscreenchange", f);
 		return () => document.removeEventListener("fullscreenchange", f);
 	}, []);
@@ -450,7 +468,10 @@ export function SlideShow() {
 	if (!deck || !n || !slide) return null;
 	// 발표자 보기 — 왼쪽 62% 에 지금 쪽, 오른쪽에 다음 쪽 · 메모. 위 · 아래 띠의 높이
 	const HEAD = 48, FOOT = 52, PAD = 16;
-	const area = presenter ? { x: PAD, y: HEAD + PAD, w: box.w * 0.62 - PAD * 1.5, h: box.h - HEAD - FOOT - PAD * 2 } : { x: 0, y: 0, w: box.w, h: box.h };
+	// 읽기용 보기는 아래 상태 줄(32px) 자리를 비운다
+	const BAR = 32;
+	const reading = readingOn && !presenter;
+	const area = presenter ? { x: PAD, y: HEAD + PAD, w: box.w * 0.62 - PAD * 1.5, h: box.h - HEAD - FOOT - PAD * 2 } : reading ? { x: 0, y: 0, w: box.w, h: box.h - BAR } : { x: 0, y: 0, w: box.w, h: box.h };
 	const s = Math.min(area.w / deck.size.w, area.h / deck.size.h);
 	const w = deck.size.w * s, h = deck.size.h * s;
 	// 확대 — 누른 곳을 두 배로 (그 점이 제자리에 남는다)
@@ -522,8 +543,17 @@ export function SlideShow() {
 			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen) go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
 			{sheet}
-			<span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>
-			{!preview && <ShowToolbar go={go} close={close} faint />}
+			{reading
+				? <div className="read-bar" style={{ height: BAR }} onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+					<span className="mono">{t("slideOf").replace("{n}", String(current + 1)).replace("{m}", String(n))}</span>
+					<span className="grow" />
+					<button onClick={() => go(-1)} title={t("pvPrev")} aria-label={t("pvPrev")}><Ico d="M10 3.5L5.5 8l4.5 4.5" /></button>
+					<button onClick={() => go(1)} title={t("pvNextBtn")} aria-label={t("pvNextBtn")}><Ico d="M6 3.5L10.5 8 6 12.5" /></button>
+					<button onClick={close} title={`${t("rbNormal")} (Esc)`}>{t("rbNormal")}</button>
+				</div>
+				: <span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>}
+			{/* 읽기용 보기는 아래 상태 줄이 그 자리다 — 쇼 도구 띠는 쇼에서만 */}
+			{!preview && !reading && <ShowToolbar go={go} close={close} faint />}
 			<ShowScreen />
 			<ShowGrid onPick={pick} />
 		</div>
