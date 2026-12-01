@@ -36,7 +36,8 @@ import { useInk } from "../lib/slideInk";
 import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
-import { previewTransition, startShow, useView } from "./Show";
+import { useOutline } from "./Outline";
+import { previewTransition, startReading, startShow, useView } from "./Show";
 
 const st = () => useDeck.getState();
 
@@ -504,15 +505,20 @@ const ZOOM_LIST = [4, 2, 1, 0.66, 0.5, 0.33];
 export function ViewTab({ t }: Ctx) {
 	const flow = useDeck((s) => s.flow);
 	const sorter = useSorter((s) => s.on);
+	const outline = useOutline((s) => s.on);
+	const tone = useView((s) => s.tone);
+	const setTone = useView((s) => s.setTone);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	const guides = useGuides();
 	const grid = useGrid();
 	return (
 		<>
 			<Grp label={t("rbPresViews")}>
-				<Big icon={<Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx=".5" /><rect x="6.5" y="2.5" width="8" height="8" rx=".5" /><path d="M6.5 12.5h8" /></Icon>} label={t("rbNormal")} pressed={!flow && !sorter} onClick={() => setViewMode("normal")} />
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx=".5" /><rect x="6.5" y="2.5" width="8" height="8" rx=".5" /><path d="M6.5 12.5h8" /></Icon>} label={t("rbNormal")} pressed={!flow && !sorter && !outline} onClick={() => setViewMode("normal")} />
+				<Big icon={<Icon><path d="M2.5 3.5h3M2.5 8h3M2.5 12.5h3M7.5 3.5h6M9.5 6h4M7.5 8h6M9.5 10.5h4M7.5 12.5h6" /></Icon>} label={t("olTitle")} title={t("olHint")} pressed={outline && !flow && !sorter} onClick={() => setViewMode("outline")} />
 				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow && !sorter} onClick={() => setViewMode("flow")} />
 				<Big icon={<Icon><rect x="1.5" y="2.5" width="5.5" height="4" rx=".5" /><rect x="9" y="2.5" width="5.5" height="4" rx=".5" /><rect x="1.5" y="9.5" width="5.5" height="4" rx=".5" /><rect x="9" y="9.5" width="5.5" height="4" rx=".5" /></Icon>} label={t("sorter")} title={t("sorterHint")} pressed={sorter} onClick={() => setViewMode("sorter")} />
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="13" height="10" rx="1" /><path d="M1.5 10.5h13M7 5l2.5 1.5L7 8z" /></Icon>} label={t("rdTitle")} title={t("rdHint")} onClick={startReading} />
 			</Grp>
 			{/* 마스터 보기 — 덱 전체의 색 · 글꼴 · 글자 크기 · 여백 (SlideMaster.tsx). 공유 덱 창에서는 theme.css 를 쓰지 못한다 */}
 			{!remote && (
@@ -520,6 +526,14 @@ export function ViewTab({ t }: Ctx) {
 					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />
 				</Grp>
 			)}
+			{/* 컬러/회색조 — 화면에만 건다. 회색조 · 흑백으로 인쇄될 모양을 미리 본다 (2026.12.01) */}
+			<Grp label={t("rbToneGrp")}>
+				<Col>
+					{(["color", "gray", "bw"] as const).map((k) => (
+						<label key={k} className="rb-check"><input type="radio" name="rb-tone" checked={tone === k} onChange={() => setTone(k)} />{t(`tone_${k}` as Key)}</label>
+					))}
+				</Col>
+			</Grp>
 			<Grp label={t("rbShowGrp")}>
 				{/* PowerPoint 「표시」: 눈금자 · 눈금선 · 안내선. 간격 · 맞춤 · 안내선 더하기는 「눈금 및 안내선」 메뉴 (2026.12.01) */}
 				<Col>
