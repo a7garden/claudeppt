@@ -6,15 +6,18 @@ import { create } from "zustand";
 import { tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
+import { ActionDialog, AltDialog, LinkDialog } from "./LinkDialog";
+import type { SelInfo } from "./Ribbon";
 
-type Mode = "find" | "replace" | "link";
+// 2026.12.01 : 링크 · 동작 설정 · 대체 텍스트 창도 이 자리에 뜬다 (LinkDialog.tsx)
+type Mode = "find" | "replace" | "link" | "action" | "alt";
 export const useFind = create<{ open: Mode | null; show: (m: Mode) => void; close: () => void }>()((set) => ({
 	open: null,
 	show: (open) => set({ open }),
 	close: () => set({ open: null }),
 }));
 
-export function FindBar({ win }: { win: React.MutableRefObject<Window | null> }) {
+export function FindBar({ win, info }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null }) {
 	const t = useT();
 	const open = useFind((s) => s.open);
 	const close = useFind((s) => s.close);
@@ -51,7 +54,9 @@ export function FindBar({ win }: { win: React.MutableRefObject<Window | null> })
 		const a = setTimeout(send, 300), b = setTimeout(send, 900);
 		return () => { clearTimeout(a); clearTimeout(b); };
 	}, [open, q, cs, slide?.id, slide ? rev[slide.id] : 0]);
-	if (open === "link") return <LinkBar win={win} />;
+	if (open === "link") return <LinkDialog win={win} info={info} />;
+	if (open === "action") return <ActionDialog win={win} info={info} />;
+	if (open === "alt") return <AltDialog win={win} info={info} />;
 	if (!open || !deck) return null;
 	const total = counts.reduce((a, b) => a + b, 0);
 	const pages = counts.filter(Boolean).length;
@@ -100,34 +105,6 @@ export function FindBar({ win }: { win: React.MutableRefObject<Window | null> })
 				{open === "find" && <button className="link" onClick={() => useFind.getState().show("replace")}>{t("replace")}</button>}
 				<span className="dim" role="status">{done ?? (q ? (total ? t("foundN").replace("{n}", String(total)).replace("{p}", String(pages)) : t("foundNone")) : "")}</span>
 			</div>
-		</div>
-	);
-}
-
-/** 하이퍼링크 (Ctrl+K) — 고른 글자(고치다 골라 둔 글자)에, 없으면 고른 글 전체에 건다. 비우고 Enter 면 걷는다.
- *  내보내면 PowerPoint 글 하이퍼링크가 된다 (rt.js runsOf link) */
-function LinkBar({ win }: { win: React.MutableRefObject<Window | null> }) {
-	const t = useT();
-	const close = useFind((s) => s.close);
-	const [url, setUrl] = useState("");
-	const input = useRef<HTMLInputElement>(null);
-	useEffect(() => { requestAnimationFrame(() => input.current?.focus()); }, []);
-	const apply = () => {
-		const v = url.trim();
-		// 주소 꼴이 아니면 웹 주소로 본다 (example.com → https://example.com). 메일 · 쪽 안 이동은 그대로
-		const href = !v ? "" : /^(https?:|mailto:|#)/i.test(v) ? v : "https://" + v;
-		tell(win.current, { t: "cmd", cmd: "link", v: href });
-		close();
-	};
-	return (
-		<div className="findbar" role="dialog" aria-label={t("linkInsert")} onKeyDown={(e) => { if (e.key === "Escape") close(); e.stopPropagation(); }}>
-			<div className="row">
-				<input ref={input} value={url} placeholder={t("linkUrl")} aria-label={t("linkInsert")} spellCheck={false} onChange={(e) => setUrl(e.target.value)}
-					onKeyDown={(e) => { if (e.key === "Enter") { apply(); e.preventDefault(); } }} />
-				<button className="wide" onClick={apply}>{t("linkInsert")}</button>
-				<button onClick={close} title={`${t("close")} (Esc)`} aria-label={t("close")}>×</button>
-			</div>
-			<div className="row meta"><span className="dim">{t("linkHint")}</span></div>
 		</div>
 	);
 }

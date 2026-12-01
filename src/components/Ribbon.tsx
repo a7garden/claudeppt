@@ -55,6 +55,9 @@ import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { sectionItems } from "./Sorter";
 import { ChartInsert, ChartTab } from "./ChartTab";
+import { AddinsTab } from "./Extensions";
+import { remote } from "../lib/transport";
+import { IconPop } from "./InkTools";
 import { useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
@@ -133,6 +136,12 @@ export interface SelInfo {
 	eq: string | null;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
 	anim: (Anim & { no: number; slot: number; count: number }) | null;
+	/** 링크 — 도형 링크 · 마우스를 위로 가져갈 때(동작 설정) · 고른 글의 링크 주소. 대체 텍스트 · 장식용 (2026.12.01) */
+	link?: string | null;
+	linkHover?: string | null;
+	textLink?: string | null;
+	alt?: string;
+	deco?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
@@ -140,11 +149,14 @@ export interface SelInfo {
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
+	/** 점 편집 중 (rt.js pts) */
+	pointEdit?: boolean;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table" | "chart" | "playback";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "chart" | "playback";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
-const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
+/** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
+const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
 const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart", "playback"]);
 
@@ -407,6 +419,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "show" && <ShowTab {...c} />}
 					{tab === "review" && <ReviewTab {...c} />}
 					{tab === "view" && <ViewTab {...c} />}
+					{tab === "addins" && <AddinsTab t={t} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "picture" && <PictureTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
@@ -1052,10 +1065,14 @@ function InsertTab(c: Ctx) {
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
+				<IconPop t={t} win={win} onDone={onDone} />
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
-					disabled={!info?.text} onClick={() => { useFind.getState().show("link"); onDone(); }} />
+					disabled={!info} onClick={() => { useFind.getState().show("link"); onDone(); }} />
+				{/* 동작 설정 — 누르거나 마우스를 올리면 슬라이드 · 웹 페이지로 (2026.12.01). 쇼에서 따라가고 PPTX 에는 PowerPoint 동작으로 나간다 */}
+				<Big icon={<Icon d="M3 2.5l8 6-3.4.6 2 3.9-1.6.8-2-3.9L3.5 12z" />} label={t("rbAction")} title={t("rbActionHint")}
+					disabled={!info} onClick={() => { useFind.getState().show("action"); onDone(); }} />
 			</Grp>
 			<Grp label={t("rbText")}>
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />
@@ -1205,6 +1222,15 @@ function ShapeTab(c: Ctx) {
 	const transparency = info ? 100 - info.opacity : 0;
 	return (
 		<>
+			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
+			<Grp label={t("rbInsertShapes")}>
+				<Big icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>} label={t("rbEditShape")}
+					disabled={none || !info?.abs || !!info?.rot || (info?.count ?? 0) > 1}
+					menu={(e) => openMenu(e, [{ label: t("rbEditPoints"), checked: !!info?.pointEdit, run: () => send("points") }])} />
+				<Big icon={<Icon><circle cx="6" cy="7" r="3.8" /><circle cx="10" cy="9" r="3.8" /></Icon>} label={t("rbMergeShapes")}
+					title={(info?.count ?? 0) < 2 ? t("rbMergeHint") : t("rbMergeShapes")} disabled={(info?.count ?? 0) < 2}
+					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
+			</Grp>
 			<Grp label={t("rbShapeStyle")}>
 				<FillPop {...c} />
 				<OutlinePop {...c} />

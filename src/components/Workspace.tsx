@@ -41,6 +41,7 @@ import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoo
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
 import { FindBar, useFind } from "./Find";
+import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
@@ -50,7 +51,8 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 }
 
 /** onPlay — 슬라이드 쇼의 쪽: 애니메이션 요소를 처음부터 숨겨 열고(anim=start) 읽히면 창을 넘긴다. 모드는 보기 그대로 */
-export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void }) {
+/** onView — 창이 뜨면 알린다(모드 · 주소는 그대로). 전환 미리 보기의 형태 변환이 두 쪽의 창을 쓴다 */
+export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
 	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 덱 주인 앱은 그대로
@@ -106,10 +108,11 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				winRef.current = win;
 				frames.add(win);
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
-				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges }, "*");
+				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState() }, "*");
 				win.postMessage(hfMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
+				onView?.(win);
 			}}
 		/>
 	);
@@ -197,6 +200,8 @@ function showKey(here: boolean, presenter?: boolean) {
 
 /** Esc — 비교를 닫고, 지난 판을 보는 중이면 지금으로 돌아오고, 아니면 고르기 도구로. 앱 화면에서 누른 것도 슬라이드 창이 넘겨준 것도 */
 function escKey() {
+	// 잉크 도구(펜 · 형광펜 · 지우개 · 올가미)를 쓰는 중이면 그것부터 내려놓는다 (PowerPoint 와 같다)
+	if (useInk.getState().tool) return useInk.getState().setTool(null);
 	const st = useDeck.getState();
 	if (st.vdiff) st.closeCompare();
 	else if (st.preview) st.setPreview(null);
@@ -526,6 +531,8 @@ function Stage() {
 	const left = scrollX ? pad : (box.w - W) / 2, top = scrollY ? pad : (box.h - H) / 2;
 
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
+	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
+	useEffect(() => useInk.subscribe(() => { for (const w of useDeck.getState().frames) w.postMessage({ __deck: 1, t: "ink", ink: inkState() }, "*"); }), []);
 	useEffect(() => onFrame((m, src) => {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
@@ -549,9 +556,26 @@ function Stage() {
 			return setSelInfo(m.info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
+		// 잉크 획 하나 — 다듬어서(ink.ts) 돌려준다. 「잉크를 도형으로」가 켜져 있으면 선 · 화살표 · 사각형 · 타원 · 삼각형으로 알아본다 (형광펜은 그대로)
+		if (now && m.t === "inkStroke" && Array.isArray(m.pts) && m.pts.length) {
+			const st = inkState(), pen = st.pen;
+			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
+			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+		}
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
+		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
+		if (now && m.t === "mergeGeo") {
+			const from = src;
+			void import("../lib/merge").then(({ mergeShapes, toPiece }) => {
+				const out = Array.isArray(m.shapes) ? mergeShapes(m.op, m.shapes) : [];
+				if (!out.length) return useDeck.getState().notify(t("mergeEmpty"));
+				tell(from, { t: "cmd", cmd: "mergeApply", v: { paths: m.paths, pieces: out.map(toPiece) } });
+			});
+			return;
+		}
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
 		if (preview) return;
@@ -636,6 +660,8 @@ function Stage() {
 				...(selNow.current?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : []),
 				...(selNow.current?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
 				...(selNow.current?.grouped ? [{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+				// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
+				...(selNow.current ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
 				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다)
 				(selNow.current?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
@@ -715,7 +741,7 @@ function Stage() {
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
-			{!preview && !flow && !sorter && <FindBar win={win} />}
+			{!preview && !flow && !sorter && <FindBar win={win} info={selInfo} />}
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && !sorter && <NotesPane slideId={slide.id} />}
