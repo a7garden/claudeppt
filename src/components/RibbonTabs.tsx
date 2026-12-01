@@ -4,7 +4,8 @@
 //
 // 목차
 //   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 인쇄 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
-//   DrawTab         그리기 — 선택 · 펜 · 화살표 · 사각형 · 스케치. 지금은 Claude 에게 가리키는 의견 표시다(쪽에 남는 잉크가 아니다)
+//   DrawTab         그리기 — 그리기 도구(선택 · 올가미 · 지우개 · 펜 · 형광펜) · 변환(잉크를 도형으로): 쪽에 남는 잉크 (InkTools.tsx)
+//                   · Claude 의견 표시(펜 · 화살표 · 사각형 · 스케치): 쪽에 남지 않고 Claude 에게 가리킨다
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
@@ -29,6 +30,8 @@ import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { useAnimPane } from "./AnimPane";
 import { openMenu } from "./ContextMenu";
+import { InkGroups } from "./InkTools";
+import { useInk } from "../lib/ink";
 import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
@@ -57,10 +60,12 @@ export function FileTab({ t }: Pick<Ctx, "t">) {
 	);
 }
 
-/** 그리기 — 무대 도구 띠와 같은 도구. 글자 키(V · 1 · 2 · 3 · 4)도 같다 */
-export function DrawTab({ t }: Ctx) {
+/** 그리기 — 앞은 쪽에 남는 잉크(InkTools.tsx), 뒤는 Claude 에게 가리키는 의견 표시(무대 도구 띠와 같은 도구 · 글자 키 V · 1 · 2 · 3 · 4) */
+export function DrawTab(c: Ctx) {
+	const { t } = c;
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
+	const inkOn = useInk((s) => !!s.tool);
 	const tools: [Parameters<typeof setTool>[0], Key, string, React.ReactNode][] = [
 		["select", "toolSelect", "V", <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />],
 		["pen", "toolPen", "1", <path d="M2.5 11.5c2-4 3.5-6 5-6s.5 4 2 4 2-3 4-6" />],
@@ -69,11 +74,15 @@ export function DrawTab({ t }: Ctx) {
 		["sketch", "sketch", "4", <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 6h4M4.5 9h7" /></>],
 	];
 	return (
-		<Grp label={t("rbMarkGrp")}>
-			{tools.map(([k, label, key, icon]) => (
-				<Big key={k} icon={<Icon>{icon}</Icon>} label={t(label)} title={`${t(label)} (${key}) · ${t("rbMarkHint")}`} pressed={tool === k} onClick={() => setTool(k)} />
-			))}
-		</Grp>
+		<>
+			<InkGroups {...c} />
+			<Grp label={t("rbMarkGrp")}>
+				{tools.slice(1).map(([k, label, key, icon]) => (
+					<Big key={k} icon={<Icon>{icon}</Icon>} label={t(label)} title={`${t(label)} (${key}) · ${t("rbMarkHint")}`} pressed={!inkOn && tool === k}
+						onClick={() => { useInk.getState().setTool(null); setTool(k); }} />
+				))}
+			</Grp>
+		</>
 	);
 }
 

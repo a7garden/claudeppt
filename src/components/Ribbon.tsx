@@ -55,6 +55,7 @@ import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { sectionItems } from "./Sorter";
 import { ChartInsert, ChartTab } from "./ChartTab";
+import { IconPop } from "./InkTools";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
@@ -896,6 +897,7 @@ function InsertTab(c: Ctx) {
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
+				<IconPop t={t} win={win} onDone={onDone} />
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
