@@ -38,6 +38,8 @@ import { useEq } from "./Equation";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
+import { FontReplaceDialog } from "./FontReplace";
+import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useSync } from "./Trust";
 
@@ -306,16 +308,22 @@ export default function Workspace() {
 		return () => removeEventListener("keydown", k);
 	}, [setTool, setCurrent]);
 	const t = useT();
-	const [railW, setRailW] = useWidth("rail", 148, 96, 280);
+	const [railW0, setRailW0] = useWidth("rail", 148, 96, 280);
+	// 개요 보기는 글을 읽고 쓰는 칸이라 쪽 목록보다 넓다 — 너비를 따로 기억한다 (2026.12.01)
+	const outline = useOutline((s) => s.on);
+	const [outW, setOutW] = useWidth("outline", 320, 220, 600);
+	const railW = outline ? outW : railW0, setRailW = outline ? setOutW : setRailW0;
+	const tone = useView((s) => s.tone);
 	const [talkW, setTalkW] = useWidth("talk", 384, 300, 720);
 	// 대화를 접으면 등뼈 폭만 남는다 — 무대가 그만큼 넓어진다. 펼 때는 접기 전 너비로
 	const folded = useTalkFold((s) => s.folded);
 	const sideW = folded ? 44 : talkW;
 	const show = useView((s) => s.show);
 	return (
-		<main className="work" style={{ gridTemplateColumns: `${railW}px minmax(0, 1fr) ${sideW}px` }}>
+		<main className={"work" + (tone !== "color" ? ` tone-${tone}` : "")} style={{ gridTemplateColumns: `${railW}px minmax(0, 1fr) ${sideW}px` }}>
 			{show && <SlideShow />}
-			<Rail />
+			{outline ? <Outline /> : <Rail />}
+			<FontReplaceDialog />
 			<Stage />
 			<Talk />
 			{/* 무대는 360px 아래로 줄이지 않는다 — 옆 영역을 넓혀도 슬라이드가 보여야 한다 */}

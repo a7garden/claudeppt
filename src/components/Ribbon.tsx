@@ -50,6 +50,7 @@ import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
+import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
@@ -647,8 +648,13 @@ function HomeTab(c: Ctx) {
 					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("find")} title={`${t("rbFind")} (Ctrl+F)`}>
 						<Icon><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5l3 3" /></Icon>{t("rbFind")}
 					</button>
-					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("replace")} title={`${t("rbReplace")} (Ctrl+H)`}>
-						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}
+					{/* 바꾸기 ▾ — 바꾸기 · 글꼴 바꾸기 (PowerPoint 와 같다 · 2026.12.01). 글꼴 바꾸기는 덱 파일을 쓰므로 공유 덱 창에서는 뺀다 */}
+					<button className="wide" onMouseDown={hold} title={`${t("rbReplace")} (Ctrl+H)`}
+						onClick={(e) => openMenu(e, [
+							{ label: t("rbReplace"), kbd: "Ctrl+H", run: () => useFind.getState().show("replace") },
+							...(remote ? [] : [{ label: `${t("frTitle")}…`, run: () => appCmd("fontReplace") }]),
+						])}>
+						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}<Caret />
 					</button>
 					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }])}>
 						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />

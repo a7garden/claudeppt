@@ -255,6 +255,8 @@ interface S {
 	sendToOrigin: (name: string) => Promise<void>;
 	/** 사본 폴더의 변경을 이 덱의 가지로 가져온다 */
 	fetchFork: (from: string, name: string) => Promise<void>;
+	/** 여러 파일(쪽 HTML · theme.css · deck.json)을 한 걸음으로 쓴다 — Ctrl+Z 한 번에 모두 돌아간다. 바뀐 파일 수를 돌려준다 */
+	writeFiles: (files: { file: string; text: string }[]) => Promise<number>;
 	exportTo: (path: string, exact?: boolean) => Promise<void>;
 	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
 	exportPdf: (path: string) => Promise<void>;
@@ -286,7 +288,8 @@ let directTimer: ReturnType<typeof setTimeout> | undefined;
 // 협업: 걸음마다 고친 사람(by)을 단다 — 되돌리기는 사람마다 제 것만 (팀원의 Ctrl+Z 가 다른 사람이 고친 것을 걷지 않게)
 // 협업: after 는 그 걸음 직후의 파일 글 — 되돌릴 때 파일이 아직 그 글이어야 되쓴다. 그 사이 다른 사람이 같은 쪽을 고쳤으면
 // 파일을 통째로 되쓰면 그 사람이 고친 것까지 사라진다 (2026.11.25 협업 시험에서 찾음) — 그때는 되돌리지 않고 알린다
-type FileSnap = { file: string; text: string; after: string | null; by: string };
+/** group — 여러 파일을 한 번에 바꾼 걸음(writeFiles)의 번호. 되돌리기 · 다시 하기는 같은 번호의 걸음을 함께 넘긴다 (2026.12.01) */
+type FileSnap = { file: string; text: string; after: string | null; by: string; group?: number };
 /** 핀 한 걸음 — 그 핀의 앞(was) · 뒤(now) 모습. null 은 없음(꽂기 앞 · 지우기 뒤). 파일이 아니라 앱이 쥔 핀 목록을 되돌린다 (2026.12.01) */
 type PinSnap = { pin: string; was: Pin | null; now: Pin | null; by: string; idx?: number };
 type Snap = FileSnap | PinSnap;
@@ -421,14 +424,21 @@ async function step(get: () => S, from: Snap[], to: Snap[], by: string) {
 	}
 	await api.writeText(dir, snap.file, snap.text);
 	lastOut.set(snap.file, { text: snap.text, by });
-	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by });
+	findCache.delete(dir + "|" + snap.file);
+	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by, group: snap.group });
 	syncHist();
 	// 되돌린 쪽이 다른 쪽이면 그 쪽으로 간다 — 보이지 않는 곳에서 바뀌면 되돌렸는지 알 수 없다 (호스트 화면만 — 팀원의 되돌리기로 호스트가 보는 쪽이 넘어가지 않게)
 	const i = deck.slides.findIndex((x) => x.file === snap.file);
 	if (by === me() && i >= 0 && i !== get().current) get().setCurrent(i);
 	markEditing(get, deck.slides[i]?.id, by);
 	directCommit(dir, get, by);
+	// 묶음 걸음 — 같은 번호의 다음 걸음도 넘긴다 (글꼴 바꾸기 · 개요의 쪽 합치기 · 슬라이드 크기 맞춤이 Ctrl+Z 한 번에 돌아간다)
+	if (snap.group != null) {
+		const k2 = from.map((x) => x.by).lastIndexOf(by);
+		if (k2 >= 0 && "file" in from[k2] && (from[k2] as FileSnap).group === snap.group) return step(get, from, to, by);
+	}
 }
+let groupSeq = 0;
 
 /** 쪽 HTML(글 또는 문서)의 .slide 안 글 조각 — 찾기 · 바꾸기가 본다. 스크립트 · 스타일 글은 뺀다 */
 function textNodes(src: string | Document): Text[] {
@@ -1436,6 +1446,26 @@ export const useDeck = create<S>()((set, get) => ({
 		directCommit(dir, get, by);
 	}),
 
+	writeFiles: (files) => serial(async () => {
+		const { dir } = get();
+		if (!dir || get().preview) return 0;
+		const by = me(), group = ++groupSeq;
+		let n = 0;
+		for (const f of files) {
+			const before = await api.readText(dir, f.file).catch(() => null);
+			if (before === f.text) continue;
+			await api.writeText(dir, f.file, f.text);
+			lastOut.set(f.file, { text: f.text, by });
+			findCache.delete(dir + "|" + f.file);
+			if (before != null) undoStack.push({ file: f.file, text: before, after: f.text, by, group });
+			const id = get().deck?.slides.find((x) => x.file === f.file)?.id;
+			markEditing(get, id, by);
+			n++;
+		}
+		while (undoStack.length > UNDO_MAX) undoStack.shift();
+		if (n) { redoStack = redoStack.filter((x) => x.by !== by); syncHist(); directCommit(dir, get, by); }
+		return n;
+	}),
 	undo: (by = me()) => serial(() => step(get, undoStack, redoStack, by)),
 	redo: (by = me()) => serial(() => step(get, redoStack, undoStack, by)),
 
