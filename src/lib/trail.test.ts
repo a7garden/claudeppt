@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Step, clock, closeAll, liveFiles, openStep, plain, rows, tally, toolInfo } from "./trail";
+import { type Step, clock, closeAll, openStep, plain, rows, tally, toolInfo } from "./trail";
 
 const tool = (id: string, name: string, file: string | undefined, at: number, end?: number, err?: boolean): Step => ({ k: "tool", id, name, file, at, end, err });
 
@@ -28,14 +28,6 @@ describe("작업 과정", () => {
 		expect(r.map((x) => x.k === "tool" ? `${x.verb}:${x.files.join(",")}${x.err ? "!" : ""}${x.end == null ? "…" : ""}` : x.k)).toEqual(["think", "read:slides/a.html,slides/b.html", "edit:slides/a.html!", "edit:slides/a.html…"]);
 		expect(openStep(tr)).toBe(tr[4]);
 		expect(tally(closeAll(tr, 4000))).toEqual({ think: 3000, read: 2, edit: 1, fail: 1 });
-	});
-
-	it("도는 턴의 하는 중인 도구만 쪽 목록에 알린다", () => {
-		const turns = [
-			{ status: "done", trail: [tool("1", "Edit", "slides/a.html", 0)] },
-			{ status: "running", trail: [tool("2", "Read", "slides/b.html", 0, 1), tool("3", "Write", "slides/c.html", 1)] },
-		];
-		expect(liveFiles(turns)).toBe("slides/c.html|edit");
 	});
 
 	it("걸린 시간", () => {

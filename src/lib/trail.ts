@@ -1,4 +1,4 @@
-// 작업 과정 — Claude 가 한 턴 안에서 무엇을 언제 했는지 시간순으로 남긴다 (Talk.tsx Trail · 쪽 목록의 「지금 고치는 쪽」 표시).
+// 작업 과정 — Claude 가 한 턴 안에서 무엇을 언제 했는지 시간순으로 남긴다 (Talk.tsx Trail). 쪽 목록 · 무대 위 표시는 live.ts 가 맡는다.
 // claude 의 stream-json 사건(claude.rs)을 받아 단계로 접는다. 화면은 이것을 슬라이드 말로 바꿔 그린다(파일 이름이 아니라 「슬라이드 3」).
 // 2026.12.01 : 보내고 나서 첫 글자가 올 때까지 뛰는 점 하나뿐이라 Claude 가 일하는지 멈췄는지 알 수 없었다.
 //              생각(요약 글 · 토큰 수) · 도구 시작과 끝 · 앱이 하는 일(표시 그림 · 반영)을 모두 단계로 보인다.
@@ -90,17 +90,6 @@ export function tally(trail: Step[] | undefined) {
 		else if (EDITS.includes(s.name) && s.file) edit.add(s.file);
 	}
 	return { think, read: read.size, edit: edit.size, fail };
-}
-
-/** 지금 Claude 가 손대고 있는 파일 — 도는 턴마다 하는 중인 도구 하나. 「파일|read」 꼴로 이어 붙인 글 (쪽 목록이 고르는 값이 글이라 턴이 바뀔 때마다 다시 그리지 않는다) */
-export function liveFiles(turns: { status: string; trail?: Step[] }[]) {
-	const out: string[] = [];
-	for (const t of turns) {
-		if (t.status !== "running") continue;
-		const s = openStep(t.trail);
-		if (s?.k === "tool" && s.file) out.push(`${s.file}|${verbOf(s.name) === "read" ? "read" : "edit"}`);
-	}
-	return out.join("\n");
 }
 
 /** 0:41 · 1:05:09 */

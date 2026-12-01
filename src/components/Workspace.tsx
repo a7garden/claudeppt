@@ -30,6 +30,7 @@ import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
 import { useCollab, useFrameMode, useRole } from "../lib/collab";
 import { CheckBar, CheckMarks, PageGuides } from "./CheckMarks";
+import { ClaudeMarks, ClaudeStatus, RAIL_LABEL, useClaudeRail } from "./ClaudeMarks";
 import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
@@ -47,7 +48,6 @@ import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
 import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
-import { liveFiles } from "../lib/trail";
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
 function LockedSlide({ width, height }: { width: number; height: number }) {
@@ -380,9 +380,9 @@ function Rail() {
 	const [drag, setDrag] = useState<number | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
 	const lastFiles = useMemo(() => new Set(lastTools?.map((x) => x.file).filter(Boolean)), [lastTools]);
-	// Claude 가 지금 손대는 쪽 (2026.12.01 trail.ts) — 고르는 값이 글이라 단계가 바뀔 때만 다시 그린다 (글자가 흐를 때는 그대로)
-	const liveKey = useDeck((s) => liveFiles(s.turns));
-	const claudeAt = useMemo(() => new Map(liveKey ? liveKey.split("\n").map((x) => x.split("|") as [string, string]) : []), [liveKey]);
+	// Claude 가 지금 만지는 쪽 (2026.12.01 live.ts) — 읽는 중 · 고치는 중 · 고침(반영 대기) · 방금 바뀜
+	// 작업 과정(trail.ts)이 미리보기 위에 얹던 글 띠는 걷었다 — 작은 쪽 그림을 가렸다. 번호 칸의 ✻ 와 테두리로 보인다
+	const claudeAt = useClaudeRail();
 	const listRef = useRef<HTMLDivElement>(null);
 	// 구역 — 첫 쪽 자리마다 구역 머리. 접은 구역의 쪽은 목록에서 감춘다
 	const secs = useMemo(() => ranges(deck.slides, deck.sections), [deck.slides, deck.sections]);
@@ -444,6 +444,8 @@ function Rail() {
 							<span title={sl.skip ? t("skipSlide") : undefined}>{i + 1}</span>
 							{n > 0 && <span className="pins" title={`${t("pins")} ${n}`} />}
 							{vs && <span className="drift">{vs === "added" ? t("vsAdded") : t("vsChangedOne")}</span>}
+							{/* Claude 가 이 쪽을 만지는 중 — 핀 점 · 「바뀜」 과 같은 번호 칸에. 글 띠를 미리보기 위에 얹으면 작은 쪽 그림을 가린다 */}
+							{claudeAt.has(sl.file) && !preview && <span className={"claude-at " + claudeAt.get(sl.file)} role="img" title={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`} aria-label={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`}>✻</span>}
 							<AssignTag slideId={sl.id} />
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
@@ -452,7 +454,6 @@ function Rail() {
 							onClick={() => setCurrent(i)} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
 							<ThumbFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
-							{claudeAt.has(sl.file) && !preview && <span className="claude-at">{t(claudeAt.get(sl.file) === "read" ? "trailRead" : "trailEdit")}</span>}
 						</button>
 						{/* 쪽 사이 틈에 손을 대면 「+」 줄이 뜬다 — 끝에만 있는 빈 쪽 상자보다 원하는 자리에 바로 끼운다 */}
 						{!preview && <button className="rail-ins" onClick={() => addSlide(i + 1)} title={t("addSlide")} aria-label={`${t("addSlide")} (${i + 1} ↓)`}><i /></button>}
@@ -513,6 +514,8 @@ function Stage() {
 	const [box, setBox] = useState({ w: 0, h: 0 });
 	const [active, setActive] = useState<string | null>(null);
 	const win = useRef<Window | null>(null);
+	// 무대 창이 새로 읽힌 횟수 — 창은 ref 라 바뀌어도 다시 그려지지 않는다. Claude 표시(ClaudeMarks)가 새 쪽에서 자리를 다시 재게
+	const [winN, setWinN] = useState(0);
 	// 무대 슬라이드 창 → 그 쪽 id. 쪽을 넘긴 직후 옛 창이 늦게 보낸 편집(방향키 이동 · 그림 넣기)도 제 쪽에 쓴다 — 지금 쪽에 쓰면 엉뚱한 쪽이 고쳐진다
 	// 무대 창 → 그 쪽 id 와 그 창이 그린 다시 그릴 표식(rev) — 손 편집이 「본 그림 뒤에 남이 바꿨는지」를 덱 주인이 가리게 함께 보낸다 (store applyDirect base)
 	const owner = useRef(new WeakMap<Window, { id: string; rev: number }>());
@@ -710,6 +713,7 @@ function Stage() {
 			<div className="stage-banner">
 				<StageFaces slideId={slide.id} />
 				<EditingNote slideId={slide.id} />
+				{!preview && !compare && <ClaudeStatus file={slide.file} />}
 				{!preview && !compare && !flow && !sorter && <CheckBar slideId={slide.id} />}
 				{compare && <VersionBar slideId={slide.id} />}
 				{preview && (
@@ -734,11 +738,12 @@ function Stage() {
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, overflow: "hidden", position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
 								<SwapFrame file={slide.file} rev={rev[slide.id] || 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash}
-									onWin={(w, file, r) => { win.current = w; sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
+									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 						</div>
 						{!preview && !compare && <PageGuides w={deck.size.w} h={deck.size.h} scale={scale} />}
 						{!preview && !compare && <CheckMarks slideId={slide.id} scale={scale} />}
+						{!preview && !compare && <ClaudeMarks file={slide.file} scale={scale} win={win} winN={winN} />}
 						{compare && <VersionLens slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} />}
 						{!preview && !compare && (
 							<SlideMarks slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} />

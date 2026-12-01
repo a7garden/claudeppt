@@ -16,14 +16,14 @@
 //   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 슬라이드 마스터 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { api, join } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
 import { GRID_STEPS, useGrid } from "../lib/grid";
 import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
-import { tell } from "../lib/frames";
+import { ask, tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
@@ -263,7 +263,16 @@ const AN_ICON: Record<AnimKind | "none", React.ReactNode> = {
 	"fade-out": <><path d={STAR} strokeDasharray="1.4 1.1" /><path d="M12.5 13.5h2" /></>,
 	"fly-out": <><path d={STAR} transform="translate(0 1.5)" /><path d="M8 1v2.5M5.5 1v1.5M10.5 1v1.5" /></>,
 	"zoom-out": <><path d={SMALL} /><path d="M5 2.5v2.5H2.5M11 2.5v2.5h2.5M13.5 11H11v2.5M2.5 11H5v2.5" /></>,
+	// 이동 경로 — 시작(점) · 길(점선) · 끝 (2026.12.01)
+	"path-line": <><circle cx="8" cy="3" r="1.4" /><path d="M8 4.5v8" strokeDasharray="1.5 1.2" /><path d="M6 11l2 2.5 2-2.5" /></>,
+	"path-arc": <><circle cx="3" cy="5" r="1.4" /><path d="M3 6.5c0 5 10 5 10 0" strokeDasharray="1.5 1.2" /></>,
+	"path-turn": <><circle cx="4" cy="3" r="1.4" /><path d="M4 4.5v4c0 3 2 4 5 4h3" strokeDasharray="1.5 1.2" /><path d="M11 10.5l2 2-2 2" /></>,
+	"path-circle": <><circle cx="8" cy="2.5" r="1.4" /><circle cx="8" cy="8.5" r="5" strokeDasharray="1.5 1.2" /></>,
+	"path-loop": <><circle cx="2.5" cy="4" r="1.4" /><path d="M3.5 5c5-2 7 4 3.5 5S5 6 13.5 6" strokeDasharray="1.5 1.2" /></>,
+	"path-custom": <><circle cx="3" cy="12.5" r="1.4" /><path d="M4 11.5l3-6 2.5 4 3.5-6.5" strokeDasharray="1.5 1.2" /></>,
 };
+const TRIG_ICON = <><path d="M9 1.5L4 9h4l-1 5.5L12 7H8z" /></>;
+const PAINT_ICON = <><path d={STAR} transform="translate(-2 -1.5) scale(.8)" /><path d="M9.5 9.5l4.5 4.5M11 8l3 3" /></>;
 
 const ADD_ICON = <><path d={STAR} transform="translate(-1.5 0)" /><path d="M12.5 10.5v4M10.5 12.5h4" /></>;
 const PANE_ICON = <><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M9.5 2.5v11M11 5.5h1.5M11 8h1.5M11 10.5h1.5" /></>;
@@ -289,7 +298,24 @@ export function AnimationsTab({ t, info, send, win }: Ctx) {
 	const still = !a || a.kind === "appear" || a.kind === "disappear";
 	const pick = t("rbAnimPick");
 	const name = (k: AnimKind | null) => t(k ? (`an_${k}` as Key) : "rbTrNone");
-	const CLASSES: [AnimClass, Key][] = [["entr", "anEntr"], ["emph", "anEmph"], ["exit", "anExit"]];
+	const CLASSES: [AnimClass, Key][] = [["entr", "anEntr"], ["emph", "anEmph"], ["exit", "anExit"], ["path", "anPath"]];
+	// 애니메이션 복사 — 한 번 누르면 한 번, 두 번 누르면 Esc 까지 (PowerPoint 와 같다). 두 번째 누름이 0.4초 안이면 계속 붙이기로
+	const paintAt = useRef(0);
+	const paint = () => { const now = Date.now(), sticky = now - paintAt.current < 400; paintAt.current = now; send("animPaint", { sticky }); };
+	// 트리거 — 쪽의 개체 목록을 슬라이드 창에 물어 메뉴로. 이름 없는 개체를 고르면 이름을 달고 쓴다 (rt.js trigName)
+	const trigger = async (e: React.MouseEvent) => {
+		const w = win.current;
+		if (!w) return;
+		// 메뉴 자리는 기다리기 전에 — 기다린 뒤에는 사건이 끝나 있다
+		const at = { clientX: e.clientX, clientY: e.clientY, defaultPrevented: false, preventDefault() {} } as unknown as MouseEvent;
+		const r = await ask<{ list: { name: string; label: string; path: number[] }[] }>(w, { t: "animNames" }, 1500).catch(() => null);
+		const list = r?.list ?? [];
+		openMenu(at, [
+			{ label: t("rbTrigNone"), checked: !a?.trigger, run: () => send("anim", { trigger: null }) },
+			"-",
+			...list.map((o) => ({ label: `${t("rbTrigOn")} ${o.label}`, checked: !!o.name && a?.trigger === o.name, run: () => send("anim", { trigger: o.name || { path: o.path } }) })),
+		]);
+	};
 	return (
 		<>
 			<Grp label={t("rbPreview")}>
@@ -329,6 +355,14 @@ export function AnimationsTab({ t, info, send, win }: Ctx) {
 						...ANIM_GROUPS[c].map((k) => ({ label: `${t(CLASSES[i][1])} · ${name(k)}`, run: () => send("anim", { add: k }) })),
 					]))} />
 				<Big icon={<Icon>{PANE_ICON}</Icon>} label={t("rbAnimPane")} pressed={paneOpen} onClick={() => setPane(!paneOpen)} />
+				<Col>
+					<button className="wide" disabled={!a} aria-haspopup="menu" onClick={(e) => void trigger(e)} title={a?.trigger ? `${t("rbTrigger")} · ${a.trigger}` : t("rbTriggerHint")}>
+						<Icon>{TRIG_ICON}</Icon>{t("rbTrigger")}<Caret />
+					</button>
+					<button className="wide" disabled={!a && !info?.animPaint} aria-pressed={!!info?.animPaint} onClick={paint} title={t("rbAnimPaintHint")}>
+						<Icon>{PAINT_ICON}</Icon>{t("rbAnimPaint")}
+					</button>
+				</Col>
 			</Grp>
 			<Grp label={t("rbTiming")} stack>
 				<Line>

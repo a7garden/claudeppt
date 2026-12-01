@@ -8,7 +8,7 @@ import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
 import { chartPptx } from "./chart";
-import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition, TRANSITION_DIRS, trDir } from "./deck";
+import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, pathSegs, type Transition, TRANSITION_DIRS, trDir } from "./deck";
 import { installedNames } from "./fonts";
 import { inkPoints } from "./slideInk";
 import { parse, toOMML } from "./math";
@@ -407,7 +407,11 @@ const PRESET: Record<Anim["kind"], number> = {
 	appear: 1, fly: 2, fade: 10, wipe: 22, float: 42, zoom: 53,
 	grow: 6, spin: 8, pulse: 26, teeter: 32,
 	disappear: 1, "fly-out": 2, "fade-out": 10, "zoom-out": 53,
+	// 이동 경로 (2026.12.01) — 선(아래로) 42 · 호(아래로) 37 · 회전(아래로) 50 · 도형(원) 1 · 루프 24 · 사용자 지정 0
+	"path-line": 42, "path-arc": 37, "path-turn": 50, "path-circle": 1, "path-loop": 24, "path-custom": 0,
 };
+/** 이동 경로 꼴 → PowerPoint path 글 — 「M 0 0 L 0 0.25 E」. 수는 쪽 너비 · 높이 비율이고, 요소의 지금 자리가 원점이다 */
+export const pptxPath = (p: string) => pathSegs(p).map((s) => `${s.c} ${s.v.join(" ")}`).join(" ") + " E";
 /** 방향 → PowerPoint presetSubtype (위 1 · 오른쪽 2 · 아래 4 · 왼쪽 8) */
 const SUBTYPE: Record<Anim["dir"], number> = { top: 1, right: 2, bottom: 4, left: 8 };
 /** 닦아내기 방향 → 필터. 「아래에서」는 아래에서 위로(up) 드러난다 */
@@ -457,13 +461,18 @@ function behaviors(a: Anim, spid: number, n: () => number) {
 		}
 		case "zoom-out": return move("ppt_w", "#ppt_w", "0") + move("ppt_h", "#ppt_h", "0") + filter("fade", "out") + hide();
 	}
+	// 이동 경로 — 끝 자리에 머문다(fill hold). origin=layout 은 요소의 처음 자리가 원점이라는 뜻 (LibreOffice 도 이 꼴로 쓴다)
+	if (animClass(a.kind) === "path") return `<p:animMotion origin="layout" path="${pptxPath(a.path ?? "M0,0L0,0.25")}" pathEditMode="relative"><p:cBhvr><p:cTn id="${n()}" dur="${ms}" fill="hold"/>${tgt}<p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr></p:animMotion>`;
+	return "";
 }
 
-/** 차례대로 놓인 효과들 → <p:timing>. spid 는 슬라이드 XML 의 도형 · 그룹 번호 */
-export function animTiming(effects: { spid: number; anim: Anim }[], media: MediaFx[] = []) {
-	if (!effects.length && !media.length) return "";
+/** 차례대로 놓인 효과들 → <p:timing>. spid 는 슬라이드 XML 의 도형 · 그룹 번호, trig 가 있으면 그 도형을 누를 때 도는 효과(트리거) */
+export function animTiming(all: { spid: number; anim: Anim; trig?: number }[], media: MediaFx[] = []) {
+	if (!all.length && !media.length) return "";
 	let id = 2;
 	const n = () => ++id;
+	// 트리거 효과는 주 순서에서 빼고 트리거 도형마다 대화형 순서(interactiveSeq)를 따로 연다 (2026.12.01)
+	const effects = all.filter((e) => e.trig == null);
 	const { auto, steps } = animSteps(effects);
 	// 미디어 재생 — PowerPoint 가 「재생」 효과(mediacall)로 쓰는 꼴. 길이는 그 미디어의 길이(ms)
 	const play = (m: MediaFx, type: string) =>
@@ -475,7 +484,8 @@ export function animTiming(effects: { spid: number; anim: Anim }[], media: Media
 	const autoMedia = media.filter((m) => m.start === "auto");
 	// 「자동 실행」 — 쪽이 뜨자마자 도는 첫 묶음에 함께. 그런 묶음이 없으면 새로 연다
 	const lead = autoMedia.length && !auto ? group(autoMedia.map((m) => play(m, "withEffect")).join(""), true) : "";
-	const clicks = steps.map((step, si) => {
+	/** 클릭 묶음들 → par 들. inter 면 대화형 순서 — 첫 묶음은 트리거를 누르자마자(delay 0) 돌고 다음 묶음은 다시 누를 때 */
+	const clickPars = (steps: ReturnType<typeof animSteps<(typeof all)[number]>>["steps"], auto: boolean, inter: boolean) => steps.map((step, si) => {
 		// 시간 묶음 — 묶음의 첫 효과와 「다음에」가 새 시간 묶음을 연다. 「함께」는 앞 효과의 시간 묶음에 든다
 		const pars: { at: number; list: { e: (typeof effects)[number] }[] }[] = [];
 		step.forEach(({ item, at }, k) => {
@@ -497,7 +507,20 @@ export function animTiming(effects: { spid: number; anim: Anim }[], media: Media
 		}).join("");
 		// 저절로 도는 첫 묶음은 주 순서(id 2)가 시작할 때 같이 시작한다
 		const begin = si === 0 && auto ? `<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>` : "";
-		return `<p:par><p:cTn id="${outer}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${begin}</p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
+		const first = inter && si === 0 ? `<p:cond delay="0"/>` : `<p:cond delay="indefinite"/>${begin}`;
+		return `<p:par><p:cTn id="${outer}" fill="hold"><p:stCondLst>${first}</p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
+	}).join("");
+	const clicks = clickPars(steps, auto, false);
+	// 트리거 — PowerPoint 가 쓰는 꼴: 누를 때 시작(onClick) · 다시 누르면 다음 묶음(nextCondLst) · 다 돌면 끝(endSync)
+	const trigs = [...new Set(all.filter((e) => e.trig != null).map((e) => e.trig!))].map((spid) => {
+		const own = all.filter((e) => e.trig === spid);
+		// 대화형 순서의 첫 효과는 늘 클릭(누름)으로 연다 — 「함께 · 다음에」로 시작해도 트리거를 누를 때 돈다
+		if (own[0]) own[0] = { ...own[0], anim: { ...own[0].anim, start: "click" } };
+		const on = `<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl></p:cond>`;
+		const body = clickPars(animSteps(own).steps, false, true);
+		return `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${n()}" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">` +
+			`<p:stCondLst>${on}</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync><p:childTnLst>${body}</p:childTnLst></p:cTn>` +
+			`<p:nextCondLst>${on}</p:nextCondLst></p:seq>`;
 	}).join("");
 	// 「클릭할 때」 — 애니메이션 묶음 뒤에 한 클릭씩 (쇼와 같은 차례 · rt.js showAnims)
 	const clickMedia = media.filter((m) => m.start === "click").map((m) => group(play(m, "clickEffect"), false)).join("");
@@ -511,13 +534,16 @@ export function animTiming(effects: { spid: number; anim: Anim }[], media: Media
 	return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
 		`<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${lead}${clicks}${clickMedia}</p:childTnLst></p:cTn>` +
 		`<p:prevCondLst><p:cond evt="onPrev" delay="0">${slide}</p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">${slide}</p:cond></p:nextCondLst></p:seq>` +
-		`${nodes}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+		`${trigs}${nodes}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
 }
 
 /** 슬라이드 XML 에 <p:timing> 을 넣는다 — 스키마 차례는 cSld · clrMapOvr · transition · timing. 이미 있으면 바꾼다 */
 export function putTiming(xml: string, timing: string) {
 	if (!timing) return xml;
 	const clean = xml.replace(/<p:timing[\s>][\s\S]*?<\/p:timing>|<p:timing\/>/, "");
+	// 형태 변환의 전환은 mc:AlternateContent 로 감싸 두므로 그 감싼 것 뒤에 — 안쪽 </p:transition> 뒤에 넣으면 mc:Choice 안에 들어간다
+	const wrapped = /<mc:AlternateContent[^>]*><mc:Choice[^>]*><p:transition[\s\S]*?<\/mc:AlternateContent>/.exec(clean);
+	if (wrapped) { const at = wrapped.index + wrapped[0].length; return clean.slice(0, at) + timing + clean.slice(at); }
 	for (const after of ["</p:transition>", "</p:clrMapOvr>"]) {
 		const at = clean.indexOf(after);
 		if (at >= 0) return clean.slice(0, at + after.length) + timing + clean.slice(at + after.length);
@@ -854,7 +880,7 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
 /** marks — 선택 창의 숨기기 · 이름을 단 요소 (rt.js extract) · links · alts — 도형 링크 · 동작 설정 · 대체 텍스트를 단 요소 */
-interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[]; fxs: { i: number; fx: Fx }[]; links: { g: number; click: string | null; hover: string | null }[]; alts: { g: number; alt: string; deco: boolean }[]; tbls: TblFx[] }
+interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string; id?: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[]; fxs: { i: number; fx: Fx }[]; links: { g: number; click: string | null; hover: string | null }[]; alts: { g: number; alt: string; deco: boolean }[]; tbls: TblFx[] }
 /** 표 하나에 pptxgenjs 가 못 쓰는 것 — 칸마다 텍스트 방향(합친 칸이 덮은 자리는 빼고 행 차례) · 표 그림자 (2026.12.01 표 디자인 · 레이아웃) */
 interface TblFx { i: number; vert: (string | null)[]; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null }
 /** 미디어 하나 — 도형 이름 · 재생 설정 · 길이(ms) */
@@ -1092,9 +1118,15 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[], ids: string[] = []
 		}
 		// 단락별로 — 문단 · 목록 항목은 내보내면 저마다 글상자가 된다(rt.js extract). 그래서 PowerPoint 의 단락 빌드(bldP build="p") 대신
 		// 단락 글상자마다 같은 효과를 차례로 건다 — 그룹 안 도형에도 효과를 걸 수 있다 (2026.12.01 PowerPoint 로 확인). 둘째 단락부터도 같은 시작이다 (PowerPoint 와 같다)
+		// 트리거 — data-name(없으면 id)이 같은 요소의 첫 도형 · 그룹. 못 찾으면 트리거 없이 차례대로 돈다 (쇼도 같다)
+		const trigOf = (name?: string) => {
+			const mk = name ? p.marks.find((m) => m.name === name) ?? p.marks.find((m) => m.id === name) : undefined;
+			return mk ? idsOf(mk.g)[0] : undefined;
+		};
 		const effects = animSort(p.anims).flatMap(({ g, anim, paras }) => {
 			const parts = anim.by === "p" && paras.length > 1 ? paras : [g];
-			return parts.flatMap((t) => idsOf(t).map((spid, k) => ({ spid, anim: k ? { ...anim, start: "with" as const } : anim })));
+			const trig = trigOf(anim.trigger);
+			return parts.flatMap((t) => idsOf(t).map((spid, k) => ({ spid, anim: k ? { ...anim, start: "with" as const } : anim, ...(trig != null ? { trig } : {}) })));
 		});
 		// 미디어 — 이름표로 도형 번호를 찾는다
 		const named = new Map([...doc.getElementsByTagNameNS(NS_P, "cNvPr")].map((e) => [e.getAttribute("name") || "", +e.getAttribute("id")!]));

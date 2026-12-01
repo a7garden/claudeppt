@@ -42,6 +42,7 @@ import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
+import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
 import { type Step, closeAll, toolInfo } from "./trail";
 import { templateOf, useSettings } from "./settings";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
@@ -1027,12 +1028,16 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			}
 			const c = landed.kind === "applied" ? landed.commit : null;
 			patch((t) => ({ ...t, status, phase: undefined, trail: closeAll(t.trail), endedAt: Date.now(), version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
+			// 슬라이드 위 표시를 걷고, 덱에 얹혔으면 바뀐 자리를 잠깐 빛낸다 (live.ts)
+			liveFinish(turn.id, landed.kind === "applied" && status !== "stopped");
 		} catch (e) {
 			patch((t) => ({ ...t, status: "failed", error: String(e), phase: undefined, trail: closeAll(t.trail), endedAt: Date.now() }));
 		} finally {
 			// 도중에 멈췄어도 비워 둔 쪽은 되돌려 둔다 — 다음 턴이 사본을 맞출 때 남은 것을 보류로 옮기므로, 빈 쪽이 보류에 실려 남지 않게
 			await hidden?.restore().catch(() => {});
 			workOf.delete(turn.id);
+			// 실패 · 멈춤 — 걷기만 한다 (얹힌 턴은 위에서 이미 걷었다)
+			liveFinish(turn.id, false);
 		}
 	};
 
@@ -1175,7 +1180,7 @@ export const useDeck = create<S>()((set, get) => ({
 				// 지금 이 프로젝트에서 돌고 있는 턴의 사건만 받는다 — 다른 턴의 세션 id 가 섞이면 다음 턴이 엉뚱한 대화를 잇는다
 				if (!Object.values(get().runs).includes(turn)) return;
 				// 생각 조각 · 생각 토큰 수도 글자처럼 모은다 — 조각마다 오므로 하나씩 넣으면 대화가 조각 수만큼 다시 그려진다
-				const delta = (m.type === "stream_event" && m.event?.type === "content_block_delta" && (m.event.delta?.type === "text_delta" || m.event.delta?.type === "thinking_delta")) || (m.type === "system" && m.subtype === "thinking_tokens");
+				const delta = (m.type === "stream_event" && m.event?.type === "content_block_delta" && (m.event.delta?.type === "text_delta" || m.event.delta?.type === "thinking_delta" || m.event.delta?.type === "input_json_delta")) || (m.type === "system" && m.subtype === "thinking_tokens");
 				// 글자가 아닌 사건(새 말 덩이 · 도구 · 끝) 앞에서는 모아 둔 글자를 먼저 넣는다 — 순서가 바뀌지 않게
 				if (!delta) flushText(get, set);
 				const patch = (fn: (t: Turn) => Turn) => set({ turns: get().turns.map((t) => (t.id === turn ? fn(t) : t)) });
@@ -1186,6 +1191,8 @@ export const useDeck = create<S>()((set, get) => ({
 				};
 				// 작업 과정 (trail.ts) — 마지막 단계를 고치거나 새 단계를 잇는다
 				const step = (fn: (trail: Step[]) => Step[]) => patch((t) => ({ ...t, trail: fn(t.trail ?? []) }));
+				// 경로는 그 턴의 작업 사본 기준 — 사본 밖(덱 폴더 경로가 남은 옛 기록)이면 덱 기준으로도 본다
+				const rel = (p?: string) => { const w = workOf.get(turn); return relOf(w && p && within(w, p) ? w : get().dir, p); };
 				const now = Date.now();
 				const ev = m.type === "stream_event" ? m.event : null;
 				if (m.type === "system" && m.subtype === "init" && m.session_id) keep(m.session_id);
@@ -1200,18 +1207,24 @@ export const useDeck = create<S>()((set, get) => ({
 					const b = ev.content_block;
 					// 도구는 입력이 다 오기 전에 이름부터 세운다 — 「고치는 중」이 입력(새 HTML)을 다 받을 때까지 기다리지 않게
 					if (b?.type === "thinking") step((tr) => [...tr, { k: "think", at: now, text: "" }]);
-					else if (b?.type === "tool_use") step((tr) => [...tr, { k: "tool", at: now, id: b.id, name: b.name }]);
+					else if (b?.type === "tool_use") {
+						step((tr) => [...tr, { k: "tool", at: now, id: b.id, name: b.name }]);
+						// 슬라이드 위 표시 (live.ts) — 고칠 글이 흘러오는 동안 그 자리를 짚으려고 이름부터 세운다
+						liveStart(turn, ev.index, b.id, b.name);
+					}
 					else if (b?.type === "text") step((tr) => [...tr, { k: "say", at: now }]);
 				} else if (ev?.type === "content_block_stop") {
 					// 생각 · 답 덩이는 여기서 끝난다. 도구는 결과(tool_result)가 와야 끝난다
 					step((tr) => { const s = tr.at(-1); return s && s.end == null && (s.k === "think" || s.k === "say") ? [...tr.slice(0, -1), { ...s, end: now }] : tr; });
+				} else if (ev?.type === "content_block_delta" && ev.delta?.type === "input_json_delta") {
+					liveDelta(turn, ev.index, ev.delta.partial_json || "", rel);
 				} else if (ev?.type === "message_start") {
+					liveMessage(turn);
 					// 도구를 쓴 뒤 새 말 덩이 — 앞 덩이와 띄운다
 					patch((t) => ({ ...t, reply: t.reply && !t.reply.endsWith("\n\n") ? t.reply + "\n\n" : t.reply }));
 				} else if (m.type === "assistant") {
 					const uses = (m.message?.content || []).filter((c: any) => c.type === "tool_use");
-					// 경로는 그 턴의 작업 사본 기준 — 사본 밖(덱 폴더 경로가 남은 옛 기록)이면 덱 기준으로도 본다
-					const rel = (p?: string) => { const w = workOf.get(turn); return relOf(w && p && within(w, p) ? w : get().dir, p); };
+					for (const u of uses) liveInput(u.id, u.name, u.input, rel);
 					if (uses.length) patch((t) => {
 						const info = new Map<string, ReturnType<typeof toolInfo>>(uses.map((u: any) => [u.id, toolInfo(u.name, u.input, rel)]));
 						// 시작 사건을 못 받은 도구(팀원 PC 에서 돈 옛 판 · 끊겼다 이어짐)는 여기서 세운다
@@ -1223,6 +1236,7 @@ export const useDeck = create<S>()((set, get) => ({
 				} else if (m.type === "user" && Array.isArray(m.message?.content)) {
 					// 도구 결과 — 그 도구 단계를 닫는다. 실패면 표시해 둔다 (Claude 가 보통 다시 해 본다)
 					const res = new Map<string, boolean>(m.message.content.filter((c: any) => c.type === "tool_result").map((c: any) => [c.tool_use_id, !!c.is_error]));
+					for (const [id, err] of res) liveEnd(id, err);
 					if (res.size) step((tr) => tr.map((s) => (s.k === "tool" && s.end == null && res.has(s.id) ? { ...s, end: now, err: res.get(s.id) || undefined } : s)));
 				} else if (m.type === "result") {
 					if (m.session_id) keep(m.session_id);
