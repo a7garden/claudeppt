@@ -2,6 +2,7 @@
 // 상자 → 도형 · 글자 묶음 → 글상자 · 표 → 표 · 그림/SVG → 그림 · 차트(data-chart) → PowerPoint 차트. 96px = 1in.
 // 한 요소(카드 · 행 · 목록 칸)에서 나온 도형은 다 만든 뒤 PowerPoint 그룹으로 묶는다 (groupSlides).
 // 애니메이션(data-anim)은 그 요소에서 나온 도형 · 그룹에 PowerPoint 나타내기 효과(<p:timing>)로 붙인다 (animTiming).
+// 그림은 서식(자르기 · 밝기 · 대비 · 회색조 · 테두리 · 모서리 · 그림자 · 투명도)을 옮길 수 있으면 원본 그림에 PowerPoint 그림 서식으로 단다 (picParts).
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
@@ -174,9 +175,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		// 한 요소의 효과 여럿(첫 효과 · data-anim-more)을 효과 하나씩으로 편다
 		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string>; paras?: number[] }[])
 			.flatMap((a) => animsOf((k) => a.attrs[k]).map((anim) => ({ g: a.g, anim, paras: a.paras || [] })));
+		const pics: Plan["pics"] = [];
 		// 수식 — 이름표를 단 글상자로 먼저 만들고, 다 쓴 뒤 PowerPoint 수식(OMML)으로 바꾼다 (putEquations)
 		const eqs: Plan["eqs"] = [];
-		plan.push({ chains, names: data.groups || {}, anims, eqs });
+		plan.push({ chains, names: data.groups || {}, anims, pics, eqs });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table", "chart", "eq"].includes(it.type)) chains.push(it.g || []);
@@ -208,7 +210,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					line: { color: it.color, width: PT(it.w), dashType: dashOf(it.dash), endArrowType: it.arrow === "end" || it.arrow === "both" ? "triangle" : undefined, beginArrowType: it.arrow === "both" ? "triangle" : undefined },
 				} as any);
 			} else if (it.type === "image") {
-				slide.addImage({ data: it.data.replace(/^data:/, ""), x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(it.h), altText: it.alt || undefined, rotate: it.rot || undefined });
+				// 서식을 단 그림 — 테두리는 PowerPoint 가 그림 가장자리 가운데에 긋는다. 상자처럼 선 두께 반만큼 줄여 같은 자리에 둔다
+				const g = it.pic?.line ? it.pic.line.w / 2 : 0;
+				slide.addImage({ data: it.data.replace(/^data:/, ""), x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(1, it.w - g * 2)), h: IN(Math.max(1, it.h - g * 2)), altText: it.alt || undefined, rotate: it.rot || undefined });
+				if (it.pic) pics.push({ i: chains.length - 1, fmt: it.pic, w: it.w - g * 2, h: it.h - g * 2 });
 			} else if (it.type === "text") {
 				// PowerPoint 는 같은 글꼴도 브라우저보다 조금 넓게 그린다 — 줄바꿈이 달라지지 않게 너비를 4% 넓힌다 (정렬 방향 반대쪽으로)
 				const extra = it.w * 0.04;
@@ -424,6 +429,64 @@ export function putTiming(xml: string, timing: string) {
 	return end < 0 ? xml : clean.slice(0, end) + timing + clean.slice(end);
 }
 
+// ── 그림 서식 ──────────────────────────────────────────────────────────
+// pptxgenjs 는 그림에 자르기 · 밝기 · 테두리를 달지 못한다. 다 쓴 슬라이드 XML 의 <p:pic> 에 PowerPoint 가 쓰는 꼴 그대로 넣는다:
+//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비), blip 뒤에 srcRect(자르기)
+//   spPr 안에 prstGeom(사각형 · 타원 · 둥근 사각형) · ln(테두리) · effectLst(그림자)
+// 밝기 · 대비는 웹(CSS brightness · contrast 는 곱하기)과 PowerPoint(lum 은 더하기에 가깝다)의 셈이 달라 조금 다르게 보인다
+
+/** rt.js picItem 이 잰 그림 서식 — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율, bright · contrast 는 -1~1 */
+export interface PicFmt {
+	crop: number[]; bright: number; contrast: number; gray: boolean; alpha: number;
+	line: { hex: string; alpha: number; w: number; dash: string } | null;
+	radius: number; round: boolean; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null;
+}
+
+const EMU = 9525;
+const pct = (v: number) => Math.round(v * 100000);
+const clr = (hex: string, alpha = 1) => `<a:srgbClr val="${hex}">${alpha < 0.999 ? `<a:alpha val="${pct(alpha)}"/>` : ""}</a:srgbClr>`;
+
+/** 그림 서식 → 슬라이드 XML 조각. w · h 는 그림 틀 크기(px) — 둥근 사각형의 모서리 비율을 셈한다 */
+export function picParts(p: PicFmt, w: number, h: number) {
+	const [t, r, b, l] = p.crop;
+	const srcRect = [t, r, b, l].some((v) => v > 0.0005) ? `<a:srcRect l="${pct(l)}" t="${pct(t)}" r="${pct(r)}" b="${pct(b)}"/>` : "";
+	const fx = (p.alpha < 0.999 ? `<a:alphaModFix amt="${pct(p.alpha)}"/>` : "") + (p.gray ? "<a:grayscl/>" : "") +
+		(p.bright || p.contrast ? `<a:lum bright="${pct(p.bright)}" contrast="${pct(p.contrast)}"/>` : "");
+	// 둥근 사각형의 adj 는 짧은 변에 대한 모서리 반지름 비율(최대 0.5)
+	const geom = p.round ? { prst: "ellipse", adj: null } : p.radius > 0.5 ? { prst: "roundRect", adj: Math.min(50000, Math.round((p.radius / Math.max(1, Math.min(w, h))) * 100000)) } : { prst: "rect", adj: null };
+	const ln = p.line ? `<a:ln w="${Math.round(p.line.w * EMU)}"><a:solidFill>${clr(p.line.hex, p.line.alpha)}</a:solidFill>${p.line.dash === "dashed" ? `<a:prstDash val="dash"/>` : p.line.dash === "dotted" ? `<a:prstDash val="sysDot"/>` : ""}</a:ln>` : "";
+	const sh = p.shadow;
+	const effect = sh ? `<a:effectLst><a:outerShdw blurRad="${Math.round(sh.blur * EMU)}" dist="${Math.round(Math.hypot(sh.x, sh.y) * EMU)}" dir="${Math.round((((Math.atan2(sh.y, sh.x) * 180) / Math.PI + 360) % 360) * 60000)}" algn="ctr" rotWithShape="0">${clr(sh.hex, sh.alpha)}</a:outerShdw></a:effectLst>` : "";
+	return { srcRect, fx, geom, ln, effect };
+}
+
+/** <p:pic> 하나에 그림 서식 조각을 넣는다 — 있던 같은 요소는 바꾼다 */
+function stylePic(pic: Element, parts: ReturnType<typeof picParts>) {
+	const doc = pic.ownerDocument;
+	const frag = (xml: string) => xml ? [...new DOMParser().parseFromString(`<w xmlns:a="${NS_A}">${xml}</w>`, "application/xml").documentElement.children].map((e) => doc.importNode(e, true)) : [];
+	const blipFill = kid(pic, "blipFill"), blip = blipFill && kid(blipFill, "blip");
+	if (blipFill && blip) {
+		const ext = kid(blip, "extLst") || null;
+		for (const e of frag(parts.fx)) blip.insertBefore(e, ext);
+		kid(blipFill, "srcRect")?.remove();
+		const [src] = frag(parts.srcRect);
+		if (src) blipFill.insertBefore(src, blip.nextSibling);
+	}
+	const spPr = kid(pic, "spPr");
+	const geom = spPr && kid(spPr, "prstGeom");
+	if (!spPr || !geom) return;
+	geom.setAttribute("prst", parts.geom.prst);
+	let av = kid(geom, "avLst");
+	if (!av) { av = doc.createElementNS(NS_A, "a:avLst"); geom.append(av); }
+	av.replaceChildren(...frag(parts.geom.adj != null ? `<a:gd name="adj" fmla="val ${parts.geom.adj}"/>` : ""));
+	kid(spPr, "ln")?.remove();
+	kid(spPr, "effectLst")?.remove();
+	// 스키마 차례: xfrm · prstGeom · (채우기) · ln · effectLst
+	let at: Node | null = geom.nextSibling;
+	while (at && at.nodeType === 1 && /Fill$/.test((at as Element).localName)) at = at.nextSibling;
+	for (const e of [...frag(parts.ln), ...frag(parts.effect)]) spPr.insertBefore(e, at);
+}
+
 // ── 그룹 묶기 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그룹을 만들지 못한다. 다 쓴 PPTX 의 슬라이드 XML 에서 도형을 <p:grpSp> 로 감싼다.
 // 묶음 기준: 같은 요소에서 나온 도형이 둘 이상이면 그 요소가 그룹이 된다. 단
@@ -531,7 +594,7 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 }
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
-interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; eqs: Eq[] }
+interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; eqs: Eq[] }
 /** 수식 칸 하나 — 글상자 이름(cNvPr name) · OMML · 맞춤 */
 interface Eq { name: string; omml: string; align: "l" | "ctr" | "r" }
 
@@ -561,14 +624,14 @@ export function putEquations(xml: string, eqs: Eq[]) {
 }
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -607,6 +670,7 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> 
 		// extLst 는 spTree 맨 끝이어야 한다 — 그 앞에 넣는다
 		const tail = kid(tbl, "extLst") || null;
 		if (grouping) for (const n of tree) tbl.insertBefore(build(n), tail);
+		for (const pc of p.pics) if (shapes[pc.i]?.localName === "pic") stylePic(shapes[pc.i], picParts(pc.fmt, pc.w, pc.h));
 		// 도형 번호를 처음부터 다시 매긴다 — pptxgenjs 는 표(graphicFrame) 번호를 도형 번호와 겹쳐 쓴다 (2026.11.23 실측 · 58쪽 중 7쪽)
 		[...doc.getElementsByTagNameNS(NS_P, "cNvPr")].forEach((e, k) => e.setAttribute("id", String(k + 1)));
 		// 도형 · 그룹의 번호는 그 안 첫 cNvPr (그룹은 nvGrpSpPr 이 맨 앞이라 제 번호가 먼저 나온다)
