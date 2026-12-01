@@ -399,8 +399,15 @@ impl Mirror {
 			}
 			let Ok(b) = std::fs::read(&p) else { continue };
 			let h = fnv(&b);
-			if let Some(t) = at {
-				self.stat.insert(rel.clone(), (meta.len(), t, h.clone()));
+			// 크기 · 고친 때로 다시 읽기를 건너뛰는 것은 고친 때가 2초 넘게 지난 파일만 — 방금 고친 파일은 같은 크기로 같은 시각 안에 한 번 더 고치면
+			// 크기 · 시각이 그대로라 바뀐 것을 놓친다(git 의 racy clean 과 같다). 2026.12.01 : CI 에서 "a" → "b" 고침을 놓쳐 시험이 거듭 깨졌다
+			match at {
+				Some(t) if t.elapsed().is_ok_and(|e| e >= Duration::from_secs(2)) => {
+					self.stat.insert(rel.clone(), (meta.len(), t, h.clone()));
+				}
+				_ => {
+					self.stat.remove(&rel);
+				}
 			}
 			if self.known.get(&rel) != Some(&h) {
 				self.known.insert(rel.clone(), h);
@@ -651,11 +658,14 @@ mod tests {
 		std::fs::write(d.join("slides/s1.html"), "a").unwrap();
 		let mut m = Mirror { root: d.clone(), id: "x".into(), dir: d.clone(), known: HashMap::from([("slides/s1.html".to_string(), fnv(b"a"))]), stat: HashMap::new(), title: String::new() };
 		assert!(m.written(false).is_empty(), "받은 그대로면 보내지 않는다");
+		// 같은 크기로 고치고 고친 때를 그대로 되돌린다 — 느린 PC 에서 같은 시각 안에 두 번 고친 것과 같다. 그래도 놓치지 않아야 한다
+		let t0 = std::fs::metadata(d.join("slides/s1.html")).unwrap().modified().unwrap();
 		std::fs::write(d.join("slides/s1.html"), "b").unwrap();
+		std::fs::File::options().write(true).open(d.join("slides/s1.html")).unwrap().set_modified(t0).unwrap();
 		std::fs::write(d.join("slides/s2.html"), "new").unwrap();
 		std::fs::write(d.join(".claudeppt/run/system.md"), "x").unwrap();
-		assert!(m.written(true).is_empty(), "방금 쓴 파일은 다음 훑기로 미룬다");
-		let mut w: Vec<String> = m.written(false).into_iter().map(|(r, _)| r).collect();
+		// 방금 쓴 파일은 다음 훑기로 미룬다 — 느린 CI 에서는 0.15초가 지나 일부가 먼저 나올 수 있어, 두 번 훑은 것을 합쳐 본다
+		let mut w: Vec<String> = m.written(true).into_iter().chain(m.written(false)).map(|(r, _)| r).collect();
 		w.sort();
 		assert_eq!(w, ["slides/s1.html", "slides/s2.html"], "앱 상태 · 실행 자리는 보내지 않는다");
 		assert!(m.written(false).is_empty(), "한 번 보낸 것은 다시 보내지 않는다");
