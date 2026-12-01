@@ -230,6 +230,8 @@ interface S {
 	updatePin: (id: string, text: string, by?: string) => void;
 	/** keep — 되돌리기에 쌓지 않는다 (CLI 가 고친 뒤 핀을 걷을 때: 사람이 한 일이 아니다) */
 	removePin: (id: string, by?: string, keep?: boolean) => void;
+	/** 꽂기만 하고 비워 둔 채 닫은 핀을 없앤다 — 꽂은 걸음까지 되돌리기에서 빼서 꽂은 적 없는 것처럼 (2026.12.01) */
+	discardPin: (id: string) => void;
 	/** 의견 해결 · 다시 열기 */
 	resolvePin: (id: string, done: boolean, by?: string) => void;
 	/** 쪽 담당을 정한다 — 덱 주인만 (공유 덱 창에서는 막힌다) */
@@ -1572,6 +1574,13 @@ export const useDeck = create<S>()((set, get) => ({
 		set({ pins });
 		persistPins(get().dir, pins);
 		if (was && !keep) pinStep(by, id, was, null, idx);
+	},
+	discardPin: (id) => {
+		get().removePin(id, me(), true);
+		const other = (x: Snap) => !("pin" in x) || x.pin !== id;
+		undoStack = undoStack.filter(other);
+		redoStack = redoStack.filter(other);
+		syncHist();
 	},
 	resolvePin: (id, done, by = me()) => {
 		const was = get().pins.find((p) => p.id === id) ?? null;
