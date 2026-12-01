@@ -1409,6 +1409,17 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-dim input { width: 52px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 .rb-dim input:disabled { opacity: 0.4; }
 .rb-dim .unit { color: var(--faint); }
+/* 레이아웃 갤러리 — 쪽 모양 안에 개체 틀 자리 (Ribbon.tsx LayoutGrid) */
+.rb-layouts { display: grid; grid-template-columns: repeat(3, 108px); gap: 6px; }
+.rb-layouts button { display: grid; gap: 4px; padding: 5px; border-radius: var(--r-ctl); font-size: 11.5px; color: var(--dim); height: auto; }
+.rb-layouts button:hover { background: var(--hair); color: var(--text); }
+.rb-layouts button[aria-pressed="true"] { outline: 1.5px solid var(--accent); color: var(--text); }
+.rb-layouts .lt { position: relative; display: block; width: 96px; height: 54px; background: var(--bg); outline: 1px solid var(--hair-2); }
+.rb-layouts .lt i { position: absolute; border: 1px dashed var(--faint); }
+.rb-layouts .lt i.ti { border-style: solid; border-color: var(--dim); }
+.rb-layouts .ln { text-align: center; white-space: nowrap; }
+.rb-menu-sep { height: 1px; margin: 6px 0; background: var(--hair); }
+.rb-menu-row { width: 100%; justify-content: flex-start !important; padding: 0 8px !important; }
 /* 차트 데이터 편집 — 행은 항목, 열은 계열 (PowerPoint 의 엑셀 창 대신) */
 /* 표가 계열 수만큼 넓어진다 — 띄움 상자의 고정 너비(232px)를 풀어 준다 */
 .rb-menu:has(> .ch-data), .rb-menu:has(> .ch-ins) { width: auto; max-width: min(680px, calc(100vw - 16px)); }

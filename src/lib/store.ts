@@ -26,18 +26,19 @@ import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, 
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
 import type { HeaderFooter } from "./headerFooter";
+import { layoutHtml, type LayoutId, type PhName, PH_PROMPT, relayout } from "./layouts";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
 import { tell } from "./frames";
-import { tNow } from "./i18n";
+import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
 import { askClaude, linkFonts } from "./fonts";
 import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
-import { useSettings } from "./settings";
+import { templateOf, useSettings } from "./settings";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 상자)이고 x, y 는 그 번호 표식 자리다 (markup.ts) */
@@ -165,7 +166,10 @@ interface S {
 	setTool: (t: Tool | "select" | "sketch") => void;
 	mentionSlide: (no: number) => void;
 	refill: (text: string) => void;
-	addSlide: (at: number) => Promise<void>;
+	/** 새 슬라이드 — layout 이 없으면 PowerPoint 처럼 지금 쪽과 같은 틀(제목 슬라이드 다음이면 제목 및 내용) */
+	addSlide: (at: number, layout?: LayoutId) => Promise<void>;
+	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
+	setLayout: (i: number, layout: LayoutId) => Promise<void>;
 	duplicateSlide: (i: number) => Promise<void>;
 	/** 발표자 메모 (deck.json 의 쪽 notes) — 내보내면 PowerPoint 슬라이드 노트가 된다 */
 	setNotes: (slideId: string, notes: string) => Promise<void>;
@@ -448,6 +452,9 @@ const sameDeck = (a: Deck | null, b: Deck) => !!a && JSON.stringify(a) === JSON.
 /** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다 — 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
  *  뺀 쪽의 HTML 파일은 남으므로 deck.json 만 되쓰면 되살아난다. 되쓴 deck.json 은 감시가 목차로 다시 읽는다.
  *  2026.11.27 : 전에는 쪽을 지우면 되돌릴 길이 비교(C)의 「빠진 쪽」뿐이었고, Ctrl+Z 는 다른 쪽의 예전 손 편집을 되돌렸다 */
+/** 개체 틀의 안내 글 — 앱 언어로 (layouts.ts PH_PROMPT) */
+const phPrompt = (n: PhName) => tNow(PH_PROMPT[n] as Key);
+
 function deckStep(get: () => S, change: () => Promise<void>) {
 	return serial(async () => {
 		const dir = get().dir;
@@ -1086,16 +1093,34 @@ export const useDeck = create<S>()((set, get) => ({
 	refill: (text) => set({ insertReq: { text, whole: true, k: Date.now() } }),
 
 	// 쪽을 빼도 HTML 파일은 남긴다 — 지난 판 미리 보기 · 되돌리기가 그 파일을 읽는다
-	addSlide: (at) => deckStep(get, async () => {
+	addSlide: (at, layout) => deckStep(get, async () => {
 		const { dir, deck } = get();
 		if (!deck) return;
+		const before = deck.slides[at - 1]?.layout as LayoutId | undefined;
+		const lay: LayoutId = layout ?? (before && before !== "title" ? before : "titleContent");
 		const id = newId();
-		await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide"></section>`, useSettings.getState().s.lang));
+		const settings = useSettings.getState().s;
+		await api.writeText(dir, `slides/${id}.html`, slideHtml(layoutHtml(lay, phPrompt, templateOf(settings, deck.template).layouts), settings.lang));
 		const s = [...deck.slides];
-		s.splice(at, 0, { id, file: `slides/${id}.html` });
+		s.splice(at, 0, { id, file: `slides/${id}.html`, layout: lay });
 		await get().saveDeck({ ...deck, slides: s });
 		get().setCurrent(at);
 	}),
+	setLayout: async (i, layout) => {
+		const { dir, deck } = get();
+		const ref = deck?.slides[i];
+		if (!deck || !ref?.file || ref.layout === layout) return;
+		const src = await api.readText(dir, ref.file).catch(() => "");
+		const out = src ? relayout(src, layout, phPrompt) : null;
+		// 쪽 HTML 과 deck.json 을 한 걸음으로 — 되돌리면 둘 다 돌아간다
+		await deckStep(get, async () => {
+			if (out) await api.writeText(dir, ref.file, out);
+			const d = get().deck!;
+			await get().saveDeck({ ...d, slides: d.slides.map((s) => (s.id === ref.id ? { ...s, layout } : s)) });
+		});
+		// 틀로 만든 쪽이 아니면(Claude 가 자유롭게 짠 쪽) 배치를 Claude 에게 — 내용을 잃지 않게 옮기는 일은 글을 읽어야 한다
+		if (!out) void get().send(`@${i + 1} ${tNow("layoutAsk").replace("{name}", tNow(`lay_${layout}` as Key))}`);
+	},
 	toggleSkip: (i) => void deckStep(get, async () => {
 		const deck = get().deck;
 		if (!deck?.slides[i]) return;

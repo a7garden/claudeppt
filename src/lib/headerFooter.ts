@@ -71,7 +71,7 @@ export function dateText(fmt: number, d: Date, lang: string): string {
 
 /** 제목 슬라이드 — 표지 레이아웃인 쪽. 레이아웃을 적지 않은 덱(옛 덱 · 가져온 덱)은 첫 쪽을 제목 슬라이드로 본다 */
 export function isTitleSlide(deck: Deck, i: number) {
-	const layout = (deck.slides[i] as { layout?: string } | undefined)?.layout;
+	const layout = deck.slides[i]?.layout;
 	return layout ? layout === "title" : i === 0;
 }
 
