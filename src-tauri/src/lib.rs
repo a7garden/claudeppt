@@ -5,6 +5,7 @@
 //   deck:// 프로토콜     슬라이드 HTML 에 런타임(rt.js)을 끼워 내준다 · <id>@<커밋> 이면 그 판의 파일을 git 에서 꺼낸다
 //   명령                 fs · project · vcs · claude · image · ppt 모듈에 있다
 //   팀 협업              collab.rs — 「설정 › 협업」을 켜면 브라우저 팀원에게 화면 · 슬라이드 · 상태를 내주는 서버 (기본 꺼짐)
+//   추가 기능            extension.rs: 확장 꾸러미(.cppx) 받기 · 깔기 · 지우기 · 묶기. 코드는 화면이 격리해서 돌린다 (src/lib/extHost.ts)
 //   바깥 제어            control.rs — 앱 밖 Claude Code 가 CLI(cli.rs · 같은 실행 파일에 인자를 주어 부른다)로 앱을 부리는 통로
 
 mod audience;
@@ -14,6 +15,7 @@ mod claude;
 mod collab;
 mod control;
 mod deckmerge;
+mod extension;
 mod fonts;
 mod fsx;
 mod imagegen;
@@ -202,6 +204,13 @@ pub fn run() {
 			runner::runner_start,
 			runner::runner_stop,
 			runner::runner_list,
+			extension::ext_root,
+			extension::ext_list,
+			extension::ext_stage,
+			extension::ext_accept,
+			extension::ext_discard,
+			extension::ext_remove,
+			extension::ext_pack,
 		])
 		.build(tauri::generate_context!())
 		.expect("앱을 띄우지 못했다")

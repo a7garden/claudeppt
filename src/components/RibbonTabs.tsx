@@ -30,6 +30,7 @@ import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { useAnimPane } from "./AnimPane";
 import { openMenu } from "./ContextMenu";
+import { useFind } from "./Find";
 import { InkGroups } from "./InkTools";
 import { useInk } from "../lib/slideInk";
 import { setViewMode, useSorter } from "./Sorter";
@@ -463,7 +464,7 @@ export function ShowTab({ t }: Ctx) {
 }
 
 /** 검토 — 맞춤법은 Claude 에게 맡긴다(한글 맞춤법 · 띄어쓰기). 점검 · 변경 기록은 제목 줄의 창을 연다 */
-export function ReviewTab({ t }: Ctx) {
+export function ReviewTab({ t, info }: Ctx) {
 	const versions = useDeck((s) => s.versions.length);
 	const spell = (all: boolean) => void st().send(all ? tNow("rbSpellAll") : `@${st().current + 1} ${tNow("rbSpellOne")}`);
 	return (
@@ -477,6 +478,9 @@ export function ReviewTab({ t }: Ctx) {
 			</Grp>
 			<Grp label={t("rbAccess")}>
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M5.5 8.2l1.8 1.8 3.4-3.8" /></Icon>} label={t("audit")} onClick={() => appCmd("audit")} />
+				{/* 대체 텍스트 (2026.12.01) — 고른 그림 · 도형 · 차트의 설명. PPTX 의 대체 텍스트 · 장식용 표시가 된다 */}
+				<Big icon={<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M4.5 10l2-4 2 4M5.2 8.6h2.6M10 6v4M10 10h2" /></Icon>} label={t("rbAltText")} disabled={!info}
+					onClick={() => useFind.getState().show("alt")} />
 			</Grp>
 			<Grp label={t("compare")}>
 				<Big icon={<Icon><rect x="1.5" y="3.5" width="6" height="9" rx="1" /><rect x="8.5" y="3.5" width="6" height="9" rx="1" /></Icon>} label={t("compare")} title={t("compareHint")} disabled={versions < 2} onClick={() => void st().startCompare()} />
