@@ -51,6 +51,9 @@ export interface ClaudeUsage { state: "ok" | "none" | "expired" | "error"; plan:
 /** metrics = [winAscent, winDescent, typoAscender, typoDescender, typoLineGap] (em 비율) · typo = USE_TYPO_METRICS */
 export interface FontFace { file: string; family: string[]; full: string[]; local: string; bold: boolean; italic: boolean; weight: number; metrics: number[]; typo: boolean }
 
+/** 깔린 추가 기능 폴더 하나 (extension.rs Item): manifest 를 못 읽었으면 error */
+export interface ExtItem { id: string; dir: string; manifest: any; error: string | null }
+
 export const api = {
 	readText: (root: string, rel: string) => invoke<string>("fs_read_text", { root, rel }),
 	clipText: () => invoke<string>("clip_text"),
@@ -144,6 +147,15 @@ export const api = {
 	pptSnapshot: (pptx: string, outDir: string, width = 1280, height = 720) => invoke<number>("ppt_snapshot", { pptx, outDir, width, height }),
 	/** PPTX → PDF (PowerPoint). 없으면 오류 */
 	pptPdf: (pptx: string, pdf: string) => invoke<void>("ppt_pdf", { pptx, pdf }),
+
+	/** 추가 기능 (extension.rs): 받은 .cppx 는 stage 로 풀어 검사만 하고, 사용자가 승인하면 accept 로 깐다 */
+	extRoot: () => invoke<string>("ext_root"),
+	extList: () => invoke<ExtItem[]>("ext_list"),
+	extStage: (file: string) => invoke<{ token: string; manifest: any; installed: any | null }>("ext_stage", { file }),
+	extAccept: (token: string) => invoke<string>("ext_accept", { token }),
+	extDiscard: (token: string) => invoke<void>("ext_discard", { token }),
+	extRemove: (id: string) => invoke<void>("ext_remove", { id }),
+	extPack: (id: string, out: string) => invoke<void>("ext_pack", { id, out }),
 };
 
 /** 슬라이드 주소. Windows WebView2 는 사용자 프로토콜을 http://<이름>.localhost 로 연다. 협업 브라우저는 호스트 서버의 /_/d/<덱 열쇠> */

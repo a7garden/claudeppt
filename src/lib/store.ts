@@ -97,7 +97,8 @@ export interface SendFrom { by: string; current: string | null; talkKey: string 
 	/** 이 사람에게 보이지 않는 쪽 파일 (2026.11.27 담당 쪽만 보기) — 사본에서 빼고 돌린 뒤 되돌려 놓는다. Claude 가 읽고 답에 옮기지 못하게 */
 	hide?: string[] }
 /** 화면 뒤에서 도는 긴 일(PPTX 가져오기) 하나. n 이 0 이면 아직 전체 양을 모른다 */
-export interface Job { id: string; label: string; i: number; n: number; note?: string }
+/** stop: 있으면 진행 막대에 「멈추기」가 선다 (추가 기능 실행) */
+export interface Job { id: string; label: string; i: number; n: number; note?: string; stop?: () => void }
 export interface Release { name: string; tag: string; n: number; hash: string; file: string; notes: string; at: string }
 /** 화면에 보이는 버전 이름 — git 태그 r<k> 를 v<k> 로. 2026.11.30 : 「판 r3」 → 「버전 v3」. 태그 · 파일 이름(releases/r<k>-v<n>.pptx)은 그대로 둔다 */
 export const verOf = (tag: string) => tag.replace(/^r(?=\d)/, "v");
@@ -485,6 +486,30 @@ function deckStep(get: () => S, change: () => Promise<void>) {
 		syncHist();
 	});
 }
+
+/** 추가 기능(extHost.ts)이 쓰는 파일: 손 편집과 같은 되돌리기 줄에 한 걸음씩 쌓는다. 실행이 끝나면 extCommit 이 변경 하나로 남긴다.
+ *  쓰기 전에 남은 손 편집을 먼저 변경으로 남긴다: 그대로 두면 사람이 고친 것이 추가 기능의 변경 이름 아래 섞인다 (2026.12.01) */
+export const extWrite = (file: string, text: string) => serial(async () => {
+	const { dir } = useDeck.getState();
+	if (!dir) throw new Error(tNow("extNoDeck"));
+	if (directBy.size) await flushDirect(dir);
+	const before = await api.readText(dir, file).catch(() => null);
+	if (before === text) return;
+	await api.writeText(dir, file, text);
+	const by = me();
+	lastOut.set(file, { text, by });
+	// 새 파일(새 슬라이드)은 되돌릴 앞 글이 없다: 목차(deck.json) 걸음을 되돌리면 그 슬라이드가 빠진다
+	if (before == null) return;
+	undoStack.push({ file, text: before, after: text, by });
+	if (undoStack.length > UNDO_MAX) undoStack.shift();
+	redoStack = redoStack.filter((x) => x.by !== by);
+	syncHist();
+});
+export const extCommit = (message: string) => serial(async () => {
+	const { dir } = useDeck.getState();
+	if (!dir) return;
+	if (await api.commit(dir, message, me()).catch(() => null)) await useDeck.getState().refreshVersions();
+});
 
 /** 이 쪽을 지금 손으로 고친 사람 — 협업 화면이 「○○ 님이 고치는 중」을 보인다 */
 function markEditing(get: () => S, slideId: string | undefined, by: string) {

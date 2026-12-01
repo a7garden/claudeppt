@@ -43,6 +43,7 @@ import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sor
 import { FontReplaceDialog } from "./FontReplace";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
+import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
@@ -52,7 +53,8 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 }
 
 /** onPlay — 슬라이드 쇼의 쪽: 애니메이션 요소를 처음부터 숨겨 열고(anim=start) 읽히면 창을 넘긴다. 모드는 보기 그대로 */
-export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void }) {
+/** onView — 창이 뜨면 알린다(모드 · 주소는 그대로). 전환 미리 보기의 형태 변환이 두 쪽의 창을 쓴다 */
+export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
 	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 덱 주인 앱은 그대로
@@ -108,10 +110,11 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				winRef.current = win;
 				frames.add(win);
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
-				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges }, "*");
+				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState() }, "*");
 				win.postMessage(hfMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
+				onView?.(win);
 			}}
 		/>
 	);
@@ -199,6 +202,8 @@ function showKey(here: boolean, presenter?: boolean) {
 
 /** Esc — 비교를 닫고, 지난 판을 보는 중이면 지금으로 돌아오고, 아니면 고르기 도구로. 앱 화면에서 누른 것도 슬라이드 창이 넘겨준 것도 */
 function escKey() {
+	// 잉크 도구(펜 · 형광펜 · 지우개 · 올가미)를 쓰는 중이면 그것부터 내려놓는다 (PowerPoint 와 같다)
+	if (useInk.getState().tool) return useInk.getState().setTool(null);
 	const st = useDeck.getState();
 	if (st.vdiff) st.closeCompare();
 	else if (st.preview) st.setPreview(null);
@@ -534,6 +539,8 @@ function Stage() {
 	const left = scrollX ? pad : (box.w - W) / 2, top = scrollY ? pad : (box.h - H) / 2;
 
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
+	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
+	useEffect(() => useInk.subscribe(() => { for (const w of useDeck.getState().frames) w.postMessage({ __deck: 1, t: "ink", ink: inkState() }, "*"); }), []);
 	useEffect(() => onFrame((m, src) => {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
@@ -557,6 +564,13 @@ function Stage() {
 			return setSelInfo(m.info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
+		// 잉크 획 하나 — 다듬어서(ink.ts) 돌려준다. 「잉크를 도형으로」가 켜져 있으면 선 · 화살표 · 사각형 · 타원 · 삼각형으로 알아본다 (형광펜은 그대로)
+		if (now && m.t === "inkStroke" && Array.isArray(m.pts) && m.pts.length) {
+			const st = inkState(), pen = st.pen;
+			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
+			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+		}
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
