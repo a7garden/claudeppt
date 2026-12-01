@@ -1625,6 +1625,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 차트 데이터 편집 — 행은 항목, 열은 계열 (PowerPoint 의 엑셀 창 대신) */
 /* 표가 계열 수만큼 넓어진다 — 띄움 상자의 고정 너비(232px)를 풀어 준다 */
 .rb-menu:has(> .ch-data), .rb-menu:has(> .ch-ins) { width: auto; max-width: min(680px, calc(100vw - 16px)); }
+/* 레이아웃 판 — 세 칸(108px × 3)이 232px 메뉴에 들지 않아 셋째 칸이 판 밖으로 나왔다 (2026.12.01) */
+.rb-menu:has(.rb-layouts) { width: auto; }
 .ribbon .ch-ins .rb-tile { width: 80px; }
 .rb-dim input.font { width: 160px; text-align: left; font: 12.5px var(--font, inherit); }
 .ch-data { padding: 4px; min-width: 320px; }

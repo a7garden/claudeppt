@@ -70,6 +70,22 @@ export function fitSlideHtml(src: string, k: number, dx: number, dy: number): st
 	const root = doc.querySelector(".slide");
 	if (!root) return src;
 	let changed = false;
+	// 쪽 안 <style> 의 규칙도 — Claude 는 자리 · 크기를 클래스로 주기도 한다. 인라인만 바꾸면 클래스로 놓인 요소와 어긋난다.
+	// 가운데 옮김은 그 규칙이 가리키는 요소가 모두 .slide 바로 밑일 때만 (안쪽 요소의 left · top 은 부모 기준이라 옮기면 틀어진다)
+	const hits = (sel: string) => { try { return [...doc.querySelectorAll(sel)]; } catch { return null; } };
+	for (const st of doc.querySelectorAll("style")) {
+		const css = st.textContent ?? "";
+		const next = css.replace(/([^{}]+)\{([^{}]*)\}/g, (all, sel: string, body: string) => {
+			if (/^\s*@|:root|^\s*(html|body)\b/i.test(sel)) return all;
+			// .slide 자체의 규칙(쪽 크기 · 바탕)은 그대로 — 쪽 크기는 theme.css 가 정한다
+			const m = hits(sel.trim());
+			if (m?.some((e) => e === root || e.contains(root))) return all;
+			const moved = /position\s*:\s*absolute/i.test(body) && !!m?.length && m.every((e) => e.parentElement === root);
+			const nb = scaleStyle(body, k, moved ? { dx, dy } : undefined);
+			return nb === body ? all : `${sel}{${nb}}`;
+		});
+		if (next !== css) { st.textContent = next; changed = true; }
+	}
 	for (const el of root.querySelectorAll("[style]")) {
 		const st = el.getAttribute("style")!;
 		const top = el.parentElement === root && /(^|;)\s*position\s*:\s*absolute/i.test(st);

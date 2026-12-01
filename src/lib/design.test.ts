@@ -23,6 +23,13 @@ describe("슬라이드 크기", () => {
 		expect(out).toContain(`style="margin-top:15px"`);
 		expect(fitSlideHtml(src, 1, 0, 0)).toBe(src);
 	});
+	it("쪽 안 <style> 규칙도 — 맨 위 요소만 가리키는 절대 위치 규칙은 옮기고, 안쪽 규칙은 배율만", () => {
+		const src = `<!doctype html>\n<html><head><style>.card{position:absolute;left:80px;top:200px;width:400px} .card p{margin:0 0 8px} .slide{width:1280px}</style></head><body><section class="slide"><div class="card"><p>a</p></div></section></body></html>`;
+		const out = fitSlideHtml(src, 0.75, 0, 90);
+		expect(out).toContain(".card{position:absolute;left:60px;top:240px;width:300px}");
+		expect(out).toContain(".card p{margin:0 0 6px}");
+		expect(out).toContain(".slide{width:1280px}");
+	});
 	it("theme.css — .slide 크기 · 글자 크기 · 여백 변수", () => {
 		const css = `:root { --fs-title: 40px; --margin: 64px; }\n.slide {\n\tposition: relative;\n\twidth: 1280px;\n\theight: 720px;\n\tfont-size: 24px;\n}`;
 		const out = resizeThemeCss(css, { w: 960, h: 720 }, 0.75);
