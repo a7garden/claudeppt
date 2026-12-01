@@ -508,10 +508,22 @@ export function SlideShow() {
 		st.setCurrent(i);
 		return true;
 	};
+	/** 트리거 (2026.12.01) — 누른 자리가 트리거 개체면 그 효과만 돌리고 쪽은 넘기지 않는다 (PowerPoint 와 같다). 보는 사람 화면도 같은 자리를 누른다 */
+	const triggerAt = async (cx: number, cy: number) => {
+		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
+		if (!win || !el || !d || ended) return false;
+		const r = (el.querySelector(".show-cover") ?? el).getBoundingClientRect(), k = r.width / d.size.w;
+		if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return false;
+		const x = (cx - r.left) / k, y = (cy - r.top) / k;
+		const res = await ask<{ hit: boolean }>(win, { t: "triggerAt", x, y }, 400).catch(() => null);
+		if (res?.hit) toAud({ t: "trig", x, y });
+		return !!res?.hit;
+	};
 	const click = async (e: React.MouseEvent) => {
 		const at = await linkAt(e.clientX, e.clientY);
 		if (at?.href && follow(at.href, at.zoom)) return;
-		// 대화형 자동 진행(키오스크)은 링크 · 동작만 — 누르기로 쪽을 넘기지 않는다 (PowerPoint 와 같다)
+		if (await triggerAt(e.clientX, e.clientY)) return;
+		// 대화형 자동 진행(키오스크)은 링크 · 동작 · 트리거만 — 누르기로 쪽을 넘기지 않는다 (PowerPoint 와 같다)
 		if (!kiosk) go(1);
 	};
 	const move = (e: React.MouseEvent) => {

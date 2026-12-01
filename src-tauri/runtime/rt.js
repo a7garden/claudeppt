@@ -38,6 +38,8 @@
 //   morphInfo {req}     형태 변환: 앞 쪽 개체의 자리 · 모양      morphed {req, items}
 //   morphIn {req,items,dur}  형태 변환: 새 쪽에서 맞춰 움직이기  morphed {req, keys}
 //   morphOut {keys}     형태 변환: 앞 쪽에서 맞은 개체 숨기기 · 바탕 비우기
+//   triggerAt {req,x,y} 쇼: 그 자리의 트리거 개체를 눌렀으면 그 효과를 돌린다   triggered {req, hit}
+//   animNames {req}     트리거로 고를 개체 목록                                   animNamed {req, list}
 //   animPreview {from}  편집 화면에서 쪽의 효과를 차례로 한 번 (from 효과부터)        attr {path, attrs}    애니메이션 속성을 바꿨다
 //   animPick {path,slot}  애니메이션 창에서 효과를 골랐다                            anims {list}          쪽의 효과 목록 (애니메이션 창)
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
@@ -157,6 +159,7 @@
 		#deck-ui .ab { position: absolute; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; background: #fff; border: 1px solid #8a8a8a; color: #333; font: 600 10px/13px system-ui, sans-serif; text-align: center; border-radius: 2px }
 		#deck-ui .ab.em { border-color: #d4a017 } #deck-ui .ab.out { border-color: #c0392b }
 		#deck-ui .ab.on { background: #e5482d; border-color: #e5482d; color: #fff }
+		#deck-ui .ab.trig { background: #fff3c4; border-color: #c99a00; color: #7a5a00; }
 		#deck-ui .spin:active { cursor: grabbing }`;
 	document.head.appendChild(style);
 	// 손잡이 · 그리는 틀은 .slide 밖(<html> 바로 밑)에 둔다 — 쪽 안에 두면 자식 번호 길이 원본과 어긋나고 굽기 · 뽑기에 섞인다
@@ -330,7 +333,7 @@
 			// 도형 효과 · 글자 효과 — 리본의 눌린 칸
 			fx: fxOf(b), tshadow: s.textShadow !== "none", tstroke: (parseFloat(s.webkitTextStrokeWidth) || 0) > 0 ? { w: parseFloat(s.webkitTextStrokeWidth), hex: color(s.webkitTextStrokeColor)?.hex || null } : null,
 			script: scriptAt(edit ? edit.el : el),
-			cell: (!!el.closest?.("td, th") && root.contains(el.closest("td, th"))) || (!!lastCell && lastCell.isConnected && el.contains(lastCell)), painter: !!painter,
+			cell: (!!el.closest?.("td, th") && root.contains(el.closest("td, th"))) || (!!lastCell && lastCell.isConnected && el.contains(lastCell)), painter: !!painter, animPaint: !!animPainter,
 			tbl: tblInfo(el),
 			text: !!edit || !!textAt(el, null), ranged: ranged() || !!lastRange,
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
@@ -1563,7 +1566,12 @@
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
 		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim", "fit", "shapeLink", "alt"].includes(cmd) && edit) edit.el.blur();
-		if (cmd === "anim") return animCmd(v);
+		if (cmd === "anim") {
+			// 트리거를 이름 없는 개체로 — 그 개체에 이름부터 달고 그 이름을 쓴다
+			if (v && v.trigger && typeof v.trigger === "object") { const el = atPath(v.trigger.path || []); if (!el || el === root) return; return together(() => animCmd({ ...v, trigger: trigName(el) })); }
+			return animCmd(v);
+		}
+		if (cmd === "animPaint") return startAnimPaint(!!v?.sticky);
 		if (cmd === "pane") return paneCmd(v);
 		if (cmd === "shapeLink") return shapeLinkCmd(v);
 		if (cmd === "alt") return altCmd(v);
@@ -1940,6 +1948,26 @@
 			e.preventDefault();
 			return;
 		}
+		// 사용자 지정 경로 그리기 — 누를 때마다 점, 두 번 누르기(dblclick)로 마친다. pointerdown 의 detail 은 늘 0 이라 여기서는 두 번 누르기를 모른다
+		if (pathDraw) {
+			if (e.button !== 0) { endPathDraw(false); e.preventDefault(); return; }
+			const q = slideXY(e), last = pathDraw.pts[pathDraw.pts.length - 1];
+			if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 3) pathDraw.pts.push(q);
+			drawPathDraft();
+			e.preventDefault();
+			return;
+		}
+		// 애니메이션 복사 중: 누른 개체에 붙인다. 쪽 바탕 · 오른쪽 단추를 누르면 그만둔다
+		if (animPainter) {
+			const t = e.target;
+			if (e.button === 0 && t !== root && root.contains(t) && !t.closest?.("#deck-ui")) {
+				const box = shapeOf(t);
+				if (box && box !== root) { animCmd({ replace: animPainter.list, at: { path: pathOf(box), slot: 0 } }); select(box); }
+				if (!animPainter?.sticky) endAnimPaint();
+			} else endAnimPaint();
+			e.preventDefault();
+			return;
+		}
 		// 서식 복사 중: 누른 요소에 찍고 끝낸다. 쪽 바탕 · 오른쪽 단추를 누르면 그만둔다
 		if (painter) {
 			const t = e.target;
@@ -2053,6 +2081,7 @@
 		}
 	}, true);
 	addEventListener("pointermove", (e) => {
+		if (pathDraw) { pathDraw.at = slideXY(e); drawPathDraft(); return; }
 		if (inkMove(e)) return;
 		if (ptDrag) return ptMove(e);
 		if (place && place.x0 != null) {
@@ -2251,6 +2280,7 @@
 	// 두 번 누르기 — 글 고치기를 시작하고 누른 낱말을 고른다. 끌기 때문에 누름의 기본 동작을 막아서 브라우저가 낱말을 고르지 않는다 —
 	// 그래서 직접 고른다 (2026.11.25 : 낱말이 안 골라져 두 번 누른 뒤 굵게를 누르면 글 전체가 굵어졌다)
 	addEventListener("dblclick", (e) => {
+		if (pathDraw) { endPathDraw(true); e.preventDefault(); return; }
 		if (mode !== "edit" || edit || place || e.target.closest?.("#deck-ui")) return;
 		const eq = e.target.closest?.("[data-eq]");
 		if (eq && root.contains(eq)) { select(eq); return post({ t: "eqEdit", src: eq.getAttribute("data-eq") || "" }); }
@@ -2378,6 +2408,8 @@
 			return;
 		}
 		if (place) { if (e.key === "Escape") { setPlace(null); e.preventDefault(); } return; }
+		if (pathDraw && (e.key === "Escape" || e.key === "Enter")) { endPathDraw(e.key === "Enter"); e.preventDefault(); return; }
+		if (animPainter && e.key === "Escape") { endAnimPaint(); e.preventDefault(); return; }
 		if (painter && e.key === "Escape") { painter = null; document.documentElement.removeAttribute("data-deck-paint"); announce(); e.preventDefault(); return; }
 		// 붙여 넣기는 고른 것이 없어도 된다 — 복사한 요소는 앱이 들고 있다가 paste 명령으로 돌려준다
 		if (ctrl && !e.shiftKey && k === "v") { post({ t: "pasteReq" }); e.preventDefault(); return; }
@@ -3020,11 +3052,49 @@
 	//   고른 효과  animSlot — 한 요소에 효과가 여럿이면 리본이 다루는 효과 (애니메이션 창에서 고른다 · 요소를 새로 고르면 첫 효과)
 	//   창       편집 모드에서 쪽의 효과 목록을 앱에 알린다(anims) — 리본 「애니메이션 창」이 그린다
 	//   쇼      쪽을 anim=start 로 열면 처음에 안 보일 요소를 미리 숨긴다(깜빡임 없이). anim {shown, play} 로 묶음을 하나씩. 브라우저 Web Animations 로 그린다
-	const ANIM_DUR = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1, pulse: 0.5, spin: 2, grow: 2, teeter: 1, disappear: 0, "fade-out": 0.5, "fly-out": 0.5, "zoom-out": 0.5 };
+	const ANIM_DUR = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1, pulse: 0.5, spin: 2, grow: 2, teeter: 1, disappear: 0, "fade-out": 0.5, "fly-out": 0.5, "zoom-out": 0.5,
+		"path-line": 2, "path-arc": 2, "path-turn": 2, "path-circle": 2, "path-loop": 2, "path-custom": 2 };
 	const ANIM_EMPH = new Set(["pulse", "spin", "grow", "teeter"]), ANIM_EXIT = new Set(["disappear", "fade-out", "fly-out", "zoom-out"]);
+	const ANIM_PATH = new Set(["path-line", "path-arc", "path-turn", "path-circle", "path-loop", "path-custom"]);
 	const ANIM_DIRS = new Set(["fly", "wipe", "fly-out"]);
-	const animClass = (k) => (ANIM_EMPH.has(k) ? "emph" : ANIM_EXIT.has(k) ? "exit" : "entr");
-	const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-more"];
+	const animClass = (k) => (ANIM_EMPH.has(k) ? "emph" : ANIM_EXIT.has(k) ? "exit" : ANIM_PATH.has(k) ? "path" : "entr");
+	const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-path", "data-anim-trigger", "data-anim-more"];
+	// 이동 경로 · 트리거 (2026.12.01) — deck.ts PATH_RE · TRIGGER_RE · pathPreset · pathSegs 와 같다
+	const PATH_RE = /^M-?[\d.]+,-?[\d.]+([LC](-?[\d.]+,-?[\d.]+)(,-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+)?)+$/;
+	const TRIGGER_RE = /^[^\s;=]{1,80}$/;
+	/** 쪽 너비/높이 — 경로 비율을 쪽 px 로 바꿀 때 */
+	const slideWH = () => [root.offsetWidth || 1280, root.offsetHeight || 720];
+	const pathPreset = (kind) => {
+		const k = 0.5523, r = 0.12, [W, H] = slideWH(), aspect = W / H;
+		const P = {
+			"path-line": [[0, 0], [0, 0.25]],
+			"path-arc": [[0, 0], [0, 0.2, 0.3, 0.2, 0.3, 0]],
+			"path-turn": [[0, 0], [0, 0.2, 0.05, 0.25, 0.2, 0.25]],
+			"path-circle": [[0, 0], [k * r, 0, r, r - k * r, r, r], [r, r + k * r, k * r, 2 * r, 0, 2 * r], [-k * r, 2 * r, -r, r + k * r, -r, r], [-r, r - k * r, -k * r, 0, 0, 0]],
+			"path-loop": [[0, 0], [0.2, 0, 0.22, 0.2, 0.1, 0.2], [-0.02, 0.2, 0, 0, 0.3, 0.05]],
+		};
+		const segs = P[kind] || P["path-line"];
+		const f = (v, i) => String(Math.round((i % 2 ? v : v / aspect) * 10000) / 10000);
+		return segs.map((sg, i) => (i ? (sg.length > 2 ? "C" : "L") : "M") + sg.map(f).join(",")).join("");
+	};
+	/** 경로 → 쪽 px 의 SVG d (원점은 0,0) */
+	const pathD = (path) => {
+		const [W, H] = slideWH();
+		return [...(path || "").matchAll(/([MLC])([-\d.,]+)/g)].map((m) => m[1] + " " + m[2].split(",").map((v, i) => +v * (i % 2 ? H : W)).join(" ")).join(" ");
+	};
+	/** 경로 위 점들 (쪽 px) — 쇼의 움직임 · 끝 자리. 그리지 않은 SVG 경로는 길이를 못 재므로 잠깐 문서에 붙인다 */
+	const pathPoints = (path, n = 48) => {
+		const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), el = document.createElementNS("http://www.w3.org/2000/svg", "path");
+		svg.setAttribute("style", "position:absolute;width:0;height:0;overflow:hidden");
+		el.setAttribute("d", pathD(path));
+		svg.appendChild(el);
+		document.documentElement.appendChild(svg);
+		try {
+			const L = el.getTotalLength(), out = [];
+			for (let i = 0; i <= n; i++) { const q = el.getPointAtLength((L * i) / n); out.push([q.x, q.y]); }
+			return out;
+		} catch { return [[0, 0]]; } finally { svg.remove(); }
+	};
 	const HIDE = "data-deck-anim-hide";
 	let badges = false, animRun = [], animHeld = [], animToken = 0, previewRun = 0, animSlot = 0, animSlotFor = null, animPosted = "";
 	const animOne = (get) => {
@@ -3037,6 +3107,8 @@
 			dur: kind === "appear" || kind === "disappear" ? 0 : num(get("dur"), ANIM_DUR[kind]), delay: num(get("delay"), 0),
 			dir: ANIM_DIRS.has(kind) && ["top", "left", "right"].includes(dir) ? dir : "bottom", order: Number.isFinite(o) ? o : null,
 			by: get("by") === "p" ? "p" : "one",
+			...(ANIM_PATH.has(kind) ? { path: PATH_RE.test(get("path") || "") ? get("path") : pathPreset(kind) } : {}),
+			...(TRIGGER_RE.test(get("trigger") || "") ? { trigger: get("trigger") } : {}),
 		};
 	};
 	/** 요소의 효과들 — 첫 효과(낱 속성) · 묶음 속성 차례로 */
@@ -3056,6 +3128,7 @@
 			kind: a.kind, order: a.order != null ? String(a.order) : null, start: a.start === "click" ? null : a.start,
 			dur: a.kind === "appear" || a.kind === "disappear" || a.dur === ANIM_DUR[a.kind] ? null : String(a.dur),
 			delay: a.delay ? String(a.delay) : null, dir: ANIM_DIRS.has(a.kind) && a.dir !== "bottom" ? a.dir : null, by: a.by === "p" ? "p" : null,
+			path: ANIM_PATH.has(a.kind) && a.path ? a.path : null, trigger: a.trigger || null,
 		});
 		if (!list.length) return out;
 		for (const [k, v] of Object.entries(fields(list[0]))) out[k === "kind" ? "data-anim" : "data-anim-" + k] = v;
@@ -3078,7 +3151,23 @@
 		return out.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
 	};
 	/** 효과 → 움직일 요소들. 단락별로면 단락마다 같은 효과 (둘째 단락부터도 같은 시작 — PowerPoint 와 같다) */
-	const animItems = (list = animList()) => list.flatMap((e) => (e.anim.by === "p" ? parasOf(e.owner) : [e.owner]).map((el) => ({ el, anim: e.anim, eff: e })));
+	const animItems = (list = mainList()) => list.flatMap((e) => (e.anim.by === "p" ? parasOf(e.owner) : [e.owner]).map((el) => ({ el, anim: e.anim, eff: e })));
+	/** 트리거 이름 → 그 개체 (data-name 먼저, 없으면 id). 쪽 안에 없으면 null — 그 효과는 트리거 없이 차례대로 돈다 (내보내기도 같다) */
+	const trigEl = (name) => {
+		if (!name) return null;
+		const el = root.querySelector(`[data-name="${CSS.escape(name)}"]`) || document.getElementById(name);
+		return el && root.contains(el) ? el : null;
+	};
+	/** 주 순서(클릭마다)의 효과 · 트리거마다의 효과 */
+	const mainList = () => animList().filter((e) => !trigEl(e.anim.trigger));
+	const trigLists = () => {
+		const m = new Map();
+		for (const e of animList()) { const t = trigEl(e.anim.trigger); if (t) { if (!m.has(e.anim.trigger)) m.set(e.anim.trigger, { el: t, list: [] }); m.get(e.anim.trigger).list.push(e); } }
+		return m;
+	};
+	// 쇼에서 트리거마다 몇 묶음 돌았나 — 쪽에 들어올 때 비운다 · 지금 주 순서 묶음 수
+	const trigPlayed = new Map();
+	let lastShown = 0;
 	/** 한 번 누를 때 함께 나오는 묶음 · 묶음 안에서 시작하는 때(초) — deck.ts animSteps 와 같다 */
 	const animSteps = (list) => {
 		const steps = [];
@@ -3178,7 +3267,9 @@
 		const mineOf = (el) => all.filter((e) => e.owner === el).sort((a, b) => a.slot - b.slot);
 		const pickOf = (el) => mineOf(el)[slot];
 		const sec = (x) => Math.round(Math.max(0, Math.min(60, +x || 0)) * 100) / 100;
-		const fresh = (kind, k) => ({ kind, start: "click", dur: ANIM_DUR[kind], delay: 0, dir: "bottom", order: 100000 + k, by: "one" });
+		const fresh = (kind, k) => ({ kind, start: "click", dur: ANIM_DUR[kind], delay: 0, dir: "bottom", order: 100000 + k, by: "one", ...(ANIM_PATH.has(kind) ? { path: v.path && PATH_RE.test(v.path) ? v.path : pathPreset(kind) } : {}) });
+		// 사용자 지정 경로 — 경로를 받지 않았으면 쪽에 그리기부터 (그리기를 마치면 path 를 들고 다시 온다)
+		if (((v.kind || v.add) === "path-custom") && !v.path) return startPathDraw(targets[0], "add" in v);
 		let k = 0;
 		if ("kind" in v || "add" in v) {
 			const kind = "add" in v ? v.add : v.kind;
@@ -3189,6 +3280,8 @@
 				if (cur) {
 					// 효과를 바꾸면 그 효과의 기본 재생 시간 · 방향으로 돌아간다 (PowerPoint 와 같다)
 					cur.anim = { ...cur.anim, kind, dur: ANIM_DUR[kind], dir: ANIM_DIRS.has(kind) ? cur.anim.dir : "bottom" };
+					// 이동 경로 — 새 효과의 기본 꼴 (받은 경로가 있으면 그것). 경로가 아닌 효과로 바꾸면 경로를 버린다
+					if (ANIM_PATH.has(kind)) cur.anim.path = v.path && PATH_RE.test(v.path) ? v.path : pathPreset(kind); else delete cur.anim.path;
 				} else {
 					const n = mineOf(el).length;
 					all.push({ owner: el, slot: n, anim: fresh(kind, k++), i: 1e9 + k });
@@ -3197,6 +3290,13 @@
 				}
 			}
 			all.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
+		} else if ("replace" in v) {
+			// 애니메이션 복사 — 누른 개체의 효과를 복사한 효과들로 바꾼다. 쪽 끝 차례로 붙는다 (PowerPoint 애니메이션 복사와 같다)
+			const list = Array.isArray(v.replace) ? v.replace.filter((a) => a && a.kind in ANIM_DUR) : [];
+			for (const el of targets) {
+				all = all.filter((e) => e.owner !== el);
+				list.forEach((a, j) => all.push({ owner: el, slot: j, anim: { ...a, order: 100000 + k++ }, i: 1e9 + k }));
+			}
 		} else if ("move" in v || "moveTo" in v) {
 			const mine = targets.map(pickOf).filter(Boolean);
 			if ("moveTo" in v) {
@@ -3223,6 +3323,8 @@
 				if ("delay" in v) a.delay = sec(v.delay);
 				if ("dir" in v && ANIM_DIRS.has(a.kind)) a.dir = ["top", "left", "right"].includes(v.dir) ? v.dir : "bottom";
 				if ("by" in v) a.by = v.by === "p" ? "p" : "one";
+				// 트리거 — 이름(없으면 트리거 없음). 이름이 없는 개체를 고르면 그 개체에 이름부터 단다(animNames · trigName)
+				if ("trigger" in v) { if (v.trigger && TRIGGER_RE.test(v.trigger)) a.trigger = v.trigger; else delete a.trigger; }
 				e.anim = a;
 			}
 		}
@@ -3492,10 +3594,86 @@
 		steps.forEach((st, i) => { for (const { item } of st) if (item.eff.owner === b && item.eff.slot === slot && !no) no = stepNo(auto, i); });
 		return { ...effs[slot], no, slot, count: effs.length };
 	};
+	// ── 사용자 지정 경로 그리기 · 애니메이션 복사 ──
+	//   그리기: 누를 때마다 점을 하나씩, 두 번 누르기 · Enter 로 마친다(점 둘 이상), Esc 는 그만두기. 첫 점은 요소 가운데
+	//   복사: 고른 개체의 효과를 들고 누른 개체에 붙인다. 두 번 눌러 켠 것(sticky)은 Esc 까지 계속 붙인다 (PowerPoint 와 같다)
+	let pathDraw = null, animPainter = null;
+	const startPathDraw = (el, add) => {
+		if (!el) return;
+		const r = el.getBoundingClientRect(), S = root.getBoundingClientRect();
+		pathDraw = { el, add, pts: [[r.left - S.left + r.width / 2, r.top - S.top + r.height / 2]], at: null };
+		document.documentElement.setAttribute("data-deck-place", "");
+		drawPathDraft();
+	};
+	const drawPathDraft = () => {
+		ui.querySelector(".mpd")?.remove();
+		if (!pathDraw) return;
+		const S = root.getBoundingClientRect(), pts = [...pathDraw.pts, ...(pathDraw.at ? [pathDraw.at] : [])];
+		const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+		svg.setAttribute("class", "mpd");
+		svg.setAttribute("style", `position:absolute;left:${S.left}px;top:${S.top}px;width:1px;height:1px;overflow:visible`);
+		svg.innerHTML = `<polyline points="${pts.map((q) => q.join(",")).join(" ")}" fill="none" stroke="#e5482d" stroke-width="1.5" stroke-dasharray="5 4"/><circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="4.5" fill="#3aa757" stroke="#fff"/>`;
+		ui.appendChild(svg);
+	};
+	const endPathDraw = (keep) => {
+		const d = pathDraw;
+		pathDraw = null;
+		document.documentElement.removeAttribute("data-deck-place");
+		ui.querySelector(".mpd")?.remove();
+		if (!keep || !d || d.pts.length < 2) return;
+		const [W, H] = slideWH(), [x0, y0] = d.pts[0], f = (v) => String(Math.round(v * 10000) / 10000);
+		const path = "M0,0" + d.pts.slice(1).map(([x, y]) => "L" + f((x - x0) / W) + "," + f((y - y0) / H)).join("");
+		select(d.el);
+		animCmd({ [d.add ? "add" : "kind"]: "path-custom", path });
+	};
+	const startAnimPaint = (sticky) => {
+		const src = sel ? shapeOf(sel) : null, list = src ? animsOf(src) : [];
+		if (!list.length && !animPainter) return;
+		animPainter = { list: animPainter && sticky ? animPainter.list : list.map((a) => ({ ...a, order: null })), sticky };
+		document.documentElement.setAttribute("data-deck-paint", "");
+		announce();
+	};
+	const endAnimPaint = () => { animPainter = null; if (!painter) document.documentElement.removeAttribute("data-deck-paint"); announce(); };
+	/** 트리거로 고를 개체 — 이름(data-name) · id 가 있는 개체와 쪽의 맨 위 개체들. 이름이 없으면 글로 이름표를 보인다 */
+	const animNames = () => {
+		const out = [], seen = new Set();
+		const add = (el) => {
+			if (!el || seen.has(el) || el === root || !visible(el)) return;
+			seen.add(el);
+			const name = el.dataset?.name || el.id || "";
+			out.push({ name, label: name || label(el) || el.tagName.toLowerCase(), path: pathOf(el) });
+		};
+		for (const el of root.querySelectorAll("[data-name], [id]")) add(el);
+		for (const el of root.children) add(el);
+		return out;
+	};
+	/** 이름 없는 개체를 트리거로 — 글에서 이름을 지어(겹치면 뒤에 수) data-name 으로 단다 */
+	const trigName = (el) => {
+		if (el.dataset?.name || el.id) return el.dataset.name || el.id;
+		const base = (label(el) || el.tagName.toLowerCase()).replace(/[\s;=]+/g, "_").slice(0, 40) || "obj";
+		let n = base, i = 2;
+		while (root.querySelector(`[data-name="${CSS.escape(n)}"]`)) n = base + "_" + i++;
+		el.setAttribute("data-name", n);
+		post({ t: "attr", path: pathOf(el), attrs: { "data-name": n } });
+		return n;
+	};
 	/** 편집 화면의 차례 번호 — 움직일 요소 왼쪽 위 바깥에 (효과가 여럿이면 옆으로 잇는다). 고른 것의 번호는 칠한다 */
 	const drawBadges = () => {
-		for (const b of ui.querySelectorAll(".ab")) b.remove();
+		for (const b of ui.querySelectorAll(".ab, .mp")) b.remove();
 		if (!badges || mode !== "edit") return;
+		// 이동 경로 — 요소 가운데에서 시작하는 점선 · 시작(초록) · 끝(빨강) (PowerPoint 편집 화면과 같다)
+		for (const e of animList()) {
+			if (!ANIM_PATH.has(e.anim.kind) || !e.owner.isConnected || !visible(e.owner)) continue;
+			const r = e.owner.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+			const pts = pathPoints(e.anim.path, 64), [ex, ey] = pts[pts.length - 1];
+			const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+			svg.setAttribute("class", "mp");
+			svg.setAttribute("style", `position:absolute;left:${cx}px;top:${cy}px;width:1px;height:1px;overflow:visible`);
+			svg.innerHTML = `<polyline points="${pts.map((q) => q.join(",")).join(" ")}" fill="none" stroke="#555" stroke-width="1.5" stroke-dasharray="5 4"/>` +
+				`<circle cx="0" cy="0" r="4.5" fill="#3aa757" stroke="#fff"/><circle cx="${ex}" cy="${ey}" r="4.5" fill="#e5482d" stroke="#fff"/>`;
+			ui.appendChild(svg);
+		}
+		drawTrigBadges();
 		const items = animItems(), { auto, steps } = animSteps(items), at = new Map(), mine = new Set(picks().map(shapeOf));
 		steps.forEach((st, i) => {
 			for (const { item } of st) {
@@ -3512,6 +3690,21 @@
 				ui.appendChild(b);
 			}
 		});
+	};
+	/** 트리거 효과 표시 — 번호 대신 번개 (PowerPoint 편집 화면과 같다) */
+	const drawTrigBadges = () => {
+		if (!badges || mode !== "edit") return;
+		const mine = new Set(picks().map(shapeOf));
+		for (const [, t] of trigLists()) for (const e of t.list) {
+			if (!e.owner.isConnected || !visible(e.owner)) continue;
+			const r = e.owner.getBoundingClientRect(), b = document.createElement("div");
+			b.className = "ab trig" + (mine.has(e.owner) ? " on" : "");
+			b.textContent = "⚡";
+			b.title = e.anim.trigger;
+			b.style.left = Math.max(0, r.left - 17) + "px";
+			b.style.top = Math.max(0, r.top + 17) + "px";
+			ui.appendChild(b);
+		}
 	};
 	/** 효과 하나 그리기 — at 초 뒤에 시작. 나타내기는 시작 전에 첫 모습(안 보임)으로 머문다(fill backwards) */
 	const animate = (el, a, at) => {
@@ -3542,11 +3735,39 @@
 			case "fly-out": { const { dx, dy } = off(a.dir); return [el.animate([{ translate: "0 0" }, { translate: `${dx}px ${dy}px` }], { ...o, fill: "forwards", easing: "ease-in" })]; }
 			case "zoom-out": return [el.animate([{ scale: "1", opacity: op }, { scale: "0", opacity: 0 }], { ...o, fill: "forwards", easing: "ease-in" })];
 		}
+		// 이동 경로 — 경로 위 점을 차례로 지나 끝 자리에 머문다. 앞서 옮긴 자리 위에 더한다(composite add)
+		if (ANIM_PATH.has(a.kind)) return [el.animate(pathPoints(a.path).map(([x, y]) => ({ translate: `${x}px ${y}px` })), { ...o, fill: "forwards", easing: "ease-in-out", composite: "add" })];
 		return [];
+	};
+	/** 쇼 — (x, y) 를 눌렀다. 그 자리가 트리거 개체(또는 그 안)면 그 트리거의 다음 묶음을 돌리고 true. PowerPoint 처럼 주 순서는 넘기지 않는다 */
+	const triggerAt = (x, y) => {
+		const S = root.getBoundingClientRect(), hit = document.elementFromPoint(S.left + x, S.top + y);
+		if (!hit) return false;
+		for (const [name, t] of trigLists()) {
+			if (!t.el.contains(hit)) continue;
+			const steps = animSteps(animItems(t.list)).steps, i = trigPlayed.get(name) || 0;
+			if (i >= steps.length) return true;
+			showAnims(lastShown, false);
+			trigPlayed.set(name, i + 1);
+			const token = animToken;
+			for (const { item, at } of steps[i]) {
+				const c = animClass(item.anim.kind);
+				if (c === "entr" || c === "exit") item.el.removeAttribute(HIDE);
+				const runs = animate(item.el, item.anim, at);
+				animRun.push(...runs);
+				if (c === "exit") Promise.all(runs.map((r) => r.finished)).then(() => { if (token === animToken) item.el.setAttribute(HIDE, ""); }, () => {});
+			}
+			return true;
+		}
+		return false;
 	};
 	/** 쇼 — 앞 shown 묶음까지 돈 모습으로 두고, play 면 마지막 묶음(shown-1)을 재생한다. 돌던 효과는 거둔다.
 	 *  요소마다 보임은 나타내기 · 끝내기 효과로 정한다: 첫 그런 효과가 나타내기면 처음엔 숨고, 돈 효과 가운데 마지막 것을 따른다. 강조는 보임을 바꾸지 않는다 */
+	/** 경로 효과의 끝 자리(쪽 px) — 쇼에서 앞서 돈 경로는 끝 자리에 머문다 */
+	const pathEnd = (a) => { const pts = pathPoints(a.path, 1); return pts[pts.length - 1] || [0, 0]; };
+	const holdPath = (el, a) => { const [x, y] = pathEnd(a); return el.animate([{ translate: `${x}px ${y}px` }, { translate: `${x}px ${y}px` }], { duration: 1, fill: "forwards", composite: "add" }); };
 	const showAnims = (shown, play) => {
+		lastShown = shown;
 		const token = ++animToken;
 		for (const x of [...animRun, ...animHeld]) try { x.cancel(); } catch {}
 		animRun = [];
@@ -3557,15 +3778,29 @@
 		shown = Math.max(0, Math.min(shown, steps.length + media.length));
 		media.forEach((box, k) => { const i = steps.length + k; if (i >= shown) stopMedia(box); else if (play && i === shown - 1) playMedia(box); });
 		const vis = new Map();
-		for (const st of steps) for (const { item } of st) { const c = animClass(item.anim.kind); if (c !== "emph" && !vis.has(item.el)) vis.set(item.el, c === "exit"); }
+		// 처음 보임 — 주 순서 · 트리거 효과를 차례대로 보아 그 요소의 첫 나타내기 · 끝내기를 따른다
+		const trigs = [...trigLists()].map(([name, t]) => ({ name, steps: animSteps(animItems(t.list)).steps }));
+		for (const st of [...steps, ...trigs.flatMap((t) => t.steps)]) for (const { item } of st) { const c = animClass(item.anim.kind); if ((c === "entr" || c === "exit") && !vis.has(item.el)) vis.set(item.el, c === "exit"); }
 		steps.forEach((st, i) => {
 			if (i >= shown) return;
 			for (const { item } of st) {
 				const c = animClass(item.anim.kind);
 				if (c === "entr") vis.set(item.el, true);
 				else if (c === "exit") vis.set(item.el, false);
-				// 앞서 돈 크게/작게는 끝 모습 그대로
+				// 앞서 돈 크게/작게 · 이동 경로는 끝 모습 그대로
 				else if (item.anim.kind === "grow" && !(play && i === shown - 1)) animHeld.push(item.el.animate([{ scale: "1.5" }, { scale: "1.5" }], { duration: 1, fill: "forwards" }));
+				else if (c === "path" && !(play && i === shown - 1)) animHeld.push(holdPath(item.el, item.anim));
+			}
+		});
+		// 트리거로 이미 돈 묶음 — 끝 모습으로
+		for (const t of trigs) t.steps.forEach((st, i) => {
+			if (i >= (trigPlayed.get(t.name) || 0)) return;
+			for (const { item } of st) {
+				const c = animClass(item.anim.kind);
+				if (c === "entr") vis.set(item.el, true);
+				else if (c === "exit") vis.set(item.el, false);
+				else if (item.anim.kind === "grow") animHeld.push(item.el.animate([{ scale: "1.5" }, { scale: "1.5" }], { duration: 1, fill: "forwards" }));
+				else if (c === "path") animHeld.push(holdPath(item.el, item.anim));
 			}
 		});
 		// 미디어 클릭(애니메이션 묶음 뒤)이면 돌릴 효과가 없다
@@ -3763,9 +3998,15 @@
 		} else if (m.t === "cmd") {
 			if (mode === "edit") command(m.cmd, m.v, m);
 		} else if (m.t === "anim") {
+			// 쪽에 들어왔다(enter 를 받음) — 트리거로 돈 것을 비운다
+			if ("enter" in m) trigPlayed.clear();
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
 			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 튼다
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
+		} else if (m.t === "triggerAt") {
+			post({ t: "triggered", req: m.req, hit: triggerAt(+m.x || 0, +m.y || 0) });
+		} else if (m.t === "animNames") {
+			post({ t: "animNamed", req: m.req, list: animNames() });
 		} else if (m.t === "linkAt") {
 			// 쇼 — 누른(마우스를 올린) 자리의 링크. 글 링크가 먼저, 다음은 그 자리를 품은 요소의 도형 링크 · 동작
 			const el = document.elementFromPoint(m.x, m.y);
@@ -4451,7 +4692,8 @@
 				gidOf.set(ch, gid);
 				if (ch.hasAttribute("data-anim")) animEls.push({ el: ch, g: gid });
 				// 선택 창의 숨기기 · 이름 — 이 요소에서 나온 도형 · 그룹에 단다 (exportPptx.ts groupSlides marks)
-				if (ch.hasAttribute("data-hide") || ch.dataset?.name) marks.push({ g: gid, hide: ch.hasAttribute("data-hide"), name: ch.dataset?.name || "" });
+				// 2026.12.01 : id 도 적는다 — 애니메이션 트리거가 data-name 이 없는 개체를 id 로 가리킨다
+				if (ch.hasAttribute("data-hide") || ch.dataset?.name || ch.id) marks.push({ g: gid, hide: ch.hasAttribute("data-hide"), name: ch.dataset?.name || "", id: ch.id || "" });
 				// 도형 링크 · 동작 설정 — 그 요소에서 나온 도형마다 건다 (PowerPoint 는 그룹에 링크를 걸지 않는다)
 				if (ch.hasAttribute("data-link") || ch.hasAttribute("data-link-hover")) links.push({ g: gid, click: ch.getAttribute("data-link"), hover: ch.getAttribute("data-link-hover") });
 				// 대체 텍스트 — 그림은 alt, 그 밖은 aria-label. 장식용(data-deco)이면 PowerPoint 「장식용으로 표시」

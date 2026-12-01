@@ -151,6 +151,8 @@ export interface SelInfo {
 	textLink?: string | null;
 	alt?: string;
 	deco?: boolean;
+	/** 애니메이션 복사 중 (rt.js animPainter) */
+	animPaint?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 	/** 표(또는 그 칸)를 골랐을 때 — 「테이블 디자인 · 레이아웃」 탭이 보일 값 (rt.js tblInfo) */

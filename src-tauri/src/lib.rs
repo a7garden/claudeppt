@@ -178,6 +178,7 @@ pub fn run() {
 			metafile::metafile_png,
 			fonts::font_index,
 			fonts::font_install,
+			fonts::font_install_files,
 			control::remote_ready,
 			control::remote_reply,
 			control::remote_info,
