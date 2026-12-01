@@ -34,6 +34,7 @@ import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
+import { useEq } from "./Equation";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
@@ -549,6 +550,8 @@ function Stage() {
 		if (m.t === "redo") return void useDeck.getState().redo();
 		if (m.t === "copy") clip = { html: m.html, slide: sid, n: 0 };
 		else if (m.t === "pasteReq") { if (now) paste(sid); }
+		// 수식을 두 번 눌렀다 — 수식 편집 상자 (Equation.tsx)
+		else if (m.t === "eqEdit") { if (now) useEq.getState().show(String(m.src ?? ""), true); }
 		// 여러 요소를 한 번에 고친 것 (여러 개 고르기 · 묶기) — 파일 한 번 쓰기 · 되돌리기 한 칸
 		else if (m.t === "batch" && Array.isArray(m.ops)) {
 			const ops = m.ops.map((o: FrameEdit) => opOf(o)).filter((x: ReturnType<typeof opOf>): x is NonNullable<typeof x> => !!x);

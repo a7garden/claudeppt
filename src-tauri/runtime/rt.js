@@ -4,7 +4,7 @@
 // 목차
 //   pathOf · label        요소 ↔ 자식 번호 길 (원본 HTML 에 되쓸 때 같은 요소를 찾는다)
 //   편집                  고르기 · 글자 고치기 · 옮기기 · 크기 손잡이 · 넣기 · 순서 · 맞춤 · 복제 · 복사 · 서식 (서식 띠 명령 cmd)
-//                         · 글머리 기호 · 번호 · 표 넣기와 행 · 열 · 서식 복사 · 서식 지우기 · 기호
+//                         · 글머리 기호 · 번호 · 표 넣기와 행 · 열 · 서식 복사 · 서식 지우기 · 기호 · 수식(eq · 두 번 누르면 eqEdit)
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
@@ -34,6 +34,7 @@
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
 //   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
+//                                              eqEdit {src}          수식을 두 번 눌렀다 — 앱이 수식 편집 상자를 연다
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
 //                                              copy {html} · pasteReq    복사 · 붙여 넣기 (앱이 복사한 요소를 들고 있다)
@@ -249,7 +250,8 @@
 	const boxOf = (el) => { for (let e = el; e && e !== root && e !== document.body; e = e.parentElement) if (movable(e)) return groupOf(e); return null; };
 	/** 채우기 · 윤곽선 · 세로 맞춤이 닿는 요소 — 도형 안 글(외동 자식)을 골랐거나 고치는 중이면 그 도형 */
 	const shapeOf = (el) => { let x = el; while (!movable(x) && x.parentElement && x.parentElement !== root && x.parentElement.children.length === 1) x = x.parentElement; return x; };
-	const NOTEXT = "img, svg, table, video, canvas, iframe";
+	// 수식(data-eq)은 글로 고치지 않는다 — MathML 안을 글자 고치기로 건드리면 식이 깨지고 원문(data-eq)과 어긋난다. 두 번 누르면 수식 편집 상자가 뜬다
+	const NOTEXT = "img, svg, table, video, canvas, iframe, math, [data-eq]";
 	const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
 	// 글을 고칠 수 있는 요소 — 그림 · 표처럼 글 상자로 다루지 않는 것을 품지 않고, 글이 있거나 비어 있는 것(빈 도형 · 새 글상자).
 	// 비어 있어도 선 · 띠처럼 납작한 것은 뺀다 — 고르고 Enter 를 누르면 선 안에 커서가 서서 선이 부푼다
@@ -293,6 +295,7 @@
 			text: !!edit || !!textAt(el, null), ranged: ranged() || !!lastRange,
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
+			eq: el.closest?.("[data-eq]")?.getAttribute("data-eq") ?? null,
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			// 자동 맞춤 — 그 상자의 data-fit 과 지금 줄인 비율
 			fit: b.getAttribute?.("data-fit") || null, fitScale: fitScale.get(b) ?? 1,
@@ -804,6 +807,30 @@
 		rewrite(host);
 	};
 
+	// ── 수식 ── 앱이 식 원문(src)과 그린 MathML(html)을 보낸다 (math.ts). 고른 것이 수식이면 바꾸고, 아니면 쪽 가운데쯤에 새로 넣는다
+	const putEq = (v) => {
+		if (!v || typeof v.src !== "string" || typeof v.html !== "string") return;
+		if (edit) edit.el.blur();
+		const cur = sel?.closest?.("[data-eq]");
+		if (cur && root.contains(cur)) {
+			cur.setAttribute("data-eq", v.src);
+			cur.innerHTML = v.html;
+			keep(cur);
+			// 원문 속성까지 바꾸므로 요소째 갈아 끼운다 — 바로 뒤에 새 것을 넣고 옛것을 지워 겹침 차례를 지킨다
+			together(() => { post({ t: "after", path: pathOf(cur), html: clean(cur).outerHTML }); post({ t: "remove", path: pathOf(cur) }); });
+			return;
+		}
+		const S = root.getBoundingClientRect();
+		const el = document.createElement("div");
+		el.setAttribute("data-eq", v.src);
+		el.setAttribute("style", `position:absolute;left:${P(S.width * 0.3)};top:${P(S.height * 0.4)};font-size:40px;color:var(--ink, #1a1a1a)`);
+		el.innerHTML = v.html;
+		root.appendChild(el);
+		keep(el);
+		post({ t: "append", html: el.outerHTML });
+		select(el);
+	};
+
 	// ── 표 ── 넣기와 행 · 열 고치기. 고친 표는 innerHTML 째로 되쓴다
 	const putTable = ({ r, c }) => {
 		if (edit) edit.el.blur();
@@ -1165,6 +1192,7 @@
 		if (cmd === "paste") return paste(v, m.dx || 0);
 		if (cmd === "pasteReq") return post({ t: "pasteReq" });
 		if (cmd === "table") return putTable(v);
+		if (cmd === "eq") return putEq(v);
 		if (cmd === "chart") return chartCmd(v);
 		if (cmd === "tbl") return tableOp(v);
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
@@ -1658,6 +1686,8 @@
 	// 그래서 직접 고른다 (2026.11.25 : 낱말이 안 골라져 두 번 누른 뒤 굵게를 누르면 글 전체가 굵어졌다)
 	addEventListener("dblclick", (e) => {
 		if (mode !== "edit" || edit || place || e.target.closest?.("#deck-ui")) return;
+		const eq = e.target.closest?.("[data-eq]");
+		if (eq && root.contains(eq)) { select(eq); return post({ t: "eqEdit", src: eq.getAttribute("data-eq") || "" }); }
 		const tt = textAt(e.target, null);
 		startEdit(tt);
 		const w = edit && wordAt(e.clientX, e.clientY);
@@ -3149,6 +3179,13 @@
 			}
 			const s = css(ch), r = R(ch.getBoundingClientRect()), op = opacityOf(ch);
 			if (r.w < 0.5 || r.h < 0.5) return;
+			// 수식 — 식 원문 · 글자 크기 · 색 · 맞춤만 넘긴다. 내보내기가 PowerPoint 수식(OMML)으로 다시 짓는다 (math.ts · exportPptx.ts putEquations)
+			if (ch.hasAttribute("data-eq")) {
+				const c = color(s.color);
+				// 제어 문자는 뺀다 — PPTX XML 에 들어가면 PowerPoint 가 파일을 열지 못한다
+				items.push({ type: "eq", ...r, src: (ch.getAttribute("data-eq") || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""), size: parseFloat(s.fontSize) || 32, color: c ? c.hex : "000000", align: s.textAlign === "center" ? "center" : s.textAlign === "right" || s.textAlign === "end" ? "right" : "left" });
+				return;
+			}
 			// 차트 — 값 그대로 PowerPoint 차트로 (exportPptx.ts chartPptx). 읽을 수 없는 값이면 아래로 내려가 그림으로 굽는다
 			if (ch.hasAttribute("data-chart")) {
 				const spec = chartOf(ch);
