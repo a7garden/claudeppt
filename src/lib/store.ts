@@ -1777,7 +1777,8 @@ export const useDeck = create<S>()((set, get) => ({
 					return;
 				}
 				// 깔리지 않은 글꼴은 PowerPoint 에서 다른 글꼴로 보인다 — 알린다
-				get().notify(name + (b.missingFonts.length ? ` · ${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : ""), b.missingFonts.length ? "err" : "ok", { action: reveal, sticky: false });
+				const extra = [b.missingFonts.length ? `${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : "", b.partial ? tNow("pptxPartial") : ""].filter(Boolean).join(" · ");
+				get().notify(extra ? `${name} · ${extra}` : name, extra ? "err" : "ok", { action: reveal, sticky: false });
 				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다
 				if (!exact) verifyPptx(get, deck, b, reveal);
 			};
@@ -1801,6 +1802,7 @@ export const useDeck = create<S>()((set, get) => ({
 				if (remote) throw new Error("remote");
 				const { buildPptx } = await import("./exportPptx");
 				const b = await buildPptx(deck, id, busy);
+				if (b.partial) get().notify(tNow("pptxPartial"), "err");
 				// 다리 놓는 PPTX 는 앱 상태 자리에 — 판(git)에 들지 않고, 다음 PDF 가 덮어쓴다
 				await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
 				await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), path);

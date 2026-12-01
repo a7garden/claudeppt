@@ -11,7 +11,39 @@ pub fn inside(root: &str, rel: &str) -> Res<PathBuf> {
 	if rel.is_absolute() || rel.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_))) {
 		return Err(format!("프로젝트 밖 경로: {}", rel.display()));
 	}
-	Ok(Path::new(root).join(rel))
+	let root_path = Path::new(root);
+	// 폴더가 아직 없으면 그 안에 링크도 없다 — 문자열 검사만으로 이어 붙인다
+	let Ok(root_canon) = root_path.canonicalize() else {
+		return Ok(root_path.join(rel));
+	};
+	// 있는 곳까지 풀어, 덱 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
+	let joined = root_canon.join(rel);
+	let mut tail = Vec::new();
+	let mut cur = joined.as_path();
+	let existing = loop {
+		if cur.exists() {
+			break cur;
+		}
+		let Some(parent) = cur.parent() else {
+			return Err(format!("프로젝트 밖 경로: {}", rel.display()));
+		};
+		if parent == cur {
+			return Err(format!("프로젝트 밖 경로: {}", rel.display()));
+		}
+		if let Some(name) = cur.file_name() {
+			tail.push(name.to_os_string());
+		}
+		cur = parent;
+	};
+	let canon = existing.canonicalize().map_err(err)?;
+	if !canon.starts_with(&root_canon) {
+		return Err(format!("프로젝트 밖 경로: {}", rel.display()));
+	}
+	let mut out = canon;
+	for name in tail.iter().rev() {
+		out.push(name);
+	}
+	Ok(out)
 }
 
 fn ensure_parent(p: &Path) -> Res<()> {
@@ -89,4 +121,43 @@ pub fn abs_write_bytes(request: tauri::ipc::Request) -> Res<()> {
 fn header(request: &tauri::ipc::Request, k: &str) -> Res<String> {
 	let v = request.headers().get(k).ok_or_else(|| format!("머리글 없음: {k}"))?;
 	Ok(percent_encoding::percent_decode(v.as_bytes()).decode_utf8().map_err(err)?.into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn stays_inside_and_rejects_a_link_out() {
+		let root = std::env::temp_dir().join(format!("cppt-inside-{}", std::process::id()));
+		let outside = std::env::temp_dir().join(format!("cppt-outside-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&root);
+		let _ = std::fs::remove_dir_all(&outside);
+		std::fs::create_dir_all(root.join("slides")).unwrap();
+		std::fs::create_dir_all(&outside).unwrap();
+		std::fs::write(outside.join("secret.txt"), b"no").unwrap();
+		let root_s = root.to_string_lossy().into_owned();
+		assert!(inside(&root_s, "slides/new.html").unwrap().ends_with("new.html"));
+		assert!(inside(&root_s, "../x").is_err());
+		assert!(inside(&root_s, "a/../../x").is_err());
+		let link = root.join("out");
+		link_dir(&outside, &link);
+		assert!(inside(&root_s, "out/secret.txt").is_err(), "폴더 안 링크가 밖을 가리키면 거절");
+		let _ = std::fs::remove_dir_all(&root);
+		let _ = std::fs::remove_dir_all(&outside);
+	}
+
+	fn link_dir(target: &Path, link: &Path) {
+		#[cfg(windows)]
+		{
+			// 경로는 빈칸이 없다. 따옴표를 넣으면 cmd 가 그 따옴표까지 경로로 읽는다
+			let cmd = format!("mklink /J {} {}", link.display(), target.display());
+			let out = std::process::Command::new("cmd").args(["/C", &cmd]).output().unwrap();
+			assert!(out.status.success(), "mklink: {}", String::from_utf8_lossy(&out.stderr));
+		}
+		#[cfg(not(windows))]
+		{
+			std::os::unix::fs::symlink(target, link).unwrap();
+		}
+	}
 }

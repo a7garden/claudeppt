@@ -101,7 +101,7 @@ const PICTURE_TAGS = new Set(["img", "svg", "canvas", "video", "picture"]);
  * locked 는 쪽마다 자식까지 통째로 그림이 된 요소(변형 · 필터 · 글자 그림자 · 목록 글머리 …).
  * 비교 검사가 이것을 따로 센다 — 그림이 되면 PowerPoint 그림과 웹이 똑같아 차이 0% 로 통과하지만, 글자 · 도형은 더 고치지 못한다.
  */
-export interface Built { data: Uint8Array; missingFonts: string[]; locked: Locked[][] }
+export interface Built { data: Uint8Array; missingFonts: string[]; locked: Locked[][]; /** 묶기 · 구역 · 안내선 후처리가 실패해 그 서식 없이 저장했다 */ partial: boolean }
 
 /**
  * exact=true 면 쪽마다 웹을 2배로 구운 그림 한 장을 깔고, 그 위에 같은 자리의 글상자를 투명하게 얹는다.
@@ -318,9 +318,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	}
 	progress(deck.slides.length, deck.slides.length);
 	const raw = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
-	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다
-	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck).catch((e) => { console.warn("tidy", e); return raw; });
-	return { data: out, missingFonts: [...fonts.missing], locked };
+	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다. partial 이면 화면이 그 빠짐을 알린다
+	let partial = false;
+	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck).catch((e) => { console.warn("tidy", e); partial = true; return raw; });
+	return { data: out, missingFonts: [...fonts.missing], locked, partial };
 }
 
 // ── 머리글/바닥글 필드 ────────────────────────────────────────────────────
