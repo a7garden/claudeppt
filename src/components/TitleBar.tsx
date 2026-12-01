@@ -10,10 +10,11 @@
 // 2026.12.01 : 왼쪽 앱 표시와 오른쪽 설정 단추를 걷었다. 앱 표시는 누를 수도 없이 빠른 실행 앞자리를 먹었고,
 //              설정은 Office 처럼 「파일 › 옵션」 · Ctrl+, · 대화칸 /settings · 처음 화면 단추에서 연다. 덱 일과 나란히 서서 덱 단추의 하나로 읽혔다.
 //              빠른 실행 단추는 28px 정사각으로 맞춰 쪽 목록 왼쪽 끝과 줄을 맞춘다
+// 2026.12.01 : 처음 화면에는 리본(파일 › 옵션)이 없어 설정을 열 길이 Ctrl+, 뿐이었다 — 덱이 열리지 않은 동안만 오른쪽에 설정(톱니) 단추를 둔다
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { onAppCmd } from "../lib/appCmd";
+import { appCmd, onAppCmd } from "../lib/appCmd";
 import { tNow, useT } from "../lib/i18n";
 import { useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -122,6 +123,11 @@ export default function TitleBar() {
 				<CollabChip />
 				{deck && !remote && <DeckActions />}
 				{!remote && <UpdateChip />}
+				{!deck && !remote && (
+					<button className="tb-btn icon" onClick={() => appCmd("settings")} title={`${t("settings")} (Ctrl+,)`} aria-label={t("settings")}>
+						<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>
+					</button>
+				)}
 				{win && <div className="win">
 					<button onClick={() => win.minimize()} aria-label={t("minimize")}><svg width="10" height="10" aria-hidden><path d="M0 5.5h10" stroke="currentColor" /></svg></button>
 					<button onClick={() => win.toggleMaximize()} aria-label={t("maximize")}>

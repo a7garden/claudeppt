@@ -54,6 +54,8 @@ export interface Pin { id: string; slide: string; x: number; y: number; text: st
 export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
 /** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 덱에 남지 않는다 */
 export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
+/** 대화 칸 핀 띠에서 누른 핀 — 무대가 그 쪽으로 넘어가며 그 핀의 메모를 연다 (Talk.tsx Composer · Workspace.tsx). 받은 무대가 비운다 */
+export const usePinOpen = create<{ id: string | null }>(() => ({ id: null }));
 export interface ToolUse { name: string; file?: string }
 export interface Turn {
 	id: string;

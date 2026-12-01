@@ -22,8 +22,8 @@ import { SlideMaster } from "./SlideMaster";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
-import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pointed, type Shape, shapePath, tiny, type Tool } from "../lib/markup";
-import { type Pin, useDeck, usePinHot } from "../lib/store";
+import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
+import { type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
 import { FormatBar, Ribbon, type SelInfo } from "./Ribbon";
@@ -561,6 +561,9 @@ function Stage() {
 	const canvas = useRef<HTMLDivElement>(null);
 	const [box, setBox] = useState({ w: 0, h: 0 });
 	const [active, setActive] = useState<string | null>(null);
+	// 대화 칸 핀 띠에서 누른 핀 — 그 메모를 연다 (쪽은 띠가 이미 넘겼다)
+	const pinAsk = usePinOpen((o) => o.id);
+	useEffect(() => { if (!pinAsk) return; setActive(pinAsk); usePinOpen.setState({ id: null }); }, [pinAsk]);
 	const win = useRef<Window | null>(null);
 	// 무대 창이 새로 읽힌 횟수 — 창은 ref 라 바뀌어도 다시 그려지지 않는다. Claude 표시(ClaudeMarks)가 새 쪽에서 자리를 다시 재게
 	const [winN, setWinN] = useState(0);
@@ -725,7 +728,7 @@ function Stage() {
 		}
 		const i = current, n = deck.slides.length;
 		openMenu(e, [
-			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} <${hit.tag}>`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
+			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} · ${tagWord(hit.tag)}`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
 			{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
 			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),
 			...(mode === "edit" && hit?.path?.length && !flow && !compare ? [
@@ -739,7 +742,7 @@ function Stage() {
 				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다)
 				(selNow.current?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
-					: { label: `${t("removeEl")} <${hit.tag}>`, kbd: "Delete", danger: true, run: () => applyDirect(slide.id, hit.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
+					: { label: `${t("removeEl")} · ${tagWord(hit.tag)}`, kbd: "Delete", danger: true, run: () => applyDirect(slide.id, hit.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
 			] : []),
 			...(mode === "edit" && clip && !flow && !compare ? [{ label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) }] : []),
 			"-",
@@ -1086,6 +1089,9 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [box, setBox] = useState({ w: 0, h: 0 });
 	const [active, setActive] = useState<string | null>(null);
+	// 대화 칸 핀 띠에서 누른 핀 — 그 메모를 연다 (쪽은 띠가 이미 넘겼다)
+	const pinAsk = usePinOpen((o) => o.id);
+	useEffect(() => { if (!pinAsk) return; setActive(pinAsk); usePinOpen.setState({ id: null }); }, [pinAsk]);
 	// 쪽마다의 슬라이드 창 — 핀을 꽂을 때 그 자리 요소를 묻는다
 	const wins = useRef(new Map<string, Window>());
 	// 스크롤이 바꾼 지금 쪽이면 다시 스크롤하지 않는다 — 안 그러면 스크롤과 맞춤이 서로를 끌어당긴다

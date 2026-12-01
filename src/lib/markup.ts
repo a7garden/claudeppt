@@ -9,6 +9,7 @@
 import { api } from "./api";
 import type { Deck } from "./deck";
 import { ask, offscreen } from "./frames";
+import { type Key, tNow } from "./i18n";
 import type { PinNote } from "./prompt";
 
 /** 의견 도구 — 핀 · 펜 · 화살표.
@@ -61,9 +62,24 @@ export function describe(s: Shape): string {
 	return `a freehand mark over (${R(b.x0)}, ${R(b.y0)})–(${R(b.x1)}, ${R(b.y1)})`;
 }
 
+/** 글이 없는 요소를 사람이 읽는 말로 — 태그 이름(<section> · <div>)은 무엇을 가리켰는지 알려 주지 못했다 (2026.12.01).
+ *  화면 표기에만 쓴다. Claude 에게 가는 말(prompt.ts · describe)은 태그를 그대로 싣는다 */
+const TAG_WORD: [RegExp, Key][] = [
+	[/^(img|picture|figure|svg|canvas)$/, "tagPicture"],
+	[/^(table|thead|tbody|tr|td|th|caption)$/, "tagTable"],
+	[/^h[1-6]$/, "tagHeading"],
+	[/^(ul|ol|li|dl|dt|dd)$/, "tagList"],
+	[/^(video|audio)$/, "tagMedia"],
+	[/^(a|button)$/, "tagLink"],
+	[/^(p|span|b|i|em|strong|small|label|blockquote|pre|code)$/, "tagText"],
+	// 쪽 뿌리(section) · 배치용 칸 — 빈 자리를 찍으면 여기에 닿는다
+	[/^(section|body|main|article|html)$/, "tagSlide"],
+];
+export const tagWord = (tag: string) => tNow(TAG_WORD.find(([r]) => r.test(tag.toLowerCase()))?.[1] ?? "tagShape");
+
 /** 핀이 가리킨 것을 한 줄로 — 핀 메모 머리 · 핀 목록. 화살표에 꼬리 요소가 있으면 「꼬리 → 머리」 */
 export function pointed(target?: { tag: string; text: string }, shape?: Shape) {
-	const el = (t?: { tag: string; text: string }) => (t ? t.text || `<${t.tag}>` : "");
+	const el = (t?: { tag: string; text: string }) => (t ? t.text || tagWord(t.tag) : "");
 	if (shape?.kind === "arrow" && shape.from) return `${el(shape.from)} → ${el(target) || "…"}`;
 	return el(target);
 }

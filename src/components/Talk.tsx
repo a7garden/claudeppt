@@ -29,8 +29,9 @@ import { SLIDE_MIME, SlideFrame } from "./Workspace";
 import { SKETCH_ICON } from "./RibbonTabs";
 import { startShow } from "./Show";
 import { useSettings } from "../lib/settings";
-import { bindKey, inPool, isMine, me, sessionBy, type Turn, useDeck, usePinHot } from "../lib/store";
+import { bindKey, inPool, isMine, me, sessionBy, type Turn, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { MARK_GLYPH, pointed } from "../lib/markup";
+import { HScroll } from "./HScroll";
 import { noteDraft } from "../lib/updater";
 import { appWindow, remote } from "../lib/transport";
 import { useCollab, useMine, usePool, useRole } from "../lib/collab";
@@ -427,7 +428,6 @@ const ComposerOrLock = memo(function ComposerOrLock() {
 	return <Composer />;
 });
 
-const TRAY_KEY = "claudeppt.pintray";
 /** 요청칸의 「/」 명령. name 은 영어(Claude Code 와 같은 버릇) · label 은 화면 이름 — 둘 다로 찾는다.
  *  local 은 덱 주인 앱에만 있는 창이다(공유 덱 브라우저에는 받는 쪽이 없다) */
 const SLASH: { name: string; alias?: string; label: Key; local?: boolean; run: () => void }[] = [
@@ -454,7 +454,6 @@ function Composer() {
 	const running = useDeck((s) => !!s.running);
 	const send = useDeck((s) => s.send);
 	const stop = useDeck((s) => s.stop);
-	const update = useDeck((s) => s.updatePin);
 	const remove = useDeck((s) => s.removePin);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const current = useDeck((s) => s.current);
@@ -642,15 +641,14 @@ function Composer() {
 		useAttach.getState().addBlobs(files);
 	};
 	const slideNo = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;
-	// 핀 목록 접힘 — 이 PC 에 남긴다
-	const [trayFold, setTrayFold] = useState(() => { try { return localStorage.getItem(TRAY_KEY) === "1"; } catch { return false; } });
-	const foldTray = (v: boolean) => { setTrayFold(v); try { localStorage.setItem(TRAY_KEY, v ? "1" : "0"); } catch {} };
-	// 슬라이드 차례로 묶는다 — 묶음 안은 꽂은 차례
+	// 슬라이드 차례로 늘어놓는다 — 같은 쪽 안은 꽂은 차례
 	const trayGroups = useMemo(() => {
 		const m = new Map<string, typeof pins>();
 		for (const p of pins) m.set(p.slide, [...(m.get(p.slide) || []), p]);
 		return [...m.entries()].sort((a, b) => slideNo(a[0]) - slideNo(b[0]));
 	}, [pins, deck]);
+	// 칩을 누르면 그 쪽으로 가서 무대의 핀 메모를 연다 — 의견은 가리킨 자리 곁에서 고친다
+	const openPin = (id: string, slide: string) => { setCurrent(slideNo(slide) - 1); usePinOpen.setState({ id }); };
 
 	// 지금 대화가 돌고 있고 쓴 것이 없으면 멈춤. 쓰고 있으면 보내기(그 세션 앞 턴이 끝난 뒤 돈다)
 	const sendBtn = myRun && !can ? (
@@ -669,56 +667,36 @@ function Composer() {
 						onBlur={(e) => saveName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveName(e.currentTarget.value); }} />
 				</div>
 			)}
-			{/* 핀 목록 — 2026.12.01 : 핀 하나에 두 줄(어디 · 무엇)을 쓰던 것을 한 줄(번호 · 의견 · 가리킨 것)로 줄이고, 접을 수 있게 했다.
-			    핀이 쌓이면 목록이 요청칸을 밀어 올려 대화가 보이지 않았다. 접으면 머리 한 줄에 번호만 남고, 번호를 누르면 펴서 그 핀 칸으로 간다.
-			    여러 슬라이드에 꽂았으면 슬라이드마다 묶는다(머리를 누르면 그 슬라이드로). 번호는 무대 핀과 같은 덱 전체 차례다.
-			    가리킨 글은 줄 오른쪽에 흐리게 두고 입력칸 안내문으로 쓰지 않는다 — 적은 의견처럼 읽혔다. 줄에 마우스를 올리면 무대의 그 핀이 반짝인다 */}
+			{/* 핀 띠 — 2026.12.01 : 세로 목록(핀 하나에 한 줄 · 접기)을 걷고 가로 한 줄 띠로 바꿨다. 줄을 줄이고 접게 해도 핀이 쌓이면 목록이 요청칸을 밀어 올려 대화를 가렸다.
+			    띠는 높이가 늘 한 줄이고 넘치면 옆으로 민다(휠도 옆으로). 의견은 여기서 고치지 않는다 — 칩을 누르면 그 쪽으로 넘어가 무대의 핀 메모가 열린다.
+			    번호는 무대 핀과 같은 덱 전체 차례 · 칩에 마우스를 올리면 무대의 그 핀이 반짝인다 · 의견을 안 단 핀은 테만 두른다 · 여러 쪽이면 쪽 번호로 끊는다 */}
 			{pins.length > 0 && (
-				<div className={"tray" + (trayFold ? " folded" : "")} aria-label={t("pins")} onMouseLeave={() => usePinHot.setState({ id: null })}>
-					<div className="tray-head">
-						<button className="tray-fold" onClick={() => foldTray(!trayFold)} aria-expanded={!trayFold} title={trayFold ? t("pinTrayUnfold") : t("pinTrayFold")}>
-							<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d={trayFold ? "M3.5 2l3 3-3 3" : "M2 3.5l3 3 3-3"} /></svg>
-							<b>{t("pins")} {pins.length}</b>
-						</button>
-						{trayFold ? (
-							<span className="tray-chips">
-								{pins.map((p) => {
+				<div className="tray" role="group" aria-label={t("pins")} onMouseLeave={() => usePinHot.setState({ id: null })}>
+					<span className="tray-lbl" title={t("pinTrayHead")}>{t("pins")} <b>{pins.length}</b></span>
+					<HScroll className="tray-row" onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>
+						{trayGroups.map(([slide, list]) => (
+							<Fragment key={slide}>
+								{trayGroups.length > 1 && <button className="tray-sl" onClick={() => setCurrent(slideNo(slide) - 1)} title={t("slideNo").replace("{n}", String(slideNo(slide)))}>{slideNo(slide)}</button>}
+								{list.map((p) => {
 									const n = allPins.indexOf(p) + 1;
+									const what = pointed(p.target, p.shape);
 									return (
-										<button key={p.id} className={p.text.trim() ? "" : "empty"} onMouseEnter={() => usePinHot.setState({ id: p.id })} title={p.text || pointed(p.target, p.shape) || undefined}
-											onClick={() => { setCurrent(slideNo(p.slide) - 1); foldTray(false); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`.tray input[data-pin="${p.id}"]`)?.focus()); }}>{n}</button>
+										<span key={p.id} className={"tray-chip" + (p.text.trim() ? "" : " empty")} onMouseEnter={() => usePinHot.setState({ id: p.id })}>
+											<button className="open" onClick={() => openPin(p.id, p.slide)} aria-label={`${t("pin")} ${n}`}
+												title={[t("slideNo").replace("{n}", String(slideNo(p.slide))), what, p.text.trim()].filter(Boolean).join(" · ")}>
+												<b>{n}</b>
+												{p.shape && <i>{MARK_GLYPH[p.shape.kind]}</i>}
+												<span>{p.text.trim() || what || t("pinTrayBlank")}</span>
+											</button>
+											<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")} title={t("delete")}>
+												<svg width="8" height="8" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+											</button>
+										</span>
 									);
 								})}
-							</span>
-						) : <span className="tray-note">{t("pinTrayHead")}</span>}
-					</div>
-					{!trayFold && (
-						<div className="tray-list">
-							{trayGroups.map(([slide, list]) => (
-								<div key={slide} role="group" aria-label={t("slideNo").replace("{n}", String(slideNo(slide)))}>
-									{trayGroups.length > 1 && <button className="tray-slide" onClick={() => setCurrent(slideNo(slide) - 1)}>{t("slideNo").replace("{n}", String(slideNo(slide)))}</button>}
-									{list.map((p) => {
-										const n = allPins.indexOf(p) + 1;
-										const what = pointed(p.target, p.shape);
-										return (
-											<div className="tray-pin" key={p.id} onMouseEnter={() => usePinHot.setState({ id: p.id })}>
-												<span className="n">{n}</span>
-												<input data-pin={p.id} defaultValue={p.text} key={p.text} placeholder={(p.target?.text || p.shape) ? t("pinTrayEmpty") : t("pinPlaceholder")} aria-label={`${t("pin")} ${n}`} onBlur={(e) => { if (e.target.value !== p.text) update(p.id, e.target.value); }}
-													onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); if (e.ctrlKey) go(); } }} />
-												<button className="where" onClick={() => setCurrent(slideNo(p.slide) - 1)} title={[t("slideNo").replace("{n}", String(slideNo(p.slide))), what].filter(Boolean).join(" · ")}>
-													{p.shape && <i>{MARK_GLYPH[p.shape.kind]}</i>}
-													{what && <span className="tg">{what}</span>}
-												</button>
-												<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")} title={t("delete")}>
-													<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
-												</button>
-											</div>
-										);
-									})}
-								</div>
-							))}
-						</div>
-					)}
+							</Fragment>
+						))}
+					</HScroll>
 				</div>
 			)}
 			<div className={"box" + (dropping ? " dropping" : "")} data-drop={t("dropMention")}
