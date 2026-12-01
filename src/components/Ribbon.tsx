@@ -50,7 +50,6 @@ import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
