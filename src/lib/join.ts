@@ -11,10 +11,9 @@ import { call } from "./transport";
 
 /** 공유 덱에 앱으로 들어간다 — 새 창이 뜬다. 들어간 덱 주인을 남겨 다음에는 그것만으로 (기기 쿠키가 앱에 남는다).
  *  앱 링크(claudeppt://<열쇠>)면 열쇠를, 브라우저 링크면 주소를 남긴다 (p2p.rs canon) */
-export async function joinShared(raw: string) {
+async function joinShared(raw: string) {
 	const e = await tryJoin(raw);
 	if (e) useDeck.getState().notify(e, "err");
-	return e === null;
 }
 
 /** joinShared 와 같되 알림 대신 실패 까닭을 돌려준다 (성공이면 null) — 처음 화면 카드가 그 카드 안에 까닭을 적는다 (2026.11.30) */

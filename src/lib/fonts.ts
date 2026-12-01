@@ -53,7 +53,8 @@ async function usedFonts(dir: string, deck: Deck, css: string): Promise<{ used: 
 		for (const m of text.matchAll(/--font\s*:\s*([^;}]+)/g)) for (const n of namesIn(m[1])) used.add(n);
 	};
 	scan(outside);
-	for (const s of deck.slides) scan(await api.readText(dir, s.file).catch(() => ""));
+	// 쪽 파일은 한꺼번에 읽는다 — 바깥 CLI 의 쪽 그림 · 내보내기 · 점검마다 열지 않은 덱의 글꼴을 이으며 쪽 수만큼 차례로 기다렸다
+	for (const text of await Promise.all(deck.slides.map((s) => api.readText(dir, s.file).catch(() => "")))) scan(text);
 	return { used, declared };
 }
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

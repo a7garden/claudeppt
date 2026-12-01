@@ -19,7 +19,6 @@ export const originOf = (url: string) => {
 	if (app) return `claudeppt://${app[1].toLowerCase()}`;
 	try { return new URL(url).origin; } catch { return url; }
 };
-export const runnerOf = (url: string) => useRunners.getState().st[originOf(url)];
 
 let wired = false;
 /** 앱을 켤 때 한 번 — 상태 사건을 받고, 켜 둔 덱 주인들에 다시 붙는다 */

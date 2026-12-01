@@ -13,7 +13,7 @@ import { inviteInClip, isInvite, sharedOf, tryJoin } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
 import { type SharedDeck, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { openMenu } from "./ContextMenu";
+import { below, openMenu } from "./ContextMenu";
 
 /** open · onOpen — 머리 「초대 링크로 참여」가 펼친 상태 (참여했던 것이 없을 때만 뜻이 있다). inputRef — 그 단추가 입력칸으로 초점을 옮긴다 */
 export default function SharedDecks({ open, onOpen, inputRef }: { open: boolean; onOpen: (v: boolean) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
@@ -139,10 +139,7 @@ function SharedCard({ x, busy, disabled, fail, onOpen }: { x: SharedDeck; busy: 
 			<div className="foot">
 				<MineToggle url={x.url} on={!!x.mine} />
 			</div>
-			<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => {
-				const r = e.currentTarget.getBoundingClientRect();
-				menu({ defaultPrevented: false, preventDefault() {}, clientX: r.right, clientY: r.bottom } as MouseEvent);
-			}}>⋯</button>
+			<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => menu(below(e.currentTarget))}>⋯</button>
 		</div>
 	);
 }

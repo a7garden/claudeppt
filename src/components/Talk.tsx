@@ -110,9 +110,9 @@ export default function Talk() {
 					{/* 지금 판 번호는 제목 줄에 있다 — 여기서는 이 대화의 턴 수만 */}
 					{turns.length > 0 && <span className="mono">{turns.length}{t("talkTurns")}</span>}
 					{/* 협업 중이면 덱의 열린 의견 — 누가 · 몇 쪽 · 무엇 (Collab.tsx) */}
-					<CommentsButton />
+					<Comments />
 					{/* Claude 남은 사용량 — 가장 많이 쓴 한도의 남은 %. 누르면 한도마다 (Usage.tsx) */}
-					<UsageChip />
+					<Usage />
 					<button className="talk-new" disabled={fresh} onClick={() => { setList(false); useDeck.getState().newTalk(); }} title={fresh ? t("newTalkEmpty") : team ? t("newTalkHintTeam") : t("newTalkHint")}>
 						<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
 						{t("newTalk")}
@@ -405,13 +405,18 @@ function Mentioned({ text, turn }: { text: string; turn?: Turn }) {
 /** 요청칸 위 쌓인 표시의 종류 — 글자 한 자로 (핀은 비워 둔다) */
 const GLYPH = { pen: "〰", arrow: "→", box: "▭" } as const;
 
+// 2026.11.30 : 대화 머리의 의견 · 사용량 칸과 요청칸은 턴을 보지 않는다. Claude 글이 흐르는 동안 turns 가 30ms 마다 바뀌어
+//              Talk 가 다시 그려질 때 이것들까지(요청칸 · 핀 줄 · 범위 줄) 함께 그려지지 않게 memo 로 끊는다
+const Comments = memo(CommentsButton);
+const Usage = memo(UsageChip);
+
 /** 공유 덱 창: 의견만 · 보기만 권한이면 요청칸 대신 까닭 한 줄 (2026.11.27). 보내도 덱 주인 쪽에서 막히니 적게 두지 않는다 */
-function ComposerOrLock() {
+const ComposerOrLock = memo(function ComposerOrLock() {
 	const t = useT();
 	const role = useRole();
 	if (role === "comment" || role === "view") return <div className="composer-lock" role="note">{t(role === "comment" ? "roleCommentNote" : "roleViewNote")}</div>;
 	return <Composer />;
-}
+});
 
 function Composer() {
 	const t = useT();

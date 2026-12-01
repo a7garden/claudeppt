@@ -34,7 +34,7 @@
 // 2026.11.30 : PowerPoint 를 대신하는 것이 목표다(사용자 결정) — 탭 · 묶음 · 큰 단추 자리를 PowerPoint 와 같게 두고, 묶음 이름을 아래에 쓴다.
 //   탭은 기능이 들어올 때 세운다(애니메이션 · 녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
@@ -168,7 +168,7 @@ const CM = 2.54 / 96;
 /** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
 const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
-export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
+const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
 	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
@@ -188,10 +188,10 @@ export const hold = (e: React.MouseEvent) => e.preventDefault();
 export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }) => (
 	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{d ? <path d={d} /> : children}</svg>
 );
-export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
+const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
 /** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다 */
-export function useThemeVars() {
+function useThemeVars() {
 	const id = useDeck((s) => s.id);
 	const theme = useDeck((s) => s.deck?.theme || "theme.css");
 	const [vars, setVars] = useState<Record<string, string>>({});
@@ -282,7 +282,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
  *  상태는 펼침 · 접힘(탭만) 둘뿐이고 숨기지 않는다. 접기 · 펴기는 PowerPoint 와 같다: 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추.
  *  접혀 있을 때 탭을 누르면 도구가 슬라이드 위로 잠깐 내려오고, 하나 쓰거나 밖을 누르거나 Esc 면 다시 들어간다.
  *  off: 지난 판 보기 · 이어 보기 · 비교 중 — 고칠 슬라이드 창이 하나로 정해지지 않아 도구를 흐리게 둔다 */
-export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
+// 2026.12.01 : memo — 리본은 무대 맨 위에 늘 붙어 있어, 창 · 칸 크기를 끄는 동안(틀마다) · 쪽 파일이 바뀔 때마다 무대와 함께 열린 탭 전체(단추 60여 개)가 다시 그려졌다. 받는 것은 그대로다
+export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
@@ -349,7 +350,13 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 				</button>
 			</div>
 			{open && (
-				<div className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}>
+				<div className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}
+					onWheel={(e) => {
+						// 좁아서 옆으로 넘칠 때 세로 휠도 옆으로 민다 — 터치패드는 원래 옆으로 민다. 열린 메뉴 안(글꼴 목록)의 휠은 그 목록의 것이다
+						const el = e.currentTarget;
+						if ((e.target as Element).closest(".rb-menu") || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+						el.scrollLeft += e.deltaY;
+					}}>
 					{tab === "home" && <HomeTab {...c} />}
 					{tab === "insert" && <InsertTab {...c} />}
 					{tab === "draw" && <DrawTab {...c} />}
@@ -364,7 +371,7 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 			)}
 		</div>
 	);
-}
+});
 
 /** 간단히 — 고른 것을 손볼 때 가장 자주 누르는 것만. 고른 것에 닿지 않는 묶음은 아예 세우지 않는다(흐린 단추를 늘어놓지 않는다) */
 function Quick({ t, info, send, vars }: Ctx) {
@@ -710,7 +717,7 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	const [fams, setFams] = useState<string[]>([]);
 	const [q, setQ] = useState("");
 	useEffect(() => { families().then(setFams, () => {}); }, []);
-	const shown = fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300);
+	const shown = useMemo(() => fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300), [fams, q]);
 	return (
 		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes">
 			{(close) => (
@@ -844,7 +851,7 @@ function InsertTab(c: Ctx) {
 }
 
 /** 날짜 및 시간의 꼴 — PowerPoint 「날짜 및 시간」 목록처럼 오늘을 여러 꼴로. 한국어면 2026. 11. 30. · 2026년 11월 30일 · 2026년 11월 30일 월요일 · 11월 30일 (월) · 오후 6:40 */
-export function dateFormats(lang: string, now = new Date()) {
+function dateFormats(lang: string, now = new Date()) {
 	const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, o).format(now);
 	const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 	return [...new Set([
@@ -981,36 +988,58 @@ function TableTab({ t, info, send, vars }: Ctx) {
 }
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
-export function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
+function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	children: (close: () => void) => React.ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
+	// 2026.12.01 : 리본은 좁으면 옆으로 밀어 보는 칸(가로 스크롤)이라 단추 아래(absolute)에 두면 메뉴가 그 칸에 잘린다 — 창 기준 자리(fixed)에 띄운다.
+	//   미니 도구 모음은 쪽(.sheet, 배율 transform) 안이라 fixed 가 쪽 기준이 되므로 전처럼 단추 아래에 둔다
+	const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+	const toggle = () => {
+		if (open) return setOpen(false);
+		const r = ref.current!.getBoundingClientRect();
+		setAt(ref.current!.closest(".ribbon.dock") ? { left: r.left, top: r.bottom + 4 } : null);
+		setOpen(true);
+	};
+	// 창 오른쪽 끝을 넘으면 안으로 당긴다
+	useLayoutEffect(() => {
+		const m = menu.current;
+		if (!open || !at || !m) return;
+		const over = m.getBoundingClientRect().right - (innerWidth - 8);
+		if (over > 0) m.style.left = `${Math.max(8, at.left - over)}px`;
+	}, [open, at]);
 	useEffect(() => {
 		if (!open) return;
 		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
 		const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+		// 리본을 옆으로 밀거나 창 크기가 바뀌면 단추와 메뉴 자리가 어긋난다 — 닫는다
+		const away = () => setOpen(false);
+		const box = at ? ref.current?.closest(".rb-tools") : null;
 		addEventListener("mousedown", k);
 		addEventListener("keydown", esc);
-		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
+		addEventListener("resize", away);
+		box?.addEventListener("scroll", away);
+		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); removeEventListener("resize", away); box?.removeEventListener("scroll", away); };
 	}, [open]);
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	return (
 		<div className="rb-pop" ref={ref}>
 			{big != null ? (
-				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
+				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-label={label}>
 					{icon}<span>{big}<Caret /></span>
 				</button>
 			) : (
-				<button className={"rb-chip" + (wide ? " wide" : "") + (chip ? " " + chip : "")} disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
+				<button className={"rb-chip" + (wide ? " wide" : "") + (chip ? " " + chip : "")} disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-label={label}>
 					{icon}
 					{wide}
 					<Caret />
 					{current !== undefined && <span className="rb-bar" style={{ background: current ? (current.startsWith("#") ? current : "#" + current) : "transparent" }} />}
 				</button>
 			)}
-			{open && <div className={"rb-menu" + (className ? " " + className : "")} role="dialog" aria-label={label}>{children(() => setOpen(false))}</div>}
+			{open && <div ref={menu} className={"rb-menu" + (className ? " " + className : "")} role="dialog" aria-label={label} style={at ? { position: "fixed", left: at.left, top: at.top } : undefined}>{children(() => setOpen(false))}</div>}
 		</div>
 	);
 }

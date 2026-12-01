@@ -27,6 +27,13 @@ export function openMenu(e: React.MouseEvent | MouseEvent, items: MenuItem[]) {
 	useMenu.setState({ at: { x: e.clientX, y: e.clientY }, items: shown });
 }
 
+/** 「⋯」 단추 아래에 메뉴를 펼 자리 — 키보드로 누르면 마우스 자리가 0,0 이라 단추의 오른쪽 아래 모서리를 쓴다.
+ *  2026.11.30 : 처음 화면의 최근 카드 · 공유 카드가 같은 두 줄을 따로 들고 있던 것을 모았다 */
+export function below(el: Element): MouseEvent {
+	const r = el.getBoundingClientRect();
+	return { defaultPrevented: false, preventDefault() {}, clientX: r.right, clientY: r.bottom } as MouseEvent;
+}
+
 /** 본문에서 고른 글. 입력칸 안에서 고른 글은 뺀다 — 포커스가 다른 데로 가도 getSelection 이 입력칸의 고른 글을 돌려줘
  *  (범위가 입력칸을 감싼 자리로 잡힌다) 쪽 목록 메뉴에까지 「복사」가 붙는다 */
 function pageSelection() {

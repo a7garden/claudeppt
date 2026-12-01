@@ -245,7 +245,7 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 		let res: any;
 		let shot: any = null;
 		try {
-			res = await ask(win, { t: "audit" }, 20000);
+			res = await ask(win, { t: "audit", line: review }, 20000);
 			// Claude 검토가 볼 쪽 그림 — 같은 창에서 찍어 잰 자리와 그림이 어긋나지 않는다
 			if (review && !res.error) shot = await ask(win, { t: "snapshot", scale: Math.min(1, SHOT_W / w) }, 60000);
 		} finally { dispose(); }
@@ -281,8 +281,6 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 	await api.writeText(dir, `${BASE}/report.json`, JSON.stringify(report, null, 1)).catch(() => {});
 	return report;
 }
-
-export const findingCount = (r: AuditReport) => r.slides.reduce((n, s) => n + s.findings.filter((f) => !f.ok).length, 0);
 
 /** Claude 에게 보낼 요청 — 짚은 쪽만, 쪽마다 한 줄씩. kinds 를 주면 그 갈래만. 추가 지시(note)가 있으면 모든 쪽을 그 지시로도 보게 한다.
  *  2026.11.30 : skip 을 더했다 — 사람이 「일부러 이렇게 둔 것」으로 뺀 항목(쪽 id · 그 쪽 안 차례)은 싣지 않는다. 실으면 Claude 가 의도한 모양까지 고친다
