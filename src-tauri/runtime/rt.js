@@ -14,6 +14,7 @@
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
+//   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -127,6 +128,7 @@
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
 		[data-deck-anim-hide] { visibility: hidden !important }
+		html:not([data-deck-showall]) [data-hide] { visibility: hidden !important }
 		[data-deck-fit="kids"] > * { zoom: var(--deck-fit, 1) }
 		[data-deck-fit="self"] { font-size: calc(var(--deck-fit-fs) * var(--deck-fit, 1)) !important }
 		[data-fit="grow"] { height: auto !important }
@@ -280,6 +282,7 @@
 	/** 고른 것 · 고치는 글의 서식을 앱에 알린다 — 서식 띠가 눌린 단추 · 글자 크기 · 색을 보인다. 애니메이션 창 목록도 함께 (바뀐 때만) */
 	const announce = () => {
 		postAnimList();
+		postObjs();
 		const el = edit ? edit.el : sel;
 		if (mode !== "edit" || !el || !el.isConnected) return post({ t: "sel", info: null });
 		const b = shapeOf(el), s = css(el), bs = css(b);
@@ -1245,6 +1248,7 @@
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
 		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim", "fit"].includes(cmd) && edit) edit.el.blur();
 		if (cmd === "anim") return animCmd(v);
+		if (cmd === "pane") return paneCmd(v);
 		if (cmd === "fit") return fitCmd(v);
 		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
 		if (cmd === "selectAll") return selectAll();
@@ -1820,6 +1824,8 @@
 		if (ctrl && !e.shiftKey && k === "m") { if (edit) edit.el.blur(); post({ t: "key", key: "newSlide", bar: true }); e.preventDefault(); return; }
 		// F5 · Shift+F5 는 슬라이드 쇼 (PowerPoint 와 같다) — 웹뷰가 슬라이드 창을 새로 고치지 않게 앱으로 넘긴다
 		if (e.key === "F5") { if (edit) edit.el.blur(); post({ t: "key", key: "F5", shift: e.shiftKey }); e.preventDefault(); return; }
+		// Tab · Shift+Tab — 다음 · 앞 개체를 고른다 (PowerPoint 와 같다). 글을 고치는 중이면 글의 Tab 이다
+		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다
 		if (ctrl && !e.shiftKey && ["f", "h", "k", "p"].includes(k)) { post({ t: "key", key: { f: "find", h: "replace", k: "link", p: "print" }[k], bar: true }); e.preventDefault(); return; }
 		// 되돌리기 · 다시 하기는 앱이 한다 (손으로 고친 것을 파일째 되쓴다). 글자를 고치는 중이면 그 글의 되돌리기를 쓴다
@@ -2574,6 +2580,95 @@
 		animPosted = s;
 		post({ t: "anims", list });
 	};
+	// ── 선택 창 ── PowerPoint 「홈 › 정렬 › 선택 창」 (2026.12.01). 쪽의 개체를 맨 위(나중에 그린 것)부터 늘어놓는다.
+	//   개체  쪽 뿌리의 자식, 그룹(data-group)이면 그 안 자식도 한 단계 들여서. 흐름 배치 요소도 개체로 보인다 (PowerPoint 에는 없는 것이라 순서 바꾸기는 절대 위치 상자만)
+	//   숨기기 data-hide — 편집 화면 · 쇼 · 쪽 그림 · PDF 에서 숨고, PPTX 에는 숨긴 도형(hidden="1")으로 나간다. 지우지 않고 남겨 두는 PowerPoint 의 숨기기와 같다
+	//   이름  data-name — PPTX 의 도형 · 그룹 이름이 된다 (PowerPoint 선택 창에서도 같은 이름)
+	let objsPosted = "";
+	/** 개체의 보일 이름 — 붙인 이름 · 글 · 종류 + 번호 */
+	const objName = (el, i) => {
+		if (el.dataset?.name) return el.dataset.name;
+		// 숨긴 개체는 innerText 가 비어 나온다(보이지 않는 글) — 그때는 글 그대로(textContent)
+		const raw = label(el) || (el.textContent || "").replace(/\s+/g, " ").trim();
+		const t = raw.length > 60 ? raw.slice(0, 60) + "…" : raw;
+		if (t) return t;
+		const kind = el.hasAttribute("data-group") ? "group" : el.tagName === "IMG" ? "picture" : el.hasAttribute("data-chart") ? "chart" : el.tagName === "TABLE" || el.querySelector?.("table") ? "table"
+			: el.hasAttribute("data-eq") ? "equation" : /^(VIDEO|AUDIO)$/.test(el.tagName) || el.hasAttribute("data-media") ? "media" : el.hasAttribute("data-arrow") ? "arrow" : "shape";
+		return { kind, i: i + 1 };
+	};
+	/** 쪽의 개체 — 맨 위부터, 그룹은 안의 개체를 한 단계 들여서 바로 뒤에 */
+	const objTree = () => {
+		const out = [], cur = new Set(sel ? [shapeOf(sel), ...more.map(shapeOf)] : []);
+		const walk = (parent, depth) => {
+			const kids = [...parent.children].filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-deck-gen"));
+			for (let i = kids.length - 1; i >= 0; i--) {
+				const el = kids[i];
+				out.push({ path: pathOf(el), name: objName(el, i), named: !!el.dataset?.name, hidden: el.hasAttribute("data-hide"), on: cur.has(el), abs: movable(el), depth, group: el.hasAttribute("data-group") });
+				if (el.hasAttribute("data-group")) walk(el, depth + 1);
+			}
+		};
+		walk(root, 0);
+		return out;
+	};
+	/** 선택 창 목록을 앱에 알린다 (바뀐 때만) */
+	const postObjs = () => {
+		if (mode !== "edit") return;
+		const list = objTree(), j = JSON.stringify(list);
+		if (j === objsPosted) return;
+		objsPosted = j;
+		post({ t: "objs", list });
+	};
+	/** Tab · Shift+Tab — 맨 아래 개체부터 그린 차례로 돈다 (PowerPoint 와 같다). 숨긴 개체 · 흐름 배치 안의 글은 건너뛴다 */
+	const cycleSel = (d) => {
+		const all = [...root.children].filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-hide") && !x.hasAttribute("data-deck-gen") && visible(x));
+		if (!all.length) return;
+		const at = sel ? all.indexOf(shapeOf(sel)) : -1;
+		const next = all[at < 0 ? (d > 0 ? 0 : all.length - 1) : (at + d + all.length) % all.length];
+		select(next);
+		picked = Date.now();
+		keep(next);
+	};
+	/** 선택 창 명령 — {hide: {path, on}} · {hideAll: on} · {name: {path, name}} · {move: {path, over}}: over 의 바로 위(같은 부모 안)로 */
+	const paneCmd = (v) => {
+		if (!v || typeof v !== "object") return;
+		paneDo(v);
+		// 파일에 쓰면 쪽을 다시 읽어 목록이 새로 오지만, 그 전에 창이 바로 바뀌게
+		postObjs();
+	};
+	const paneDo = (v) => {
+		const at = (p) => { const el = Array.isArray(p) ? atPath(p) : null; return el && el !== root ? el : null; };
+		const attr = (el, k, val) => {
+			if (val == null) el.removeAttribute(k); else el.setAttribute(k, val);
+			return { t: "attr", path: pathOf(el), attrs: { [k]: val } };
+		};
+		if (v.hide) {
+			const el = at(v.hide.path);
+			if (!el) return;
+			// 숨기면 고른 것에서 뺀다 — 보이지 않는 개체가 손잡이와 서식 띠를 붙들고 있지 않게
+			if (v.hide.on && sel && (el === sel || el.contains(sel))) select(null);
+			together(() => post(attr(el, "data-hide", v.hide.on ? "" : null)));
+		} else if ("hideAll" in v) {
+			const els = objTree().map((o) => atPath(o.path)).filter((el) => el && el.parentElement === root && el.hasAttribute("data-hide") !== !!v.hideAll);
+			if (!els.length) return;
+			if (v.hideAll) select(null);
+			together(() => { for (const el of els) post(attr(el, "data-hide", v.hideAll ? "" : null)); });
+		} else if (v.name) {
+			const el = at(v.name.path), name = String(v.name.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
+			if (!el || (el.dataset?.name || "") === name) return;
+			together(() => post(attr(el, "data-name", name || null)));
+		} else if (v.move) {
+			// 겹침 순서는 절대 위치 상자끼리만 — 흐름 배치 요소의 차례를 바꾸면 겹침이 아니라 배치가 바뀐다 (arrange 와 같다)
+			const el = at(v.move.path), over = at(v.move.over);
+			if (!el || !over || el === over || el.parentElement !== over.parentElement || !movable(el) || !movable(over)) return;
+			const p = el.parentElement, from = pathOf(el);
+			el.remove();
+			const to = [...p.children].indexOf(over) + 1;
+			p.insertBefore(el, p.children[to] ?? null);
+			post({ t: "order", path: from, to });
+			keep(el);
+			select(el);
+		}
+	};
 	/** 리본에 보일 고른 효과 — 효과 · 차례 번호 · 몇째(slot) · 요소의 효과 수 */
 	const animInfo = (b) => {
 		const effs = animsOf(b);
@@ -2757,6 +2852,13 @@
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
 		} else if (m.t === "animPreview") {
 			if (mode === "edit" && !edit) void previewAnims(m.from);
+		} else if (m.t === "panePick") {
+			// 선택 창에서 개체를 골랐다 — add 면 고른 것에 더하거나 뺀다 (Ctrl · Shift). 숨긴 개체는 고르지 않는다 (PowerPoint 와 같다)
+			const el = mode === "edit" && atPath(m.path || []);
+			if (!el || el === root || el.closest("[data-hide]")) return;
+			if (edit) edit.el.blur();
+			if (m.add && sel) togglePick(el); else select(el);
+			picked = Date.now();
 		} else if (m.t === "animPick") {
 			// 애니메이션 창에서 효과 하나를 골랐다 — 그 요소를 고르고 그 효과를 리본이 다룰 효과로
 			const el = mode === "edit" && atPath(m.path || []);
@@ -3295,7 +3397,13 @@
 	}
 
 	/** bake: false 면 요소를 굽지 않고 자리만 — exact 내보내기는 쪽 그림 한 장 위 투명 글이라 구운 것을 버린다 (2026.11.30) */
+	/** 내보내기 재기 — 숨긴 개체(data-hide)도 재야 PPTX 에 숨긴 도형으로 남는다. 재는 동안만 숨기기를 푼다 */
 	async function extract(opts = {}) {
+		document.documentElement.setAttribute("data-deck-showall", "");
+		try { return await extractAll(opts); }
+		finally { document.documentElement.removeAttribute("data-deck-showall"); }
+	}
+	async function extractAll(opts = {}) {
 		const cook = (el, box, deep) => (opts.bake === false ? Promise.resolve(null) : bake(el, box, deep));
 		await within(document.fonts.ready, 3000);
 		const S = root.getBoundingClientRect();
@@ -3322,7 +3430,7 @@
 		};
 		// 묶음 — 도형마다 그것을 낳은 요소와 그 조상 요소의 번호(g)를 단다. 내보낼 때 같은 요소에서 나온 도형 둘 이상을
 		// PowerPoint 그룹으로 묶는다 (exportPptx.ts groupSlides). 카드 하나가 상자 · 제목 · 본문으로 흩어지면 옮길 때 하나씩 끌어야 했다
-		const groups = {}, animEls = [], gidOf = new Map();
+		const groups = {}, animEls = [], gidOf = new Map(), marks = [];
 		let gid = 0;
 		/** 도형 하나를 (cx, cy) 를 축으로 deg 만큼 돌린다 — 가운데 자리를 옮기고 PowerPoint 회전 각을 더한다. 선은 두 끝을 옮긴다 */
 		const turnItem = (it, cx, cy, deg) => {
@@ -3351,6 +3459,8 @@
 				// 애니메이션 — 이 요소에서 나온 도형 · 그룹에 효과를 건다 (exportPptx.ts groupSlides). 단락별 효과의 단락 번호는 다 돈 뒤에 잇는다
 				gidOf.set(ch, gid);
 				if (ch.hasAttribute("data-anim")) animEls.push({ el: ch, g: gid });
+				// 선택 창의 숨기기 · 이름 — 이 요소에서 나온 도형 · 그룹에 단다 (exportPptx.ts groupSlides marks)
+				if (ch.hasAttribute("data-hide") || ch.dataset?.name) marks.push({ g: gid, hide: ch.hasAttribute("data-hide"), name: ch.dataset?.name || "" });
 				const start = items.length;
 				await one(ch, me);
 				// 자동 맞춤 — 그 상자에서 나온 글에 줄인 비율 · 늘이기를 단다. zoom 아래에서 브라우저는 글자 크기 · 줄 높이를 줄이기 전 값으로 주고(kids),
@@ -3512,7 +3622,7 @@
 			const cs = css(el), r = R(el.getBoundingClientRect()), c = color(cs.color);
 			return { kind: el.className, text: el.textContent, ...r, size: parseFloat(cs.fontSize), color: c ? c.hex : "888888", alpha: c ? c.alpha : 1, font: fontOf(cs), align: el.className === "ft" ? "center" : el.className === "sn" ? "right" : "left" };
 		});
-		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf };
+		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf, marks };
 	}
 
 	// 자동 맞춤 — 처음 그릴 때 · 글꼴이 다 읽힌 뒤 (글꼴이 바뀌면 글 폭이 달라진다). 뽑기(extract)도 글꼴을 기다리므로 그보다 먼저 맞춰진다

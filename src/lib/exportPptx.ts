@@ -185,7 +185,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		const medias: Plan["medias"] = [];
 		// 그라데이션 · 그림 채우기 · 화살촉 크기 — pptxgenjs 가 못 쓰는 것을 다 쓴 뒤 도형 순번으로 찾아 넣는다 (putFill · putHeadSize)
 		const fills: Plan["fills"] = [], heads: Plan["heads"] = [];
-		plan.push({ chains, names: data.groups || {}, anims, pics, fits, eqs, medias, fills, heads });
+		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table", "chart", "eq", "media"].includes(it.type)) chains.push(it.g || []);
@@ -751,7 +751,8 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 }
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
-interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[] }
+/** marks — 선택 창의 숨기기 · 이름을 단 요소 (rt.js extract) */
+interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[] }
 /** 미디어 하나 — 도형 이름 · 재생 설정 · 길이(ms) */
 interface Med { name: string; kind: "video" | "audio"; start: "click" | "auto"; loop: boolean; vol: number; hide: boolean; dur: number }
 /** 타이밍에 쓸 미디어 — 도형 번호가 붙은 것 */
@@ -808,14 +809,14 @@ export function putEquations(xml: string, eqs: Eq[]) {
 }
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.fills.length || p.heads.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.marks.length || p.fills.length || p.heads.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.fills.length && !p.heads.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length && !p.fills.length && !p.heads.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -869,12 +870,24 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> 
 		const idOf = (el: Element) => +el.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("id")!;
 		// 효과를 단 요소 → 그 요소에서 나온 도형들. 하나면 그 도형, 그룹이 되었으면 그 그룹,
 		// 묶이지 않았으면(쪽 전체를 감싼 요소) 도형마다 같은 효과를 함께 건다
-		const idsOf = (g: number) => {
+		const elsOf = (g: number) => {
 			const mine = p.chains.flatMap((c, k) => (c.includes(g) ? [k] : []));
 			if (!mine.length) return [];
 			const one = mine.length === 1 ? shapes[mine[0]] : made.get(mine.join(","));
-			return one ? [idOf(one)] : mine.map((k) => idOf(shapes[k]));
+			return one ? [one] : mine.map((k) => shapes[k]);
 		};
+		const idsOf = (g: number) => elsOf(g).map(idOf);
+		// 선택 창 — 숨긴 개체는 PowerPoint 의 숨긴 도형(cNvPr hidden), 붙인 이름은 도형 · 그룹 이름. 도형 여럿으로 흩어진 요소는 이름 없이 숨기기만 (2026.12.01)
+		for (const mk of p.marks) {
+			const els = elsOf(mk.g);
+			for (const el of els) {
+				const c = el.getElementsByTagNameNS(NS_P, "cNvPr")[0];
+				if (!c) continue;
+				if (mk.hide) c.setAttribute("hidden", "1");
+				// 미디어 · 수식은 뒤 단계(재생 설정 · putEquations)가 이 이름표로 도형을 찾는다 — 그 이름은 바꾸지 않는다
+				if (mk.name && els.length === 1 && !/^(Audio|Video|Equation) \d+$/.test(c.getAttribute("name") || "")) c.setAttribute("name", mk.name);
+			}
+		}
 		// 단락별로 — 문단 · 목록 항목은 내보내면 저마다 글상자가 된다(rt.js extract). 그래서 PowerPoint 의 단락 빌드(bldP build="p") 대신
 		// 단락 글상자마다 같은 효과를 차례로 건다 — 그룹 안 도형에도 효과를 걸 수 있다 (2026.12.01 PowerPoint 로 확인). 둘째 단락부터도 같은 시작이다 (PowerPoint 와 같다)
 		const effects = animSort(p.anims).flatMap(({ g, anim, paras }) => {
