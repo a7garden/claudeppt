@@ -19,6 +19,7 @@ import type { SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
 import { ask, tell } from "../lib/frames";
 import { useDeck } from "../lib/store";
+import { setViewMode, useSorter } from "./Sorter";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
@@ -94,7 +95,7 @@ export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; 
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const current = useDeck((s) => s.current);
 	const flow = useDeck((s) => s.flow);
-	const setFlow = useDeck((s) => s.setFlow);
+	const sorter = useSorter((s) => s.on);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	return (
 		<div className="stage-status" role="toolbar" aria-label={t("viewBar")}>
@@ -102,8 +103,9 @@ export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; 
 			{/* 보기 전환 — 2026.11.30 : 제목 줄 가운데에서 옮겨 왔다. 발표자 메모 · 슬라이드 쇼 · 확대와 같은 「어떻게 보나」 묶음이다 */}
 			<i className="sep" />
 			<span className="view-seg" role="group" aria-label={t("flow")}>
-				<button aria-pressed={!flow} onClick={() => setFlow(false)} title={`${t("single")} (S)`}>{t("single")}</button>
-				<button aria-pressed={flow} onClick={() => setFlow(true)} title={`${t("flow")} (S)`}>{t("flow")}</button>
+				<button aria-pressed={!flow && !sorter} onClick={() => setViewMode("normal")} title={`${t("single")} (S)`}>{t("single")}</button>
+				<button aria-pressed={flow && !sorter} onClick={() => setViewMode("flow")} title={`${t("flow")} (S)`}>{t("flow")}</button>
+				<button aria-pressed={sorter} onClick={() => setViewMode(sorter ? "normal" : "sorter")} title={t("sorterHint")}>{t("sorter")}</button>
 			</span>
 			<i className="sep" />
 			{/* 조작 안내 — 자리를 고정해 글이 바뀌어도 옆 단추가 움직이지 않는다. 좁으면 끝을 줄여 보이고, 올리면 전체 글 */}
