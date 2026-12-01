@@ -140,6 +140,7 @@ export const api = {
 	imageGenerate: (spec: { provider: string; prompt: string; out: string; apiKey?: string; model?: string; size?: string }) => invoke<string>("image_generate", { spec }),
 	fontIndex: () => invoke<FontFace[]>("font_index"),
 	fontInstall: (urls: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install", { urls }),
+	fontInstallFiles: (paths: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install_files", { paths }),
 	remoteInfo: () => invoke<RemoteInfo>("remote_info"),
 	skillInstall: () => invoke<RemoteInfo["skill"]>("skill_install"),
 	/** dir 안 EMF · WMF 를 긴 변 max 픽셀 PNG 로 바꾼다 (Windows GDI+) — "<너비>x<높이>" */

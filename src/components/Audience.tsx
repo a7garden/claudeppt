@@ -29,7 +29,6 @@ export default function Audience() {
 	const [box, setBox] = useState({ w: innerWidth, h: innerHeight });
 	const [tr, setTr] = useState(false);
 	const [tools, setTools] = useState<Extract<AudienceMsg, { t: "tools" }> | null>(null);
-	const [laser, setLaser] = useState<[number, number] | null>(null);
 	// 지금 쪽의 슬라이드 창 · 마지막으로 받은 묶음 수 — 창이 늦게 읽히면 읽힌 뒤 그 상태로 맞춘다
 	const win = useRef<Window | null>(null);
 	const shown = useRef(0);
@@ -47,7 +46,6 @@ export default function Audience() {
 				tell(win.current, { t: "anim", shown: m.shown, play: m.play });
 			} else if (m.t === "ended") setEnded(m.on);
 			else if (m.t === "tools") setTools(m);
-			else if (m.t === "laser") setLaser(m.p);
 		});
 		void emit("audience-ready");
 		const r = () => setBox({ w: innerWidth, h: innerHeight });
@@ -94,10 +92,22 @@ export default function Audience() {
 						</div>
 					))}
 					<div className="show-cover" />
-					<div className="show-ink">{(tools?.on !== false || laser) && <InkSvg w={st.size.w} h={st.size.h} strokes={tools?.on === false ? [] : tools?.strokes || []} laser={laser} />}</div>
+					{tools?.on !== false && <div className="show-ink"><InkSvg w={st.size.w} h={st.size.h} strokes={tools?.strokes || []} /></div>}
+					<AudienceLaser w={st.size.w} h={st.size.h} />
 					</div>
 				</div>}
 			{tools?.screen && <div className={"show-screen " + tools.screen} />}
 		</div>
 	);
+}
+
+/** 레이저 점만 따로 그린다. 자리를 받을 때마다 쪽 창까지 다시 그리지 않게 */
+function AudienceLaser({ w, h }: { w: number; h: number }) {
+	const [laser, setLaser] = useState<[number, number] | null>(null);
+	useEffect(() => {
+		const un = listen<AudienceMsg>("audience", ({ payload: m }) => { if (m.t === "laser") setLaser(m.p); });
+		return () => { void un.then((f) => f()); };
+	}, []);
+	if (!laser) return null;
+	return <div className="show-ink"><InkSvg w={w} h={h} strokes={[]} laser={laser} /></div>;
 }

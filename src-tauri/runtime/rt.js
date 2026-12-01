@@ -5,6 +5,7 @@
 //   pathOf · label        요소 ↔ 자식 번호 길 (원본 HTML 에 되쓸 때 같은 요소를 찾는다)
 //   편집                  고르기 · 글자 고치기 · 옮기기 · 크기 손잡이 · 넣기 · 순서 · 맞춤 · 복제 · 복사 · 서식 (서식 띠 명령 cmd)
 //                         · 글머리 기호 · 번호 · 표 넣기와 행 · 열 · 서식 복사 · 서식 지우기 · 기호 · 수식(eq · 두 번 누르면 eqEdit)
+//                         · 표 디자인 · 레이아웃 (tableSet: 선택 범위 · 표 스타일 · 음영 · 테두리 · 맞춤 · 여백 · 텍스트 방향 · 크기 · 셀 분할)
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
@@ -89,7 +90,8 @@
 	// 2026.11.27 : 슬라이드가 sandbox(이름 없는 출처)에서 돌아 sessionStorage 가 막히므로 앱 화면에 맡긴다 (frames.ts keep · keepAsk)
 	// 여러 개를 골랐으면 함께 고른 것도 적는다 — 옮긴 뒤 다시 읽은 쪽에서 하나만 남으면 이어서 맞춤 · 채우기를 할 수 없다
 	// 그림 자르기 중이면 그것도 적는다 — 손잡이를 놓을 때마다 원본에 써서 쪽이 다시 읽히는데, 그때마다 자르기가 풀리면 한 번에 한 변씩만 자를 수 있다
-	const keep = (el, others = el === sel ? more : []) => post({ t: "keep", key: KEEP, k: { path: pathOf(el), more: others.filter((x) => x.isConnected).map(pathOf), at: Date.now(), crop: cropping === el } });
+	const keep = (el, others = el === sel ? more : []) => post({ t: "keep", key: KEEP, k: { path: pathOf(el), more: others.filter((x) => x.isConnected).map(pathOf), at: Date.now(), crop: cropping === el,
+		cell: lastCell?.isConnected && el.contains(lastCell) ? pathOf(lastCell) : null, scope: tscope?.table === el ? tscope.kind : null } });
 	const label = (el) => {
 		const t = (el.innerText || el.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
 		return t.length > 60 ? t.slice(0, 60) + "…" : t;
@@ -119,6 +121,7 @@
 	style.textContent = `
 		[data-deck-edit] .slide *:hover { outline: 1px solid rgba(229,72,45,.32); outline-offset: 1px; cursor: default }
 		[data-deck-edit] [data-deck-sel] { outline: 1.5px solid #e5482d !important; outline-offset: 1px }
+		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
 		[data-deck-edit] [contenteditable=true] { outline: 1.5px solid #e5482d !important; cursor: text }
 		[data-deck-edit][data-deck-cur=text] .slide *:hover { cursor: text }
 		[data-deck-edit][data-deck-cur=move] .slide *:hover { cursor: move }
@@ -283,12 +286,31 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-fit"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		return c;
 	};
 
+	/** 표 디자인 · 레이아웃 탭이 보일 값 — 표(또는 그 칸)를 골랐을 때. cell 은 지금 칸(글을 고친 칸)이 있을 때만 */
+	const tblInfo = (el) => {
+		const inCell = el.closest?.("td, th");
+		const td = inCell && root.contains(inCell) ? inCell : lastCell?.isConnected && el.contains(lastCell) ? lastCell : null;
+		const table = (td || el).closest?.("table");
+		if (!table || !root.contains(table)) return null;
+		const b = table.getBoundingClientRect(), s = css(table);
+		const cs = td ? css(td) : null;
+		const dir = !cs ? null : cs.writingMode === "sideways-lr" ? "vert270" : cs.writingMode.startsWith("vertical") ? (cs.textOrientation === "sideways" ? "vert" : "stack") : "horz";
+		return {
+			style: table.getAttribute("data-tbl-style"), opts: (table.getAttribute("data-tbl-opts") ?? "hdr brow").split(/\s+/).filter(Boolean),
+			shadow: s.boxShadow !== "none", w: Math.round(b.width), h: Math.round(b.height), scope: tscope?.table === table ? tscope.kind : "cell",
+			cell: td ? {
+				dir, align: cs.textAlign === "start" ? "left" : cs.textAlign === "end" ? "right" : cs.textAlign, valign: cs.verticalAlign,
+				pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((x) => Math.round(parseFloat(x) * 10) / 10),
+				rowH: Math.round(td.parentElement.getBoundingClientRect().height), colW: Math.round(td.getBoundingClientRect().width), merged: td.colSpan > 1 || td.rowSpan > 1,
+			} : null,
+		};
+	};
 	/** 고른 것 · 고치는 글의 서식을 앱에 알린다 — 서식 띠가 눌린 단추 · 글자 크기 · 색을 보인다. 애니메이션 창 목록도 함께 (바뀐 때만) */
 	const announce = () => {
 		postAnimList();
@@ -309,6 +331,7 @@
 			fx: fxOf(b), tshadow: s.textShadow !== "none", tstroke: (parseFloat(s.webkitTextStrokeWidth) || 0) > 0 ? { w: parseFloat(s.webkitTextStrokeWidth), hex: color(s.webkitTextStrokeColor)?.hex || null } : null,
 			script: scriptAt(edit ? edit.el : el),
 			cell: (!!el.closest?.("td, th") && root.contains(el.closest("td, th"))) || (!!lastCell && lastCell.isConnected && el.contains(lastCell)), painter: !!painter,
+			tbl: tblInfo(el),
 			text: !!edit || !!textAt(el, null), ranged: ranged() || !!lastRange,
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false, pointEdit: !!pts && pts.el === b,
@@ -1000,13 +1023,210 @@
 		});
 		return { map, pos };
 	};
+	// ── 표 디자인 · 레이아웃 ── 리본의 표 탭 둘 (Ribbon.tsx TableDesignTab · TableLayoutTab)
+	//   선택     셀 · 행 · 열 · 표 — 다음 칸 서식이 닿을 범위. 쪽을 누르면 푼다
+	//   스타일   앱이 보낸 규칙(tableStyle.ts tblRules)을 칸 자리마다 인라인 서식으로 — 표에 data-tbl-style · data-tbl-opts 를 남긴다
+	//   칸 서식  음영 · 테두리(모든 · 바깥쪽 · 안쪽 · 위 · 아래 · 왼쪽 · 오른쪽 · 안쪽 가로 · 안쪽 세로 · 없음) · 맞춤 · 셀 여백 · 텍스트 방향
+	//   크기     행 높이 · 열 너비 · 같게 · 표 크기 · 셀 분할
+	// 칸은 innerHTML 째로, 표 자체의 속성 · 서식(스타일 이름 · 그림자 · 너비)은 attr · patch 로 함께 되쓴다 (innerHTML 에 들지 않는다)
+	let tscope = null;
+	/** 지금 칸에서 「선택」 범위의 칸들 */
+	const scopeOf = (table, td) => {
+		const g = grid(table), at = g.pos.get(td), all = [...new Set(g.map.flat())].filter(Boolean);
+		const kind = tscope?.table === table ? tscope.kind : "cell";
+		if (!at || kind === "cell") return [td];
+		if (kind === "table") return all;
+		const inRows = (c) => { const p = g.pos.get(c); return p.r <= at.r + td.rowSpan - 1 && p.r + c.rowSpan - 1 >= at.r; };
+		const inCols = (c) => { const p = g.pos.get(c); return p.c <= at.c + td.colSpan - 1 && p.c + c.colSpan - 1 >= at.c; };
+		return all.filter(kind === "row" ? inRows : inCols);
+	};
+	const markScope = () => {
+		for (const x of root.querySelectorAll("[data-deck-tsel]")) x.removeAttribute("data-deck-tsel");
+		if (tscope?.table?.isConnected && lastCell?.isConnected && tscope.table.contains(lastCell)) for (const c of scopeOf(tscope.table, lastCell)) c.setAttribute("data-deck-tsel", "");
+	};
+	/** 표의 열 너비(px) — 한 열만 덮는 칸에서 잰다 */
+	const colWidths = (table, g = grid(table)) => {
+		const n = Math.max(...g.map.map((r) => r.length));
+		return Array.from({ length: n }, (_, c) => {
+			const one = g.map.map((r) => r[c]).find((x) => x && x.colSpan === 1);
+			return one ? one.getBoundingClientRect().width : table.getBoundingClientRect().width / n;
+		});
+	};
+	/** 열 너비를 W 로 — 한 열만 덮는 칸에 너비를, 표에 그 합을. 칸은 border-box 라 잰 너비 그대로 쓴다 */
+	const setCols = (table, W, own) => {
+		const g = grid(table);
+		for (const c of new Set(g.map.flat())) {
+			if (!c) continue;
+			if (c.colSpan === 1) { c.style.setProperty("width", P(W[g.pos.get(c).c])); c.style.setProperty("box-sizing", "border-box"); }
+			else c.style.removeProperty("width");
+		}
+		own.width = P(W.reduce((a, b) => a + b, 0));
+	};
+	/** 칸의 border 줄임 속성을 네 변으로 푼다 — 값에 var() 가 든 줄임 속성은 브라우저가 낱 속성으로 나누지 못해,
+	 *  그 위에 border-top 하나만 쓰면 나머지 세 변이 빈 값이 되어 사라진다 (2026.12.01 시험 판에서 확인: 요약 행 · 이웃 칸의 변이 PPTX 에서 없음) */
+	const SIDES = ["top", "right", "bottom", "left"];
+	const splitBorder = (el) => {
+		const sh = el.style.getPropertyValue("border");
+		if (!sh) return;
+		el.style.removeProperty("border");
+		for (const side of SIDES) el.style.setProperty("border-" + side, sh);
+	};
+	/** 칸 한 변의 테두리 — 겹친 이웃 칸의 마주 보는 변도 같게 (표 테두리는 겹쳐 그려져, 한쪽만 고치면 다른 쪽이 남아 보인다) */
+	const OPP = { top: "bottom", bottom: "top", left: "right", right: "left" };
+	const setBorders = (table, cells, b) => {
+		const g = grid(table);
+		const val = b.which === "none" ? "none" : `${b.w || 1}px ${b.style || "solid"} ${b.color || "var(--ink, #1a1a1a)"}`;
+		const ps = cells.map((el) => ({ el, ...g.pos.get(el), r2: g.pos.get(el).r + el.rowSpan - 1, c2: g.pos.get(el).c + el.colSpan - 1 }));
+		const minR = Math.min(...ps.map((x) => x.r)), maxR = Math.max(...ps.map((x) => x.r2)), minC = Math.min(...ps.map((x) => x.c)), maxC = Math.max(...ps.map((x) => x.c2));
+		const nbs = (x, side) => {
+			const out = new Set();
+			if (side === "top") for (let k = x.c; k <= x.c2; k++) out.add(g.map[x.r - 1]?.[k]);
+			if (side === "bottom") for (let k = x.c; k <= x.c2; k++) out.add(g.map[x.r2 + 1]?.[k]);
+			if (side === "left") for (let k = x.r; k <= x.r2; k++) out.add(g.map[k]?.[x.c - 1]);
+			if (side === "right") for (let k = x.r; k <= x.r2; k++) out.add(g.map[k]?.[x.c2 + 1]);
+			return [...out].filter(Boolean);
+		};
+		for (const x of ps) {
+			const outer = { top: x.r === minR, bottom: x.r2 === maxR, left: x.c === minC, right: x.c2 === maxC };
+			for (const side of ["top", "bottom", "left", "right"]) {
+				const on = b.which === "all" || b.which === "none" || (b.which === "outside" && outer[side]) || (b.which === "inside" && !outer[side]) ||
+					(b.which === "insideH" && !outer[side] && (side === "top" || side === "bottom")) || (b.which === "insideV" && !outer[side] && (side === "left" || side === "right")) ||
+					(b.which === side && outer[side]);
+				if (!on) continue;
+				splitBorder(x.el);
+				x.el.style.setProperty("border-" + side, val);
+				if (outer[side]) for (const nb of nbs(x, side)) { splitBorder(nb); nb.style.setProperty("border-" + OPP[side], val); }
+			}
+		}
+	};
+	/** 앱이 보낸 표 스타일 규칙을 칸마다 — tableStyle.ts tblCellStyle 과 같은 차례(칸 → 몸 · 줄무늬 → 첫째 · 마지막 열 → 머리글 · 요약 행) */
+	const TBL_MANAGED = ["background", "background-color", "color", "font-weight", "border", "border-top", "border-right", "border-bottom", "border-left"];
+	const applyTblRules = (table, rules, opts) => {
+		const g = grid(table), rows = g.map.length, cols = Math.max(...g.map.map((r) => r.length)), o = new Set(opts);
+		for (const c of new Set(g.map.flat())) {
+			if (!c) continue;
+			const at = g.pos.get(c), r2 = at.r + c.rowSpan - 1, c2 = at.c + c.colSpan - 1;
+			const head = o.has("hdr") && at.r === 0, total = o.has("tot") && r2 === rows - 1 && !head;
+			const st = { ...rules.cell };
+			if (!head && !total) {
+				const bi = at.r - (o.has("hdr") ? 1 : 0), ci = at.c - (o.has("fcol") ? 1 : 0);
+				Object.assign(st, o.has("brow") ? (bi % 2 === 0 ? rules.band1 : rules.band2 ?? rules.body) : rules.body);
+				if (o.has("bcol") && ci % 2 === 0) Object.assign(st, rules.bandCol);
+			}
+			if (o.has("fcol") && at.c === 0) Object.assign(st, rules.first);
+			if (o.has("lcol") && c2 === cols - 1) Object.assign(st, rules.last);
+			if (head) Object.assign(st, rules.header);
+			if (total) Object.assign(st, rules.total);
+			if (at.r === 0 && rules.edgeTop) st["border-top"] = rules.edgeTop;
+			if (r2 === rows - 1 && rules.edgeBottom) st["border-bottom"] = rules.edgeBottom;
+			// border 줄임 속성은 네 변으로 풀어 쓴다 (splitBorder 와 같은 까닭) — 변마다 덮는 값(border-top …)이 있으면 그것이 이긴다
+			if (st.border) { for (const side of SIDES) st["border-" + side] ??= st.border; delete st.border; }
+			for (const k of TBL_MANAGED) c.style.removeProperty(k);
+			for (const [k, v] of Object.entries(st)) if (typeof v === "string" && /^[a-z-]+$/.test(k)) c.style.setProperty(k, v);
+		}
+	};
+	/** 셀 분할 — 지금 칸을 R 행 × C 열로. 칸이 그보다 좁으면 격자 행 · 열을 늘리고, 같은 줄을 지나는 다른 칸은 그만큼 넓힌다 (PowerPoint 와 같다) */
+	const splitCell = (table, td, R, C) => {
+		R = Math.max(1, Math.min(20, R | 0)); C = Math.max(1, Math.min(20, C | 0));
+		if (R === 1 && C === 1) return;
+		let g = grid(table), at = g.pos.get(td);
+		if (td.colSpan < C) {
+			const add = C - td.colSpan, edge = at.c + td.colSpan - 1;
+			for (const c of new Set(g.map.map((row) => row[edge]))) if (c && c !== td) c.colSpan += add;
+			td.colSpan = C;
+		}
+		g = grid(table); at = g.pos.get(td);
+		if (td.rowSpan < R) {
+			const add = R - td.rowSpan, edge = at.r + td.rowSpan - 1, rows = [...table.rows];
+			for (const c of new Set(g.map[edge])) if (c && c !== td) c.rowSpan += add;
+			for (let k = 0; k < add; k++) rows[edge].after(document.createElement("tr"));
+			td.rowSpan = R;
+		}
+		g = grid(table); at = g.pos.get(td);
+		const rows = [...table.rows], cs = td.colSpan, rs = td.rowSpan, end = at.c + cs - 1;
+		// 넣을 자리 — 칸 덩이 오른쪽에서 시작하는 첫 칸 (바꾸기 전 눈금으로 미리 잰다. 바꾸는 중에는 칸이 비는 자리로 당겨져 잘못 잰다)
+		const anchor = Array.from({ length: rs }, (_, k) => [...(rows[at.r + k]?.cells || [])].find((x) => x !== td && g.pos.get(x)?.c > end) || null);
+		const cw = Array.from({ length: C }, (_, i) => Math.floor(cs / C) + (i < cs % C ? 1 : 0));
+		const rh = Array.from({ length: R }, (_, i) => Math.floor(rs / R) + (i < rs % R ? 1 : 0));
+		const blank = () => { const x = td.cloneNode(false); for (const a of ["id", "colspan", "rowspan", "data-deck-sel", "data-deck-tsel"]) x.removeAttribute(a); return x; };
+		let r = 0;
+		rh.forEach((h, ri) => {
+			let last = null;
+			cw.forEach((w, ci) => {
+				const cell = ri === 0 && ci === 0 ? td : blank();
+				cell.colSpan = w; cell.rowSpan = h;
+				if (cell !== td) {
+					if (last) last.after(cell);
+					else if (anchor[r]) anchor[r].before(cell);
+					else rows[at.r + r].appendChild(cell);
+				}
+				last = cell;
+			});
+			r += h;
+		});
+	};
+	/** 표 디자인 · 레이아웃 명령 하나 */
+	const tableSet = (table, td, v) => {
+		if (v.select) {
+			tscope = v.select === "cell" ? null : { table, kind: v.select };
+			if (v.select === "table" && !td) select(table);
+			markScope();
+			return announce();
+		}
+		const cells = td ? scopeOf(table, td) : [...new Set(grid(table).map.flat())].filter(Boolean);
+		const own = {}, attrs = {};
+		if (v.style || v.opts) {
+			const opts = v.opts ?? (table.getAttribute("data-tbl-opts") ?? "hdr brow").split(/\s+/).filter(Boolean);
+			const id = v.style?.id ?? table.getAttribute("data-tbl-style");
+			const rules = v.style?.rules ?? v.rules;
+			if (rules) applyTblRules(table, rules, opts);
+			if (id) attrs["data-tbl-style"] = id;
+			attrs["data-tbl-opts"] = opts.join(" ");
+		}
+		if ("shade" in v) for (const c of cells) { c.style.removeProperty("background-color"); if (v.shade) c.style.setProperty("background", v.shade); else c.style.removeProperty("background"); }
+		if (v.borders) setBorders(table, cells, v.borders);
+		if (v.align) for (const c of cells) { c.style.setProperty("text-align", v.align); for (const b of c.querySelectorAll(":scope > p, :scope > div")) b.style.removeProperty("text-align"); }
+		if (v.valign) for (const c of cells) c.style.setProperty("vertical-align", v.valign);
+		if (Array.isArray(v.pad)) for (const c of cells) c.style.setProperty("padding", v.pad.map((x) => P(Math.max(0, +x || 0))).join(" "));
+		if (v.dir) for (const c of cells) for (const [k, x] of Object.entries(v.dir)) { if (x) c.style.setProperty(k, x); else c.style.removeProperty(k); }
+		const trsOf = () => [...new Set(cells.map((c) => c.parentElement))];
+		const colsOf = () => { const g = grid(table), s = new Set(); for (const c of cells) { const p = g.pos.get(c); for (let k = 0; k < c.colSpan; k++) s.add(p.c + k); } return [...s]; };
+		if (v.rowH > 0) for (const tr of trsOf()) tr.style.height = P(v.rowH);
+		if (v.colW > 0) { const W = colWidths(table); for (const k of colsOf()) W[k] = v.colW; setCols(table, W, own); }
+		if (v.distRows) { const trs = td ? trsOf() : [...table.rows]; const avg = trs.reduce((s, tr) => s + tr.getBoundingClientRect().height, 0) / trs.length; for (const tr of trs) tr.style.height = P(avg); }
+		if (v.distCols) { const W = colWidths(table), ks = td ? colsOf() : W.map((_, i) => i); const avg = ks.reduce((s, k) => s + W[k], 0) / ks.length; for (const k of ks) W[k] = avg; setCols(table, W, own); }
+		if (v.size) {
+			// 표 크기 — 열 너비 · 행 높이를 같은 비율로 (가로 세로 비율 고정은 앱이 두 값을 함께 보낸다)
+			const b = table.getBoundingClientRect();
+			if (v.size.w > 0) setCols(table, colWidths(table).map((x) => (x * v.size.w) / b.width), own);
+			if (v.size.h > 0) for (const tr of table.rows) tr.style.height = P((tr.getBoundingClientRect().height * v.size.h) / b.height);
+		}
+		if ("shadow" in v) own["box-shadow"] = v.shadow ? "0 4px 14px rgba(0,0,0,0.22)" : "";
+		if (v.split && td) splitCell(table, td, v.split.r, v.split.c);
+		for (const [k, x] of Object.entries(own)) { if (x) table.style.setProperty(k, x); else table.style.removeProperty(k); }
+		for (const [k, x] of Object.entries(attrs)) table.setAttribute(k, x);
+		select(table);
+		if (td?.isConnected) lastCell = td;
+		keep(table);
+		together(() => {
+			post({ t: "edit", path: pathOf(table), html: clean(table).innerHTML });
+			if (Object.keys(attrs).length) post({ t: "attr", path: pathOf(table), attrs });
+			if (Object.keys(own).length) post({ t: "patch", path: pathOf(table), style: own });
+		});
+		markScope();
+		announce();
+	};
 	const tableOp = (how) => {
 		const at = edit ? edit.el : sel;
 		const td = at?.closest?.("td, th") || (lastCell?.isConnected && at?.contains(lastCell) ? lastCell : null);
 		const table = td?.closest("table") || at?.closest?.("table");
-		if (!table || !root.contains(table) || (!td && how !== "del")) return;
+		// 표 전체에 하는 것(스타일 · 옵션 · 그림자 · 크기 · 「표 선택」)은 칸을 몰라도 된다
+		const whole = how && typeof how === "object" && !how.border && (how.style || how.opts || "shadow" in how || how.size || how.select === "table");
+		if (!table || !root.contains(table) || (!td && how !== "del" && !whole)) return;
 		if (edit) edit.el.blur();
 		if (how === "del") { post({ t: "remove", path: pathOf(table) }); table.remove(); return select(null); }
+		// 표 디자인 · 레이아웃 탭 (2026.12.01) — { 이름: 값 } 꼴. 칸 서식은 「선택」 범위(셀 · 행 · 열 · 표)의 칸에 입힌다
+		if (how && typeof how === "object" && !how.border) return tableSet(table, td, how);
 		const tr = td.parentElement, rows = [...table.rows], ri = rows.indexOf(tr), ci = td.cellIndex;
 		const blank = (c) => { const x = c.cloneNode(false); x.removeAttribute("data-deck-sel"); x.removeAttribute("colspan"); x.removeAttribute("rowspan"); return x; };
 		if (how === "rowAbove" || how === "rowBelow") {
@@ -1713,6 +1933,7 @@
 		if (mode !== "edit") return;
 		flushNudge();
 		if (inkDown(e)) return;
+		if (tscope) { tscope = null; markScope(); }
 		if (place) {
 			if (e.button !== 0) return setPlace(null);
 			[place.x0, place.y0] = slideXY(e);
@@ -3494,6 +3715,8 @@
 	};
 
 	addEventListener("message", async (e) => {
+		// 부모(앱 · 협업 화면)가 보낸 것만. 쪽 안의 iframe 이 같은 꼴로 편집 · 모드 변경을 못 하게
+		if (e.source !== parent) return;
 		const m = e.data;
 		if (!m || !m.__deck) return;
 		if (m.t === "css") {
@@ -3512,7 +3735,14 @@
 			if (mode !== "edit") return;
 			const k = m.k;
 			const el = k && Date.now() - k.at < 5000 && k.path ? atPath(k.path) : null;
-			if (el && el !== root) { if (k.crop && el.tagName === "IMG") cropping = el; select(el, (k.more || []).map(atPath).filter((x) => x && x !== root)); picked = Date.now(); window.focus(); }
+			if (el && el !== root) {
+				if (k.crop && el.tagName === "IMG") cropping = el;
+				select(el, (k.more || []).map(atPath).filter((x) => x && x !== root));
+				// 표 — 되쓰기 전에 고르던 칸 · 「선택」 범위 (select 가 지난 칸을 버리므로 그 뒤에)
+				const cell = k.cell ? atPath(k.cell) : null;
+				if (cell && el.contains(cell)) { lastCell = cell; tscope = k.scope ? { table: el, kind: k.scope } : null; markScope(); announce(); }
+				picked = Date.now(); window.focus();
+			}
 			// 다시 읽은 쪽이면 띠에 지금 고른 것(없으면 없음)을 알린다: 띠가 옛 쪽의 고른 것을 들고 있지 않게
 			else announce();
 		} else if (m.t === "find") {
@@ -4378,16 +4608,22 @@
 					const blocks = [...td.querySelectorAll("p, div, li")].filter((e) => !e.querySelector("p, div, li") && (e.innerText || "").trim());
 					if (blocks.length) blocks.forEach((bl, k) => { if (k) runs.push({ text: "\n", br: true }); runs.push(...runsOf(bl)); });
 					else runs.push(...runsOf(td));
+					// 세로 칸 — 줄이 바뀐 자리를 글자 위치(위쪽 좌표)로 찾는데, 세로쓰기는 글자마다 위쪽 좌표가 달라 글자마다 줄이 갈렸다 (2026.12.01 PowerPoint 에서 「80」 이 두 줄)
+					if (cs.writingMode !== "horizontal-tb") for (const run of runs) run.soft = false;
 					const va = { top: "top", bottom: "bottom" }[cs.verticalAlign] || "middle";
 					const pa = blocks[0] ? css(blocks[0]).textAlign : cs.textAlign;
-					return { runs, text: td.innerText.trim(), size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600, color: c ? c.hex : "000000", fill: b ? b.hex : null, align: pa, valign: va, font: fontOf(cs), colspan: td.colSpan, rowspan: td.rowSpan, border: color(cs.borderBottomColor)?.hex || null, bw: parseFloat(cs.borderBottomWidth) || 0, pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(parseFloat) };
+					return { runs, text: td.innerText.trim(), size: parseFloat(cs.fontSize), bold: +cs.fontWeight >= 600, color: c ? c.hex : "000000", fill: b ? b.hex : null, align: pa, valign: va, font: fontOf(cs), colspan: td.colSpan, rowspan: td.rowSpan, border: color(cs.borderBottomColor)?.hex || null, bw: parseFloat(cs.borderBottomWidth) || 0, pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(parseFloat),
+						// 네 변 테두리 (위 · 오른쪽 · 아래 · 왼쪽) — 표 디자인의 테두리 메뉴가 변마다 다르게 긋는다 (2026.12.01)
+						bd: ["Top", "Right", "Bottom", "Left"].map((k) => { const w = parseFloat(cs["border" + k + "Width"]) || 0, st = cs["border" + k + "Style"], bc = color(cs["border" + k + "Color"]); return w > 0 && st !== "none" && st !== "hidden" && bc ? { hex: bc.hex, w, dash: st } : null; }),
+						// 텍스트 방향 → PowerPoint 칸 vert (모든 텍스트 90° · 270° · 스택형)
+						dir: cs.writingMode === "sideways-lr" ? "vert270" : cs.writingMode.startsWith("vertical") ? (cs.textOrientation === "sideways" ? "vert" : cs.textOrientation === "upright" ? "wordArtVert" : "eaVert") : null };
 				}));
 				// 열 너비는 모든 칸의 좌우 경계에서 구한다 — 첫 행에 합친 칸(colspan)이 있으면 첫 행 칸 수가 열 수보다 적어 열이 통째로 밀린다 (2026.11.18)
 				const edges = [...new Set([...ch.rows].flatMap((tr) => [...tr.cells].flatMap((td) => { const b = td.getBoundingClientRect(); return [Math.round(b.left * 2) / 2, Math.round(b.right * 2) / 2]; })))].sort((x, y) => x - y)
 					.filter((x, i, a) => i === 0 || x - a[i - 1] > 2);
 				const colW = edges.slice(1).map((x, i) => x - edges[i]);
 				const rowH = [...ch.rows].map((tr) => tr.getBoundingClientRect().height);
-				items.push({ type: "table", ...r, rows, colW, rowH });
+				items.push({ type: "table", ...r, rows, colW, rowH, shadow: simpleShadow(s) });
 				return;
 			}
 			// 글자

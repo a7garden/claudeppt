@@ -35,7 +35,9 @@ import type { Report } from "./check";
 import { tell } from "./frames";
 import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
-import { askClaude, linkFonts } from "./fonts";
+import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "./fonts";
+import { open as pickFiles } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
@@ -162,7 +164,7 @@ interface S {
 	busy: string | null;
 	/** busy 와 달리 화면을 막지 않는 일. 프로젝트를 닫아도 남는다 */
 	jobs: Job[];
-	toast: { text: string; kind: "ok" | "err"; action?: { label: string; run: () => void }; sticky?: boolean } | null;
+	toast: { text: string; kind: "ok" | "err"; action?: { label: string; run: () => void }; more?: { label: string; run: () => void }[]; sticky?: boolean } | null;
 	frames: Set<Window>;
 	/** 판 비교 — 고른 판(base)과 지금. 켜져 있으면 무대가 비교 렌즈, 쪽 목록이 바뀐 쪽을 보인다 */
 	vdiff: VersionDiff | null;
@@ -282,7 +284,8 @@ interface S {
 	exportPdf: (path: string) => Promise<void>;
 	release: (name: string, notes: string) => Promise<void>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
-	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; sticky?: boolean }) => void;
+	/** more — 단추가 둘 이상 필요한 알림 (글꼴: 대체 글꼴로 바꾸기 · 파일로 설치 · 받는 곳 열기) */
+	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; more?: { label: string; run: () => void }[]; sticky?: boolean }) => void;
 	/** 못 찾은 글꼴을 Claude 에게 맡긴다 — 사용자가 알림의 「맡기기」를 눌렀을 때만 부른다 */
 	fixFonts: (missing: string[]) => Promise<void>;
 	saveDeck: (deck: Deck) => Promise<void>;
@@ -356,6 +359,79 @@ function refreshCompare(get: () => S, set: (p: Partial<S>) => void) {
 		const next = await diffVersion(dir, id, deck, vdiff.base).catch(() => null);
 		if (next && get().vdiff?.base.hash === vdiff.base.hash) set({ vdiff: next });
 	}, 800);
+}
+
+type Setter = (p: Partial<S>) => void;
+
+/** 새로 이은 글꼴이 이미 그린 글자에 늦게 입히는 일이 있어 쪽을 모두 다시 띄운다 */
+function redrawSlides(get: () => S, set: Setter) {
+	const now = Date.now(), rev = { ...get().rev };
+	for (const s of get().deck?.slides || []) rev[s.id] = now;
+	set({ rev });
+}
+
+/** 까닭에 들어온 주소 · 긴 글을 걷는다 — 알림 한 줄에 URL 이 그대로 찍혀 읽기 어려웠다 (2026.11.30) */
+const shortReason = (r: string) => {
+	const s = r.replace(/\(?https?:\/\/\S+\)?/g, "").replace(/\s+/g, " ").trim();
+	return s.length > 40 ? s.slice(0, 39) + "…" : s;
+};
+
+/**
+ * 글꼴 설정 뒤에도 남은 글꼴을 알리고 끝낼 길을 단추로 준다.
+ * 대체 글꼴이 깔렸으면 「바꾸기」, 아니면 「파일로 설치」(손으로 받은 파일) + 「받는 곳 열기」.
+ * 2026.11.30 : 전에는 까닭만 길게 늘어놓고 끝나, 무엇을 해야 하는지 알 수 없었다
+ */
+function fontGaps(get: () => S, set: Setter, head: string, gaps: FontGap[]) {
+	const subs = gaps.filter((g) => g.substitute);
+	const rest = gaps.filter((g) => !g.substitute);
+	const lines = gaps.map((g) => `${g.name}: ${g.substitute ? `유료 글꼴 · ${g.substitute} 로 바꿀 수 있습니다` : shortReason(g.reason)}`);
+	const text = `${head}. 아직 없는 글꼴 ${gaps.length}개 · ${lines.join(" / ")}`;
+	const pages = [...new Set(rest.map((g) => g.page).filter((p): p is string => !!p))];
+	const action = subs.length
+		? { label: subs.length === 1 ? `${subs[0].substitute} 로 바꾸기` : "대체 글꼴로 바꾸기", run: () => void swapToSubstitutes(get, set, subs, rest) }
+		: { label: "파일로 설치", run: () => void installPicked(get, set) };
+	const more = [
+		...(subs.length && rest.length ? [{ label: "파일로 설치", run: () => void installPicked(get, set) }] : []),
+		// 페이지를 연 뒤에도 알림을 다시 띄운다 — 받은 다음 「파일로 설치」를 눌러야 한다
+		...(pages.length ? [{ label: "받는 곳 열기", run: () => { for (const p of pages.slice(0, 3)) void openUrl(p).catch(() => {}); setTimeout(() => fontGaps(get, set, head, gaps)); } }] : []),
+	];
+	get().notify(text, "err", { action, more, sticky: true });
+}
+
+async function swapToSubstitutes(get: () => S, set: Setter, subs: FontGap[], rest: FontGap[]) {
+	const { dir, deck } = get();
+	if (!deck) return;
+	try {
+		await replaceFonts(dir, deck, Object.fromEntries(subs.map((g) => [g.name, g.substitute!])));
+		if (get().dir !== dir) return;
+		if (!get().running) await api.commit(dir, "글꼴 바꾸기").catch(() => null);
+		redrawSlides(get, set);
+		const done = subs.map((g) => `${g.name} → ${g.substitute}`).join(" · ");
+		if (rest.length) fontGaps(get, set, `글꼴을 바꿨습니다 (${done})`, rest);
+		else get().notify(`글꼴을 바꿨습니다 · ${done}`, "ok");
+	} catch (e) {
+		get().notify(String(e), "err", { sticky: true });
+	}
+}
+
+/** 사용자가 받은 글꼴 파일을 골라 깐다 */
+async function installPicked(get: () => S, set: Setter) {
+	const { dir, deck } = get();
+	if (!deck) return;
+	const picked = await pickFiles({ multiple: true, title: "받은 글꼴 파일 고르기", filters: [{ name: "글꼴 (zip · ttf · otf · ttc)", extensions: ["zip", "ttf", "otf", "ttc"] }] }).catch(() => null);
+	const paths = (Array.isArray(picked) ? picked : picked ? [picked] : []).map(String);
+	if (!paths.length) return;
+	try {
+		const r = await installFiles(dir, deck, paths);
+		if (get().dir !== dir) return;
+		if (!get().running) await api.commit(dir, "글꼴 연결").catch(() => null);
+		redrawSlides(get, set);
+		const head = r.installed.length ? `글꼴 파일 ${r.installed.length}개를 설치했습니다` : `설치하지 못했습니다${r.errors.length ? ` · ${shortReason(r.errors[0])}` : ""}`;
+		if (!r.missing.length) get().notify(head, "ok");
+		else get().notify(`${head}. 아직 없는 글꼴: ${r.missing.join(" · ")}`, "err", { action: { label: "파일로 설치", run: () => void installPicked(get, set) }, sticky: true });
+	} catch (e) {
+		get().notify(String(e), "err", { sticky: true });
+	}
 }
 
 /**
@@ -1785,7 +1861,8 @@ export const useDeck = create<S>()((set, get) => ({
 					return;
 				}
 				// 깔리지 않은 글꼴은 PowerPoint 에서 다른 글꼴로 보인다 — 알린다
-				get().notify(name + (b.missingFonts.length ? ` · ${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : ""), b.missingFonts.length ? "err" : "ok", { action: reveal, sticky: false });
+				const extra = [b.missingFonts.length ? `${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : "", b.partial ? tNow("pptxPartial") : ""].filter(Boolean).join(" · ");
+				get().notify(extra ? `${name} · ${extra}` : name, extra ? "err" : "ok", { action: reveal, sticky: false });
 				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다
 				if (!exact) verifyPptx(get, deck, b, reveal);
 			};
@@ -1809,6 +1886,7 @@ export const useDeck = create<S>()((set, get) => ({
 				if (remote) throw new Error("remote");
 				const { buildPptx } = await import("./exportPptx");
 				const b = await buildPptx(deck, id, busy);
+				if (b.partial) get().notify(tNow("pptxPartial"), "err");
 				// 다리 놓는 PPTX 는 앱 상태 자리에 — 판(git)에 들지 않고, 다음 PDF 가 덮어쓴다
 				await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
 				await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), path);
@@ -1847,7 +1925,7 @@ export const useDeck = create<S>()((set, get) => ({
 
 	notify: (text, kind = "ok", opt = {}) => {
 		const sticky = opt.sticky ?? !!opt.action;
-		const toast = { text, kind, action: opt.action, sticky };
+		const toast = { text, kind, action: opt.action, more: opt.more, sticky };
 		set({ toast });
 		// 누를 단추가 있거나 꼭 읽어야 할 글이면 사용자가 닫을 때까지 둔다 — 다른 일을 하다 돌아와도 놓치지 않게.
 		// 단추가 있어도 sticky: false 면(「폴더에서 보기」 같은 덤) 조금 길게 두고 스스로 닫는다
@@ -1865,11 +1943,12 @@ export const useDeck = create<S>()((set, get) => ({
 		note("시작");
 		try {
 			const r = await askClaude(dir, deck, missing, note);
-			if (get().dir === dir && !get().running) await api.commit(dir, "글꼴 연결").catch(() => null);
-			const parts = [r.installed.length ? `글꼴 파일 ${r.installed.length}개를 설치했습니다` : "설치한 글꼴이 없습니다"];
-			if (r.missing.length) parts.push(`아직 없는 글꼴: ${r.missing.join(" · ")}`);
-			if (r.reasons.length) parts.push(r.reasons.join(" / "));
-			get().notify(parts.join(". "), r.missing.length ? "err" : "ok", { sticky: !!(r.missing.length || r.reasons.length) });
+			if (get().dir !== dir) return;
+			if (!get().running) await api.commit(dir, "글꼴 연결").catch(() => null);
+			redrawSlides(get, set);
+			const done = r.installed.length ? `글꼴 파일 ${r.installed.length}개를 설치했습니다` : "설치한 글꼴이 없습니다";
+			if (!r.gaps.length) return get().notify(done, "ok");
+			fontGaps(get, set, done, r.gaps);
 		} catch (e) {
 			get().notify(`글꼴 설정에 실패했습니다. ${String(e)}`, "err", { sticky: true });
 		} finally {

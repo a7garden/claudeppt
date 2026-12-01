@@ -5,7 +5,9 @@
 //   installedNames 내보내기가 「깔린 글꼴인가」를 가릴 때 쓰는 이름 모음 (가족 · 전체 이름, 모든 나라말)
 //   faceResolver   글꼴 이름 → 깔린 글꼴(보통 판)과 굵은 판이 있는지. 가져오기가 줄 자리 · 굵게 흉내를 PowerPoint 와 맞출 때 쓴다
 //   linkFonts      덱이 쓰는 글꼴 이름마다 깔린 글꼴을 찾아 theme.css 에 별칭(@font-face)을 쓴다. 못 찾은 이름을 돌려준다
-//   askClaude      못 찾은 글꼴을 Claude 가 웹에서 찾고(받을 주소만), 앱이 받아 깔고 다시 잇는다
+//   askClaude      못 찾은 글꼴을 Claude 가 웹에서 찾고(받을 주소만), 앱이 받아 깔고 다시 잇는다. 유료면 무료 대체 글꼴을 깐다
+//   installFiles   사용자가 손으로 받은 글꼴 파일을 깐다
+//   replaceFonts   덱의 글꼴 이름을 다른 글꼴로 바꾼다 (대체 글꼴로 옮길 때)
 //
 // 왜 별칭인가: 쪽에는 원본 PPTX 의 글꼴 이름(「에스코어 드림 5 Medium」)을 그대로 둔다 — 그래야 내보낸 PPTX 도 원본과 같은 이름을 쓴다.
 // 그런데 웹뷰는 가족 이름으로는 영어 이름만 알아보므로, 원본 이름을 가족 이름으로 하는 @font-face 를 두고 src 를 local("영어 전체 이름")으로 잇는다.
@@ -113,23 +115,59 @@ export async function linkFonts(dir: string, deck: Deck): Promise<{ missing: str
 }
 
 // ── 못 찾은 글꼴 → Claude 가 받을 주소를 찾고, 앱이 받아 깐다 ──
+//
+// 2026.11.30 : 받을 주소를 못 찾거나(공식 페이지가 스크립트로 내려받기를 여는 곳) 유료 글꼴이면 「아직 없는 글꼴」 알림에서 끝났다.
+// 이제 끝까지 가는 길이 셋이다 — ① 파일 주소 대신 배포 페이지를 받아도 앱이 그 안의 글꼴 링크를 따라간다 (Rust font_install)
+// ② 유료 · 라이선스 불명이면 비슷한 무료 글꼴을 깔고, 덱의 글꼴 이름을 그것으로 바꿀지 묻는다 (replaceFonts)
+// ③ 그래도 못 받은 것은 배포 페이지를 열어 주고, 사용자가 받은 파일을 앱이 깐다 (installFiles)
 
-const FONT_SYSTEM = `You find official download links for fonts so a desktop app can install them on Windows.
+const FONT_SYSTEM = `You find download links for fonts so a desktop app can install them on Windows.
 You only have web search and web fetch. Do not write files.
 
 For each requested font name (it may be a Korean or English family name as saved by PowerPoint, often with a weight in the name like "6 SemiBold"):
-1. Identify the font family and its official distributor (the type foundry, the company or public body that released it, Google Fonts, or the project's GitHub releases). Korean free-font listings such as noonnu.cc can help you find the official page, but link to the official file.
-2. Only use fonts whose license allows free use (OFL, or an explicit free-for-commercial-use license). If the font is paid or the license is unclear, put it in "unavailable" with the reason.
-3. Give a direct HTTPS link that downloads the file itself (.zip, .ttf or .otf) — not a web page. For GitHub use a release asset or raw.githubusercontent.com link. One archive may cover several requested names; repeat the same url for each.
-4. Prefer TTF or OTF desktop fonts over web fonts (woff/woff2 cannot be installed).
+1. Identify the font family and its official distributor (the type foundry, the company or public body that released it, Google Fonts, or the project's GitHub releases). Korean free-font listings such as noonnu.cc can help you find the official page.
+2. Only install fonts whose license allows free use (OFL, or an explicit free-for-commercial-use license).
+3. "url": the best link the app can download from, in this order: a direct HTTPS link to the file itself (.zip, .ttf or .otf); for GitHub a release asset or raw.githubusercontent.com link; otherwise the official HTTPS page whose <a href> links point to those files (the app follows .zip/.ttf/.otf links on that page). One archive may cover several requested names; repeat the same url for each.
+4. "page": the official page a person would open to download it by hand.
+5. Prefer TTF or OTF desktop fonts over web fonts (woff/woff2 cannot be installed).
+6. If the font is paid or the license is unclear, put it in "unavailable" with a short Korean reason, and suggest the free font that looks closest (same style and weight; for Korean gothic fonts Pretendard, Noto Sans KR or Nanum Gothic are common choices). Give its exact Windows family name for that weight, as PowerPoint shows it, and a url following rule 3.
 
 Reply with only this JSON, no prose:
-{"fonts":[{"name":"<requested name>","url":"https://…","source":"<official page>","license":"<short license name>"}],"unavailable":[{"name":"<requested name>","reason":"<one short Korean sentence>"}]}`;
+{"fonts":[{"name":"<requested name>","url":"https://…","page":"https://…","license":"<short license name>"}],"unavailable":[{"name":"<requested name>","reason":"<one short Korean sentence>","page":"https://… or omit","substitute":{"family":"<free font family name>","url":"https://…"}}]}`;
 
-interface Found { fonts?: { name: string; url: string; source?: string; license?: string }[]; unavailable?: { name: string; reason: string }[] }
+interface Found {
+	fonts?: { name: string; url: string; page?: string; license?: string }[];
+	unavailable?: { name: string; reason: string; page?: string; substitute?: { family: string; url?: string } }[];
+}
 
-/** Claude 에게 받을 주소를 묻고, 받아 깔고, 프로젝트 assets/fonts 에도 넣은 뒤 다시 잇는다. step 으로 진행을 알린다. */
-export async function askClaude(dir: string, deck: Deck, names: string[], step: (note: string) => void): Promise<{ installed: string[]; missing: string[]; reasons: string[] }> {
+/** 못 깐 글꼴 하나 — 까닭 · 손으로 받을 페이지 · 깔아 둔 대체 글꼴(덱 글꼴을 바꿀 때 쓴다) */
+export interface FontGap { name: string; reason: string; page?: string; substitute?: string }
+
+const https = (u?: string) => (u && /^https:\/\//.test(u) ? u : undefined);
+const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+
+/** 주소마다 받아 깔고 프로젝트에도 넣는다. 주소별 오류를 돌려준다 */
+async function install(dir: string, urls: string[], installed: string[]): Promise<Map<string, string>> {
+	const errors = new Map<string, string>();
+	if (!urls.length) return errors;
+	for (const r of await api.fontInstall(urls)) {
+		if (r.error) errors.set(r.url, r.error);
+		await keep(dir, r.files, installed);
+	}
+	return errors;
+}
+
+async function keep(dir: string, files: string[], installed: string[]) {
+	for (const file of files) {
+		const base = file.split(/[\\/]/).pop()!;
+		// 프로젝트에도 넣어 둔다 — 웹뷰는 새로 깐 글꼴을 다시 켜야 보는 일이 있어, 그 사이에도 바로 보이게 한다
+		await api.absCopyIn(file, dir, `assets/fonts/${base}`).catch(() => {});
+		installed.push(base);
+	}
+}
+
+/** Claude 에게 받을 주소를 묻고, 받아 깔고, 다시 잇는다. step 으로 진행을 알린다. */
+export async function askClaude(dir: string, deck: Deck, names: string[], step: (note: string) => void): Promise<{ installed: string[]; missing: string[]; gaps: FontGap[] }> {
 	const s = useSettings.getState().s;
 	const turn = "f" + Date.now().toString(36);
 	let result = "";
@@ -155,22 +193,77 @@ export async function askClaude(dir: string, deck: Deck, names: string[], step: 
 	const json = result.match(/\{[\s\S]*\}/)?.[0];
 	let found: Found = {};
 	try { found = JSON.parse(json || "{}"); } catch { throw new Error("Claude 의 답을 읽지 못했습니다"); }
-	const reasons = (found.unavailable || []).map((u) => `${u.name}: ${u.reason}`);
-	const urls = [...new Set((found.fonts || []).map((f) => f.url).filter((u) => /^https:\/\//.test(u)))];
+	const fonts = found.fonts || [], unavailable = found.unavailable || [];
 	const installed: string[] = [];
-	if (urls.length) {
-		step("글꼴 내려받아 설치하는 중");
-		for (const r of await api.fontInstall(urls)) {
-			if (r.error) reasons.push(`${r.url.split("/").pop()}: ${r.error}`);
-			for (const file of r.files) {
-				const base = file.split(/[\\/]/).pop()!;
-				// 프로젝트에도 넣어 둔다 — 웹뷰는 새로 깐 글꼴을 다시 켜야 보는 일이 있어, 그 사이에도 바로 보이게 한다
-				await api.absCopyIn(file, dir, `assets/fonts/${base}`).catch(() => {});
-				installed.push(base);
-			}
-		}
+
+	step("글꼴 내려받아 설치하는 중");
+	const errors = await install(dir, uniq(fonts.map((f) => https(f.url))), installed);
+	// 첫 주소가 안 되면 배포 페이지로 한 번 더 — 앱이 페이지 안의 글꼴 링크를 따라간다
+	const retry = uniq(fonts.filter((f) => !https(f.url) || errors.has(f.url)).map((f) => https(f.page))).filter((u) => !errors.has(u));
+	for (const [u, e] of await install(dir, retry, installed)) errors.set(u, e);
+	const subs = uniq(unavailable.map((u) => (u.substitute?.family ? https(u.substitute.url) : undefined)));
+	if (subs.length) {
+		step("대체 글꼴 설치하는 중");
+		await install(dir, subs, installed);
+	}
+
+	await refreshIndex();
+	const { missing } = await linkFonts(dir, deck);
+	const have = await installedNames();
+	const gaps = missing.map((name): FontGap => {
+		const f = fonts.find((x) => norm(x.name) === norm(name));
+		const u = unavailable.find((x) => norm(x.name) === norm(name));
+		const err = f && (errors.get(f.url) || (f.page ? errors.get(f.page) : undefined));
+		const sub = u?.substitute?.family?.trim();
+		return {
+			name,
+			reason: u?.reason || (err ? `자동으로 받지 못했습니다 (${err})` : f ? "받은 파일에 이 글꼴이 없습니다" : "받을 곳을 찾지 못했습니다"),
+			page: https(f?.page) || https(u?.page) || https(f?.url),
+			// 실제로 깔린 것만 — 깔리지 않은 이름으로 바꾸면 또 「없는 글꼴」이 된다
+			substitute: sub && have.has(sub.toLowerCase()) ? sub : undefined,
+		};
+	});
+	return { installed, missing, gaps };
+}
+
+/** 사용자가 손으로 받은 글꼴 파일(zip · ttf · otf)을 깔고 다시 잇는다 */
+export async function installFiles(dir: string, deck: Deck, paths: string[]): Promise<{ installed: string[]; missing: string[]; errors: string[] }> {
+	const installed: string[] = [], errors: string[] = [];
+	for (const r of await api.fontInstallFiles(paths)) {
+		if (r.error) errors.push(`${r.url.split(/[\\/]/).pop()}: ${r.error}`);
+		await keep(dir, r.files, installed);
 	}
 	await refreshIndex();
 	const { missing } = await linkFonts(dir, deck);
-	return { installed, missing, reasons };
+	return { installed, missing, errors };
+}
+
+/** CSS 값(font-family · --font) 안에서 글꼴 이름 하나를 바꾼다. 따옴표 · &quot; · 쉼표 사이의 이름 전체가 같을 때만 */
+export function swapFontName(value: string, from: string, to: string): string {
+	const edge = `(?:"|'|&quot;|,|^)`;
+	return value.replace(new RegExp(`(${edge}\\s*)${esc(from)}(?=\\s*(?:"|'|&quot;|,|$))`, "g"), `$1${to.replace(/\$/g, "$$$$")}`);
+}
+
+/** 쪽 · theme.css 글에서 font-family 와 --font · --font-head 값 안의 글꼴 이름만 바꾼다 */
+export function replaceFontNames(text: string, map: Record<string, string>): string {
+	const pairs = Object.entries(map).filter(([a, b]) => a && b && a !== b);
+	const swap = (v: string) => pairs.reduce((s, [a, b]) => swapFontName(s, a, b), v);
+	return text
+		// 인라인 style 은 &quot; 로 감싸므로 그 「;」에서 값을 끊지 않는다
+		.replace(/(font-family\s*:\s*)((?:&quot;|[^;}<>])+)/g, (_, k: string, v: string) => k + swap(v))
+		.replace(/(--font(?:-head)?\s*:\s*)([^;}]+)/g, (_, k: string, v: string) => k + swap(v));
+}
+
+/** 덱의 글꼴 이름을 바꾸고 다시 잇는다. 고친 파일 수를 돌려준다.
+ *  미리보기만 대체 글꼴로 잇지 않고 이름 자체를 바꾸는 까닭: 내보낸 PPTX 도 같은 글꼴을 써야 화면과 PowerPoint 가 같게 보인다 */
+export async function replaceFonts(dir: string, deck: Deck, map: Record<string, string>): Promise<number> {
+	let n = 0;
+	for (const file of ["theme.css", ...deck.slides.map((s) => s.file)]) {
+		const text = await api.readText(dir, file).catch(() => null);
+		if (text == null) continue;
+		const next = replaceFontNames(text, map);
+		if (next !== text) { await api.writeText(dir, file, next); n++; }
+	}
+	await linkFonts(dir, deck);
+	return n;
 }

@@ -6,7 +6,7 @@
 //   슬라이드    /_/d/<덱 열쇠>/<id>[@커밋]/<경로> — deck:// 와 같은 serve() 를 쓴다 (경로 검사 · 런타임 끼우기 그대로).
 //              브라우저는 슬라이드를 sandbox iframe(다른 출처)으로 연다 — 슬라이드 안 스크립트가 앱 화면에 손대거나 팀원 이름으로
 //              의도를 보내지 못하게. 그래서 슬라이드는 쿠키가 아니라 주소 안 덱 열쇠로 연다(읽기 전용, 화면 열쇠와 다르다).
-//              슬라이드 HTML 에는 CSP connect-src 'none' — 슬라이드 스크립트는 서버에 아무 요청도 못 한다
+//              슬라이드 HTML 의 CSP 는 런타임 스크립트만 허락하고(script-src nonce) connect-src 는 'none' — 쪽 글의 스크립트는 실행되지 않고, 서버로 요청도 못 한다
 //   캐시 · 압축  지금 파일은 ETag + no-cache(바뀌지 않았으면 304), 판 고정 주소(@커밋)와 해시 붙은 화면 파일은 immutable. gzip
 //   상태       호스트 화면이 덱 · 대화 · 세션 · 판을 collab_publish 로 올리면 접속한 모든 브라우저에 /_/ws 로 보낸다.
 //              새로 붙거나(다시 붙기 포함) 따라가지 못한 브라우저에는 지금 것을 통째로 다시 보낸다
@@ -944,12 +944,21 @@ fn refused(headers: &HeaderMap, why: Why) -> Response {
 
 const HEAD: &str = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>ClaudePPT</title><style>body{font:15px system-ui,sans-serif;padding:48px;max-width:420px;margin:auto;color:#222}input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #bbb}button{background:#222;color:#fff;border:0;margin-left:6px}</style><h2 style=\"font-size:18px\">ClaudePPT</h2>";
 
-fn signed_in(secret: &str) -> Response {
+/// 터널(Cloudflare · Tailscale)은 TLS 를 끊고 이 서버에는 HTTP 로 넣으면서 X-Forwarded-Proto · CF-Visitor 에 https 를 남긴다.
+/// 그때만 Secure — 사무실 HTTP 에서는 Secure 쿠키가 저장되지 않아 입장이 막힌다.
+fn https_client(headers: &HeaderMap) -> bool {
+	let fwd = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|p| p.trim().eq_ignore_ascii_case("https")));
+	let cf = headers.get("cf-visitor").and_then(|v| v.to_str().ok()).is_some_and(|v| v.to_ascii_lowercase().contains("\"scheme\":\"https\""));
+	fwd || cf
+}
+
+fn signed_in(secret: &str, headers: &HeaderMap) -> Response {
 	let mut r = Response::new(Body::empty());
 	*r.status_mut() = StatusCode::SEE_OTHER;
 	r.headers_mut().insert(header::LOCATION, HeaderValue::from_static("/"));
 	// SameSite=Lax — 채팅 앱에서 링크를 눌러 들어온 첫 이동에도 붙어야 한다. 한 해 동안 기억한다(내보내면 서버에서 지운다)
-	r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}={secret}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000")).unwrap());
+	let secure = if https_client(headers) { "; Secure" } else { "" };
+	r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("{COOKIE}={secret}; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=31536000")).unwrap());
 	r
 }
 
@@ -968,7 +977,7 @@ async fn join_page(Ax(h): Ax<Arc<Hub>>, axum::extract::Path(token): axum::extrac
 	if link.name.is_some() {
 		let (_, secret) = h.book.lock().unwrap().join(&link, "", &[], now());
 		h.book_changed();
-		return signed_in(&secret);
+		return signed_in(&secret, &headers);
 	}
 	let (q, ph, go) = if korean(&headers) { ("들어가기 전에 이름을 적어 주세요. 요청 · 고친 것에 이 이름이 남습니다.", "이름", "들어가기") } else { ("Enter your name before joining. It is shown on your requests and edits.", "Name", "Join") };
 	page(StatusCode::OK, &format!("{HEAD}<p>{q}</p><form method=post><input name=name placeholder=\"{ph}\" maxlength=40 required autofocus><button>{go}</button></form>"))
@@ -991,7 +1000,7 @@ async fn join(Ax(h): Ax<Arc<Hub>>, axum::extract::Path(token): axum::extract::Pa
 	let host = h.host_name();
 	let (_, secret) = h.book.lock().unwrap().join(&link, &f.name, &host, now());
 	h.book_changed();
-	signed_in(&secret)
+	signed_in(&secret, &headers)
 }
 
 const DENIED: &str = "<!doctype html><meta charset=utf-8><title>ClaudePPT</title><body style=\"font:15px system-ui;padding:40px\"><p>초대 링크로 들어와 주세요. 호스트에게 링크를 받아 주세요.</p><p>Please open the invite link. Ask the host for one.</p>";
@@ -1070,7 +1079,15 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 	hd.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
 	hd.insert(header::ETAG, HeaderValue::from_str(&tag).unwrap());
 	if html {
-		hd.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("connect-src 'none'; form-action 'none'; base-uri 'self'; object-src 'none'"));
+		// serve() 가 붙인 nonce 는 유지하고, 협업 쪽은 같은 출처로의 연결도 막는다
+		if let Some(v) = hd.get(header::CONTENT_SECURITY_POLICY).cloned() {
+			if let Ok(s) = v.to_str() {
+				let next = s.replace("connect-src 'self' data: blob:", "connect-src 'none'");
+				if let Ok(h) = HeaderValue::from_str(&next) {
+					hd.insert(header::CONTENT_SECURITY_POLICY, h);
+				}
+			}
+		}
 	}
 	cached(r, pinned)
 }
@@ -1643,6 +1660,20 @@ mod tests {
 		assert!(!same("abc", "abd"));
 		assert!(!same("abc", "ab"));
 		assert!(!same("", "a"));
+	}
+
+	#[test]
+	fn secure_cookie_only_on_https_tunnel() {
+		assert!(!https_client(&HeaderMap::new()));
+		let mut http = HeaderMap::new();
+		http.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+		assert!(!https_client(&http));
+		let mut https = HeaderMap::new();
+		https.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+		assert!(https_client(&https));
+		let mut cf = HeaderMap::new();
+		cf.insert("cf-visitor", HeaderValue::from_static("{\"scheme\":\"https\"}"));
+		assert!(https_client(&cf));
 	}
 
 	#[test]

@@ -178,6 +178,7 @@ pub fn run() {
 			metafile::metafile_png,
 			fonts::font_index,
 			fonts::font_install,
+			fonts::font_install_files,
 			control::remote_ready,
 			control::remote_reply,
 			control::remote_info,
@@ -249,23 +250,29 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	let Some(mut bytes) = bytes else { return status(StatusCode::NOT_FOUND) };
 	let mime = mime_of(rel);
 	if mime == "text/html" {
-		bytes = inject_runtime(&bytes);
+		let nonce = uuid::Uuid::new_v4().simple().to_string();
+		bytes = inject_runtime(&bytes, &nonce);
 		let mut r = ok(mime, bytes);
-		r.headers_mut().insert("Content-Security-Policy", tauri::http::HeaderValue::from_static(SLIDE_CSP));
+		let hd = r.headers_mut();
+		hd.insert("Content-Security-Policy", tauri::http::HeaderValue::from_str(&slide_csp("'self' data: blob:", &nonce)).unwrap());
+		// 쪽 주소(협업에서는 덱 열쇠가 들어 있다)가 바깥 그림 요청의 Referer 로 나가지 않게
+		hd.insert("Referrer-Policy", tauri::http::HeaderValue::from_static("no-referrer"));
 		return r;
 	}
 	ok(mime, bytes)
 }
 
-/// 슬라이드 문서가 연결할 수 있는 곳 — 자기 덱(같은 출처)의 파일 · data: · blob: 만. 그림 · 글꼴 · CSS 를 읽는 것은 막지 않는다.
-/// 슬라이드는 앱 화면과 다른 출처라도 앱이 등록한 프로토콜이라 웹뷰가 앱 안으로 본다 — 연결 범위를 좁혀 슬라이드 스크립트가 자기 덱 밖으로 요청을 보내지 못하게 한다
-const SLIDE_CSP: &str = "connect-src 'self' data: blob:; form-action 'none'; object-src 'none'; base-uri 'self'";
+/// 슬라이드 문서 정책. connect 는 로컬 덱(`'self' data: blob:`)과 협업(`'none'`)만 다르다.
+/// script-src 는 이번에 붙인 런타임만 — 쪽 HTML 의 스크립트 · 이벤트 속성은 앱으로 편집 메시지를 보내지 못한다.
+pub(crate) fn slide_csp(connect: &str, nonce: &str) -> String {
+	format!("script-src 'nonce-{nonce}'; connect-src {connect}; form-action 'none'; object-src 'none'; base-uri 'self'")
+}
 
 /// 런타임 스크립트는 파일에 쓰지 않고 내줄 때만 붙인다 — Claude 가 고치는 원본을 깨끗하게 두고,
-/// 직접 편집으로 다시 쓸 때도 섞여 들어가지 않게.
-fn inject_runtime(html: &[u8]) -> Vec<u8> {
+/// 직접 편집으로 다시 쓸 때도 섞여 들어가지 않게. nonce 는 이 응답의 CSP 와 같다.
+fn inject_runtime(html: &[u8], nonce: &str) -> Vec<u8> {
 	let text = String::from_utf8_lossy(html);
-	let tag = "<script src=\"/__rt.js\"></script>";
+	let tag = format!(r#"<script nonce="{nonce}" src="/__rt.js"></script>"#);
 	let lower = text.to_ascii_lowercase();
 	match lower.rfind("</body>") {
 		Some(at) => format!("{}{}{}", &text[..at], tag, &text[at..]).into_bytes(),
@@ -452,5 +459,25 @@ mod acl_tests {
 		assert!(get_ipc_response(&audience, call("runner_list", local)).is_err(), "보는 사람 화면은 앱 화면이어도 앱 명령을 못 부른다 (사건만)");
 		assert!(get_ipc_response(&join, call("runner_list", "http://abcdefghij0123456789.localhost:23456/")).is_err(), "출입구 주소에서도 못 부른다");
 		assert!(get_ipc_response(&main, call("runner_list", "http://10.0.0.5:47815/")).is_err(), "main 창이라도 남의 주소면 못 부른다");
+	}
+}
+
+#[cfg(test)]
+mod slide_policy {
+	use super::*;
+
+	#[test]
+	fn only_the_runtime_script_is_allowed() {
+		let html = inject_runtime(b"<!doctype html><body><script>parent.postMessage(1)</script></body>", "abc");
+		let s = String::from_utf8(html).unwrap();
+		assert!(s.contains("<script nonce=\"abc\" src=\"/__rt.js\"></script></body>"));
+		assert!(s.contains("<script>parent.postMessage(1)</script>"), "쪽 글의 스크립트 태그는 지우지 않는다. CSP 가 실행을 막는다");
+		let csp = slide_csp("'self' data: blob:", "abc");
+		assert!(csp.starts_with("script-src 'nonce-abc'"));
+		assert!(csp.contains("connect-src 'self' data: blob:"));
+		assert!(!csp.contains("unsafe-inline"));
+		let collab = csp.replace("connect-src 'self' data: blob:", "connect-src 'none'");
+		assert!(collab.contains("script-src 'nonce-abc'"));
+		assert!(collab.contains("connect-src 'none'"));
 	}
 }
