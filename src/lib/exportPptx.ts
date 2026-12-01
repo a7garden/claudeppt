@@ -9,6 +9,7 @@ import PptxGenJS from "pptxgenjs";
 import { chartPptx } from "./chart";
 import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
+import { parse, toOMML } from "./math";
 import { ask, offscreen, tell } from "./frames";
 import { hfOf } from "./headerFooter";
 import { guideXml, putGuides } from "./grid";
@@ -177,10 +178,12 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string>; paras?: number[] }[])
 			.flatMap((a) => animsOf((k) => a.attrs[k]).map((anim) => ({ g: a.g, anim, paras: a.paras || [] })));
 		const pics: Plan["pics"] = [], fits: Plan["fits"] = [];
-		plan.push({ chains, names: data.groups || {}, anims, pics, fits });
+		// 수식 — 이름표를 단 글상자로 먼저 만들고, 다 쓴 뒤 PowerPoint 수식(OMML)으로 바꾼다 (putEquations)
+		const eqs: Plan["eqs"] = [];
+		plan.push({ chains, names: data.groups || {}, anims, pics, fits, eqs });
 		for (const it of data.items) {
-			// 아래 여섯 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
-			if (["box", "line", "image", "text", "table", "chart"].includes(it.type)) chains.push(it.g || []);
+			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
+			if (["box", "line", "image", "text", "table", "chart", "eq"].includes(it.type)) chains.push(it.g || []);
 			if (it.type === "box") {
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
@@ -232,6 +235,12 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					lineSpacing: it.lineHeight ? PT(it.lineHeight) : undefined,
 					rotate: it.rot || undefined,
 				} as any);
+			} else if (it.type === "eq") {
+				const name = `Equation ${eqs.length + 1}`;
+				const rPr = `<a:rPr lang="en-US" sz="${Math.round(PT(it.size) * 100)}"><a:solidFill><a:srgbClr val="${it.color}"/></a:solidFill><a:latin typeface="Cambria Math" panose="02040503050406030204" pitchFamily="18" charset="0"/></a:rPr>`;
+				eqs.push({ name, omml: toOMML(parse(it.src), rPr), align: it.align === "center" ? "ctr" : it.align === "right" ? "r" : "l" });
+				// 바꾸지 못한 PowerPoint(2007)에는 식 원문이 글로 남는다 (mc:Fallback)
+				slide.addText(it.src, { x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(Math.max(it.h, 1)), margin: 0, valign: "middle", fontSize: PT(it.size), color: it.color, fontFace: "Cambria Math", objectName: name } as any);
 			} else if (it.type === "chart") {
 				// 차트 — PowerPoint 에서 「데이터 편집」으로 값을 고칠 수 있는 차트 (2026.12.01). 색 · 글꼴은 쪽에서 잰 테마 그대로
 				const c = chartPptx(it.spec, it.look);
@@ -553,6 +562,13 @@ function boundsOf(el: Element) {
 async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[], fields: Fld[][] = [], secs: Range[] = [], guides?: { x: number[]; y: number[] }): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(data);
 	const grouped = await groupSlides(zip, plan).catch((e) => { console.warn("group", e); return false; });
+	// 수식 — 묶기 · 애니메이션 뒤에 (그 둘은 도형 번호를 매기고 XML 을 다시 쓴다. 수식 칸은 같은 번호를 그대로 지닌다)
+	const eqDone = await Promise.all(plan.map(async (p, i) => {
+		const f = p?.eqs.length && zip.file(`ppt/slides/slide${i + 1}.xml`);
+		if (!f) return false;
+		zip.file(`ppt/slides/slide${i + 1}.xml`, putEquations(await f.async("string"), p!.eqs));
+		return true;
+	}));
 	// 머리글/바닥글 필드 — 묶기 뒤에 (묶기는 슬라이드 XML 을 통째로 다시 쓴다). 표지 글은 묶기와 상관없이 글 조각 안에 그대로 있다
 	const fielded = (await Promise.all(fields.map(async (flds, i) => {
 		const f = flds.length && zip.file(`ppt/slides/slide${i + 1}.xml`);
@@ -587,7 +603,7 @@ async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transiti
 		const f = zip.file("ppt/presentation.xml");
 		if (f) { zip.file("ppt/presentation.xml", putGuides(await f.async("string"), gx)); presChanged = true; }
 	}
-	if (!grouped && !merged && !moved && !fielded && !presChanged) return data;
+	if (!grouped && !merged && !moved && !fielded && !presChanged && !eqDone.some(Boolean)) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
 	for (const n of Object.keys(zip.files)) {
 		if (n.startsWith("ppt/media/") && !zip.files[n].dir) zip.file(n, await zip.file(n)!.async("uint8array"), { compression: "STORE" });
@@ -622,7 +638,34 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 }
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
-interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[] }
+interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[] }
+/** 수식 칸 하나 — 글상자 이름(cNvPr name) · OMML · 맞춤 */
+interface Eq { name: string; omml: string; align: "l" | "ctr" | "r" }
+
+// ── 수식 ──────────────────────────────────────────────────────────────
+// PowerPoint 는 수식을 글상자 문단 안 <a14:m><m:oMathPara> 로 쓰고, a14 를 모르는 판을 위해 mc:AlternateContent 로 감싼다.
+// Choice(수식) · Fallback(식 원문 글) 두 도형은 같은 번호를 지닌다 — PowerPoint 가 쓰는 꼴과 같다. 그래서 애니메이션 대상 번호도 그대로 맞는다
+const NS_MATH = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+
+/** 이름표를 단 글상자를 PowerPoint 수식 도형으로 바꾼다. 못 찾은 이름은 글상자 그대로 둔다 */
+export function putEquations(xml: string, eqs: Eq[]) {
+	for (const q of eqs) {
+		const at = xml.indexOf(`name="${q.name}"`);
+		if (at < 0) continue;
+		const start = xml.lastIndexOf("<p:sp>", at), end = xml.indexOf("</p:sp>", at);
+		if (start < 0 || end < 0) continue;
+		const sp = xml.slice(start, end + 7);
+		const jc = q.align === "ctr" ? "center" : q.align === "r" ? "right" : "left";
+		const para = `<a:p><a:pPr algn="${q.align}"/><a14:m><m:oMathPara xmlns:m="${NS_MATH}"><m:oMathParaPr><m:jc m:val="${jc}"/></m:oMathParaPr>${q.omml}</m:oMathPara></a14:m></a:p>`;
+		// 글상자의 문단(첫 <a:p> 부터 </p:txBody> 앞까지)만 수식 문단으로 — bodyPr · lstStyle 은 그대로 둔다
+		const p0 = sp.indexOf("<a:p>"), p1 = sp.lastIndexOf("</p:txBody>");
+		if (p0 < 0 || p1 < p0) continue;
+		const choice = sp.slice(0, p0) + para + sp.slice(p1);
+		const alt = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">${choice}</mc:Choice><mc:Fallback>${sp}</mc:Fallback></mc:AlternateContent>`;
+		xml = xml.slice(0, start) + alt + xml.slice(end + 7);
+	}
+	return xml;
+}
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
 	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length))) return false;
