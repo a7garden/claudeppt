@@ -15,6 +15,7 @@
 
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { api } from "./api";
+import type { Section } from "./sections";
 import type { HeaderFooter } from "./headerFooter";
 import { type Settings, type Template, templateOf } from "./settings";
 
@@ -155,6 +156,8 @@ export interface Deck {
 	template?: string;
 	/** 쪽 설정 — 이 덱의 쪽 여백(px). 없으면 템플릿 여백을 네 변에 똑같이 쓴다 (2026.11.26) */
 	page?: { margin: Margins };
+	/** 구역 (PowerPoint 「구역」) — 구역마다 이름과 첫 슬라이드 id. 다음 구역 앞까지가 한 구역이다 (sections.ts) · 2026.12.01 */
+	sections?: Section[];
 	/** 머리글/바닥글 — 「모두 적용」한 값 (headerFooter.ts) */
 	hf?: HeaderFooter;
 	created: string;

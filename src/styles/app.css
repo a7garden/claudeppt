@@ -201,6 +201,35 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* 쪽 목록 — 번호는 틀 밖 왼쪽, 핀 수 · 바뀜 표식은 번호 줄에 */
 .rail { overflow-y: auto; padding: 14px 12px 40px 10px; border-right: 1px solid var(--hair); scrollbar-width: thin; }
+/* 구역 머리 — 쪽 목록 · 여러 슬라이드 보기 (Sorter.tsx SectionHead) */
+.sec-head { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 2px 0 8px; font-size: 12px; color: var(--dim); }
+.sec-head .sec-fold { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-ctl); color: var(--dim); }
+.sec-head .sec-fold:hover { background: var(--hair); color: var(--text); }
+.sec-head .sec-fold svg { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.sec-head .sec-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.sec-head input.sec-name { font: inherit; font-weight: 600; padding: 1px 4px; background: var(--bg); border: 1px solid var(--accent); border-radius: var(--r-ctl); }
+.sec-head .sec-n { flex: none; font-size: 11px; color: var(--faint); }
+.rail .sec-head .sec-n { display: none; }
+.sec-head.folded .sec-name { color: var(--dim); }
+/* 여러 슬라이드 보기 — 무대 자리를 채우는 바둑판 */
+.sorter { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.sorter-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 16px; font-size: 12px; }
+.sorter-size { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); }
+.sorter-size input { width: 140px; }
+.sorter-grid { flex: 1; min-height: 0; overflow: auto; padding: 8px 24px 32px; outline: none; }
+.sorter-sec { margin-bottom: 18px; }
+.sorter-sec .sec-head { font-size: 13px; padding-bottom: 6px; border-bottom: 1px solid var(--hair); }
+.sorter-row { display: flex; flex-wrap: wrap; gap: 22px 18px; padding-top: 6px; }
+.sorter-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: default; }
+.sorter-thumb { position: relative; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--hair); border-radius: 2px; pointer-events: none; }
+.sorter-item.on .sorter-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.sorter-item.cur:not(.on) .sorter-thumb { box-shadow: 0 0 0 2px var(--hair-2); }
+.sorter-item.skip .sorter-thumb { opacity: 0.45; }
+.sorter-no { font-size: 11px; color: var(--faint); }
+.sorter-item.skip .sorter-no { text-decoration: line-through; }
+.sorter-item.drop-before::before, .sorter-item.drop-after::after { content: ""; position: absolute; top: 0; bottom: 18px; width: 3px; border-radius: 2px; background: var(--accent); }
+.sorter-item.drop-before::before { left: -11px; }
+.sorter-item.drop-after::after { right: -11px; }
 .rail-item { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 6px; margin-bottom: 12px; align-items: start; }
 .rail-item .no { font: 11px var(--mono); color: var(--faint); text-align: right; padding-top: 2px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .rail-item .no .pins { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
