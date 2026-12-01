@@ -9,6 +9,7 @@
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
+//   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
@@ -75,7 +76,8 @@
 	const KEEP = "deck-keep:" + location.pathname;
 	// 2026.11.27 : 슬라이드가 sandbox(이름 없는 출처)에서 돌아 sessionStorage 가 막히므로 앱 화면에 맡긴다 (frames.ts keep · keepAsk)
 	// 여러 개를 골랐으면 함께 고른 것도 적는다 — 옮긴 뒤 다시 읽은 쪽에서 하나만 남으면 이어서 맞춤 · 채우기를 할 수 없다
-	const keep = (el, others = el === sel ? more : []) => post({ t: "keep", key: KEEP, k: { path: pathOf(el), more: others.filter((x) => x.isConnected).map(pathOf), at: Date.now() } });
+	// 그림 자르기 중이면 그것도 적는다 — 손잡이를 놓을 때마다 원본에 써서 쪽이 다시 읽히는데, 그때마다 자르기가 풀리면 한 번에 한 변씩만 자를 수 있다
+	const keep = (el, others = el === sel ? more : []) => post({ t: "keep", key: KEEP, k: { path: pathOf(el), more: others.filter((x) => x.isConnected).map(pathOf), at: Date.now(), crop: cropping === el } });
 	const label = (el) => {
 		const t = (el.innerText || el.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
 		return t.length > 60 ? t.slice(0, 60) + "…" : t;
@@ -123,6 +125,8 @@
 		[data-deck-anim-hide] { visibility: hidden !important }
 		[data-deck-edit] [data-ph] { outline: 1px dashed rgba(128,128,128,.5); outline-offset: -1px }
 		[data-deck-edit] [data-ph]:empty::before { content: attr(data-ph-text); color: var(--muted, #999); opacity: .75 }
+		#deck-ui.crop .h { background: #111; border-color: #fff; border-radius: 0 }
+		#deck-ui .cropbg { position: absolute; opacity: .35; pointer-events: none; outline: 1px dashed #e5482d }
 		#deck-hf { position: absolute; pointer-events: none; z-index: 2147483646; font-family: var(--font, sans-serif); color: var(--muted, #888); font-size: 14px; line-height: 1.3 }
 		#deck-hf > div { position: absolute; bottom: max(10px, calc(var(--margin-b, var(--margin, 48px)) * 0.36)); white-space: nowrap }
 		#deck-hf .dt { left: var(--margin-l, var(--margin, 48px)) }
@@ -167,6 +171,7 @@
 		lastRange = null;
 		if (lastCell && !(el && (el === lastCell || el.contains(lastCell)))) lastCell = null;
 		sel = el;
+		if (cropping && cropping !== el) cropping = null;
 		more = el ? others.filter((x) => x !== el && x.isConnected) : [];
 		if (sel) sel.setAttribute("data-deck-sel", "");
 		for (const x of more) x.setAttribute("data-deck-sel", "");
@@ -285,6 +290,8 @@
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			anim: animInfo(b),
+			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
+			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0 } : null,
 			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
@@ -300,13 +307,14 @@
 	};
 	const placeHandles = () => {
 		drawBadges();
+		placeCrop();
 		for (const h of handles) h.style.display = "none";
 		spin.style.display = "none";
 		// 여러 개를 골랐으면 손잡이 없이 테두리만 — 크기는 하나씩, 자리는 함께 끌어 옮긴다
 		if (mode !== "edit" || !sel || edit || !sel.isConnected || !canMove(sel) || more.length) return;
 		const r = sel.getBoundingClientRect();
 		// 회전 손잡이: 위 가운데에서 24px 위, 돌린 만큼 함께 돈다. 흐름 요소는 돌리면 이웃과 겹쳐 보이므로 절대 위치 상자만
-		if (movable(sel) && r.width >= 8 && r.height >= 8) {
+		if (movable(sel) && r.width >= 8 && r.height >= 8 && cropping !== sel) {
 			const b = posBox(sel), a = (rotOf(sel) * Math.PI) / 180, S = root.getBoundingClientRect(), d = b.h / 2 + 24;
 			spin.style.left = S.left + b.x + b.w / 2 + Math.sin(a) * d + "px";
 			spin.style.top = S.top + b.y + b.h / 2 - Math.cos(a) * d + "px";
@@ -1157,6 +1165,7 @@
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
 		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim"].includes(cmd) && edit) edit.el.blur();
 		if (cmd === "anim") return animCmd(v);
+		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
 		if (cmd === "selectAll") return selectAll();
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
@@ -1362,6 +1371,7 @@
 			if (sel && e.button === 0) {
 				const p = posOf(sel);
 				size = { el: sel, dir: hd.dataset.dir, x: e.clientX, y: e.clientY, l: p.l, t: p.t, rel: p.rel, w: sel.offsetWidth, h: sel.offsetHeight, img: sel.tagName === "IMG", props: new Set(), z: snapTargets(sel), style0: sel.getAttribute("style"), tf: tfOf(sel), text: !!(sel.innerText || "").trim() };
+				if (cropping === sel) size.crop = cropOf(sel);
 				hd.setPointerCapture(e.pointerId);
 			}
 			e.preventDefault();
@@ -1437,6 +1447,7 @@
 			Object.assign(ghost.style, { display: "", left: S.left + r.x + "px", top: S.top + r.y + "px", width: Math.max(2, r.w) + "px", height: Math.max(2, r.h) + "px" });
 			return;
 		}
+		if (size?.crop) { cropMove(size, e.clientX - size.x, e.clientY - size.y); placeHandles(); return; }
 		if (size) {
 			const d = size.dir, dx = e.clientX - size.x, dy = e.clientY - size.y;
 			// Ctrl 이면 가운데를 두고 양쪽이 함께 (PowerPoint 와 같다)
@@ -1540,7 +1551,7 @@
 				const cut = reshape(size.el);
 				for (const [k, v] of Object.entries(cut)) size.el.style.setProperty(k, v);
 				keep(size.el);
-				post({ t: "patch", path: pathOf(size.el), style: { ...posPatch(size.el, size.props), ...cut } });
+				post({ t: "patch", path: pathOf(size.el), style: { ...posPatch(size.el, size.props), ...cut, ...(size.crop ? { "object-view-box": size.el.style.objectViewBox } : {}) } });
 			}
 			size = null;
 			showGuides(null, null);
@@ -1676,6 +1687,7 @@
 	let nudge = null;
 	const flushNudge = () => { if (nudge) { clearTimeout(nudge.timer); const f = nudge.fn; nudge = null; f(); } };
 	addEventListener("keydown", (e) => {
+		if (cropping && (e.key === "Escape" || e.key === "Enter")) { cropping = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }
 		const k = e.key.toLowerCase(), ctrl = e.ctrlKey && !e.altKey;
 		// 끄는 중 Esc — 끌기를 그만두고 제자리로 (PowerPoint 와 같다). 복제 끌기면 복제본을 걷는다
 		if (e.key === "Escape" && drag?.moved) {
@@ -1826,6 +1838,130 @@
 			e.preventDefault();
 	}
 
+	// ── 그림 서식 ── PowerPoint 「그림 서식」 탭 (2026.12.01)
+	//   자르기    CSS object-view-box: inset(위 오른쪽 아래 왼쪽) — 원본 그림에 대한 % 라 PPTX 의 srcRect 로 그대로 간다.
+	//             자르기 모드(cropping)에서 손잡이는 그림 크기를 바꾸지 않고 보이는 몫만 바꾼다. 원본 전체는 흐리게 깔아 보인다
+	//   수정 · 색  CSS filter: brightness(1+밝기) contrast(1+대비) grayscale(1). PowerPoint 의 밝기 · 대비(lum)와 셈이 달라 웹과 조금 다르게 보인다
+	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
+	let cropping = null;
+	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picReset"]);
+	const cropBg = document.createElement("img");
+	cropBg.className = "cropbg";
+	cropBg.style.display = "none";
+	ui.appendChild(cropBg);
+	/** 자른 몫 [위, 오른쪽, 아래, 왼쪽] — 원본에 대한 비율(0~1). px 로 적혀 있으면 원본 크기로 나눈다 */
+	const cropOf = (el) => {
+		const v = css(el).objectViewBox || "none";
+		const m = /inset\(([^)]*)\)/.exec(v);
+		if (!m) return [0, 0, 0, 0];
+		const parts = m[1].trim().split(/\s+/);
+		const four = [parts[0], parts[1] ?? parts[0], parts[2] ?? parts[0], parts[3] ?? parts[1] ?? parts[0]];
+		return four.map((x, i) => {
+			const n = parseFloat(x) || 0;
+			const base = i % 2 ? el.naturalWidth : el.naturalHeight;
+			return Math.max(0, Math.min(0.99, x.endsWith("%") ? n / 100 : base ? n / base : 0));
+		});
+	};
+	const insetText = (c) => `inset(${c.map((x) => Math.round(x * 10000) / 100 + "%").join(" ")})`;
+	/** 밝기 · 대비(-1~1) · 회색조 — 그 요소의 filter 에서 읽는다 */
+	const picFx = (el) => {
+		const f = css(el).filter || "";
+		const g = (n, d) => { const m = new RegExp(n + "\\(([\\d.]+)\\)").exec(f); return m ? parseFloat(m[1]) : d; };
+		return { bright: Math.round((g("brightness", 1) - 1) * 100) / 100, contrast: Math.round((g("contrast", 1) - 1) * 100) / 100, gray: g("grayscale", 0) >= 0.5 };
+	};
+	const fxText = (x) => [x.bright ? `brightness(${Math.round((1 + x.bright) * 100) / 100})` : "", x.contrast ? `contrast(${Math.round((1 + x.contrast) * 100) / 100})` : "", x.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+	/** 자르기 손잡이 끌기 — 그림이 놓인 자리 · 배율은 그대로 두고 끄는 변만 옮기며 그만큼 자른 몫을 바꾼다 (PowerPoint 자르기와 같다) */
+	const cropMove = (sz, dx, dy) => {
+		const [t0, r0, b0, l0] = sz.crop, d = sz.dir;
+		// 원본 전체가 지금 배율로 그려질 크기
+		const W = sz.w / Math.max(0.01, 1 - l0 - r0), H = sz.h / Math.max(0.01, 1 - t0 - b0);
+		let x = sz.l, y = sz.t, w = sz.w, h = sz.h, [t, r, b, l] = sz.crop;
+		const MIN = 8;
+		if (d.includes("e")) { w = Math.max(MIN, Math.min(sz.w + dx, (1 - l0) * W)); r = 1 - l0 - w / W; }
+		if (d.includes("w")) { const m = Math.max(-l0 * W, Math.min(dx, sz.w - MIN)); x = sz.l + m; w = sz.w - m; l = l0 + m / W; }
+		if (d.includes("s")) { h = Math.max(MIN, Math.min(sz.h + dy, (1 - t0) * H)); b = 1 - t0 - h / H; }
+		if (d.includes("n")) { const m = Math.max(-t0 * H, Math.min(dy, sz.h - MIN)); y = sz.t + m; h = sz.h - m; t = t0 + m / H; }
+		const st = sz.el.style;
+		st.width = P(w); st.height = P(h);
+		sz.props.add("width"); sz.props.add("height");
+		if (x !== sz.l) { st.left = P(x); sz.props.add("left"); }
+		if (y !== sz.t) { st.top = P(y); sz.props.add("top"); }
+		st.objectViewBox = insetText([t, r, b, l].map((v) => Math.max(0, v)));
+	};
+	/** 자르는 중 — 손잡이를 검게, 원본 전체를 흐리게 그 자리에 */
+	const placeCrop = () => {
+		const on = mode === "edit" && cropping && cropping === sel && cropping.isConnected;
+		ui.classList.toggle("crop", !!on);
+		if (!on) { cropBg.style.display = "none"; return; }
+		const r = cropping.getBoundingClientRect(), [t, rr, b, l] = cropOf(cropping);
+		const W = r.width / Math.max(0.01, 1 - l - rr), H = r.height / Math.max(0.01, 1 - t - b);
+		if (cropBg.src !== cropping.currentSrc) cropBg.src = cropping.currentSrc || cropping.src;
+		Object.assign(cropBg.style, { display: "", left: r.left - l * W + "px", top: r.top - t * H + "px", width: W + "px", height: H + "px", filter: css(cropping).filter });
+	};
+	const picCmd = (cmd, v, el) => {
+		const nw = el.naturalWidth || el.offsetWidth, nh = el.naturalHeight || el.offsetHeight;
+		if (cmd === "crop") { cropping = v ? el : null; placeHandles(); announce(); return; }
+		if (cmd === "cropRatio") {
+			// 가로 세로 비율로 자르기 — 원본 가운데에서 그 비율로 가장 크게. 너비는 두고 높이를 맞춘다 (가운데는 그대로)
+			const R = +v, src = nw / nh;
+			if (!(R > 0)) return;
+			const c = src > R ? [0, (1 - R / src) / 2, 0, (1 - R / src) / 2] : [(1 - src / R) / 2, 0, (1 - src / R) / 2, 0];
+			const w = el.offsetWidth, h0 = el.offsetHeight, h = w / R;
+			const st = { "object-view-box": insetText(c), height: P(h) };
+			if (movable(el)) st.top = P(posOf(el).t + (h0 - h) / 2);
+			cropping = el;
+			return setStyle(el, st);
+		}
+		if (cmd === "cropShape") {
+			// 도형에 맞춰 자르기 — 사각형 · 타원 · 둥근 사각형(PowerPoint 기본 모서리 16.7%)
+			const r = v === "ellipse" ? "50%" : v === "roundRect" ? P(Math.min(el.offsetWidth, el.offsetHeight) * 0.16667) : "";
+			return setStyle(el, { "border-radius": r });
+		}
+		if (cmd === "picAdjust") return setStyle(el, { filter: fxText({ ...picFx(el), ...v }) });
+		if (cmd === "picGray") return setStyle(el, { filter: fxText({ ...picFx(el), gray: !!v }) });
+		if (cmd === "picReset") {
+			// 그림 원래대로 — 서식을 모두 걷고 원본 비율로 (너비는 둔다)
+			cropping = null;
+			return setStyle(el, { filter: "", "object-view-box": "", "border-radius": "", "box-shadow": "", opacity: "", border: "", height: P(el.offsetWidth * nh / nw) });
+		}
+	};
+	/** 내보내기 — 그림의 서식을 PowerPoint 그림 서식으로 옮길 수 있으면 원본 그림 + 서식. 아니면 null (전처럼 굽는다).
+	 *  옮기는 것: 자르기(object-view-box · object-fit: cover) · 밝기 · 대비 · 회색조 · 투명도 · 네 변이 같은 테두리 · 같은 모서리(둥근 사각형 · 타원) · 바깥 그림자 하나 */
+	const picItem = async (el, s, r, op) => {
+		if (s.transform !== "none" || s.clipPath !== "none" || (s.maskImage && s.maskImage !== "none") || s.mixBlendMode !== "normal" || s.writingMode !== "horizontal-tb") return null;
+		if (s.filter !== "none" && !/^(\s*(brightness|contrast|grayscale)\([\d.]+\))+\s*$/.test(s.filter)) return null;
+		if (!["fill", "cover"].includes(s.objectFit)) return null;
+		if (["Top", "Right", "Bottom", "Left"].some((k) => parseFloat(s["padding" + k]))) return null;
+		const nw = el.naturalWidth, nh = el.naturalHeight;
+		if (!nw || !nh) return null;
+		const sides = ["Top", "Right", "Bottom", "Left"].map((k) => [parseFloat(s["border" + k + "Width"]) || 0, s["border" + k + "Style"], s["border" + k + "Color"]].join("|"));
+		if (new Set(sides).size > 1) return null;
+		const bw = parseFloat(s.borderTopWidth) || 0, on = bw > 0 && s.borderTopStyle !== "none";
+		if (on && !["solid", "dashed", "dotted"].includes(s.borderTopStyle)) return null;
+		const rad = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius];
+		if (new Set(rad).size > 1 || rad[0].trim().includes(" ")) return null;
+		if (s.boxShadow !== "none" && !simpleShadow(s)) return null;
+		const data = await toData(el.currentSrc || el.src);
+		if (!/^data:image\/(png|jpe?g|gif)[;,]/i.test(data || "")) return null;
+		// 자른 몫 [위, 오른쪽, 아래, 왼쪽] — object-fit: cover 면 그림 칸 비율에 맞춰 object-position 쪽으로 더 자른다
+		let [t, rr, b, l] = cropOf(el);
+		if (s.objectFit === "cover") {
+			const cw = Math.max(1, r.w - 2 * (on ? bw : 0)), ch = Math.max(1, r.h - 2 * (on ? bw : 0));
+			const sw = nw * (1 - l - rr), sh = nh * (1 - t - b);
+			const pos = s.objectPosition.split(/\s+/).map((x) => (x.endsWith("%") ? parseFloat(x) / 100 : 0.5));
+			if (sw / sh > cw / ch) { const ex = (sw - sh * (cw / ch)) / nw; l += ex * pos[0]; rr += ex * (1 - pos[0]); }
+			else { const ex = (sh - sw * (ch / cw)) / nh; t += ex * (pos[1] ?? 0.5); b += ex * (1 - (pos[1] ?? 0.5)); }
+		}
+		const fx = picFx(el), lc = on ? color(s.borderTopColor) : null;
+		return {
+			type: "image", x: r.x, y: r.y, w: r.w, h: r.h, data, alt: el.getAttribute("alt") || "", tag: "img",
+			pic: {
+				crop: [t, rr, b, l], bright: fx.bright, contrast: fx.contrast, gray: fx.gray, alpha: op,
+				line: lc ? { hex: lc.hex, alpha: lc.alpha, w: bw, dash: s.borderTopStyle } : null,
+				radius: parseFloat(rad[0]) || 0, round: rad[0].includes("%") && parseFloat(rad[0]) >= 50, shadow: simpleShadow(s),
+			},
+		};
+	};
 	// ── 차트 ── PowerPoint 「삽입 › 차트」 (2026.12.01). 값은 차트 상자의 data-chart 속성(JSON) 하나에 있고, 그림은 여기서 그 값으로 그린다.
 	//   꼴은 앱의 chart.ts chartOf 와 같다 — 한쪽을 고치면 다른 쪽도
 	//   그린 SVG 는 data-deck-gen 을 달아 원본에 되쓰지 않는다(clean) — HTML 에 그림이 남으면 Claude 가 값만 고쳤을 때 그림과 어긋난다
@@ -2344,7 +2480,7 @@
 			if (mode !== "edit") return;
 			const k = m.k;
 			const el = k && Date.now() - k.at < 5000 && k.path ? atPath(k.path) : null;
-			if (el && el !== root) { select(el, (k.more || []).map(atPath).filter((x) => x && x !== root)); picked = Date.now(); window.focus(); }
+			if (el && el !== root) { if (k.crop && el.tagName === "IMG") cropping = el; select(el, (k.more || []).map(atPath).filter((x) => x && x !== root)); picked = Date.now(); window.focus(); }
 			// 다시 읽은 쪽이면 띠에 지금 고른 것(없으면 없음)을 알린다: 띠가 옛 쪽의 고른 것을 들고 있지 않게
 			else announce();
 		} else if (m.t === "find") {
@@ -2925,6 +3061,8 @@
 				if (c) items.push({ type: "line", x1: r.x, y1: r.y + w / 2, x2: r.x + r.w, y2: r.y + w / 2, color: c.hex, w, dash: s.borderTopStyle, arrow: ch.getAttribute("data-arrow") });
 				return;
 			}
+			// 그림 — 서식을 PowerPoint 그림 서식으로 옮길 수 있으면 원본 그림 그대로 (PowerPoint 에서 다시 자르고 고친다)
+			if (ch.tagName === "IMG") { const it = await picItem(ch, s, r, op); if (it) { items.push(it); return; } }
 			// 통째로 굽기 — 그 요소와 자식이 한 장의 그림이 된다
 			if (needsDeep(ch, s)) {
 				const pad = overflowOf(s), box = clipped(ch, { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 });
