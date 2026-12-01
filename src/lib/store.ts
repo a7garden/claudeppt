@@ -26,7 +26,7 @@ import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, 
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
-import type { HeaderFooter } from "./headerFooter";
+import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { layoutHtml, type LayoutId, type PhName, PH_PROMPT, relayout } from "./layouts";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
@@ -187,6 +187,8 @@ interface S {
 	setTransition: (ids: string[], tr: Transition | null) => Promise<void>;
 	/** 머리글/바닥글 — "all" 이면 덱 값으로 쓰고 쪽마다 다르게 둔 것을 걷는다(「모두 적용」), ids 면 그 쪽만 다르게(「적용」). 한 걸음으로 되돌린다 */
 	setHeaderFooter: (hf: HeaderFooter, scope: "all" | string[]) => Promise<void>;
+	/** 머리글/바닥글 「메모 및 유인물」 — 덱에 하나 (인쇄가 쓴다) */
+	setNotesHeaderFooter: (hf: NotesHF) => Promise<void>;
 	/** 찾기 — 쪽마다 찾은 수 (글자만, 태그 · 속성은 보지 않는다) */
 	findText: (q: string, cs: boolean) => Promise<number[]>;
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 쪽마다 되돌리기 한 걸음 */
@@ -1205,6 +1207,10 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck) return;
 		if (scope === "all") await get().saveDeck({ ...deck, hf, slides: deck.slides.map(({ hf: _, ...s }) => s) });
 		else { const on = new Set(scope); await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (on.has(s.id) ? { ...s, hf } : s)) }); }
+	}),
+	setNotesHeaderFooter: (hfNotes) => deckStep(get, async () => {
+		const deck = get().deck;
+		if (deck) await get().saveDeck({ ...deck, hfNotes });
 	}),
 	findText: async (q, cs) => {
 		const { dir, deck } = get();
