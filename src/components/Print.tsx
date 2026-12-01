@@ -9,6 +9,7 @@ import { api, join } from "../lib/api";
 import { onAppCmd } from "../lib/appCmd";
 import { safeName } from "../lib/deck";
 import { type Key, tNow, useT } from "../lib/i18n";
+import { notesHfOf } from "../lib/headerFooter";
 import { HANDOUT_PER, layout, pageCount, pickSlides, type PrintOpts, printPdf, renderPage, slideImage, today } from "../lib/print";
 import { parseRange } from "../lib/range";
 import { useDeck } from "../lib/store";
@@ -56,11 +57,11 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
 		const c = canvas.current;
 		if (!c) return;
 		const part = list.slice(page * per, page * per + per);
-		renderPage(c, opts, aspect, [], [], { title: deck.title, date: today(), no: page + 1 });
+		renderPage(c, opts, aspect, [], [], { title: deck.title, date: today(), no: page + 1, hf: deck.hfNotes ? notesHfOf(deck.hfNotes, page + 1) : undefined });
 		(async () => {
 			const imgs: HTMLImageElement[] = [];
 			for (const s of part) { imgs.push(await slideImage(deck, id, s, cache, rev[s.id] || 0)); if (!on) return; }
-			renderPage(c, opts, aspect, imgs, part.map((s) => s.notes || ""), { title: deck.title, date: today(), no: page + 1 });
+			renderPage(c, opts, aspect, imgs, part.map((s) => s.notes || ""), { title: deck.title, date: today(), no: page + 1, hf: deck.hfNotes ? notesHfOf(deck.hfNotes, page + 1) : undefined });
 		})().catch(() => {});
 		return () => { on = false; };
 	}, [list, page, o.kind, o.per, o.landscape, o.frame]);
