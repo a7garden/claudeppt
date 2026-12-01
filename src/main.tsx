@@ -3,7 +3,10 @@ import App from "./App";
 import Crash from "./components/Crash";
 import "./styles/app.css";
 
-createRoot(document.getElementById("root")!).render(<Crash><App /></Crash>);
+// 보는 사람 화면(다른 모니터의 슬라이드 쇼 창 · audience.rs) — 앱 전체(설정 읽기 · 앱 명령)를 띄우지 않고 그 화면만. 그 창에는 앱 명령 권한이 없다
+if ((window as any).__CPPT_AUDIENCE__) {
+	import("./components/Audience").then(({ default: Audience }) => createRoot(document.getElementById("root")!).render(<Audience />));
+} else createRoot(document.getElementById("root")!).render(<Crash><App /></Crash>);
 
 // 개발 실행에서만 — tools/cdp.mjs 로 화면을 시험할 때 상태에 닿는 길
 if (import.meta.env.DEV) {

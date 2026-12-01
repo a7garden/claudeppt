@@ -1492,3 +1492,5 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .pd-nav button { width: 28px; height: 26px; border-radius: var(--r-ctl); font-size: 16px; }
 .pd-nav button:hover:not(:disabled) { background: var(--hair); }
 .pd-nav button:disabled { opacity: 0.3; }
+/* 보는 사람 화면 (Audience.tsx) — 다른 모니터에 지금 쪽만. 마우스는 숨긴다 */
+.show.audience { cursor: none; }
