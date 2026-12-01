@@ -107,6 +107,7 @@ pub fn run() {
 			project::pack_deck,
 			project::unpack_deck,
 			project::reveal,
+			project::open_pdf,
 			project::deck_trash,
 			vcs::vcs_init,
 			vcs::vcs_commit,

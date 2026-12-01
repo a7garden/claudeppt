@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { deckUrl } from "../lib/api";
 import { type Deck } from "../lib/deck";
 import { ranges } from "../lib/sections";
+import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
 import { HeaderFooterDialog } from "./HeaderFooter";
 import { type Op } from "../lib/edits";
@@ -167,11 +168,13 @@ function toolKey(raw: string): boolean {
 	return true;
 }
 
-/** Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크 · Ctrl+M 새 슬라이드 (PowerPoint 와 같다). 앱 화면에서 누른 것도 슬라이드 창이 넘겨준 것도. 처리했으면 true */
+/** Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크 · Ctrl+M 새 슬라이드 · Ctrl+P 인쇄 (PowerPoint 와 같다). 앱 화면에서 누른 것도 슬라이드 창이 넘겨준 것도. 처리했으면 true */
 function barKey(raw: string): boolean {
 	const k = raw.toLowerCase();
 	// Ctrl+M 새 슬라이드 (지금 쪽 다음)
 	if (k === "m" || k === "newslide") { const st = useDeck.getState(); void st.addSlide(st.current + 1); return true; }
+	// Ctrl+P 인쇄 — 웹뷰의 인쇄(앱 화면 통째로) 대신 인쇄 창 (Print.tsx)
+	if (k === "p" || k === "print") { appCmd("print"); return true; }
 	const mode = k === "f" || k === "find" ? "find" : k === "h" || k === "replace" ? "replace" : k === "k" || k === "link" ? "link" : null;
 	if (!mode) return false;
 	useFind.getState().show(mode);
