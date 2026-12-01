@@ -2,6 +2,7 @@
 //
 // 목차
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
+//                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sorter.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
@@ -50,6 +51,16 @@ import { useZoomThumbs } from "./Zoom";
 import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
 
+/** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
+type Bleed = { l: number; t: number; r: number; b: number };
+const NO_BLEED: Bleed = { l: 0, t: 0, r: 0, b: 0 };
+/** 무대 칸(cw × ch 화면 픽셀)에서 쪽이 (left, top) 에 scale 배로 놓였을 때 쪽 둘레에 남는 자리 — 창이 무대 칸을 꼭 덮게 한다.
+ *  내림으로 잰다: 올리면 굴려 보는 무대(확대)에서 창이 칸보다 커져 스크롤 자리가 늘어난다 (2026.12.01) */
+export function bleedOf(cw: number, ch: number, left: number, top: number, w: number, h: number, scale: number): Bleed {
+	const k = (v: number) => Math.max(0, Math.floor(v / scale));
+	return { l: k(left), t: k(top), r: k(cw - left - w * scale), b: k(ch - top - h * scale) };
+}
+
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
 function LockedSlide({ width, height }: { width: number; height: number }) {
 	const t = useT();
@@ -58,7 +69,8 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 
 /** onPlay — 슬라이드 쇼의 쪽: 애니메이션 요소를 처음부터 숨겨 열고(anim=start) 읽히면 창을 넘긴다. 모드는 보기 그대로 */
 /** onView — 창이 뜨면 알린다(모드 · 주소는 그대로). 전환 미리 보기의 형태 변환이 두 쪽의 창을 쓴다 */
-export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void }) {
+/** bleed — 무대만: 쪽 둘레 작업 영역(쪽 픽셀). 창을 그만큼 키워 쪽 밖에 둔 개체도 보이고 잡히게 한다 (rt.js setBleed · bleedOf) */
+export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView, bleed }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void; bleed?: Bleed }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
 	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 덱 주인 앱은 그대로
@@ -83,6 +95,9 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	});
 	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
 	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
+	const bl = bleed ?? NO_BLEED;
+	const bleedMsg = () => ({ __deck: 1, t: "bleed", left: bl.l, top: bl.t });
+	useEffect(() => { winRef.current?.postMessage(bleedMsg(), "*"); }, [bl.l, bl.t]);
 	useEffect(() => {
 		const f = ref.current;
 		return () => {
@@ -105,9 +120,13 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 			// 자동 재생 권한을 넘겨 주어야 쇼 · 「재생」 단추에서 소리 있는 재생이 막히지 않는다 (2026.12.01 「삽입 › 미디어」)
 			allow="autoplay"
 			title={file}
-			width={w}
-			height={h}
-			style={{ transform: `scale(${s})`, transformOrigin: "0 0", width: w, height: height ? height / s : h }}
+			width={w + bl.l + bl.r}
+			height={h + bl.t + bl.b}
+			style={bleed
+				// 쪽 왼쪽 위가 제자리에 오게 작업 영역만큼 당긴다. 쪽 밖은 투명해 무대 바탕이 보인다 (쪽 바탕은 쪽이 칠한다).
+				// color-scheme 을 슬라이드 창과 맞춘다: 어두운 앱(dark)과 다르면 웹뷰가 iframe 뒤에 불투명한 흰 바탕을 깔아 작업 영역이 하얗게 덮인다
+				? { transform: `scale(${s})`, transformOrigin: "0 0", width: w + bl.l + bl.r, height: h + bl.t + bl.b, position: "absolute", left: -bl.l * s, top: -bl.t * s, background: "transparent", colorScheme: "normal" }
+				: { transform: `scale(${s})`, transformOrigin: "0 0", width: w, height: height ? height / s : h }}
 			onLoad={() => {
 				const win = ref.current?.contentWindow;
 				if (!win) return;
@@ -116,6 +135,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
 				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState() }, "*");
 				win.postMessage(hfMsg(), "*");
+				if (bleed) win.postMessage(bleedMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
 				onView?.(win);
@@ -128,7 +148,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
  *  iframe 하나를 바로 갈아 끼우면 새 문서가 그려지기 전의 빈 흰 바탕이 매번 번쩍인다.
  *  읽는 중에 또 넘기면 읽던 것은 버리고 마지막 쪽만 읽는다 — 보이는 것은 끝까지 옛 쪽이다 */
 type Layer = { k: string; file: string; rev: number; revHash?: string };
-function SwapFrame({ file, rev, revHash, onWin, ...size }: { file: string; rev: number; revHash?: string; width: number; w: number; h: number; onWin: (win: Window, file: string, rev: number) => void }) {
+function SwapFrame({ file, rev, revHash, onWin, ...size }: { file: string; rev: number; revHash?: string; width: number; w: number; h: number; bleed?: Bleed; onWin: (win: Window, file: string, rev: number) => void }) {
 	const cur: Layer = { k: `${file}|${rev}|${revHash || ""}`, file, rev, revHash };
 	const [shown, setShown] = useState<Layer | null>(null);
 	const latest = useRef(cur.k);
@@ -154,6 +174,32 @@ function SwapFrame({ file, rev, revHash, onWin, ...size }: { file: string; rev: 
 			})}
 		</>
 	);
+}
+
+/** 끌기 넘겨주기 — 슬라이드 창 안에서 시작한 끌기(범위 선택 · 옮기기 · 크기 · 넣기 · 잉크)가 창 밖으로 나가면 move · up 이 앱 창으로 온다.
+ *  그것을 그 창 기준 자리로 바꿔 돌려보낸다(rt.js ptr). 창이 포인터를 붙잡으면(setPointerCapture) 앱 창에는 오지 않아 넘길 것도 없다.
+ *  2026.12.01 : 쪽 밖으로 끌면 범위 선택 상자가 쪽 가장자리에 멈추고, 쪽 밖에서 손을 떼면 끌기가 끝나지 않았다 (PowerPoint 는 끊기지 않는다) */
+let unrelay: (() => void) | null = null;
+function relay(win: Window, on: boolean) {
+	unrelay?.();
+	if (!on) return;
+	const f = [...document.querySelectorAll("iframe")].find((x) => x.contentWindow === win);
+	if (!f) return;
+	const send = (e: PointerEvent, type: "move" | "up") => {
+		const r = f.getBoundingClientRect(), k = r.width / (f.offsetWidth || r.width) || 1;
+		win.postMessage({ __deck: 1, t: "ptr", type, x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k, buttons: e.buttons, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey }, "*");
+	};
+	const move = (e: PointerEvent) => send(e, "move");
+	const up = (e: PointerEvent) => { send(e, "up"); unrelay?.(); };
+	addEventListener("pointermove", move, true);
+	addEventListener("pointerup", up, true);
+	addEventListener("pointercancel", up, true);
+	unrelay = () => {
+		removeEventListener("pointermove", move, true);
+		removeEventListener("pointerup", up, true);
+		removeEventListener("pointercancel", up, true);
+		unrelay = null;
+	};
 }
 
 /** 쪽 넘김 키 —앱 화면에서 누른 것도, 슬라이드 창이 넘겨준 것(rt.js key)도 여기서 처리한다. 처리했으면 true.
@@ -553,6 +599,8 @@ function Stage() {
 	const scrolls = useRef(false);
 	scrolls.current = !flow && (scrollX || scrollY);
 	const left = scrollX ? pad : (box.w - W) / 2, top = scrollY ? pad : (box.h - H) / 2;
+	// 작업 영역 — 슬라이드 창이 무대 칸(굴려 보면 굴리는 넓이)을 꼭 덮는다. 쪽 밖에 둔 개체가 보이고, 쪽 밖에서 시작한 범위 선택 · 끌기가 끊기지 않는다 (PowerPoint 와 같다)
+	const bleed = bleedOf(scrollX ? W + pad * 2 : box.w, scrollY ? H + pad * 2 : box.h, left, top, deck.size.w, deck.size.h, scale);
 
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
 	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
@@ -580,6 +628,7 @@ function Stage() {
 			return setSelInfo(m.info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
+		if (now && m.t === "grab") return relay(src as Window, !!m.on);
 		// 잉크 획 하나 — 다듬어서(ink.ts) 돌려준다. 「잉크를 도형으로」가 켜져 있으면 선 · 화살표 · 사각형 · 타원 · 삼각형으로 알아본다 (형광펜은 그대로)
 		if (now && m.t === "inkStroke" && Array.isArray(m.pts) && m.pts.length) {
 			const st = inkState(), pen = st.pen;
@@ -666,12 +715,14 @@ function Stage() {
 		if (preview) return openMenu(e, previewItems(t));
 		const st = useDeck.getState();
 		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string } }).__deck;
-		let at = hit ? { x: hit.x, y: hit.y } : null;
+		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
+		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
+		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
 		const sheet = !flow && canvas.current?.querySelector(".sheet");
 		if (!at && sheet) {
 			const r = sheet.getBoundingClientRect();
 			const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
-			if (x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h) at = { x, y };
+			if (onSlide(x, y)) at = { x, y };
 		}
 		const i = current, n = deck.slides.length;
 		openMenu(e, [
@@ -738,9 +789,9 @@ function Stage() {
 				{scrolls.current && !sorter && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad * 2, pointerEvents: "none" }} />}
 				{sorter ? <Sorter deck={deck} revHash={preview?.hash} /> : flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
 					<div className="sheet" style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
-						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, overflow: "hidden", position: "relative" }}>
+						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
-								<SwapFrame file={slide.file} rev={rev[slide.id] || 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash}
+								<SwapFrame file={slide.file} rev={rev[slide.id] || 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 						</div>

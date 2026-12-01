@@ -35,7 +35,9 @@ function refire(m: Msg, src: MessageEventSource | null) {
 		if (f.contentWindow !== src) continue;
 		const r = f.getBoundingClientRect();
 		const k = r.width / (f.offsetWidth || r.width);
-		const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + m.x * k, clientY: r.top + m.y * k });
+		// 무대 창은 쪽 둘레에 작업 영역을 두어 창 기준(cx · cy)과 쪽 기준(x · y) 자리가 다르다 (rt.js setBleed)
+		const cx = typeof m.cx === "number" ? m.cx : m.x, cy = typeof m.cy === "number" ? m.cy : m.y;
+		const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + cx * k, clientY: r.top + cy * k });
 		(ev as MouseEvent & { __deck?: Msg }).__deck = m;
 		f.dispatchEvent(ev);
 		return;
