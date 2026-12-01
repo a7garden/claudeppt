@@ -12,7 +12,7 @@ import { create } from "zustand";
 import { api, b64FromBytes } from "./api";
 import { attachable, relFor, useAttach } from "./attach";
 import { appWindow, call, remote, remoteDeck } from "./transport";
-import { isAnimAttr } from "./edits";
+import { isAnimAttr, isRibbonAttr } from "./edits";
 import { tNow } from "./i18n";
 import { type ShareVia, useSettings } from "./settings";
 import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Turn, useDeck } from "./store";
@@ -392,9 +392,9 @@ onIntent("direct", async (from, a) => {
 	const okOne = (o: { t?: unknown; html?: unknown; style?: unknown; attrs?: unknown } | null | undefined) => !!o && (
 		(o.t === "edit" && typeof o.html === "string" && o.html.length < 200_000) ||
 		(o.t === "patch" && !!o.style && typeof o.style === "object" && Object.values(o.style).every((v) => typeof v === "string")) ||
-		// 애니메이션 속성 (2026.12.01) — data-anim* 이름 · 짧은 글 · 지우기(null)만
+		// 애니메이션 속성 · 차트 값 (2026.12.01) — 그 이름만 · 길이 한도 · 지우기(null)
 		(o.t === "attr" && !!o.attrs && typeof o.attrs === "object" &&
-			Object.entries(o.attrs).every(([k, v]) => isAnimAttr(k) && (v === null || (typeof v === "string" && v.length < 32)))) ||
+			Object.entries(o.attrs).every(([k, v]) => isRibbonAttr(k) && (v === null || (typeof v === "string" && v.length <= (isAnimAttr(k) ? 31 : 20000))))) ||
 		o.t === "remove");
 	// 여러 개 고르고 옮기기 · 맞춤은 묶음 하나로 온다 (2026.11.27). 묶음 안도 팀원에게 허락한 것(edit · patch · attr · remove)뿐이다
 	const okOp = okOne(op) || (op.t === "batch" && Array.isArray(op.ops) && op.ops.length > 0 && op.ops.length <= 200 &&
