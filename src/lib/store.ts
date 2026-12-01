@@ -196,6 +196,8 @@ interface S {
 	removeSection: (start: string) => void;
 	moveSection: (start: string, dir: -1 | 1) => void;
 	clearSections: () => void;
+	/** 안내선 — 덱 전체가 함께 쓴다. 빈 것이면 deck.json 에서 걷는다. 되돌리기 한 칸 */
+	setGuides: (g: { x: number[]; y: number[] }) => void;
 	/** by · id — 협업 브라우저 팀원이 꽂은 핀 (그 사람 이름 · 브라우저가 정한 id).
 	 *  핀 꽂기 · 메모 고치기 · 지우기 · 해결은 by 의 되돌리기(Ctrl+Z) 한 걸음이 된다 (2026.12.01) */
 	addPin: (p: Omit<Pin, "id" | "at" | "by">, by?: string, id?: string) => string;
@@ -1292,6 +1294,13 @@ export const useDeck = create<S>()((set, get) => ({
 		const deck = get().deck;
 		if (!deck?.sections) return;
 		await get().saveDeck({ ...deck, sections: undefined });
+	}),
+	setGuides: (g) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		const uniq = (a: number[]) => [...new Set(a.map((v) => Math.round(v * 2) / 2))].sort((p, q) => p - q);
+		const guides = { x: uniq(g.x), y: uniq(g.y) };
+		await get().saveDeck({ ...deck, guides: guides.x.length || guides.y.length ? guides : undefined });
 	}),
 
 	addPin: (p, by = me(), id) => {
