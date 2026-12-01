@@ -146,6 +146,18 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-head .cmp kbd { font: 10px var(--mono); opacity: 0.6; }
 .hist-head .more { width: 26px; height: 26px; border-radius: var(--r-ctl); color: var(--dim); }
 .hist-head .more:hover { background: var(--raise-2); color: var(--text); }
+/* 충돌한 변경 (2026.12.01) — 무엇이 · 왜 · 무엇을 할지를 세 줄로. 충돌 표시는 꽉 찬 빨강이라야 어두운 바탕에서 보인다 */
+.hist-held { display: grid; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12px; background: color-mix(in srgb, var(--err) 10%, transparent); outline: 1px solid var(--err); outline-offset: -1px; }
+.hist-held .it { display: grid; gap: 4px; }
+.hist-held .it + .it { padding-top: 8px; border-top: 1px solid var(--hair); }
+.hist-held p { margin: 0; display: flex; gap: 6px; align-items: center; min-width: 0; }
+.hist-held .flag { flex: none; padding: 0 6px; border-radius: 4px; background: var(--err); color: #fff; font: 600 11px/18px var(--ui); }
+.hist-held .sub { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hist-held .why { color: var(--dim); }
+.hist-held .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.hist-held .acts button { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.hist-held .acts button:hover:not(:disabled) { background: var(--hair); }
+.hist-held .acts .rm { color: var(--err); }
 .hist-sian, .hist-clash, .hist-ask { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; font-size: 12px; outline: 1px solid var(--accent); outline-offset: -1px; }
 .hist-clash { outline-color: var(--err); }
 .hist-sian p, .hist-clash p { margin: 0; color: var(--dim); line-height: 1.5; }
@@ -166,7 +178,9 @@ input, textarea, select { font: inherit; color: inherit; }
 /* 명부 · 승인 기록 (Trust.tsx): 접힌 한 줄. 이 PC 를 잃으면 줄기가 멈추는 덱이면 경고색 */
 .hist-trust { display: grid; gap: 6px; font-size: 12px; border-radius: 8px; outline: 1px solid var(--hair); outline-offset: -1px; }
 .hist-trust.warn { outline-color: var(--err); }
-.hist-trust .sum { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; text-align: left; color: var(--dim); }
+.hist-trust .sum { display: flex; gap: 8px; align-items: center; padding: 4px 6px 4px 0; }
+.hist-trust .tog { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 2px 10px; text-align: left; color: var(--dim); }
+.hist-trust .sum .send { height: 26px; padding: 0 10px; }
 .hist-trust .sum b { color: var(--err); font-weight: 600; }
 .hist-trust .more { display: grid; gap: 8px; padding: 0 10px 8px; }
 .hist-trust ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
@@ -196,13 +210,14 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-graph circle.dim, .hist-row.dim { opacity: 0.25; }
 .hist-row { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-right: 8px; border-radius: 6px; text-align: left; }
 .hist-row:hover, .hist-row.on { background: var(--hair); }
+.hist-row.held { background: color-mix(in srgb, var(--err) 12%, transparent); }
 .hist-row .no { font: 11px var(--mono); color: var(--faint); }
 .hist-row .s { display: flex; gap: 5px; align-items: center; min-width: 0; }
 .hist-row .sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hist-row .d { font: 11px var(--mono); color: var(--faint); }
 .hist-row .tag { flex: none; font-style: normal; height: 16px; padding: 0 5px; border-radius: 4px; font: 600 10px/16px var(--ui); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
 .hist-row .tag.main { color: var(--dim); box-shadow: inset 0 0 0 1px var(--hair-2); }
-.hist-row .tag.hold { color: var(--err); box-shadow: inset 0 0 0 1px var(--err); }
+.hist-row .tag.hold { color: #fff; background: var(--err); box-shadow: none; }
 .hist-row .tag.now { color: var(--accent-ink); background: var(--accent); box-shadow: none; }
 .hist-empty { padding: 16px; text-align: center; }
 .hist-people { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; border-top: 1px solid var(--hair); }
