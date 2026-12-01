@@ -12,6 +12,7 @@
 import JSZip from "jszip";
 import { api } from "./api";
 import { type Deck, FORMAT, embedFont, escapeHtml, newId, slideHtml, themeCss, writeDeck } from "./deck";
+import { readGuides } from "./grid";
 import { normalize, readSections } from "./sections";
 import { faceResolver } from "./fonts";
 import { normalizeTemplate, type Settings, type Template, templateId, templateOf } from "./settings";
@@ -1123,6 +1124,8 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 		deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, notes: notes || undefined });
 		ourId.set(sldIds[i].getAttribute("id") || "", sid);
 	}
+	// 안내선 (2026.12.01) — 원본 쪽 크기를 1280 너비로 줄인 비율(k)을 그대로 쓴다
+	deck.guides = readGuides(pres, k);
 	deck.sections = normalize(deck.slides, pptSecs.flatMap((s) => { const first = s.ids.map((x) => ourId.get(x)).find(Boolean); return first ? [{ name: s.name, start: first }] : []; }));
 	progress(order.length, order.length);
 	// 테마 변수도 원본 테마에서 — 새로 더하는 쪽이 원본 색 · 글꼴 · 위계를 따르고, 「이 덱으로 새 템플릿」이 원본 모양을 그대로 남긴다.

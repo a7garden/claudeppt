@@ -33,6 +33,7 @@
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
 //   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
+//   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
 //                                              eqEdit {src}          수식을 두 번 눌렀다 — 앱이 수식 편집 상자를 연다
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
@@ -1277,10 +1278,14 @@
 	};
 
 	// ── 붙기 ── 끌어 옮길 때 쪽 가장자리 · 가운데, 이웃 요소의 가장자리 · 가운데에 붙는다. Alt 를 누르고 끌면 붙지 않는다 (PowerPoint 와 같다)
+	// 2026.12.01 : 안내선(보일 때)과 눈금(「개체를 눈금에 맞춤」)에도 붙는다 — 앱이 snap 으로 알려 준다. 눈금은 쪽 가운데가 0 이다 (grid.ts snapAxis)
 	const SNAP = 8;
+	let snapCfg = { grid: 0, guides: { x: [], y: [] } };
+	/** v 의 가장 가까운 눈금 — 눈금에 맞춤이 꺼졌으면 null */
+	const gridAt = (v, len) => (snapCfg.grid > 0 ? len / 2 + Math.round((v - len / 2) / snapCfg.grid) * snapCfg.grid : null);
 	/** 끌기 시작 때 붙을 자리를 모은다 — 쪽, 쪽의 자식들, 끄는 요소의 형제들 (끄는 요소 · 그 조상 · 자손은 빼고) */
 	const snapTargets = (el, group = [el]) => {
-		const S = root.getBoundingClientRect(), xs = [0, S.width / 2, S.width], ys = [0, S.height / 2, S.height], rects = [];
+		const S = root.getBoundingClientRect(), xs = [0, S.width / 2, S.width, ...snapCfg.guides.x], ys = [0, S.height / 2, S.height, ...snapCfg.guides.y], rects = [];
 		const near = new Set([...root.children, ...group.flatMap((g) => (g.parentElement ? [...g.parentElement.children] : []))]);
 		for (const o of near) {
 			if (group.some((g) => o === g || o.contains(g) || g.contains(o)) || o.id === "deck-ui" || !visible(o)) continue;
@@ -1328,19 +1333,30 @@
 		const segs = [];
 		if (ex && (!bx || Math.abs(ex.d) < Math.abs(bx.d))) { bx = { d: ex.d }; segs.push(...ex.segs.map((s) => ["h", ...s])); }
 		if (ey && (!by || Math.abs(ey.d) < Math.abs(by.d))) { by = { d: ey.d }; segs.push(...ey.segs.map((s) => ["v", ...s])); }
+		// 눈금 — 왼쪽 위 모서리를 눈금에 (PowerPoint 와 같다). 요소 · 안내선에 더 가까이 붙었으면 그쪽이 이긴다. 눈금에는 안내선을 긋지 않는다
+		const qx = gridAt(x, z.S.width), qy = gridAt(y, z.S.height);
+		if (qx != null && Math.abs(qx - x) <= SNAP && (!bx || Math.abs(qx - x) < Math.abs(bx.d))) bx = { d: qx - x };
+		if (qy != null && Math.abs(qy - y) <= SNAP && (!by || Math.abs(qy - y) < Math.abs(by.d))) by = { d: qy - y };
 		return { dx: dx + (bx ? bx.d : 0), dy: dy + (by ? by.d : 0), gx: bx?.at, gy: by?.at, segs };
 	};
 	/** 크기를 끄는 중 움직이는 변이 붙을 자리 — 붙으면 그때의 너비 · 높이(w · h)와 안내선 자리. k2 는 Ctrl(가운데 기준)이면 2: 한 변이 d 움직이면 크기는 2d 바뀐다 */
 	const snapSize = (s, d, w, h, k2, ratio) => {
 		const z = s.z, out = {};
-		const near = (v, cands) => { let b = null; for (const c of cands) { const dd = c - v; if (Math.abs(dd) <= SNAP && (!b || Math.abs(dd) < Math.abs(b.d))) b = { d: dd, at: c }; } return b; };
+		// 크기 끌기도 눈금에 — 움직이는 변이 가장 가까운 눈금에 붙는다 (안내선은 그리지 않는다)
+		const near = (v, cands, len) => {
+			let b = null;
+			for (const c of cands) { const dd = c - v; if (Math.abs(dd) <= SNAP && (!b || Math.abs(dd) < Math.abs(b.d))) b = { d: dd, at: c }; }
+			const q = gridAt(v, len);
+			if (q != null && Math.abs(q - v) <= SNAP && (!b || Math.abs(q - v) < Math.abs(b.d))) b = { d: q - v };
+			return b;
+		};
 		// 끌기 전 상자(z.x0 · z.y0 · s.w · s.h)에서 움직이는 변의 지금 자리
 		const cx = z.x0 + s.w / 2, cy = z.y0 + s.h / 2;
 		let bx = null, by = null;
-		if (d.includes("e")) { const b = near(k2 === 2 ? cx + w / 2 : z.x0 + w, z.xs); if (b) bx = { ...b, w: w + k2 * b.d }; }
-		else if (d.includes("w")) { const b = near(k2 === 2 ? cx - w / 2 : z.x0 + s.w - w, z.xs); if (b) bx = { ...b, w: w - k2 * b.d }; }
-		if (d.includes("s")) { const b = near(k2 === 2 ? cy + h / 2 : z.y0 + h, z.ys); if (b) by = { ...b, h: h + k2 * b.d }; }
-		else if (d.includes("n")) { const b = near(k2 === 2 ? cy - h / 2 : z.y0 + s.h - h, z.ys); if (b) by = { ...b, h: h - k2 * b.d }; }
+		if (d.includes("e")) { const b = near(k2 === 2 ? cx + w / 2 : z.x0 + w, z.xs, z.S.width); if (b) bx = { ...b, w: w + k2 * b.d }; }
+		else if (d.includes("w")) { const b = near(k2 === 2 ? cx - w / 2 : z.x0 + s.w - w, z.xs, z.S.width); if (b) bx = { ...b, w: w - k2 * b.d }; }
+		if (d.includes("s")) { const b = near(k2 === 2 ? cy + h / 2 : z.y0 + h, z.ys, z.S.height); if (b) by = { ...b, h: h + k2 * b.d }; }
+		else if (d.includes("n")) { const b = near(k2 === 2 ? cy - h / 2 : z.y0 + s.h - h, z.ys, z.S.height); if (b) by = { ...b, h: h - k2 * b.d }; }
 		// 비율을 지키면 가까운 쪽 하나만
 		if (bx && by && ratio) { if (Math.abs(bx.d) <= Math.abs(by.d)) by = null; else bx = null; }
 		if (bx) { out.w = bx.w; out.gx = bx.at; }
@@ -2609,6 +2625,9 @@
 			if (el && el !== root) { animSlotFor = shapeOf(el); animSlot = Math.max(0, m.slot | 0); select(el); }
 		} else if (m.t === "hf") {
 			drawHf(m);
+		} else if (m.t === "snap") {
+			const nums = (a) => (Array.isArray(a) ? a.filter((v) => typeof v === "number" && isFinite(v)) : []);
+			snapCfg = { grid: Math.max(0, +m.grid || 0), guides: { x: nums(m.guides?.x), y: nums(m.guides?.y) } };
 		} else if (m.t === "badges") {
 			badges = !!m.on;
 			drawBadges();

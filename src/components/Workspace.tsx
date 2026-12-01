@@ -35,6 +35,7 @@ import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
 import { useEq } from "./Equation";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
+import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
 import { FindBar, useFind } from "./Find";
 import { useSync } from "./Trust";
@@ -493,6 +494,8 @@ function Stage() {
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
+	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
+	const sendSnap = useSnapSync(win);
 
 	useLayoutEffect(() => {
 		const el = canvas.current!;
@@ -677,7 +680,7 @@ function Stage() {
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, overflow: "hidden", position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
 								<SwapFrame file={slide.file} rev={rev[slide.id] || 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash}
-									onWin={(w, file, r) => { win.current = w; const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
+									onWin={(w, file, r) => { win.current = w; sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 						</div>
 						{!preview && !compare && <PageGuides w={deck.size.w} h={deck.size.h} scale={scale} />}
@@ -690,6 +693,8 @@ function Stage() {
 						{selInfo && !preview && !compare && tool === "select" && !placing && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
 					</div>
 				)}
+				{/* 눈금자 · 눈금선 · 안내선 — 한 장씩 보기에서만 (이어 보기 · 여러 슬라이드에는 고칠 쪽 하나가 없다) */}
+				{!sorter && !flow && box.w > 0 && <StageGuides w={deck.size.w} h={deck.size.h} scale={scale} left={left} top={top} readOnly={!!preview || !!compare} />}
 			</div>
 			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
 			{animPane && !preview && !flow && !sorter && !compare && <AnimPane win={win} />}

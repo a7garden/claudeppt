@@ -11,7 +11,7 @@
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
-//   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
+//   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
 import { useEffect, useState } from "react";
@@ -19,6 +19,7 @@ import { create } from "zustand";
 import { api, join } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
+import { GRID_STEPS, useGrid } from "../lib/grid";
 import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
 import { tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
@@ -392,6 +393,7 @@ export function ViewTab({ t }: Ctx) {
 	const sorter = useSorter((s) => s.on);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	const guides = useGuides();
+	const grid = useGrid();
 	return (
 		<>
 			<Grp label={t("rbPresViews")}>
@@ -400,9 +402,29 @@ export function ViewTab({ t }: Ctx) {
 				<Big icon={<Icon><rect x="1.5" y="2.5" width="5.5" height="4" rx=".5" /><rect x="9" y="2.5" width="5.5" height="4" rx=".5" /><rect x="1.5" y="9.5" width="5.5" height="4" rx=".5" /><rect x="9" y="9.5" width="5.5" height="4" rx=".5" /></Icon>} label={t("sorter")} title={t("sorterHint")} pressed={sorter} onClick={() => setViewMode("sorter")} />
 			</Grp>
 			<Grp label={t("rbShowGrp")}>
+				{/* PowerPoint 「표시」: 눈금자 · 눈금선 · 안내선. 간격 · 맞춤 · 안내선 더하기는 「눈금 및 안내선」 메뉴 (2026.12.01) */}
 				<Col>
+					<label className="rb-check"><input type="checkbox" checked={grid.ruler} onChange={(e) => grid.set({ ruler: e.target.checked })} />{t("rbRuler")}</label>
+					<label className="rb-check"><input type="checkbox" checked={grid.grid} onChange={(e) => grid.set({ grid: e.target.checked })} />{t("rbGridlines")}</label>
 					<label className="rb-check"><input type="checkbox" checked={guides.on} onChange={(e) => guides.set(e.target.checked)} />{t("rbGuides")}</label>
+				</Col>
+				<Col>
 					<label className="rb-check"><input type="checkbox" checked={notes} onChange={toggleNotes} />{t("notes")}</label>
+					<button className="wide" aria-haspopup="menu" title={t("rbGridSet")} onClick={(e) => {
+						const st = useDeck.getState(), d = st.deck;
+						const g = d?.guides ?? { x: [], y: [] };
+						// 새 안내선은 쪽 가운데에 — 거기서 끌어 옮긴다 (PowerPoint 와 같다)
+						const add = (axis: "x" | "y") => { if (!d) return; guides.set(true); st.setGuides({ ...g, [axis]: [...g[axis], axis === "x" ? d.size.w / 2 : d.size.h / 2] }); };
+						openMenu(e, [
+							...GRID_STEPS.map((v) => ({ label: t("rbGridStep").replace("{v}", String(v)), checked: grid.step === v, run: () => grid.set({ step: v }) })),
+							"-" as const,
+							{ label: t("rbSnapGrid"), checked: grid.snap, run: () => grid.set({ snap: !grid.snap }) },
+							"-" as const,
+							{ label: t("rbGuideAddH"), run: () => add("y") },
+							{ label: t("rbGuideAddV"), run: () => add("x") },
+							{ label: t("rbGuidesClear"), danger: true, disabled: !g.x.length && !g.y.length, run: () => st.setGuides({ x: [], y: [] }) },
+						]);
+					}}><Icon><path d="M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></Icon>{t("rbGridSet")}<Caret /></button>
 				</Col>
 			</Grp>
 			<Grp label={t("rbZoomGrp")}>

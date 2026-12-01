@@ -160,6 +160,8 @@ export interface Deck {
 	sections?: Section[];
 	/** 머리글/바닥글 — 「모두 적용」한 값 (headerFooter.ts) */
 	hf?: HeaderFooter;
+	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
+	guides?: { x: number[]; y: number[] };
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;
