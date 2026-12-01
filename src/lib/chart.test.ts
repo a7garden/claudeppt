@@ -1,6 +1,6 @@
 // 차트 값 읽기 · PowerPoint 차트로 넘길 것 (chart.ts)
 import { describe, expect, it } from "vitest";
-import { chartOf, chartPptx, sampleChart } from "./chart";
+import { chartOf, chartPptx, compactChart, sampleChart } from "./chart";
 
 const LOOK = { colors: ["2F6FDE", "E5482D", "1A9E77"], font: "Pretendard", ink: "222222", line: "DDDDDD", size: 16 };
 
@@ -48,5 +48,44 @@ describe("PowerPoint 차트로", () => {
 	it("제목 · 범례 · 데이터 레이블 · 글자 크기(px → pt)", () => {
 		const c = chartPptx({ ...sampleChart("col"), title: "매출", legend: false, labels: true }, LOOK);
 		expect(c.opts).toMatchObject({ showTitle: true, title: "매출", showLegend: false, showValue: true, catAxisLabelFontSize: 12, catAxisLabelFontFace: "Pretendard" });
+	});
+});
+
+describe("차트 서식 (2026.12.01)", () => {
+	it("새 칸이 없는 옛 차트는 기본값 · 쓸 때는 기본값을 빼 옛 꼴 그대로", () => {
+		const old = `{"type":"col","title":"","legend":true,"labels":false,"cats":["가"],"series":[{"name":"s","values":[1]}]}`;
+		const c = chartOf(old)!;
+		expect(c).toMatchObject({ stack: "none", combo: false, legendPos: "b", labelPos: "auto", grid: true, palette: "theme", colors: [] });
+		expect(JSON.stringify(compactChart(c))).toBe(old);
+	});
+	it("누적은 막대 · 영역만 · 콤보는 세로 막대에 계열 둘 이상일 때만", () => {
+		expect(chartOf(`{"type":"line","stack":"stacked","cats":["가"],"series":[{"values":[1]}]}`)!.stack).toBe("none");
+		expect(chartOf(`{"type":"col","combo":true,"cats":["가"],"series":[{"values":[1]}]}`)!.combo).toBe(false);
+		expect(chartOf(`{"type":"bar","stack":"percent","cats":["가"],"series":[{"values":[1]}]}`)!.stack).toBe("percent");
+	});
+	it("PowerPoint 쪽: 누적 · 100% 누적 · 범례 · 레이블 위치 · 눈금선 · 축 제목", () => {
+		const c = chartPptx({ ...sampleChart("col"), stack: "percent", legendPos: "r", labels: true, labelPos: "in", grid: false, catTitle: "분기", valTitle: "억 원" }, LOOK);
+		expect(c.opts).toMatchObject({ barGrouping: "percentStacked", valAxisLabelFormatCode: "0%", legendPos: "r", dataLabelPosition: "inEnd", valGridLine: { style: "none" }, catAxisTitle: "분기", valAxisTitle: "억 원", showCatAxisTitle: true });
+		expect(chartPptx({ ...sampleChart("area"), stack: "stacked" }, LOOK).opts.barGrouping).toBe("stacked");
+		expect(chartPptx(sampleChart("area"), LOOK).opts.barGrouping).toBe("standard");
+	});
+	it("도넛형 · 분산형", () => {
+		const d = chartPptx(sampleChart("doughnut"), LOOK);
+		expect(d).toMatchObject({ type: "doughnut", opts: { holeSize: 50 } });
+		const s = chartPptx(sampleChart("scatter"), LOOK);
+		expect(s.type).toBe("scatter");
+		expect(s.data[0]).toEqual({ name: "X", values: [0.7, 1.8, 2.6, 3.5] });
+		expect(s.opts.lineSize).toBe(0);
+	});
+	it("콤보 — 마지막 계열은 보조 축 꺾은선", () => {
+		const c = chartPptx({ ...sampleChart("col"), combo: true }, LOOK);
+		expect(c.multi!.length).toBe(2);
+		expect(c.multi![0]).toMatchObject({ type: "bar" });
+		expect(c.multi![0].data.length).toBe(2);
+		expect(c.multi![1]).toMatchObject({ type: "line", options: { secondaryValAxis: true } });
+		expect(c.multi![1].data[0].name).toBe("계열 3");
+	});
+	it("계열 색은 #rrggbb 만 받는다", () => {
+		expect(chartOf(`{"cats":["가"],"series":[{"values":[1]}],"colors":["#AA0011","red",null,"00ff00"]}`)!.colors).toEqual(["#aa0011", null, null, "#00ff00"]);
 	});
 });
