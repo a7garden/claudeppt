@@ -10,6 +10,7 @@ import { deckUrl } from "./api";
 import { chartPptx } from "./chart";
 import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
+import { inkPoints } from "./slideInk";
 import { parse, toOMML } from "./math";
 import { ask, offscreen, tell } from "./frames";
 import { hfOf } from "./headerFooter";
@@ -188,7 +189,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
-			if (["box", "line", "image", "text", "table", "chart", "eq", "media"].includes(it.type)) chains.push(it.g || []);
+			if (["box", "line", "image", "text", "table", "chart", "eq", "media", "ink"].includes(it.type)) chains.push(it.g || []);
 			if (it.type === "box") {
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
@@ -267,6 +268,13 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				eqs.push({ name, omml: toOMML(parse(it.src), rPr), align: it.align === "center" ? "ctr" : it.align === "right" ? "r" : "l" });
 				// 바꾸지 못한 PowerPoint(2007)에는 식 원문이 글로 남는다 (mc:Fallback)
 				slide.addText(it.src, { x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(Math.max(it.h, 1)), margin: 0, valign: "middle", fontSize: PT(it.size), color: it.color, fontFace: "Cambria Math", objectName: name } as any);
+			} else if (it.type === "ink") {
+				// 잉크 — PowerPoint 자유형 선 (2026.12.01). 점 · 곡선을 PowerPoint 에서 「점 편집」으로 고칠 수 있다. 형광펜은 반투명
+				slide.addShape("custGeom" as any, {
+					x: IN(it.x), y: IN(it.y), w: IN(Math.max(it.w, 1)), h: IN(Math.max(it.h, 1)),
+					points: inkPoints(it.d, it.sx, it.sy), fill: { type: "none" },
+					line: { color: it.color, width: PT(it.width), transparency: Math.round((1 - Math.min(1, it.alpha)) * 100), cap: "round" },
+				} as any);
 			} else if (it.type === "chart") {
 				// 차트 — PowerPoint 에서 「데이터 편집」으로 값을 고칠 수 있는 차트 (2026.12.01). 색 · 글꼴은 쪽에서 잰 테마 그대로
 				const c = chartPptx(it.spec, it.look);
