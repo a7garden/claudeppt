@@ -46,6 +46,7 @@ import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
+import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
@@ -114,6 +115,8 @@ export interface SelInfo {
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
+	/** 고른 것이 수식이면 그 식 원문 (data-eq) — 「삽입 › 수식」이 새로 넣지 않고 그 식을 고친다 */
+	eq: string | null;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
 	anim: (Anim & { no: number }) | null;
 }
@@ -385,6 +388,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "table" && <TableTab {...c} />}
 				</div>
 			)}
+			<EqEditor win={win} />
 		</div>
 	);
 });
@@ -850,6 +854,9 @@ function InsertTab(c: Ctx) {
 				</Col>
 			</Grp>
 			<Grp label={t("rbSymbol")}>
+				{/* 수식 — 수식을 골랐으면 그 식을 고친다 (두 번 누르기와 같다) */}
+				<Big icon={<Icon d="M3 4h7M5 4v8.5M8.5 4v8.5M11 8.5l3 4M14 8.5l-3 4" />} label={info?.eq != null ? t("eqEditTitle") : t("rbEquation")} title={t("rbEquationHint")}
+					onClick={() => useEq.getState().show(info?.eq ?? "", info?.eq != null)} />
 				{/* 기호는 글이 들어갈 자리가 있을 때만: 고르지 않았거나 글 덩이가 여럿인 상자면 넣을 곳이 없다 */}
 				<Pop label={info?.text ? t("rbSymbol") : `${t("rbSymbol")} · ${t("rbSymbolHint")}`} disabled={!info?.text} big={t("rbSymbol")} icon={<Icon d="M12.5 13H9.5v-1.5a4.5 4.5 0 1 0-3 0V13h-3" />}>
 					{(close) => (
