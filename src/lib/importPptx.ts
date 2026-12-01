@@ -12,6 +12,8 @@
 import JSZip from "jszip";
 import { api } from "./api";
 import { type Deck, FORMAT, embedFont, escapeHtml, newId, slideHtml, themeCss, writeDeck } from "./deck";
+import { readGuides } from "./grid";
+import { normalize, readSections } from "./sections";
 import { faceResolver } from "./fonts";
 import { normalizeTemplate, type Settings, type Template, templateId, templateOf } from "./settings";
 
@@ -1009,7 +1011,11 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 	const k = W / cx;
 	const H = Math.round(cy * k);
 	const presRels = await rels(zip, "ppt/presentation.xml");
-	const order = [...pres.getElementsByTagName("p:sldId")].map((e) => presRels[e.getAttribute("r:id")!]).filter(Boolean);
+	const sldIds = [...pres.getElementsByTagName("p:sldId")].filter((e) => presRels[e.getAttribute("r:id")!]);
+	const order = sldIds.map((e) => presRels[e.getAttribute("r:id")!]);
+	// 구역 (2026.12.01) — sldId → 가져온 쪽 id 로 이어 deck.json sections 로 남긴다. 빈 구역은 남지 않는다 (sections.ts)
+	const pptSecs = readSections(pres);
+	const ourId = new Map<string, string>();
 
 	await api.vcsInit(dir);
 	await embedFont(dir);
@@ -1116,7 +1122,11 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 		const body = `<section class="slide" style="background:${bgCss}">\n${parts.filter(Boolean).join("\n")}\n</section>`;
 		await api.writeText(dir, `slides/${sid}.html`, slideHtml(body, s.lang));
 		deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, notes: notes || undefined });
+		ourId.set(sldIds[i].getAttribute("id") || "", sid);
 	}
+	// 안내선 (2026.12.01) — 원본 쪽 크기를 1280 너비로 줄인 비율(k)을 그대로 쓴다
+	deck.guides = readGuides(pres, k);
+	deck.sections = normalize(deck.slides, pptSecs.flatMap((s) => { const first = s.ids.map((x) => ourId.get(x)).find(Boolean); return first ? [{ name: s.name, start: first }] : []; }));
 	progress(order.length, order.length);
 	// 테마 변수도 원본 테마에서 — 새로 더하는 쪽이 원본 색 · 글꼴 · 위계를 따르고, 「이 덱으로 새 템플릿」이 원본 모양을 그대로 남긴다.
 	// 2026.11.26 : 전에는 글꼴만 원본이고 색은 설정의 기본 템플릿 것이라, 가져온 덱에서 만든 템플릿의 색이 원본과 달랐다

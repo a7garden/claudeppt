@@ -93,6 +93,14 @@ const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
 	return s.turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
 };
 
+/** PDF 로 내보내기 — 저장할 곳을 묻고 만든다. 내보내기 상자와 리본 「파일」이 함께 쓴다 (2026.12.01) */
+export async function savePdf() {
+	const { deck, versions, exportPdf } = useDeck.getState();
+	if (!deck) return;
+	const p = await save({ defaultPath: `${safeName(deck.title)}_#${versions[0]?.n ?? 0}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+	if (p) await exportPdf(p);
+}
+
 function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const { deck, dir, exportTo, notify } = useDeck.getState();
@@ -129,6 +137,7 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 				<span className="lbl">{t("exportFileOnly")}</span>
 				<button onClick={() => pptx(false)}>{t("pptxEditable")}<span>{t("pptxEditableHint")}</span></button>
 				<button onClick={() => pptx(true)}>{t("pptxExact")}<span>{t("pptxExactHint")}</span></button>
+				<button onClick={() => { onDone(); void savePdf(); }}>{t("pdf")}<span>{t("pdfHint")}</span></button>
 				<button onClick={async () => {
 					onDone();
 					const p = await save({ defaultPath: base + ".cppt", filters: [{ name: "ClaudePPT", extensions: ["cppt"] }] });

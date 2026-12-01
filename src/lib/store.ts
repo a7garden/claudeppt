@@ -7,7 +7,9 @@
 //   담당                 setAssign → .claudeppt/assign.json — 공유 덱에서 쪽마다 맡은 팀원. 권한으로 막는 것은 collab.ts · 담당 밖 쓰기 되돌리기는 send 의 fence
 //   무대 보기            setFlow — 한 쪽 보기 ↔ 이어 보기(모든 쪽을 세로로 스크롤)
 //   요청칸 채우기        mentionSlide — 요청칸에 @쪽 넣기 · refill — 지난 요청을 다시 쓰기 (우클릭 메뉴 · 쪽 목록에서)
-//   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」
+//   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」 · setHeaderFooter — 「머리글/바닥글」
+//                        moveSlides · removeSlides · duplicateSlides · setSkip — 여러 슬라이드 보기에서 고른 것 모두를 한 걸음으로
+//                        addSection · renameSection · removeSection · moveSection · clearSections — 구역 (sections.ts). 슬라이드를 옮기거나 지워도 구역이 이어진다
 //   대화                 send → 작업 사본 맞추기 → claude 한 턴 → 그림 채우기 → 덱 위에 얹기(겹치면 보류) → .claudeppt/talk.json
 //   보류                 refreshHolds · holdRetry · holdTake · holdDrop — 덱에 얹지 못한 턴의 변경 묶음 (vcs.rs 「작업 사본」)
 //   가지 · 사본          newSian · openSian · openMain · mergeSian · updateSian · dropSian · forkDeck · sendToOrigin · fetchFork (branch.rs)
@@ -19,20 +21,24 @@
 //   내보낸 PPTX 확인     verifyPptx — 내보내기 · 릴리즈 뒤 PowerPoint 가 그린 모양을 웹과 견주어 다를 때만 알린다 (check.ts) · fixDiff
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
-import { api, type Commit, type Hold, type Landed, type Sian, type Where } from "./api";
-import { type Deck, newId, readDeck, slideHtml, type Transition, writeDeck } from "./deck";
+import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
+import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, writeDeck } from "./deck";
+import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
+import type { HeaderFooter } from "./headerFooter";
+import { layoutHtml, type LayoutId, type PhName, PH_PROMPT, relayout } from "./layouts";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
 import { tell } from "./frames";
-import { tNow } from "./i18n";
+import { type Key, tNow } from "./i18n";
+import { remote } from "./transport";
 import { askClaude, linkFonts } from "./fonts";
 import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
-import { useSettings } from "./settings";
+import { templateOf, useSettings } from "./settings";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 상자)이고 x, y 는 그 번호 표식 자리다 (markup.ts) */
@@ -160,7 +166,12 @@ interface S {
 	setTool: (t: Tool | "select" | "sketch") => void;
 	mentionSlide: (no: number) => void;
 	refill: (text: string) => void;
-	addSlide: (at: number) => Promise<void>;
+	/** 새 슬라이드 — layout 이 없으면 PowerPoint 처럼 지금 쪽과 같은 틀(제목 슬라이드 다음이면 제목 및 내용) */
+	addSlide: (at: number, layout?: LayoutId) => Promise<void>;
+	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
+	setLayout: (i: number, layout: LayoutId) => Promise<void>;
+	/** 덱의 theme.css 를 통째로 바꾼다 — 「슬라이드 마스터」. 되돌리기 한 걸음 */
+	setThemeCss: (css: string) => Promise<void>;
 	duplicateSlide: (i: number) => Promise<void>;
 	/** 발표자 메모 (deck.json 의 쪽 notes) — 내보내면 PowerPoint 슬라이드 노트가 된다 */
 	setNotes: (slideId: string, notes: string) => Promise<void>;
@@ -168,12 +179,27 @@ interface S {
 	toggleSkip: (i: number) => void;
 	/** 화면 전환 — ids 의 쪽에 같은 값을 쓴다(「모두 적용」이면 모든 쪽). null 이면 걷는다. 한 걸음으로 되돌린다 */
 	setTransition: (ids: string[], tr: Transition | null) => Promise<void>;
+	/** 머리글/바닥글 — "all" 이면 덱 값으로 쓰고 쪽마다 다르게 둔 것을 걷는다(「모두 적용」), ids 면 그 쪽만 다르게(「적용」). 한 걸음으로 되돌린다 */
+	setHeaderFooter: (hf: HeaderFooter, scope: "all" | string[]) => Promise<void>;
 	/** 찾기 — 쪽마다 찾은 수 (글자만, 태그 · 속성은 보지 않는다) */
 	findText: (q: string, cs: boolean) => Promise<number[]>;
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 쪽마다 되돌리기 한 걸음 */
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
+	/** 여러 슬라이드를 한 걸음으로 — 여러 슬라이드 보기에서 고른 것. to 는 「이 자리 앞에」(옮기기 전 자리) */
+	moveSlides: (ids: string[], to: number) => void;
+	removeSlides: (ids: string[]) => void;
+	duplicateSlides: (ids: string[]) => Promise<void>;
+	setSkip: (ids: string[], on: boolean) => void;
+	/** 구역 — at 번째 슬라이드에서 새 구역을 열고 그 시작 id 를 돌려준다 (이름 바꾸기 칸을 바로 열려고) */
+	addSection: (at: number) => Promise<string | null>;
+	renameSection: (start: string, name: string) => void;
+	removeSection: (start: string) => void;
+	moveSection: (start: string, dir: -1 | 1) => void;
+	clearSections: () => void;
+	/** 안내선 — 덱 전체가 함께 쓴다. 빈 것이면 deck.json 에서 걷는다. 되돌리기 한 칸 */
+	setGuides: (g: { x: number[]; y: number[] }) => void;
 	/** by · id — 협업 브라우저 팀원이 꽂은 핀 (그 사람 이름 · 브라우저가 정한 id).
 	 *  핀 꽂기 · 메모 고치기 · 지우기 · 해결은 by 의 되돌리기(Ctrl+Z) 한 걸음이 된다 (2026.12.01) */
 	addPin: (p: Omit<Pin, "id" | "at" | "by">, by?: string, id?: string) => string;
@@ -230,6 +256,8 @@ interface S {
 	/** 사본 폴더의 변경을 이 덱의 가지로 가져온다 */
 	fetchFork: (from: string, name: string) => Promise<void>;
 	exportTo: (path: string, exact?: boolean) => Promise<void>;
+	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
+	exportPdf: (path: string) => Promise<void>;
 	release: (name: string, notes: string) => Promise<void>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
 	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; sticky?: boolean }) => void;
@@ -428,6 +456,9 @@ const sameDeck = (a: Deck | null, b: Deck) => !!a && JSON.stringify(a) === JSON.
 /** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다 — 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
  *  뺀 쪽의 HTML 파일은 남으므로 deck.json 만 되쓰면 되살아난다. 되쓴 deck.json 은 감시가 목차로 다시 읽는다.
  *  2026.11.27 : 전에는 쪽을 지우면 되돌릴 길이 비교(C)의 「빠진 쪽」뿐이었고, Ctrl+Z 는 다른 쪽의 예전 손 편집을 되돌렸다 */
+/** 개체 틀의 안내 글 — 앱 언어로 (layouts.ts PH_PROMPT) */
+const phPrompt = (n: PhName) => tNow(PH_PROMPT[n] as Key);
+
 function deckStep(get: () => S, change: () => Promise<void>) {
 	return serial(async () => {
 		const dir = get().dir;
@@ -1066,16 +1097,34 @@ export const useDeck = create<S>()((set, get) => ({
 	refill: (text) => set({ insertReq: { text, whole: true, k: Date.now() } }),
 
 	// 쪽을 빼도 HTML 파일은 남긴다 — 지난 판 미리 보기 · 되돌리기가 그 파일을 읽는다
-	addSlide: (at) => deckStep(get, async () => {
+	addSlide: (at, layout) => deckStep(get, async () => {
 		const { dir, deck } = get();
 		if (!deck) return;
+		const before = deck.slides[at - 1]?.layout as LayoutId | undefined;
+		const lay: LayoutId = layout ?? (before && before !== "title" ? before : "titleContent");
 		const id = newId();
-		await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide"></section>`, useSettings.getState().s.lang));
+		const settings = useSettings.getState().s;
+		await api.writeText(dir, `slides/${id}.html`, slideHtml(layoutHtml(lay, phPrompt, templateOf(settings, deck.template).layouts), settings.lang));
 		const s = [...deck.slides];
-		s.splice(at, 0, { id, file: `slides/${id}.html` });
+		s.splice(at, 0, { id, file: `slides/${id}.html`, layout: lay });
 		await get().saveDeck({ ...deck, slides: s });
 		get().setCurrent(at);
 	}),
+	setLayout: async (i, layout) => {
+		const { dir, deck } = get();
+		const ref = deck?.slides[i];
+		if (!deck || !ref?.file || ref.layout === layout) return;
+		const src = await api.readText(dir, ref.file).catch(() => "");
+		const out = src ? relayout(src, layout, phPrompt) : null;
+		// 쪽 HTML 과 deck.json 을 한 걸음으로 — 되돌리면 둘 다 돌아간다
+		await deckStep(get, async () => {
+			if (out) await api.writeText(dir, ref.file, out);
+			const d = get().deck!;
+			await get().saveDeck({ ...d, slides: d.slides.map((s) => (s.id === ref.id ? { ...s, layout } : s)) });
+		});
+		// 틀로 만든 쪽이 아니면(Claude 가 자유롭게 짠 쪽) 배치를 Claude 에게 — 내용을 잃지 않게 옮기는 일은 글을 읽어야 한다
+		if (!out) void get().send(`@${i + 1} ${tNow("layoutAsk").replace("{name}", tNow(`lay_${layout}` as Key))}`);
+	},
 	toggleSkip: (i) => void deckStep(get, async () => {
 		const deck = get().deck;
 		if (!deck?.slides[i]) return;
@@ -1086,6 +1135,12 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck) return;
 		const on = new Set(ids);
 		await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (on.has(s.id) ? { ...s, transition: tr ?? undefined } : s)) });
+	}),
+	setHeaderFooter: (hf, scope) => deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		if (scope === "all") await get().saveDeck({ ...deck, hf, slides: deck.slides.map(({ hf: _, ...s }) => s) });
+		else { const on = new Set(scope); await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (on.has(s.id) ? { ...s, hf } : s)) }); }
 	}),
 	findText: async (q, cs) => {
 		const { dir, deck } = get();
@@ -1153,20 +1208,101 @@ export const useDeck = create<S>()((set, get) => ({
 		get().setCurrent(i + 1);
 	}),
 	/** to 는 「이 자리 앞에」 — 끌어 놓기가 주는 값 그대로다 */
-	moveSlide: (from, to) => void deckStep(get, async () => {
+	moveSlide: (from, to) => {
 		const deck = get().deck;
-		if (!deck || from === to || from + 1 === to) return;
-		const s = [...deck.slides];
-		const [x] = s.splice(from, 1);
-		s.splice(to > from ? to - 1 : to, 0, x);
-		get().setCurrent(to > from ? to - 1 : to);
-		await get().saveDeck({ ...deck, slides: s });
+		if (!deck?.slides[from] || from === to || from + 1 === to) return;
+		get().moveSlides([deck.slides[from].id], to);
+	},
+	removeSlide: (i) => {
+		const id = get().deck?.slides[i]?.id;
+		if (id) get().removeSlides([id]);
+	},
+	// 2026.12.01 : 구역이 생기면서 옮기기 · 지우기를 sections.ts 로 모았다 — 구역 시작 슬라이드가 빠져도 구역이 이어진다
+	moveSlides: (ids, to) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck || !ids.length) return;
+		const cur = deck.slides[get().current]?.id;
+		const r = moveIds(deck.slides, deck.sections, ids, to);
+		if (r.slides.every((s, k) => s === deck.slides[k]) && JSON.stringify(r.sections) === JSON.stringify(normalize(deck.slides, deck.sections))) return;
+		// 지금 쪽은 옮긴 것의 첫 쪽 — PowerPoint 처럼 옮긴 곳이 무대에 보인다
+		const focus = r.slides.findIndex((s) => s.id === ids[0]);
+		get().setCurrent(focus >= 0 ? focus : Math.max(0, r.slides.findIndex((s) => s.id === cur)));
+		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
 	}),
-	removeSlide: (i) => void deckStep(get, async () => {
+	removeSlides: (ids) => void deckStep(get, async () => {
 		const deck = get().deck;
-		if (!deck || deck.slides.length < 2) return;
-		get().setCurrent(Math.min(get().current > i ? get().current - 1 : get().current, deck.slides.length - 2));
-		await get().saveDeck({ ...deck, slides: deck.slides.filter((_, k) => k !== i) });
+		if (!deck) return;
+		const r = removeIds(deck.slides, deck.sections, ids);
+		// 쪽이 하나도 남지 않게는 지우지 않는다 — 빈 덱은 무대 · 쇼 · 내보내기가 다룰 것이 없다
+		if (!r.slides.length || r.slides.length === deck.slides.length) return;
+		const cur = get().current;
+		const before = deck.slides.slice(0, cur).filter((s) => ids.includes(s.id)).length;
+		get().setCurrent(Math.min(cur - before, r.slides.length - 1));
+		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
+	}),
+	duplicateSlides: (ids) => deckStep(get, async () => {
+		const { dir, deck } = get();
+		if (!deck) return;
+		const out: SlideRef[] = [];
+		let last = -1;
+		for (const s of deck.slides) {
+			out.push(s);
+			if (!ids.includes(s.id)) continue;
+			const id = newId();
+			await api.writeText(dir, `slides/${id}.html`, await api.readText(dir, s.file));
+			out.push({ ...s, id, file: `slides/${id}.html` });
+			last = out.length - 1;
+		}
+		if (last < 0) return;
+		await get().saveDeck({ ...deck, slides: out });
+		get().setCurrent(last);
+	}),
+	setSkip: (ids, on) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: on || undefined } : s)) });
+	}),
+	addSection: async (at) => {
+		let made: string | null = null;
+		await deckStep(get, async () => {
+			const deck = get().deck;
+			if (!deck?.slides[at]) return;
+			const sections = addSection(deck.slides, deck.sections, at, tNow("secUntitled"), tNow("secDefault"));
+			made = deck.slides[at].id;
+			await get().saveDeck({ ...deck, sections });
+		});
+		return made;
+	},
+	renameSection: (start, name) => void deckStep(get, async () => {
+		const deck = get().deck;
+		const v = name.trim();
+		if (!deck || !v) return;
+		await get().saveDeck({ ...deck, sections: renameSection(deck.sections, start, v) });
+	}),
+	removeSection: (start) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		await get().saveDeck({ ...deck, sections: removeSection(deck.slides, deck.sections, start) });
+	}),
+	moveSection: (start, dir) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		const cur = deck.slides[get().current]?.id;
+		const r = moveSection(deck.slides, deck.sections, start, dir);
+		get().setCurrent(Math.max(0, r.slides.findIndex((s) => s.id === cur)));
+		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
+	}),
+	clearSections: () => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck?.sections) return;
+		await get().saveDeck({ ...deck, sections: undefined });
+	}),
+	setGuides: (g) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		const uniq = (a: number[]) => [...new Set(a.map((v) => Math.round(v * 2) / 2))].sort((p, q) => p - q);
+		const guides = { x: uniq(g.x), y: uniq(g.y) };
+		await get().saveDeck({ ...deck, guides: guides.x.length || guides.y.length ? guides : undefined });
 	}),
 
 	addPin: (p, by = me(), id) => {
@@ -1281,6 +1417,22 @@ export const useDeck = create<S>()((set, get) => ({
 			syncHist();
 		}
 		markEditing(get, slideId, by);
+		directCommit(dir, get, by);
+	}),
+
+	setThemeCss: (css) => serial(async () => {
+		const { dir, deck } = get();
+		if (!deck) return;
+		const file = deck.theme || "theme.css", by = me();
+		const before = await api.readText(dir, file).catch(() => null);
+		if (before === css) return;
+		await api.writeText(dir, file, css);
+		if (before != null) {
+			undoStack.push({ file, text: before, after: css, by });
+			if (undoStack.length > UNDO_MAX) undoStack.shift();
+			redoStack = redoStack.filter((x) => x.by !== by);
+			syncHist();
+		}
 		directCommit(dir, get, by);
 	}),
 
@@ -1435,6 +1587,36 @@ export const useDeck = create<S>()((set, get) => ({
 				if (!exact) verifyPptx(get, deck, b, reveal);
 			};
 			await write();
+		} catch (e) {
+			get().notify(String(e), "err");
+		} finally {
+			set({ busy: null });
+		}
+	},
+
+	exportPdf: async (path) => {
+		const { deck, id, dir } = get();
+		if (!deck) return;
+		const busy = (i: number, n: number) => set({ busy: `${tNow("exporting")} ${i}/${n}` });
+		set({ busy: tNow("exporting") });
+		try {
+			let pictures = false;
+			try {
+				// 공유 덱 창(남의 PC)에서는 호스트의 PowerPoint 를 부르지 않는다 — 바로 쪽 그림으로
+				if (remote) throw new Error("remote");
+				const { buildPptx } = await import("./exportPptx");
+				const b = await buildPptx(deck, id, busy);
+				// 다리 놓는 PPTX 는 앱 상태 자리에 — 판(git)에 들지 않고, 다음 PDF 가 덮어쓴다
+				await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
+				await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), path);
+			} catch (e) {
+				if (!remote) console.warn("pdf: PowerPoint", e);
+				pictures = true;
+				const { slidesPdf } = await import("./pdf");
+				await api.absWriteBytes(path, await slidesPdf(deck, id, busy));
+			}
+			const name = path.split(/[\\/]/).pop()!;
+			get().notify(pictures ? `${name} · ${tNow("pdfAsImages")}` : name, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
 		} catch (e) {
 			get().notify(String(e), "err");
 		} finally {

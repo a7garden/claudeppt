@@ -1,28 +1,36 @@
 // 리본의 덱 · 보기 탭 — 파일 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기 (PowerPoint 탭 차례).
 // 고른 요소의 서식을 다루는 탭(홈 · 삽입 · 도형 서식 · 표)과 단추 · 묶음 부품은 Ribbon.tsx 에 있다.
-// 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다.
+// 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다. 애니메이션 탭만 다르다(아래).
 //
 // 목차
-//   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
+//   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 인쇄 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
 //   DrawTab         그리기 — 선택 · 펜 · 화살표 · 사각형 · 스케치. 지금은 Claude 에게 가리키는 의견 표시다(쪽에 남는 잉크가 아니다)
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
-//   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기
+//   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
+//                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
+//   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
-//   ViewTab         기본 · 이어 보기 · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
+//   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 슬라이드 마스터 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { api, join } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
-import { rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
+import { GRID_STEPS, useGrid } from "../lib/grid";
+import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
+import { tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
+import { useAnimPane } from "./AnimPane";
 import { openMenu } from "./ContextMenu";
-import { Big, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
+import { setViewMode, useSorter } from "./Sorter";
+import { savePdf } from "./DeckActions";
+import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
 import { previewTransition, startShow, useView } from "./Show";
 
 const st = () => useDeck.getState();
@@ -34,6 +42,8 @@ export function FileTab({ t }: Pick<Ctx, "t">) {
 			onClick={(e) => openMenu(e, [
 				...(remote ? [] : [{ label: t("rbFileHome"), run: () => appCmd("home") }, "-" as const]),
 				{ label: t("export"), kbd: "Ctrl+E", run: () => appCmd("export") },
+				{ label: t("pdfExport"), run: () => void savePdf() },
+				...(remote ? [] : [{ label: t("printTitle"), kbd: "Ctrl+P", run: () => appCmd("print") }]),
 				{ label: t("versions"), run: () => appCmd("history") },
 				"-",
 				...(remote ? [] : [
@@ -205,9 +215,146 @@ export function TransitionsTab({ t }: Ctx) {
 	);
 }
 
+// 애니메이션 그림 (16×16) — PowerPoint 처럼 별 모양에 움직임을 더한다. 갈래 색은 리본 CSS(.rb-tile.entr · emph · exit)가 칠한다
+const STAR = "M8 3l1.4 3 3.2.3-2.4 2.1.7 3.1L8 9.9l-2.9 1.6.7-3.1-2.4-2.1 3.2-.3z";
+const SMALL = "M8 5.6l.8 1.6 1.7.2-1.3 1.1.4 1.7L8 9.4l-1.6.8.4-1.7-1.3-1.1 1.7-.2z";
+const AN_ICON: Record<AnimKind | "none", React.ReactNode> = {
+	none: <><path d={STAR} /><path d="M3 13L13 3" /></>,
+	appear: <path d={STAR} />,
+	fade: <path d={STAR} strokeDasharray="1.4 1.1" />,
+	fly: <><path d={STAR} transform="translate(0 -1.5)" /><path d="M8 15v-2.5M5.5 15v-1.5M10.5 15v-1.5" /></>,
+	wipe: <><path d={STAR} /><path d="M2 14h12" /><path d="M2 12.5h12" strokeDasharray="1 1" /></>,
+	zoom: <><path d={SMALL} /><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" /></>,
+	float: <><path d={STAR} transform="translate(0 -1.5)" /><path d="M13.5 14V9.5M12 11l1.5-1.5L15 11" /></>,
+	pulse: <><path d={SMALL} /><circle cx="8" cy="8" r="6" strokeDasharray="1.5 1.5" /></>,
+	spin: <><path d={SMALL} /><path d="M13.5 8a5.5 5.5 0 1 1-2-4.2M11.8 1.8l-.3 2 2 .3" /></>,
+	grow: <><path d={SMALL} /><path d={STAR} transform="translate(-2.4 -2.4) scale(1.3)" strokeDasharray="1.2 1" /></>,
+	teeter: <><path d={STAR} transform="rotate(-12 8 8)" /><path d="M2 14l2-1M14 14l-2-1" /></>,
+	disappear: <><path d={STAR} strokeDasharray="0.8 1.6" /></>,
+	"fade-out": <><path d={STAR} strokeDasharray="1.4 1.1" /><path d="M12.5 13.5h2" /></>,
+	"fly-out": <><path d={STAR} transform="translate(0 1.5)" /><path d="M8 1v2.5M5.5 1v1.5M10.5 1v1.5" /></>,
+	"zoom-out": <><path d={SMALL} /><path d="M5 2.5v2.5H2.5M11 2.5v2.5h2.5M13.5 11H11v2.5M2.5 11H5v2.5" /></>,
+};
+
+const ADD_ICON = <><path d={STAR} transform="translate(-1.5 0)" /><path d="M12.5 10.5v4M10.5 12.5h4" /></>;
+const PANE_ICON = <><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M9.5 2.5v11M11 5.5h1.5M11 8h1.5M11 10.5h1.5" /></>;
+
+/** 애니메이션 — 고른 개체(여럿이면 모두)의 고른 효과. 효과는 쪽 HTML 의 data-anim 속성에 쓴다(rt.js animCmd).
+ *  한 개체에 효과가 여럿이면 리본은 애니메이션 창에서 고른 효과를 다룬다 (요소를 새로 고르면 첫 효과).
+ *  탭이 열려 있는 동안 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
+export function AnimationsTab({ t, info, send, win }: Ctx) {
+	const setBadges = useView((s) => s.setBadges);
+	useEffect(() => { setBadges(true); return () => setBadges(false); }, []);
+	const paneOpen = useAnimPane((s) => s.open);
+	const setPane = useAnimPane((s) => s.setOpen);
+	const a = info?.anim ?? null;
+	// 갤러리에 보일 갈래 — 고른 효과의 갈래를 따라가고, 갈래 단추로 바꾼다 (PowerPoint 갤러리를 펼친 것과 같은 고르기)
+	const [cls, setCls] = useState<AnimClass>("entr");
+	useEffect(() => { if (a) setCls(animClass(a.kind)); }, [a?.kind, a?.slot]);
+	const dirs = a ? ANIM_DIRS[a.kind] : undefined;
+	const secs = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+	const num = (text: string, put: (v: number) => void) => {
+		const v = parseFloat(text.replace(",", "."));
+		if (v >= 0 && v <= 60) put(v);
+	};
+	const still = !a || a.kind === "appear" || a.kind === "disappear";
+	const pick = t("rbAnimPick");
+	const name = (k: AnimKind | null) => t(k ? (`an_${k}` as Key) : "rbTrNone");
+	const CLASSES: [AnimClass, Key][] = [["entr", "anEntr"], ["emph", "anEmph"], ["exit", "anExit"]];
+	return (
+		<>
+			<Grp label={t("rbPreview")}>
+				<Big icon={<Icon><path d={STAR} /><path d="M10.5 10.5l3 2-3 2z" /></Icon>} label={t("rbPreview")} title={t("rbAnimPreviewHint")}
+					onClick={() => tell(win.current, { t: "animPreview" })} />
+			</Grp>
+			<Grp label={t("rbAnimGrp")}>
+				<span className="rb-cls" role="radiogroup" aria-label={t("rbAnimGrp")}>
+					{CLASSES.map(([c, k]) => (
+						<button key={c} role="radio" aria-checked={cls === c} className={"rb-clsb " + c} onClick={() => setCls(c)}>{t(k)}</button>
+					))}
+				</span>
+				<span className="rb-tiles" role="listbox" aria-label={t("rbAnimGrp")}>
+					{([null, ...ANIM_GROUPS[cls]] as (AnimKind | null)[]).map((k) => (
+						<button key={k ?? "none"} role="option" aria-selected={(a?.kind ?? null) === k} className={"rb-tile " + (k ? animClass(k) : "")} disabled={!info}
+							onClick={() => send("anim", { kind: k })} title={info ? name(k) : pick}>
+							<Icon>{AN_ICON[k ?? "none"]}</Icon>
+							<span>{name(k)}</span>
+						</button>
+					))}
+				</span>
+			</Grp>
+			<Grp label={t("rbEffectOpts")}>
+				<Big icon={<Icon d="M8 13V3M4.5 6.5L8 3l3.5 3.5M3 13h10" />} label={t("rbEffectOpts")} disabled={!a}
+					menu={(e) => openMenu(e, [
+						...(dirs ?? []).map((d) => ({ label: t(`dir_${d}` as Key), checked: a?.dir === d, run: () => send("anim", { dir: d }) })),
+						...(dirs ? ["-" as const] : []),
+						// 시퀀스 — 단락별로면 안의 문단 · 목록 항목마다 따로 나온다
+						{ label: t("seqOne"), checked: a?.by !== "p", run: () => send("anim", { by: "one" }) },
+						{ label: t("seqP"), checked: a?.by === "p", run: () => send("anim", { by: "p" }) },
+					])} />
+			</Grp>
+			<Grp label={t("rbAdvAnim")}>
+				<Big icon={<Icon>{ADD_ICON}</Icon>} label={t("rbAnimAdd")} title={info ? t("rbAnimAddHint") : pick} disabled={!info}
+					menu={(e) => openMenu(e, CLASSES.flatMap(([c], i) => [
+						...(i ? ["-" as const] : []),
+						...ANIM_GROUPS[c].map((k) => ({ label: `${t(CLASSES[i][1])} · ${name(k)}`, run: () => send("anim", { add: k }) })),
+					]))} />
+				<Big icon={<Icon>{PANE_ICON}</Icon>} label={t("rbAnimPane")} pressed={paneOpen} onClick={() => setPane(!paneOpen)} />
+			</Grp>
+			<Grp label={t("rbTiming")} stack>
+				<Line>
+					<span className="rb-dim">
+						<span>{t("rbAnimStart")}</span>
+						<button className="wide rb-drop" disabled={!a} aria-haspopup="menu" title={t("rbAnimStart")}
+							onClick={(e) => openMenu(e, (["click", "with", "after"] as AnimStart[]).map((s) => ({ label: t(`st_${s}` as Key), checked: a?.start === s, run: () => send("anim", { start: s }) })))}>
+							<span>{a ? t(`st_${a.start}` as Key) : ""}</span><Caret />
+						</button>
+					</span>
+					<label className="rb-dim" title={t("rbAnimDur")}>
+						<span>{t("rbAnimDur")}</span>
+						<Field value={a && !still ? secs(a.dur) : ""} commit={(x) => num(x, (v) => v > 0 && send("anim", { dur: v }))} label={t("rbAnimDur")} disabled={still} mono />
+						<span className="unit">{t("rbSec")}</span>
+					</label>
+				</Line>
+				<Line>
+					<label className="rb-dim" title={t("rbDelay")}>
+						<span>{t("rbDelay")}</span>
+						<Field value={a ? secs(a.delay) : ""} commit={(x) => num(x, (v) => send("anim", { delay: v }))} label={t("rbDelay")} disabled={!a} mono />
+						<span className="unit">{t("rbSec")}</span>
+					</label>
+					{/* 한 개체에 효과가 여럿이면 몇째 효과를 다루는지 — 애니메이션 창에서 바꾼다 */}
+					{a && a.count > 1 && <span className="rb-dim">{t("anNth").replace("{n}", String(a.slot + 1)).replace("{m}", String(a.count))}</span>}
+				</Line>
+			</Grp>
+			<Grp label={t("rbReorder")}>
+				<Col>
+					<button className="wide" disabled={!a} onClick={() => send("anim", { move: -1 })} title={t("rbMoveEarlier")}><Icon d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" />{t("rbMoveEarlier")}</button>
+					<button className="wide" disabled={!a} onClick={() => send("anim", { move: 1 })} title={t("rbMoveLater")}><Icon d="M8 3.5v9M4.5 9L8 12.5 11.5 9" />{t("rbMoveLater")}</button>
+				</Col>
+			</Grp>
+		</>
+	);
+}
+
 /** 슬라이드 쇼 */
 export function ShowTab({ t }: Ctx) {
 	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
+	const usePresenter = useView((s) => s.usePresenter);
+	const setUsePresenter = useView((s) => s.setUsePresenter);
+	const monitor = useView((s) => s.monitor);
+	const setMonitor = useView((s) => s.setMonitor);
+	// 모니터 목록은 누를 때 읽는다 — 모니터를 꽂고 뺄 수 있다
+	const pickMonitor = async (e: React.MouseEvent) => {
+		const list = await api.monitorsList().catch(() => []);
+		const name = (m: (typeof list)[number], i: number) => `${t("rbMonitorN").replace("{n}", String(i + 1))} · ${m.w}×${m.h}${m.primary ? ` (${t("rbMonitorPrimary")})` : ""}${m.main ? ` · ${t("rbMonitorHere")}` : ""}`;
+		openMenu(e, [
+			{ label: t("rbMonitorAuto"), checked: monitor === "auto", run: () => setMonitor("auto") },
+			{ label: t("rbMonitorPrimary"), checked: monitor === "primary", run: () => setMonitor("primary") },
+			...(list.length ? ["-" as const] : []),
+			...list.map((m, i) => ({ label: name(m, i), checked: monitor === String(i), disabled: m.main, run: () => setMonitor(String(i)) })),
+		]);
+	};
+	const monitorLabel = monitor === "auto" ? t("rbMonitorAuto") : monitor === "primary" ? t("rbMonitorPrimary") : t("rbMonitorN").replace("{n}", String(+monitor + 1));
 	return (
 		<>
 			<Grp label={t("rbStartShow")}>
@@ -216,6 +363,18 @@ export function ShowTab({ t }: Ctx) {
 			</Grp>
 			<Grp label={t("rbSetUp")}>
 				<Big icon={<Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />} label={t("skipSlide")} pressed={skip} onClick={() => st().toggleSkip(st().current)} />
+			</Grp>
+			{/* PowerPoint 「모니터」 묶음 — 발표자 보기를 켜고 모니터가 둘 이상이면 고른 모니터에 보는 사람 화면을 띄운다 (audience.rs) */}
+			<Grp label={t("rbMonitors")}>
+				<Col>
+					{!remote && (
+						<span className="rb-dim" title={t("rbMonitorHint")}>
+							<span>{t("rbMonitor")}</span>
+							<button className="wide rb-drop" aria-haspopup="menu" onClick={(e) => void pickMonitor(e)}><span>{monitorLabel}</span><Caret /></button>
+						</span>
+					)}
+					<label className="rb-check" title={t("rbUsePresenterHint")}><input type="checkbox" checked={usePresenter} onChange={(e) => setUsePresenter(e.target.checked)} />{t("rbUsePresenter")}</label>
+				</Col>
 			</Grp>
 		</>
 	);
@@ -251,19 +410,47 @@ const ZOOM_LIST = [4, 2, 1, 0.66, 0.5, 0.33];
 /** 보기 */
 export function ViewTab({ t }: Ctx) {
 	const flow = useDeck((s) => s.flow);
-	const setFlow = useDeck((s) => s.setFlow);
+	const sorter = useSorter((s) => s.on);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	const guides = useGuides();
+	const grid = useGrid();
 	return (
 		<>
 			<Grp label={t("rbPresViews")}>
-				<Big icon={<Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx=".5" /><rect x="6.5" y="2.5" width="8" height="8" rx=".5" /><path d="M6.5 12.5h8" /></Icon>} label={t("rbNormal")} pressed={!flow} onClick={() => setFlow(false)} />
-				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow} onClick={() => setFlow(true)} />
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx=".5" /><rect x="6.5" y="2.5" width="8" height="8" rx=".5" /><path d="M6.5 12.5h8" /></Icon>} label={t("rbNormal")} pressed={!flow && !sorter} onClick={() => setViewMode("normal")} />
+				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow && !sorter} onClick={() => setViewMode("flow")} />
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="5.5" height="4" rx=".5" /><rect x="9" y="2.5" width="5.5" height="4" rx=".5" /><rect x="1.5" y="9.5" width="5.5" height="4" rx=".5" /><rect x="9" y="9.5" width="5.5" height="4" rx=".5" /></Icon>} label={t("sorter")} title={t("sorterHint")} pressed={sorter} onClick={() => setViewMode("sorter")} />
 			</Grp>
+			{/* 마스터 보기 — 덱 전체의 색 · 글꼴 · 글자 크기 · 여백 (SlideMaster.tsx). 공유 덱 창에서는 theme.css 를 쓰지 못한다 */}
+			{!remote && (
+				<Grp label={t("rbMasterViews")}>
+					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />
+				</Grp>
+			)}
 			<Grp label={t("rbShowGrp")}>
+				{/* PowerPoint 「표시」: 눈금자 · 눈금선 · 안내선. 간격 · 맞춤 · 안내선 더하기는 「눈금 및 안내선」 메뉴 (2026.12.01) */}
 				<Col>
+					<label className="rb-check"><input type="checkbox" checked={grid.ruler} onChange={(e) => grid.set({ ruler: e.target.checked })} />{t("rbRuler")}</label>
+					<label className="rb-check"><input type="checkbox" checked={grid.grid} onChange={(e) => grid.set({ grid: e.target.checked })} />{t("rbGridlines")}</label>
 					<label className="rb-check"><input type="checkbox" checked={guides.on} onChange={(e) => guides.set(e.target.checked)} />{t("rbGuides")}</label>
+				</Col>
+				<Col>
 					<label className="rb-check"><input type="checkbox" checked={notes} onChange={toggleNotes} />{t("notes")}</label>
+					<button className="wide" aria-haspopup="menu" title={t("rbGridSet")} onClick={(e) => {
+						const st = useDeck.getState(), d = st.deck;
+						const g = d?.guides ?? { x: [], y: [] };
+						// 새 안내선은 쪽 가운데에 — 거기서 끌어 옮긴다 (PowerPoint 와 같다)
+						const add = (axis: "x" | "y") => { if (!d) return; guides.set(true); st.setGuides({ ...g, [axis]: [...g[axis], axis === "x" ? d.size.w / 2 : d.size.h / 2] }); };
+						openMenu(e, [
+							...GRID_STEPS.map((v) => ({ label: t("rbGridStep").replace("{v}", String(v)), checked: grid.step === v, run: () => grid.set({ step: v }) })),
+							"-" as const,
+							{ label: t("rbSnapGrid"), checked: grid.snap, run: () => grid.set({ snap: !grid.snap }) },
+							"-" as const,
+							{ label: t("rbGuideAddH"), run: () => add("y") },
+							{ label: t("rbGuideAddV"), run: () => add("x") },
+							{ label: t("rbGuidesClear"), danger: true, disabled: !g.x.length && !g.y.length, run: () => st.setGuides({ x: [], y: [] }) },
+						]);
+					}}><Icon><path d="M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></Icon>{t("rbGridSet")}<Caret /></button>
 				</Col>
 			</Grp>
 			<Grp label={t("rbZoomGrp")}>

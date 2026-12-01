@@ -7,6 +7,7 @@
 //   팀 협업              collab.rs — 「설정 › 협업」을 켜면 브라우저 팀원에게 화면 · 슬라이드 · 상태를 내주는 서버 (기본 꺼짐)
 //   바깥 제어            control.rs — 앱 밖 Claude Code 가 CLI(cli.rs · 같은 실행 파일에 인자를 주어 부른다)로 앱을 부리는 통로
 
+mod audience;
 mod branch;
 pub mod cli;
 mod claude;
@@ -69,6 +70,17 @@ pub fn run() {
 		.manage(p2p::P2p::default())
 		.manage(collab::JoinLinks::default())
 		.setup(|app| {
+			// 주 창을 닫으면 보는 사람 화면도 닫는다 — 남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다 (audience.rs)
+			if let Some(main) = app.get_webview_window("main") {
+				let h = app.handle().clone();
+				main.on_window_event(move |e| {
+					if matches!(e, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+						if let Some(w) = h.get_webview_window(audience::LABEL) {
+							let _ = w.destroy();
+						}
+					}
+				});
+			}
 			// 초대 링크(claudeppt://…)로 켜졌거나, 떠 있는 동안 링크가 눌렸다 — 설치 프로그램이 Windows 에 claudeppt: 를 이 앱으로 적어 둔다 (tauri.conf.json)
 			{
 				use tauri_plugin_deep_link::DeepLinkExt;
@@ -107,6 +119,10 @@ pub fn run() {
 			project::pack_deck,
 			project::unpack_deck,
 			project::reveal,
+			project::open_pdf,
+			audience::monitors_list,
+			audience::audience_open,
+			audience::audience_close,
 			project::deck_trash,
 			vcs::vcs_init,
 			vcs::vcs_commit,
@@ -154,6 +170,7 @@ pub fn run() {
 			imagegen::tools_detect,
 			imagegen::image_generate,
 			pptsnap::ppt_snapshot,
+			pptsnap::ppt_pdf,
 			metafile::metafile_png,
 			fonts::font_index,
 			fonts::font_install,
@@ -333,9 +350,11 @@ mod acl_tests {
 			.unwrap();
 		let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
 		let join = tauri::WebviewWindowBuilder::new(&app, "join-x", Default::default()).build().unwrap();
+		let audience = tauri::WebviewWindowBuilder::new(&app, "audience", Default::default()).build().unwrap();
 		let local = "http://tauri.localhost/";
 		assert!(get_ipc_response(&main, call("runner_list", local)).is_ok(), "main 창의 앱 화면은 부른다");
 		assert!(get_ipc_response(&join, call("runner_list", local)).is_err(), "공유 덱 창은 앱 주소로 옮겨 가도 못 부른다");
+		assert!(get_ipc_response(&audience, call("runner_list", local)).is_err(), "보는 사람 화면은 앱 화면이어도 앱 명령을 못 부른다 (사건만)");
 		assert!(get_ipc_response(&join, call("runner_list", "http://abcdefghij0123456789.localhost:23456/")).is_err(), "출입구 주소에서도 못 부른다");
 		assert!(get_ipc_response(&main, call("runner_list", "http://10.0.0.5:47815/")).is_err(), "main 창이라도 남의 주소면 못 부른다");
 	}

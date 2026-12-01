@@ -17,9 +17,10 @@
 //                 · 편집(찾기 · 바꾸기 · 선택)
 //                 글꼴 · 크기 · 간격 · 대소문자 · 색 · 강조 색은 글자를 골라 두었으면 그 글자에만 (rt.js textStyle)
 //     FontList    찾기 칸이 붙은 글꼴 목록
-//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 날짜 및 시간 · 기호
+//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
 //     TableTab    행 · 열 넣기와 지우기 · 표 지우기 · 칸 채우기
+//     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
 //   ColorPop      색 고르기 — 테마 색(덱 theme.css 변수) · 표준 색 · 없음 · 다른 색
 //   insertImage   그림 파일을 assets/ 에 복사하고 쪽 가운데에 넣는다
@@ -32,20 +33,29 @@
 //   도구는 무대 맨 위 리본 한 자리에 고정하고, 상태는 펼침 · 접힘 둘만 둔다(숨김 없음 · 여닫는 단추가 갈라지지 않는다).
 //   접기 · 펴기는 PowerPoint 와 같다 — 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추. 고른 요소 곁에는 PowerPoint 의 미니 도구 모음만 남긴다
 // 2026.11.30 : PowerPoint 를 대신하는 것이 목표다(사용자 결정) — 탭 · 묶음 · 큰 단추 자리를 PowerPoint 와 같게 두고, 묶음 이름을 아래에 쓴다.
-//   탭은 기능이 들어올 때 세운다(애니메이션 · 녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
+//   탭은 기능이 들어올 때 세운다(녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
+// 2026.12.01 : 그림을 고르면 「도형 서식」 대신 「그림 서식」이 선다 (PowerPoint 와 같다 · PictureTab)
+// 2026.12.01 : 「애니메이션」 탭을 세웠다 — 나타내기 효과 여섯 · 효과 옵션(방향) · 타이밍 · 차례 (RibbonTabs AnimationsTab)
 import { open } from "@tauri-apps/plugin-dialog";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
+import type { ChartSpec } from "../lib/chart";
+import type { Anim } from "../lib/deck";
+import { LAYOUTS, type LayoutId } from "../lib/layouts";
 import { fontIndex } from "../lib/fonts";
+import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
+import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
-import { DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
+import { sectionItems } from "./Sorter";
+import { ChartInsert, ChartTab } from "./ChartTab";
+import { AnimationsTab, DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
 	tag: string;
@@ -112,13 +122,24 @@ export interface SelInfo {
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
+	/** 고른 것이 수식이면 그 식 원문 (data-eq) — 「삽입 › 수식」이 새로 넣지 않고 그 식을 고친다 */
+	eq: string | null;
+	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
+	anim: (Anim & { no: number; slot: number; count: number }) | null;
+	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
+	chart: ChartSpec | null;
+	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
+	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; cropping: boolean; ratio: number } | null;
+	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
+	fit: "shrink" | "grow" | null;
+	fitScale: number;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "show" | "review" | "view" | "shape" | "table";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table" | "chart";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
-const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
+const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "shape", "table"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -168,9 +189,9 @@ const CM = 2.54 / 96;
 /** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
 const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
-const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
+export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
-	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
+	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
 		set({ mini });
 		try { localStorage.setItem(MINI_KEY, mini ? "1" : "0"); } catch {}
@@ -188,7 +209,7 @@ export const hold = (e: React.MouseEvent) => e.preventDefault();
 export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }) => (
 	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{d ? <path d={d} /> : children}</svg>
 );
-const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
+export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
 /** 마지막으로 읽은 테마 변수 — 덱 id · 테마 파일 · css 가 바뀐 때(cssRev)가 같으면 다시 읽지 않는다 */
 let varsMemo: { key: string; vars: Record<string, string> } | null = null;
@@ -318,8 +339,10 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
-	const tab: Tab = tabs.some(([k]) => k === saved) ? saved : "home";
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : [])];
+	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
+	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
+	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert, placing, win, onDone: done };
 	const dim = off && EDIT_TABS.has(tab);
 	// 잠깐 연 도구 — 밖을 누르거나 Esc 면 들어간다. 도구 안의 판(색 · 표 칸 · 기호)이 열려 있으면 Esc 는 그 판이 먼저 받는다
@@ -353,7 +376,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "table" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "chart" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -373,13 +396,17 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "draw" && <DrawTab {...c} />}
 					{tab === "design" && <DesignTab {...c} />}
 					{tab === "transitions" && <TransitionsTab {...c} />}
+					{tab === "animations" && <AnimationsTab {...c} />}
 					{tab === "show" && <ShowTab {...c} />}
 					{tab === "review" && <ReviewTab {...c} />}
 					{tab === "view" && <ViewTab {...c} />}
 					{tab === "shape" && <ShapeTab {...c} />}
+					{tab === "picture" && <PictureTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
+					{tab === "chart" && <ChartTab {...c} />}
 				</div>
 			)}
+			<EqEditor win={win} />
 		</div>
 	);
 });
@@ -634,30 +661,66 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	const current = useDeck((s) => s.current);
 	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
 	const n = useDeck((s) => s.deck?.slides.length || 0);
+	const layout = useDeck((s) => s.deck?.slides[s.current]?.layout);
 	const st = () => useDeck.getState();
-	const add = () => { void st().addSlide(st().current + 1); onDone(); };
+	const add = (lay?: LayoutId) => { void st().addSlide(st().current + 1, lay); onDone(); };
 	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
 	const hide = () => { st().toggleSkip(st().current); onDone(); };
 	const del = () => { st().removeSlide(st().current); onDone(); };
 	const icon = <Icon><rect x="1.5" y="3" width="11" height="8" rx="1" /><path d="M12.5 11.5v3M11 13h3" /></Icon>;
 	return (
 		<Grp label={t("rbSlides")}>
-			<Big icon={icon} label={t("rbNewSlide")} onClick={add}
-				menu={(e) => openMenu(e, [
-					{ label: t("rbNewSlide"), run: add },
-					{ label: t("duplicate"), run: dup },
-					{ label: t("skipSlide"), checked: skip, run: hide },
-					"-",
-					{ label: t("removeSlide"), danger: true, disabled: n <= 1, run: del },
-				])} />
+			{/* 새 슬라이드 — 위는 PowerPoint 처럼 지금 쪽과 같은 틀로 바로 넣고, 아래는 레이아웃 그림에서 골라 넣는다 (layouts.ts) */}
+			<Pop label={t("rbNewSlideHint")} big={t("rbNewSlide")} icon={icon} split={() => add()} className="rb-layouts-menu">
+				{(close) => (
+					<>
+						<h4>{t("rbLayoutsHead")}</h4>
+						<LayoutGrid t={t} pick={(id) => { add(id); close(); }} />
+						<div className="rb-menu-sep" />
+						<button className="rb-menu-row" onClick={() => { dup(); close(); }}>{t("duplicate")}</button>
+					</>
+				)}
+			</Pop>
 			{full && (
 				<Col>
+					<Pop label={t("rbLayout")} icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M2 6h12M7.5 6v7.5" /></Icon>} wide={<span>{t("rbLayout")}</span>} className="rb-layouts-menu">
+						{(close) => (
+							<>
+								<h4>{t("rbLayoutsHead")}</h4>
+								<LayoutGrid t={t} current={layout} pick={(id) => { void st().setLayout(st().current, id); onDone(); close(); }} />
+							</>
+						)}
+					</Pop>
 					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-pressed={skip} onClick={hide} title={`${t("skipSlide")} · ${current + 1}`}><Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />{t("skipSlide")}</button>
 					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
 				</Col>
 			)}
+			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다 */}
+			{full && (
+				<Col>
+					<button className="wide" aria-haspopup="menu" onClick={(e) => openMenu(e, sectionItems(t, st().current))} title={t("rbSection")}>
+						<Icon><rect x="1.5" y="2.5" width="13" height="3" rx=".5" /><path d="M3 8.5h10M3 11h10M3 13.5h6" /></Icon>{t("rbSection")}<Caret />
+					</button>
+				</Col>
+			)}
 		</Grp>
+	);
+}
+
+/** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리). 자리 수는 layouts.ts 와 같다 */
+function LayoutGrid({ t, current, pick }: { t: Ctx["t"]; current?: string; pick: (id: LayoutId) => void }) {
+	return (
+		<div className="rb-layouts">
+			{LAYOUTS.map((l) => (
+				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={t(`lay_${l.id}` as Key)}>
+					<span className="lt">
+						{l.phs.map((p) => <i key={p.name} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}
+					</span>
+					<span className="ln">{t(`lay_${l.id}` as Key)}</span>
+				</button>
+			))}
+		</div>
 	);
 }
 
@@ -829,6 +892,7 @@ function InsertTab(c: Ctx) {
 			</Grp>
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
+				<ChartInsert {...c} toSelect={toSelect} />
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
@@ -836,7 +900,12 @@ function InsertTab(c: Ctx) {
 			</Grp>
 			<Grp label={t("rbText")}>
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />
+				{/* 머리글/바닥글 · 슬라이드 번호 — 같은 창을 연다 (PowerPoint 와 같다). 값은 덱에 두고 쪽 위에 따로 그린다 (headerFooter.ts) */}
+				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4 11.5h3M9.5 11.5h2.5" /></Icon>} label={t("rbHeaderFooter")} onClick={() => { onDone(); appCmd("headerFooter"); }} />
 				<Col>
+					<button className="wide" onClick={() => { onDone(); appCmd("headerFooter"); }} title={t("rbSlideNum")}>
+						<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M9.5 9.5h2v2M10.5 9.5v2" /></Icon>{t("rbSlideNum")}
+					</button>
 					{/* 날짜 및 시간 — 글이 들어갈 자리(고치는 글 · 글 상자)에 오늘 날짜를 글로 넣는다. 한글 꼴은 Intl 이 준다 (2026. 11. 30. · 2026년 11월 30일 …) */}
 					<button className="wide" disabled={!info?.text} title={info?.text ? t("rbDate") : `${t("rbDate")} · ${t("rbSymbolHint")}`}
 						onClick={(e) => openMenu(e, dateFormats(lang).map((s) => ({ label: s, run: () => send("symbol", s) })))}>
@@ -845,6 +914,9 @@ function InsertTab(c: Ctx) {
 				</Col>
 			</Grp>
 			<Grp label={t("rbSymbol")}>
+				{/* 수식 — 수식을 골랐으면 그 식을 고친다 (두 번 누르기와 같다) */}
+				<Big icon={<Icon d="M3 4h7M5 4v8.5M8.5 4v8.5M11 8.5l3 4M14 8.5l-3 4" />} label={info?.eq != null ? t("eqEditTitle") : t("rbEquation")} title={t("rbEquationHint")}
+					onClick={() => useEq.getState().show(info?.eq ?? "", info?.eq != null)} />
 				{/* 기호는 글이 들어갈 자리가 있을 때만: 고르지 않았거나 글 덩이가 여럿인 상자면 넣을 곳이 없다 */}
 				<Pop label={info?.text ? t("rbSymbol") : `${t("rbSymbol")} · ${t("rbSymbolHint")}`} disabled={!info?.text} big={t("rbSymbol")} icon={<Icon d="M12.5 13H9.5v-1.5a4.5 4.5 0 1 0-3 0V13h-3" />}>
 					{(close) => (
@@ -875,9 +947,8 @@ function dateFormats(lang: string, now = new Date()) {
 	])];
 }
 
-function ShapeTab(c: Ctx) {
-	const { t, info, send } = c;
-	const none = !info;
+/** 높이 · 너비(cm) — 도형 서식 · 그림 서식의 「크기」 */
+function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const dim = (k: "width" | "height", text: string) => {
 		const v = parseFloat(text.replace(",", "."));
@@ -887,10 +958,17 @@ function ShapeTab(c: Ctx) {
 	const dimField = (k: "width" | "height", label: Key) => (
 		<label className="rb-dim" title={t(label)}>
 			<span aria-hidden>{k === "height" ? "↕" : "↔"}</span>
-			<Field value={cm(k === "width" ? info?.w : info?.h)} commit={(v) => dim(k, v)} label={t(label)} disabled={none || !info?.box} mono />
+			<Field value={cm(k === "width" ? info?.w : info?.h)} commit={(v) => dim(k, v)} label={t(label)} disabled={!info?.box} mono />
 			<span className="unit">cm</span>
 		</label>
 	);
+	return <>{dimField("height", "rbHeight")}{dimField("width", "rbWidth")}</>;
+}
+
+function ShapeTab(c: Ctx) {
+	const { t, info, send } = c;
+	const none = !info;
+	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const pos = (k: "x" | "y", text: string) => {
 		const v = parseFloat(text.replace(",", "."));
 		const cur = info?.[k];
@@ -925,12 +1003,17 @@ function ShapeTab(c: Ctx) {
 					<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5v11" /><path d="M8 4.5h3.5M8 7h5M8 9.5h5M8 12h3" strokeWidth="1" /></Icon><Caret />
 				</button>
 			</Grp>
+			{/* 자동 맞춤 — PowerPoint 는 도형 서식 창 › 텍스트 상자에 둔다. 따로 창이 없으니 띠에 (2026.12.01) */}
+			<Grp label={t("rbTextBox")}>
+				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5 6.5h6M5 9h4" /><path d="M13.5 10.5l-2 2.5M11.5 13h2" strokeWidth="1" /></Icon>} label={t("rbAutofit")} disabled={none || !info?.box}
+					title={info?.fit === "shrink" && (info.fitScale ?? 1) < 1 ? `${t("rbAutofit")} · ${Math.round((info.fitScale ?? 1) * 100)}%` : t("rbAutofit")}
+					menu={(e) => openMenu(e, ([[null, "rbFitNone"], ["shrink", "rbFitShrink"], ["grow", "rbFitGrow"]] as const).map(([v, k]) => ({ label: t(k), checked: (info?.fit ?? null) === v, run: () => send("fit", v) })))} />
+			</Grp>
 			<Grp label={t("rbArrange")}>
 				<Arrange t={t} info={info} send={send} />
 			</Grp>
 			<Grp label={t("rbSizeGrp")}>
-				{dimField("height", "rbHeight")}
-				{dimField("width", "rbWidth")}
+				<DimFields t={t} info={info} send={send} />
 			</Grp>
 			{/* 위치 · 회전: PowerPoint 는 서식 창에 두지만, 따로 창이 없으니 띠에 둔다. 여러 개면 첫째의 자리를 옮긴 만큼 모두 민다 */}
 			<Grp label={t("rbPosGrp")}>
@@ -941,6 +1024,70 @@ function ShapeTab(c: Ctx) {
 					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.abs} mono />
 					<span className="unit">°</span>
 				</label>
+			</Grp>
+		</>
+	);
+}
+
+// 그림 서식 — 밝기 · 대비 단계 (PowerPoint 「수정」 목록과 같은 걸음) · 자르기 비율 · 도형
+const PIC_STEPS = [-0.4, -0.2, 0, 0.2, 0.4];
+const CROP_RATIOS: [string, number][] = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["3:4", 3 / 4], ["4:3", 4 / 3], ["9:16", 9 / 16], ["16:9", 16 / 9]];
+
+/** 그림 서식 — PowerPoint 차례대로 조정(수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비) */
+function PictureTab(c: Ctx) {
+	const { t, info, send } = c;
+	const pic = info?.pic;
+	const sign = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
+	const transparency = info ? 100 - info.opacity : 0;
+	return (
+		<>
+			<Grp label={t("rbAdjust")}>
+				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></Icon>} label={t("rbCorrections")} disabled={!pic}
+					menu={(e) => openMenu(e, [
+						...PIC_STEPS.map((v) => ({ label: `${t("rbBrightness")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.bright ?? 0) - v) < 0.05, run: () => send("picAdjust", { bright: v }) })),
+						"-" as const,
+						...PIC_STEPS.map((v) => ({ label: `${t("rbContrast")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.contrast ?? 0) - v) < 0.05, run: () => send("picAdjust", { contrast: v }) })),
+					])} />
+				<Big icon={<Icon><circle cx="6" cy="6.5" r="3.5" /><circle cx="10" cy="6.5" r="3.5" /><circle cx="8" cy="10" r="3.5" /></Icon>} label={t("rbPicColor")} disabled={!pic}
+					menu={(e) => openMenu(e, [
+						{ label: t("rbOriginalColor"), checked: !pic?.gray, run: () => send("picGray", false) },
+						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picGray", true) },
+					])} />
+				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 13.5l11-11M2.5 9l6.5-6.5M7 13.5l6.5-6.5" strokeWidth="1" /></Icon>} label={t("rbPicTransparency")} disabled={!pic}
+					menu={(e) => openMenu(e, [0, 15, 30, 50, 65, 80].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))} />
+				<Col>
+					<button className="wide" disabled={!pic} onClick={() => send("picReset")} title={t("rbPicResetHint")}><Icon d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" />{t("rbPicReset")}</button>
+				</Col>
+			</Grp>
+			<Grp label={t("rbPicStyles")}>
+				<OutlinePop {...c} />
+				<button disabled={!pic} title={t("rbPicEffects")} aria-label={t("rbPicEffects")}
+					onClick={(e) => openMenu(e, [
+						{ label: t("rbShadow"), checked: !!info?.shadow, run: () => send("shadow", !info?.shadow) },
+						"-",
+						...RADII.map(([v, k]) => ({ label: t(k), checked: info ? (v === "9999px" ? info.round || info.radius >= 999 : !info.round && Math.abs(info.radius - parseFloat(v)) < 1) : false, run: () => send("radius", v) })),
+					])}>
+					<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="2" /><path d="M13.5 5.5v8h-8" /></Icon><Caret />
+				</button>
+			</Grp>
+			<Grp label={t("rbArrange")}>
+				<Arrange t={t} info={info} send={send} />
+			</Grp>
+			<Grp label={t("rbSizeGrp")}>
+				<Big icon={<Icon d="M4.5 1.5v10h10M1.5 4.5h10v10" />} label={t("rbCrop")} title={`${t("rbCrop")} · ${t("rbCropHint")}`} pressed={!!pic?.cropping} disabled={!pic}
+					onClick={() => send("crop", !pic?.cropping)}
+					menu={(e) => openMenu(e, [
+						{ label: t("rbCrop"), checked: !!pic?.cropping, run: () => send("crop", !pic?.cropping) },
+						"-",
+						{ label: `${t("rbCropShape")} · ${t("rbShapeRect")}`, run: () => send("cropShape", "rect") },
+						{ label: `${t("rbCropShape")} · ${t("rbShapeEllipse")}`, run: () => send("cropShape", "ellipse") },
+						{ label: `${t("rbCropShape")} · ${t("rbShapeRoundRect")}`, run: () => send("cropShape", "roundRect") },
+						"-",
+						...CROP_RATIOS.map(([k, v]) => ({ label: `${t("rbAspect")} ${k}`, run: () => send("cropRatio", v) })),
+					])} />
+				<Col>
+					<DimFields t={t} info={info} send={send} />
+				</Col>
 			</Grp>
 		</>
 	);
@@ -999,8 +1146,10 @@ function TableTab({ t, info, send, vars }: Ctx) {
 }
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
-function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
+/** split — 큰 단추를 위 · 아래로 나눈다: 위(그림)는 split 을 바로 하고 아래(이름 ▾)가 판을 연다 (PowerPoint 「새 슬라이드」) */
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
+	split?: () => void;
 	children: (close: () => void) => React.ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
@@ -1038,7 +1187,12 @@ function Pop({ label, icon, wide, big, disabled, current, className, chip, child
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	return (
 		<div className="rb-pop" ref={ref}>
-			{big != null ? (
+			{big != null && split ? (
+				<span className="rb-big rb-split">
+					<button className="top" disabled={disabled} onMouseDown={hold} onClick={split} title={big} aria-label={big}>{icon}</button>
+					<button className="bot" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-haspopup="dialog"><span>{big}</span><Caret /></button>
+				</span>
+			) : big != null ? (
 				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-label={label}>
 					{icon}<span>{big}<Caret /></span>
 				</button>

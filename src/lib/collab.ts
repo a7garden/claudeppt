@@ -12,6 +12,7 @@ import { create } from "zustand";
 import { api, b64FromBytes } from "./api";
 import { attachable, relFor, useAttach } from "./attach";
 import { appWindow, call, remote, remoteDeck } from "./transport";
+import { isRibbonAttr } from "./edits";
 import { tNow } from "./i18n";
 import { type ShareVia, useSettings } from "./settings";
 import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Turn, useDeck } from "./store";
@@ -388,11 +389,14 @@ onIntent("direct", async (from, a) => {
 	const path = a.path;
 	const okPath = path === null || (Array.isArray(path) && path.length < 64 && path.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0));
 	const okPathOf = (p: unknown) => p === null || (Array.isArray(p) && p.length < 64 && p.every((n: unknown) => Number.isInteger(n) && (n as number) >= 0));
-	const okOne = (o: { t?: unknown; html?: unknown; style?: unknown } | null | undefined) => !!o && (
+	const okOne = (o: { t?: unknown; html?: unknown; style?: unknown; attrs?: unknown } | null | undefined) => !!o && (
 		(o.t === "edit" && typeof o.html === "string" && o.html.length < 200_000) ||
 		(o.t === "patch" && !!o.style && typeof o.style === "object" && Object.values(o.style).every((v) => typeof v === "string")) ||
+		// 애니메이션 속성 · 차트 값 (2026.12.01) — 그 이름만 · 길이 한도 · 지우기(null)
+		(o.t === "attr" && !!o.attrs && typeof o.attrs === "object" &&
+			Object.entries(o.attrs).every(([k, v]) => isRibbonAttr(k) && (v === null || (typeof v === "string" && v.length < (k === "data-chart" ? 20001 : k === "data-anim-more" ? 2000 : 32))))) ||
 		o.t === "remove");
-	// 여러 개 고르고 옮기기 · 맞춤은 묶음 하나로 온다 (2026.11.27). 묶음 안도 팀원에게 허락한 세 가지(edit · patch · remove)뿐이다
+	// 여러 개 고르고 옮기기 · 맞춤은 묶음 하나로 온다 (2026.11.27). 묶음 안도 팀원에게 허락한 것(edit · patch · attr · remove)뿐이다
 	const okOp = okOne(op) || (op.t === "batch" && Array.isArray(op.ops) && op.ops.length > 0 && op.ops.length <= 200 &&
 		op.ops.every((x: { path?: unknown; op?: { t?: unknown } } | null) => !!x && okPathOf(x.path) && okOne(x.op)));
 	if (typeof a.slideId !== "string" || !okPath || !okOp) throw new Error("bad edit");
