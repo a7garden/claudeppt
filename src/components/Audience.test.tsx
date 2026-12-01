@@ -41,6 +41,7 @@ vi.mock("../lib/i18n", () => ({ useT: () => (k: string) => k }));
 import { useDeck } from "../lib/store";
 import Audience from "./Audience";
 import { SlideShow, startShow, useView } from "./Show";
+import { useShowTools } from "./ShowTools";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -93,5 +94,39 @@ describe("보는 사람 화면", () => {
 		await act(async () => { dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" })); });
 		expect(bus.sent.filter((m) => m.name === "audience-key").at(-1)!.payload).toEqual({ d: -1 });
 		act(() => root.unmount());
+	});
+});
+
+describe("쇼 중 도구 → 보는 사람 화면", () => {
+	it("발표자 보기의 잉크 · 검은 화면을 보내고, 보는 사람 화면은 그 잉크 · 레이저 · 화면을 그린다", async () => {
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		useDeck.getState().setCurrent(0);
+		startShow(0, true);
+		await act(async () => root.render(<SlideShow />));
+		await tick();
+		bus.fire("audience-ready");
+		expect(toAud().filter((m) => m.t === "tools").at(-1)).toMatchObject({ strokes: [], screen: null });
+		await act(async () => useShowTools.getState().setInk("a", [{ tool: "pen", color: "#e81123", w: 3, pts: [[1, 1], [9, 9]] }]));
+		await act(async () => useShowTools.getState().set({ screen: "black" }));
+		const last = toAud().filter((m) => m.t === "tools").at(-1);
+		expect(last.strokes.length).toBe(1);
+		expect(last.screen).toBe("black");
+		act(() => root.unmount());
+		await tick();
+		useShowTools.getState().set({ keepAsk: null });
+
+		// 보는 사람 화면
+		const h2 = document.createElement("div");
+		const r2 = createRoot(h2);
+		await act(async () => r2.render(<Audience />));
+		await tick();
+		await act(async () => bus.fire("audience", { t: "slide", id: "d1", size: { w: 1280, h: 720 }, slide: { id: "a", file: "a.html" }, rev: 0, from: null, fromRev: 0, dir: 1 }));
+		await act(async () => bus.fire("audience", last));
+		await act(async () => bus.fire("audience", { t: "laser", p: [100, 100] }));
+		expect(h2.querySelectorAll(".show-ink-svg path").length).toBe(1);
+		expect(h2.querySelector(".show-laser")).not.toBeNull();
+		expect(h2.querySelector(".show-screen.black")).not.toBeNull();
+		act(() => r2.unmount());
 	});
 });
