@@ -24,6 +24,7 @@ import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, writeDeck } from "./deck";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
+import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { layoutHtml, type LayoutId, type PhName, PH_PROMPT, relayout } from "./layouts";
@@ -172,6 +173,8 @@ interface S {
 	refill: (text: string) => void;
 	/** 새 슬라이드 — layout 이 없으면 PowerPoint 처럼 지금 쪽과 같은 틀(제목 슬라이드 다음이면 제목 및 내용) */
 	addSlide: (at: number, layout?: LayoutId) => Promise<void>;
+	/** 요약 확대/축소 — 고른 쪽들을 구역의 시작으로 삼고, 첫째 앞에 구역 확대/축소를 모은 요약 쪽을 넣는다 (zoom.ts). 미리 보기 그림은 부른 쪽이 먼저 굽는다 */
+	addZoomSummary: (starts: string[]) => Promise<void>;
 	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
 	setLayout: (i: number, layout: LayoutId) => Promise<void>;
 	/** 「레이아웃 › 다시 설정」 — 개체 틀의 자리 · 크기 · 서식을 틀대로 (내용 · 개체 틀 밖 요소는 그대로). 틀로 만든 쪽이 아니면 false */
@@ -1154,6 +1157,30 @@ export const useDeck = create<S>()((set, get) => ({
 		const s = [...deck.slides];
 		s.splice(at, 0, { id, file: `slides/${id}.html`, layout: lay });
 		await get().saveDeck({ ...deck, slides: s });
+		get().setCurrent(at);
+	}),
+	addZoomSummary: (starts) => deckStep(get, async () => {
+		const { dir, deck } = get();
+		if (!deck || !starts.length) return;
+		const at = Math.min(...starts.map((s) => deck.slides.findIndex((x) => x.id === s)).filter((i) => i >= 0));
+		if (!Number.isFinite(at)) return;
+		const settings = useSettings.getState().s;
+		const name = tNow("zoomSummaryTitle");
+		// 제목만 틀에 제목을 채우고, 제목 아래에 구역 확대/축소를 늘어놓는다
+		const doc = new DOMParser().parseFromString(layoutHtml("titleOnly", phPrompt, templateOf(settings, deck.template).layouts), "text/html");
+		const sec = doc.querySelector("section.slide");
+		if (!sec) return;
+		const title = sec.querySelector('[data-ph="title"]');
+		if (title) title.textContent = name;
+		const rects = zoomGrid(starts.length, deck.size.w, deck.size.h, 170);
+		sec.insertAdjacentHTML("beforeend", starts.map((s, k) => zoomHtml("section", s, deck.slides.find((x) => x.id === s)?.title || `${k + 1}`, rects[k])).join(""));
+		const id = newId();
+		await api.writeText(dir, `slides/${id}.html`, slideHtml(sec.outerHTML, settings.lang));
+		const slides = [...deck.slides];
+		slides.splice(at, 0, { id, file: `slides/${id}.html`, layout: "titleOnly", title: name });
+		// 요약 쪽은 제 구역(「요약」)에 둔다 — 첫 구역은 늘 첫 쪽에서 시작하므로(sections.ts normalize) 그냥 두면 고른 구역의 시작을 빼앗는다
+		const sections = [...summarySections({ ...deck, slides }, starts).filter((x) => x.start !== id), { name, start: id }];
+		await get().saveDeck({ ...deck, slides, sections: normalize(slides, sections) });
 		get().setCurrent(at);
 	}),
 	setLayout: async (i, layout) => {
