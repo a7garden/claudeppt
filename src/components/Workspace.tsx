@@ -40,6 +40,7 @@ import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoo
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
 import { FontReplaceDialog } from "./FontReplace";
+import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useSync } from "./Trust";
@@ -325,6 +326,7 @@ export default function Workspace() {
 			{show && <SlideShow />}
 			{outline ? <Outline /> : <Rail />}
 			<FontReplaceDialog />
+			<SlideSizeDialog />
 			<Stage />
 			<Talk />
 			{/* 무대는 360px 아래로 줄이지 않는다 — 옆 영역을 넓혀도 슬라이드가 보여야 한다 */}

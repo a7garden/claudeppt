@@ -710,6 +710,10 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 			{full && (
 				<Col>
 					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
+					{/* 다시 설정 — 개체 틀의 자리 · 크기 · 서식을 레이아웃대로 (PowerPoint 와 같다 · 2026.12.01). 틀로 만든 쪽이 아니면 알린다 */}
+					<button className="wide" disabled={!layout} onClick={() => { void st().resetLayout(st().current).then((ok) => { if (!ok) st().notify(t("layResetNo"), "err"); }); onDone(); }} title={t("layResetHint")}>
+						<Icon d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" />{t("layReset")}
+					</button>
 					<button className="wide" aria-haspopup="menu" onClick={(e) => openMenu(e, sectionItems(t, st().current))} title={t("rbSection")}>
 						<Icon><rect x="1.5" y="2.5" width="13" height="3" rx=".5" /><path d="M3 8.5h10M3 11h10M3 13.5h6" /></Icon>{t("rbSection")}<Caret />
 					</button>

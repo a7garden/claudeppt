@@ -31,6 +31,7 @@ import { useAnimPane } from "./AnimPane";
 import { openMenu } from "./ContextMenu";
 import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
+import { SlideSizeBtn, VariantsGrp } from "./DesignTools";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
 import { useOutline } from "./Outline";
 import { previewTransition, startReading, startShow, useView } from "./Show";
@@ -115,7 +116,9 @@ export function DesignTab({ t, vars }: Ctx) {
 					))}
 				</span>
 			</Grp>
+			<VariantsGrp t={t} />
 			<Grp label={t("rbCustomize")}>
+				<SlideSizeBtn t={t} />
 				{!remote && <Big icon={<Icon><rect x="2.5" y="3.5" width="11" height="9" rx="1" /><path d="M5 6h6v4H5z" strokeDasharray="1.5 1.2" /></Icon>} label={t("pageSetup")} onClick={() => appCmd("pageSetup")} />}
 				<BackgroundPop t={t} vars={vars} onPick={background} />
 			</Grp>
