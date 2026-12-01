@@ -39,6 +39,8 @@ export interface Finding {
 	ok?: string;
 	/** 문제별로 묶어 볼 때 슬라이드 줄에 붙는 짧은 값 (글꼴 이름 · 색 · 곳 수). 2026.11.30 : 묶음 머리가 문제 이름을 말하므로 줄에는 값만 둔다 */
 	detail?: string;
+	/** 바로 고치기 — Claude 에게 보내지 않고 앱이 그 자리에서 한다 (2026.12.01). fit: 그 상자들에 자동 맞춤 켜기 · alt: 그 요소를 골라 대체 텍스트 창 */
+	act?: { kind: "fit" | "alt"; paths: number[][] };
 }
 export interface SlideAudit { id: string; no: number; title?: string; findings: Finding[] }
 /** kinds: 고른 갈래 · note: 사람이 적은 추가 지시 · margins: 쪽 여백 */
@@ -65,6 +67,8 @@ export interface Node {
 	radius: number; shadow: boolean; tshadow: boolean; gradient: boolean; clip: boolean;
 	/** 글 뒤에 실제로 깔린 바탕색 · 투명도까지 겹친 글자색 (대비 검사). 그림 · 그라데이션 위의 글은 모른다(null) */
 	bg: string | null; ink: string | null;
+	/** 높이를 정한 상자의 글이 상자 아래로 넘친다 (자동 맞춤을 켠 상자는 빼고) · 대체 텍스트가 없는 그림 · 차트 */
+	spill?: boolean; noAlt?: boolean;
 }
 
 const BASE = ".claudeppt/audit";
@@ -184,6 +188,13 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	const cut = (n: Node) => n.x < W && n.y < H && n.x + n.w > 0 && n.y + n.h > 0 && (n.x < -2 || n.y < -2 || n.x + n.w > W + 2 || n.y + n.h > H + 2);
 	const over = nodes.filter((n) => n.path?.length && (n.text || n.fill) && cut(n));
 	if (over.length) add("overflow", "layout", say("auditOverflow", { n: over.length }), `${over.length} elements run past the slide edge: ${over.slice(0, 3).map((n) => (n.text ? quote(n.text) : `<${n.tag}>`) + ` at x${n.x} y${n.y} ${n.w}×${n.h}`).join(", ")}.`, over, false, places(over.length));
+
+	// 상자 넘침 · 대체 텍스트 (2026.12.01) — 둘 다 앱이 바로 고칠 수 있다(act): 자동 맞춤 켜기 · 대체 텍스트 창.
+	// 상자 넘침은 PowerPoint 에서도 글이 도형 밖으로 삐져나온다. 대체 텍스트는 화면 읽기 프로그램이 그림을 읽는 유일한 길이다 (WCAG 1.1.1)
+	const spill = nodes.filter((n) => n.spill && n.path?.length);
+	if (spill.length) out.push({ rule: "spill", kind: "layout", msg: say("auditSpill", { n: spill.length }), fix: `${spill.length} text boxes overflow their own height: ${spill.slice(0, 3).map((n) => quote(n.text || n.line || n.tag)).join(", ")}. Shorten the text or make the box taller.`, boxes: boxOf(spill), detail: places(spill.length), act: { kind: "fit", paths: spill.map((n) => n.path!) } });
+	const noAlt = nodes.filter((n) => n.noAlt && n.path?.length);
+	if (noAlt.length) out.push({ rule: "alt", kind: "layout", msg: say("auditNoAlt", { n: noAlt.length }), fix: `${noAlt.length} pictures or charts have no alt text (${noAlt.slice(0, 3).map((n) => `<${n.tag}> at x${n.x} y${n.y}`).join(", ")}): add an alt attribute (pictures) or aria-label (charts) that says what they show.`, boxes: boxOf(noAlt), detail: places(noAlt.length), act: { kind: "alt", paths: noAlt.map((n) => n.path!) } });
 
 	// 명도 대비 — WCAG 2.x AA: 글 4.5:1 · 큰 글 3:1. 표준이 있는 몇 안 되는 글 규칙이라 가져온 PPTX 덱도 본다.
 	// 바탕을 모르는 글(그림 · 그라데이션 위 · 글자 그림자 · 그라데이션 글자)은 재지 않는다

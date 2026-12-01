@@ -658,6 +658,8 @@ function Stage() {
 				...(selNow.current?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : []),
 				...(selNow.current?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
 				...(selNow.current?.grouped ? [{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+				// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
+				...(selNow.current ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
 				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다)
 				(selNow.current?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
@@ -737,7 +739,7 @@ function Stage() {
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
-			{!preview && !flow && !sorter && <FindBar win={win} />}
+			{!preview && !flow && !sorter && <FindBar win={win} info={selInfo} />}
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && !sorter && <NotesPane slideId={slide.id} />}

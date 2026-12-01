@@ -18,6 +18,8 @@ import { deckTemplate, pageMargins } from "../lib/prompt";
 import { useSettings } from "../lib/settings";
 import { me, useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
+import { tell } from "../lib/frames";
+import { useFind } from "./Find";
 
 /** 띄움 상자 하나를 열고 닫는다 — 바깥을 누르거나 Esc 면 닫는다 */
 function usePop<K extends string>() {
@@ -300,6 +302,8 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 const RULES: [string, Key, Key][] = [
 	["review", "auditRuleReview", "auditRuleReviewWhy"],
 	["overflow", "auditRuleOverflow", "auditRuleOverflowWhy"],
+	["spill", "auditRuleSpill", "auditRuleSpillWhy"],
+	["alt", "auditRuleAlt", "auditRuleAltWhy"],
 	["contrast", "auditRuleContrast", "auditRuleContrastWhy"],
 	["margin", "auditRuleMargin", "auditRuleMarginWhy"],
 	["titlePos", "auditRuleTitlePos", "auditRuleTitlePosWhy"],
@@ -363,6 +367,17 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	const strip = (id: string) => bySlide.get(id) ?? [];
 	const most = Math.max(1, ...report.slides.map((s) => strip(s.id).length));
 	const go = (slide: string, i: number) => { focus(slide, i); onDone(); };
+	/** 바로 고치기 (2026.12.01) — 자동 맞춤은 그 상자들에 한 번에(되돌리기 한 칸), 대체 텍스트는 그 쪽으로 가서 요소를 고르고 창을 연다 */
+	const act = async (x: Item) => {
+		const a = x.f.act!;
+		if (a.kind === "fit") {
+			await useDeck.getState().applyDirect(x.s.id, [], { t: "batch", ops: a.paths.map((path) => ({ path, op: { t: "attr", attrs: { "data-fit": "shrink" } } })) });
+			return;
+		}
+		go(x.s.id, x.i);
+		// 쪽을 넘기면 무대 창이 새로 뜬다 — 뜬 뒤에 고른다 (편집 모드 창만 받는다)
+		setTimeout(() => { for (const w of useDeck.getState().frames) tell(w, { t: "selectPath", path: a.paths[0] }); useFind.getState().show("alt"); }, 700);
+	};
 	const fix = async () => {
 		const { auditFixPrompt } = await import("../lib/audit");
 		const text = auditFixPrompt(report, kind === "all" ? undefined : [kind], (id, i) => off.has(findingKey(id, i)));
@@ -408,6 +423,7 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 				<span className="msg">{x.f.sev === "high" && <em className="sev">{t("reviewHigh")}</em>}{body}</span>
 				{tail}
 			</button>
+			{x.f.act && <button className="fix-act" onClick={() => void act(x)}>{t(x.f.act.kind === "fit" ? "auditFitOn" : "auditAltWrite")}</button>}
 		</li>
 	);
 	const slideLead = (x: Item) => <span className="sno mono">{String(x.s.no).padStart(2, "0")}</span>;
