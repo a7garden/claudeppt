@@ -216,3 +216,16 @@ pub fn reveal(path: String) -> Res<()> {
 	cmd.spawn().map_err(err)?;
 	Ok(())
 }
+
+/// PDF 를 이 PC 의 기본 PDF 프로그램으로 연다 — 리본 「파일 › 인쇄」가 만든 인쇄용 PDF 를 거기서 인쇄한다 (2026.12.01).
+/// 웹뷰의 window.print() 대신인 까닭: 프린터 · 양면 · 매수를 고르는 창이 PDF 프로그램 쪽이 늘 같게 뜬다.
+/// 아무 파일이나 열지 않는다 — 있는 .pdf 파일만 (앱 화면의 말로 실행 파일을 띄우지 못하게)
+#[tauri::command]
+pub fn open_pdf(path: String) -> Res<()> {
+	let p = Path::new(&path);
+	if !p.is_file() || !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+		return Err("PDF 파일이 아니다".into());
+	}
+	std::process::Command::new("explorer").arg(p).spawn().map_err(err)?;
+	Ok(())
+}

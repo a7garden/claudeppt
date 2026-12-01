@@ -72,6 +72,8 @@ export const api = {
 	pack: (dir: string, out: string) => invoke<void>("pack_deck", { dir, out }),
 	unpack: (file: string, dest: string) => invoke<string>("unpack_deck", { file, dest }),
 	reveal: (path: string) => invoke<void>("reveal", { path }),
+	/** 있는 .pdf 를 기본 PDF 프로그램으로 연다 (인쇄) */
+	openPdf: (path: string) => invoke<void>("open_pdf", { path }),
 	/** 덱 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
 	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
 
