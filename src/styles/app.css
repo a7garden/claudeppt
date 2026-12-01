@@ -343,21 +343,70 @@ input, textarea, select { font: inherit; color: inherit; }
 .show:hover { cursor: default; }
 .show-sheet { position: absolute; overflow: hidden; }
 .show-sheet iframe { display: block; border: 0; background: #fff; }
-/* 화면 전환 — 이름은 PowerPoint 전환 이름. 방향은 PowerPoint 기본(오른쪽에서)이라 PPTX 로 나간 것과 같게 움직인다 (exportPptx transitionXml) */
+/* 화면 전환 — 이름은 PowerPoint 전환 이름, 방향(d-*)은 PPTX dir 값이라 PPTX 로 나간 것과 같게 움직인다 (exportPptx transitionXml · TransitionFx trClass).
+   들어오는 쪽은 tr-<이름>, 나가는 쪽은 tr-<이름>-out. 나가는 쪽이 움직여야 하는 것(벗기기 · 나누기 안쪽)은 나가는 쪽을 위에 둔다(.top) */
 .show-layer { position: absolute; inset: 0; }
+.show-layer.top { z-index: 2; }
 .show-layer[class*="tr-"] { animation-duration: var(--tr, 0.7s); animation-fill-mode: both; animation-timing-function: ease-in-out; }
-.show-layer.tr-fade { animation-name: tr-fade; animation-timing-function: linear; }
+.show-layer.tr-fade, .show-layer.tr-morph-fade { animation-name: tr-fade; animation-timing-function: linear; }
 .show-layer.tr-push, .show-layer.tr-cover { animation-name: tr-from-right; }
-.show-layer.tr-push-out { animation-name: tr-to-left; }
+.show-layer.tr-push.d-r, .show-layer.tr-cover.d-r { animation-name: tr-from-left; }
+.show-layer.tr-push.d-u, .show-layer.tr-cover.d-u { animation-name: tr-from-bottom; }
+.show-layer.tr-push.d-d, .show-layer.tr-cover.d-d { animation-name: tr-from-top; }
+.show-layer.tr-push-out, .show-layer.tr-uncover-out { animation-name: tr-to-left; }
+.show-layer.tr-push-out.d-r, .show-layer.tr-uncover-out.d-r { animation-name: tr-to-right; }
+.show-layer.tr-push-out.d-u, .show-layer.tr-uncover-out.d-u { animation-name: tr-to-top; }
+.show-layer.tr-push-out.d-d, .show-layer.tr-uncover-out.d-d { animation-name: tr-to-bottom; }
 .show-layer.tr-wipe { animation-name: tr-wipe; }
+.show-layer.tr-wipe.d-r { animation-name: tr-wipe-r; }
+.show-layer.tr-wipe.d-u { animation-name: tr-wipe-u; }
+.show-layer.tr-wipe.d-d { animation-name: tr-wipe-d; }
 .show-layer.tr-split { animation-name: tr-split; }
+.show-layer.tr-split.d-vert-out { animation-name: tr-split-v; }
+/* 나누기 안쪽 — 새 쪽이 바깥에서 가운데로 모인다: 앞 쪽을 위에 두고 가운데로 좁힌다 */
+.show-layer.tr-split.d-horz-in, .show-layer.tr-split.d-vert-in { animation-name: none; }
+.show-layer.tr-split-out.d-horz-in { animation-name: tr-split-in; }
+.show-layer.tr-split-out.d-vert-in { animation-name: tr-split-in-v; }
 .show-layer.tr-zoom { animation-name: tr-zoom; animation-timing-function: ease-out; }
+.show-layer.tr-cut { animation: none; }
+.show-layer.tr-circle { animation-name: tr-circle; }
+.show-layer.tr-wheel { animation-name: tr-wheel; animation-timing-function: linear; }
+.show-layer.tr-blinds { animation-name: tr-blinds; }
+.show-layer.tr-blinds.d-vert { animation-name: tr-blinds-v; }
 @keyframes tr-fade { from { opacity: 0; } }
 @keyframes tr-from-right { from { transform: translateX(100%); } }
+@keyframes tr-from-left { from { transform: translateX(-100%); } }
+@keyframes tr-from-bottom { from { transform: translateY(100%); } }
+@keyframes tr-from-top { from { transform: translateY(-100%); } }
 @keyframes tr-to-left { to { transform: translateX(-100%); } }
+@keyframes tr-to-right { to { transform: translateX(100%); } }
+@keyframes tr-to-top { to { transform: translateY(-100%); } }
+@keyframes tr-to-bottom { to { transform: translateY(100%); } }
 @keyframes tr-wipe { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-r { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-u { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-d { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 @keyframes tr-split { from { clip-path: inset(50% 0 50% 0); } to { clip-path: inset(0); } }
+@keyframes tr-split-v { from { clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0); } }
+@keyframes tr-split-in { from { clip-path: inset(0); } to { clip-path: inset(50% 0 50% 0); } }
+@keyframes tr-split-in-v { from { clip-path: inset(0); } to { clip-path: inset(0 50% 0 50%); } }
 @keyframes tr-zoom { from { transform: scale(0.3); opacity: 0; } }
+@keyframes tr-circle { from { clip-path: circle(0% at 50% 50%); } to { clip-path: circle(75% at 50% 50%); } }
+/* 바퀴 · 블라인드 — 마스크의 각도 · 띠 폭을 등록한 사용자 속성으로 움직인다 (등록하지 않으면 사이 값이 없이 끝값으로 뛴다) */
+@property --tr-a { syntax: "<angle>"; inherits: false; initial-value: 360deg; }
+@property --tr-p { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+.show-layer.tr-wheel { -webkit-mask-image: conic-gradient(#000 var(--tr-a), transparent 0); mask-image: conic-gradient(#000 var(--tr-a), transparent 0); }
+.show-layer.tr-blinds { -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); mask-image: repeating-linear-gradient(to bottom, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); }
+.show-layer.tr-blinds.d-vert { -webkit-mask-image: repeating-linear-gradient(to right, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); mask-image: repeating-linear-gradient(to right, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); }
+@keyframes tr-wheel { from { --tr-a: 0deg; } to { --tr-a: 360deg; } }
+@keyframes tr-blinds { from { --tr-p: 0%; } to { --tr-p: 100%; } }
+@keyframes tr-blinds-v { from { --tr-p: 0%; } to { --tr-p: 100%; } }
+/* 형태 변환 — 들어오는 쪽은 두 쪽을 견주어 맞출 때까지 숨기고(wait), 맞춘 뒤 나가는 쪽을 위에 두고 바탕 없이 흐려지게 한다.
+   맞은 개체는 들어오는 쪽 안에서 앞 쪽의 자리 · 크기 · 색에서 제자리로 움직인다 (rt.js morphIn) */
+.show-layer.morph-wait { visibility: hidden; }
+.show-layer.tr-morph-out { z-index: 2; animation-name: tr-fade-out; animation-timing-function: ease-in-out; }
+.show-layer.tr-morph-out iframe { background: transparent !important; }
+@keyframes tr-fade-out { to { opacity: 0; } }
 .show-cover { position: absolute; inset: 0; }
 /* 쇼 중 도구 (ShowTools.tsx) — 확대 판 · 잉크 판 · 흐린 단추 줄 · 검은/흰 화면 · 모든 슬라이드 보기 · 잉크 유지 묻기 (2026.12.01) */
 .show-zoom { position: absolute; inset: 0; transition: transform 0.25s ease-out; }
