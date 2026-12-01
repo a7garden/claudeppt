@@ -193,7 +193,6 @@ export function SlideShow() {
 	// 발표자 보기 — 이 쪽에 남은 클릭(애니메이션 묶음) 수 · 메모 글자 크기 · 경과 시간(멈춘 동안은 세지 않는다)
 	const [left, setLeft] = useState(0);
 	const [noteSize, setNoteSize] = useState(20);
-	const clock = useClock(presenter);
 	const [ended, setEnded] = useState(false);
 	const endedRef = useRef(false);
 	endedRef.current = ended;
@@ -299,16 +298,19 @@ export function SlideShow() {
 		if (i >= n) return setEnded(true);
 		if (i >= 0) st.setCurrent(i);
 	};
+	// 키는 쇼가 떠 있는 동안 한 번만 붙인다. 의존성이 없으면 발표자 시계(1초) · 쪽 넘김마다 캡처 리스너를 떼었다 다시 붙였다.
+	// 넘기기 · 닫기는 ref 로 최신을 본다 — 리스너를 다시 달지 않아도 지금 쪽 · 끝 화면을 따른다
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const st = useDeck.getState();
+			const len = st.deck?.slides.length || 0;
 			if (/^\d$/.test(e.key)) { typed.current += e.key; }
 			else if (e.key === "Enter" && typed.current) { setEnded(false); st.setCurrent(+typed.current - 1); typed.current = ""; }
-			else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(e.key)) go(1);
-			else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(e.key)) go(-1);
+			else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(e.key)) goRef.current(1);
+			else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(e.key)) goRef.current(-1);
 			else if (e.key === "Home") { setEnded(false); st.setCurrent(0); }
-			else if (e.key === "End") { setEnded(false); st.setCurrent(n - 1); }
-			else if (e.key === "Escape") close();
+			else if (e.key === "End") { setEnded(false); st.setCurrent(len - 1); }
+			else if (e.key === "Escape") closeRef.current();
 			else return;
 			if (!/^\d$/.test(e.key)) typed.current = "";
 			e.preventDefault();
@@ -316,19 +318,20 @@ export function SlideShow() {
 		};
 		addEventListener("keydown", k, true);
 		return () => removeEventListener("keydown", k, true);
-	});
+	}, []);
 	// 전체 화면을 Esc 로 웹뷰가 먼저 풀면 쇼도 닫는다
 	useEffect(() => {
 		const f = () => { if (!document.fullscreenElement) setShow(false); };
 		document.addEventListener("fullscreenchange", f);
 		return () => document.removeEventListener("fullscreenchange", f);
 	}, []);
-	// 다음 시간 후 — 전환이 끝나고 그 초가 지나면 넘긴다. 누르면 먼저 넘어간다
+	// 다음 시간 후 — 전환이 끝나고 그 초가 지나면 넘긴다. 누르면 먼저 넘어간다.
+	// 기간이 바뀌면 타이머를 다시 건다. 넘기기는 ref — 초마다 쇼를 다시 그리지 않아도 최신 go 를 부른다
 	useEffect(() => {
 		if (ended || preview || tr?.after == null) return;
-		const id = setTimeout(() => go(1), (tr.dur + tr.after) * 1000);
+		const id = setTimeout(() => goRef.current(1), (tr.dur + tr.after) * 1000);
 		return () => clearTimeout(id);
-	}, [current, ended]);
+	}, [current, ended, preview, tr?.dur, tr?.after]);
 	// 끝 화면도 보는 사람 화면에
 	useEffect(() => { toAud({ t: "ended", on: ended }); }, [ended]);
 	goRef.current = go;
@@ -365,12 +368,7 @@ export function SlideShow() {
 			<div className="show presenter" role="dialog" aria-label={t("pvTitle")} tabIndex={-1} ref={(d) => d?.focus()}
 				onContextMenu={(e) => { e.preventDefault(); go(-1); }} onWheel={(e) => wheel(e.deltaY)}>
 				<div className="pv-head" style={{ height: HEAD }}>
-					<span className="pv-time mono" title={t("pvElapsed")}>{clock.text}</span>
-					<button onClick={clock.toggle} title={clock.paused ? t("pvResume") : t("pvPause")} aria-label={clock.paused ? t("pvResume") : t("pvPause")}>
-						<Ico d={clock.paused ? "M5 3.5l7 4.5-7 4.5z" : "M5.5 3.5v9M10.5 3.5v9"} />
-					</button>
-					<button onClick={clock.reset} title={t("pvReset")} aria-label={t("pvReset")}><Ico d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" /></button>
-					<span className="pv-now mono">{clock.now}</span>
+					<PresenterClock />
 					<span className="pv-no mono" aria-live="polite">{t("slideOf").replace("{n}", String(current + 1)).replace("{m}", String(n))}</span>
 					<button className="pv-end" onClick={close}>{t("pvEnd")}</button>
 				</div>
@@ -402,6 +400,22 @@ export function SlideShow() {
 			{sheet}
 			<span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>
 		</div>
+	);
+}
+
+/** 경과 시간 · 지금 시각 · 멈춤. 쇼 전체와 떨어져 1초마다 이 칸만 다시 그린다 — 시계 틱이 슬라이드 창까지 다시 그리지 않게 */
+function PresenterClock() {
+	const t = useT();
+	const clock = useClock(true);
+	return (
+		<>
+			<span className="pv-time mono" title={t("pvElapsed")}>{clock.text}</span>
+			<button onClick={clock.toggle} title={clock.paused ? t("pvResume") : t("pvPause")} aria-label={clock.paused ? t("pvResume") : t("pvPause")}>
+				<Ico d={clock.paused ? "M5 3.5l7 4.5-7 4.5z" : "M5.5 3.5v9M10.5 3.5v9"} />
+			</button>
+			<button onClick={clock.reset} title={t("pvReset")} aria-label={t("pvReset")}><Ico d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" /></button>
+			<span className="pv-now mono">{clock.now}</span>
+		</>
 	);
 }
 

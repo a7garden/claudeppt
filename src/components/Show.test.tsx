@@ -63,6 +63,32 @@ describe("슬라이드 쇼", () => {
 		act(() => root.unmount());
 	});
 
+	it("다음 시간 후가 지나면 다음 쪽으로 넘어가고, 그 전에는 그대로다", async () => {
+		vi.useFakeTimers();
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const saved = useDeck.getState().deck as { slides: unknown[] };
+		useDeck.setState({
+			deck: { size: { w: 1280, h: 720 }, slides: [{ id: "a", file: "a.html", transition: { kind: "fade", dur: 0.5, after: 1 } }, { id: "b", file: "b.html" }] },
+			current: 0,
+		} as never);
+		startShow(0, false);
+		try {
+			await act(async () => root.render(<SlideShow />));
+			await act(async () => { vi.advanceTimersByTime(1499); });
+			expect(useDeck.getState().current).toBe(0);
+			await act(async () => { vi.advanceTimersByTime(1); });
+			expect(useDeck.getState().current).toBe(1);
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+			useDeck.setState({ deck: saved, current: 0 } as never);
+			useView.getState().setShow(false);
+			vi.useRealTimers();
+		}
+	});
+
 	it("Esc 로 닫는다", async () => {
 		const host = document.createElement("div");
 		const root = createRoot(host);

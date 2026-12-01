@@ -2578,6 +2578,8 @@
 	if (/[?&]anim=start\b/.test(location.search)) showAnims(0, false);
 
 	addEventListener("message", async (e) => {
+		// 부모(앱 · 협업 화면)가 보낸 것만. 쪽 안의 iframe 이 같은 꼴로 편집 · 모드 변경을 못 하게
+		if (e.source !== parent) return;
 		const m = e.data;
 		if (!m || !m.__deck) return;
 		if (m.t === "css") {
