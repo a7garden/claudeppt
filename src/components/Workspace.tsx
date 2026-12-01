@@ -52,7 +52,8 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 }
 
 /** onPlay — 슬라이드 쇼의 쪽: 애니메이션 요소를 처음부터 숨겨 열고(anim=start) 읽히면 창을 넘긴다. 모드는 보기 그대로 */
-export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void }) {
+/** onView — 창이 뜨면 알린다(모드 · 주소는 그대로). 전환 미리 보기의 형태 변환이 두 쪽의 창을 쓴다 */
+export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
 	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 덱 주인 앱은 그대로
@@ -112,6 +113,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				win.postMessage(hfMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
+				onView?.(win);
 			}}
 		/>
 	);

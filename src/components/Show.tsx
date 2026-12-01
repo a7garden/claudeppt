@@ -32,6 +32,7 @@ import { showKeyAction, type Stroke } from "../lib/ink";
 import { showOrder } from "../lib/showSetup";
 import { RehearseBar, useShowSetup } from "./ShowSetup";
 import { clearInk, InkLayer, ShowGrid, ShowScreen, ShowToolbar, useShowTools } from "./ShowTools";
+import { trClass, useMorph } from "./TransitionFx";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
@@ -224,6 +225,9 @@ export function SlideShow() {
 	// 쇼를 열 때도 첫 쪽의 전환을 검은 화면에서 그린다. from 은 밑에 깔 앞 쪽 (null 이면 검은 화면)
 	const [anim, setAnim] = useState<{ from: SlideRef | null } | null>(() =>
 		drawsTransition(tr) ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
+	// 형태 변환 — 앞 쪽이 있을 때만. 두 쪽의 창이 떠서 맞춘 뒤(run) 그리기 시작하고, 그때부터 전환 시간을 잰다
+	const morphOn = !!anim && tr?.kind === "morph" && !!anim.from;
+	const morph = useMorph(morphOn, anim?.from?.id ?? null, slide?.id ?? "", tr?.dur ?? 2);
 	const last = useRef(current);
 	// 애니메이션 — 지금 쪽의 슬라이드 창 · 묶음 수 · 보인 묶음 수 · 들어온 방향 (1 앞으로 · -1 뒤로)
 	const build = useRef<{ win: Window | null; n: number; auto: boolean; shown: number }>({ win: null, n: 0, auto: false, shown: 0 });
@@ -287,6 +291,7 @@ export function SlideShow() {
 	}, [presenter, preview]);
 	/** 쇼의 쪽 창이 읽혔다 — 지금 쪽이면 들어온 방향대로 처음 · 끝 모습으로. 밑에 깐 앞 쪽(새로 띄운 것)은 다 보인다 */
 	const onPlay = async (win: Window, id: string) => {
+		morph.register(id, win);
 		const st = useDeck.getState();
 		const here = st.deck?.slides[st.current];
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
@@ -312,10 +317,10 @@ export function SlideShow() {
 	};
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
 	useEffect(() => {
-		if (!anim) return;
+		if (!anim || (morphOn && !morph.run)) return;
 		const id = setTimeout(() => { setAnim(null); if (preview) setShow(false); }, (tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
 		return () => clearTimeout(id);
-	}, [anim]);
+	}, [anim, morph.run]);
 	useEffect(() => {
 		const r = () => setBox({ w: innerWidth, h: innerHeight });
 		addEventListener("resize", r);
@@ -436,8 +441,9 @@ export function SlideShow() {
 				<div className="show-zoom" style={zoomStyle}>
 					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
 					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
-						<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
-							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
+						<div key={r.id} className={"show-layer" + (anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "")}>
+							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w}
+								onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} onView={preview ? (win) => morph.register(r.id, win) : undefined} />
 						</div>
 					))}
 					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
