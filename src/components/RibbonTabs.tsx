@@ -11,7 +11,7 @@
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
-//   ViewTab         기본 · 이어 보기 · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
+//   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
 import { useEffect } from "react";
@@ -26,6 +26,7 @@ import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
+import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
 import { previewTransition, startShow, useView } from "./Show";
@@ -344,14 +345,15 @@ const ZOOM_LIST = [4, 2, 1, 0.66, 0.5, 0.33];
 /** 보기 */
 export function ViewTab({ t }: Ctx) {
 	const flow = useDeck((s) => s.flow);
-	const setFlow = useDeck((s) => s.setFlow);
+	const sorter = useSorter((s) => s.on);
 	const { zoom, notes, setZoom, toggleNotes } = useView();
 	const guides = useGuides();
 	return (
 		<>
 			<Grp label={t("rbPresViews")}>
-				<Big icon={<Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx=".5" /><rect x="6.5" y="2.5" width="8" height="8" rx=".5" /><path d="M6.5 12.5h8" /></Icon>} label={t("rbNormal")} pressed={!flow} onClick={() => setFlow(false)} />
-				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow} onClick={() => setFlow(true)} />
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx=".5" /><rect x="6.5" y="2.5" width="8" height="8" rx=".5" /><path d="M6.5 12.5h8" /></Icon>} label={t("rbNormal")} pressed={!flow && !sorter} onClick={() => setViewMode("normal")} />
+				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow && !sorter} onClick={() => setViewMode("flow")} />
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="5.5" height="4" rx=".5" /><rect x="9" y="2.5" width="5.5" height="4" rx=".5" /><rect x="1.5" y="9.5" width="5.5" height="4" rx=".5" /><rect x="9" y="9.5" width="5.5" height="4" rx=".5" /></Icon>} label={t("sorter")} title={t("sorterHint")} pressed={sorter} onClick={() => setViewMode("sorter")} />
 			</Grp>
 			<Grp label={t("rbShowGrp")}>
 				<Col>

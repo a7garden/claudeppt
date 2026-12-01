@@ -8,6 +8,8 @@
 //   무대 보기            setFlow — 한 쪽 보기 ↔ 이어 보기(모든 쪽을 세로로 스크롤)
 //   요청칸 채우기        mentionSlide — 요청칸에 @쪽 넣기 · refill — 지난 요청을 다시 쓰기 (우클릭 메뉴 · 쪽 목록에서)
 //   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」
+//                        moveSlides · removeSlides · duplicateSlides · setSkip — 여러 슬라이드 보기에서 고른 것 모두를 한 걸음으로
+//                        addSection · renameSection · removeSection · moveSection · clearSections — 구역 (sections.ts). 슬라이드를 옮기거나 지워도 구역이 이어진다
 //   대화                 send → 작업 사본 맞추기 → claude 한 턴 → 그림 채우기 → 덱 위에 얹기(겹치면 보류) → .claudeppt/talk.json
 //   보류                 refreshHolds · holdRetry · holdTake · holdDrop — 덱에 얹지 못한 턴의 변경 묶음 (vcs.rs 「작업 사본」)
 //   가지 · 사본          newSian · openSian · openMain · mergeSian · updateSian · dropSian · forkDeck · sendToOrigin · fetchFork (branch.rs)
@@ -20,7 +22,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
-import { type Deck, newId, readDeck, slideHtml, type Transition, writeDeck } from "./deck";
+import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, writeDeck } from "./deck";
+import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
@@ -175,6 +178,17 @@ interface S {
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
+	/** 여러 슬라이드를 한 걸음으로 — 여러 슬라이드 보기에서 고른 것. to 는 「이 자리 앞에」(옮기기 전 자리) */
+	moveSlides: (ids: string[], to: number) => void;
+	removeSlides: (ids: string[]) => void;
+	duplicateSlides: (ids: string[]) => Promise<void>;
+	setSkip: (ids: string[], on: boolean) => void;
+	/** 구역 — at 번째 슬라이드에서 새 구역을 열고 그 시작 id 를 돌려준다 (이름 바꾸기 칸을 바로 열려고) */
+	addSection: (at: number) => Promise<string | null>;
+	renameSection: (start: string, name: string) => void;
+	removeSection: (start: string) => void;
+	moveSection: (start: string, dir: -1 | 1) => void;
+	clearSections: () => void;
 	/** by · id — 협업 브라우저 팀원이 꽂은 핀 (그 사람 이름 · 브라우저가 정한 id).
 	 *  핀 꽂기 · 메모 고치기 · 지우기 · 해결은 by 의 되돌리기(Ctrl+Z) 한 걸음이 된다 (2026.12.01) */
 	addPin: (p: Omit<Pin, "id" | "at" | "by">, by?: string, id?: string) => string;
@@ -1156,20 +1170,94 @@ export const useDeck = create<S>()((set, get) => ({
 		get().setCurrent(i + 1);
 	}),
 	/** to 는 「이 자리 앞에」 — 끌어 놓기가 주는 값 그대로다 */
-	moveSlide: (from, to) => void deckStep(get, async () => {
+	moveSlide: (from, to) => {
 		const deck = get().deck;
-		if (!deck || from === to || from + 1 === to) return;
-		const s = [...deck.slides];
-		const [x] = s.splice(from, 1);
-		s.splice(to > from ? to - 1 : to, 0, x);
-		get().setCurrent(to > from ? to - 1 : to);
-		await get().saveDeck({ ...deck, slides: s });
+		if (!deck?.slides[from] || from === to || from + 1 === to) return;
+		get().moveSlides([deck.slides[from].id], to);
+	},
+	removeSlide: (i) => {
+		const id = get().deck?.slides[i]?.id;
+		if (id) get().removeSlides([id]);
+	},
+	// 2026.12.01 : 구역이 생기면서 옮기기 · 지우기를 sections.ts 로 모았다 — 구역 시작 슬라이드가 빠져도 구역이 이어진다
+	moveSlides: (ids, to) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck || !ids.length) return;
+		const cur = deck.slides[get().current]?.id;
+		const r = moveIds(deck.slides, deck.sections, ids, to);
+		if (r.slides.every((s, k) => s === deck.slides[k]) && JSON.stringify(r.sections) === JSON.stringify(normalize(deck.slides, deck.sections))) return;
+		// 지금 쪽은 옮긴 것의 첫 쪽 — PowerPoint 처럼 옮긴 곳이 무대에 보인다
+		const focus = r.slides.findIndex((s) => s.id === ids[0]);
+		get().setCurrent(focus >= 0 ? focus : Math.max(0, r.slides.findIndex((s) => s.id === cur)));
+		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
 	}),
-	removeSlide: (i) => void deckStep(get, async () => {
+	removeSlides: (ids) => void deckStep(get, async () => {
 		const deck = get().deck;
-		if (!deck || deck.slides.length < 2) return;
-		get().setCurrent(Math.min(get().current > i ? get().current - 1 : get().current, deck.slides.length - 2));
-		await get().saveDeck({ ...deck, slides: deck.slides.filter((_, k) => k !== i) });
+		if (!deck) return;
+		const r = removeIds(deck.slides, deck.sections, ids);
+		// 쪽이 하나도 남지 않게는 지우지 않는다 — 빈 덱은 무대 · 쇼 · 내보내기가 다룰 것이 없다
+		if (!r.slides.length || r.slides.length === deck.slides.length) return;
+		const cur = get().current;
+		const before = deck.slides.slice(0, cur).filter((s) => ids.includes(s.id)).length;
+		get().setCurrent(Math.min(cur - before, r.slides.length - 1));
+		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
+	}),
+	duplicateSlides: (ids) => deckStep(get, async () => {
+		const { dir, deck } = get();
+		if (!deck) return;
+		const out: SlideRef[] = [];
+		let last = -1;
+		for (const s of deck.slides) {
+			out.push(s);
+			if (!ids.includes(s.id)) continue;
+			const id = newId();
+			await api.writeText(dir, `slides/${id}.html`, await api.readText(dir, s.file));
+			out.push({ ...s, id, file: `slides/${id}.html` });
+			last = out.length - 1;
+		}
+		if (last < 0) return;
+		await get().saveDeck({ ...deck, slides: out });
+		get().setCurrent(last);
+	}),
+	setSkip: (ids, on) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: on || undefined } : s)) });
+	}),
+	addSection: async (at) => {
+		let made: string | null = null;
+		await deckStep(get, async () => {
+			const deck = get().deck;
+			if (!deck?.slides[at]) return;
+			const sections = addSection(deck.slides, deck.sections, at, tNow("secUntitled"), tNow("secDefault"));
+			made = deck.slides[at].id;
+			await get().saveDeck({ ...deck, sections });
+		});
+		return made;
+	},
+	renameSection: (start, name) => void deckStep(get, async () => {
+		const deck = get().deck;
+		const v = name.trim();
+		if (!deck || !v) return;
+		await get().saveDeck({ ...deck, sections: renameSection(deck.sections, start, v) });
+	}),
+	removeSection: (start) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		await get().saveDeck({ ...deck, sections: removeSection(deck.slides, deck.sections, start) });
+	}),
+	moveSection: (start, dir) => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		const cur = deck.slides[get().current]?.id;
+		const r = moveSection(deck.slides, deck.sections, start, dir);
+		get().setCurrent(Math.max(0, r.slides.findIndex((s) => s.id === cur)));
+		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
+	}),
+	clearSections: () => void deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck?.sections) return;
+		await get().saveDeck({ ...deck, sections: undefined });
 	}),
 
 	addPin: (p, by = me(), id) => {

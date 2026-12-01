@@ -7,6 +7,7 @@ import PptxGenJS from "pptxgenjs";
 import { type Anim, animOf, animSort, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
 import { ask, offscreen } from "./frames";
+import { type Range, ranges, sectionXml, putSections } from "./sections";
 
 const IN = (px: number) => px / 96;
 /** 서식 띠가 넣는 모양 도형 — rt.js GEOM 과 같은 이름 (PowerPoint 기본 도형 이름) */
@@ -217,7 +218,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	progress(deck.slides.length, deck.slides.length);
 	const raw = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
 	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다
-	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition)).catch((e) => { console.warn("tidy", e); return raw; });
+	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), ranges(deck.slides, deck.sections)).catch((e) => { console.warn("tidy", e); return raw; });
 	return { data: out, missingFonts: [...fonts.missing], locked };
 }
 
@@ -378,7 +379,7 @@ function boundsOf(el: Element) {
 }
 
 /** 다 쓴 PPTX 손보기 — 도형 묶기 · 애니메이션 · 같은 그림 합치기 · 전환. 바꾼 것이 없으면 그대로 돌려준다 */
-async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[]): Promise<Uint8Array> {
+async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[], secs: Range[] = []): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(data);
 	const grouped = await groupSlides(zip, plan).catch((e) => { console.warn("group", e); return false; });
 	const merged = await dedupeMedia(zip);
@@ -391,7 +392,18 @@ async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transiti
 		return true;
 	}));
 	const moved = done.some(Boolean);
-	if (!grouped && !merged && !moved) return data;
+	// 구역 — PowerPoint 2010 구역(p14:sectionLst). 슬라이드 차례는 presentation.xml 의 sldIdLst 차례와 같다 (pptxgenjs 가 쪽을 넣은 차례)
+	let sectioned = false;
+	if (secs.length) {
+		const f = zip.file("ppt/presentation.xml");
+		if (f) {
+			const pres = await f.async("string");
+			const ids = [...pres.matchAll(/<p:sldId\b[^>]*\bid="(\d+)"/g)].map((m) => m[1]);
+			if (ids.length === (secs[secs.length - 1]?.to ?? 0)) { zip.file("ppt/presentation.xml", putSections(pres, sectionXml(secs, ids))); sectioned = true; }
+			else console.warn(`sections: 슬라이드 ${ids.length} ≠ ${secs[secs.length - 1]?.to}`);
+		}
+	}
+	if (!grouped && !merged && !moved && !sectioned) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
 	for (const n of Object.keys(zip.files)) {
 		if (n.startsWith("ppt/media/") && !zip.files[n].dir) zip.file(n, await zip.file(n)!.async("uint8array"), { compression: "STORE" });

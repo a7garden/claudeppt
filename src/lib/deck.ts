@@ -15,6 +15,7 @@
 
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { api } from "./api";
+import type { Section } from "./sections";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -101,6 +102,8 @@ export interface Deck {
 	template?: string;
 	/** 쪽 설정 — 이 덱의 쪽 여백(px). 없으면 템플릿 여백을 네 변에 똑같이 쓴다 (2026.11.26) */
 	page?: { margin: Margins };
+	/** 구역 (PowerPoint 「구역」) — 구역마다 이름과 첫 슬라이드 id. 다음 구역 앞까지가 한 구역이다 (sections.ts) · 2026.12.01 */
+	sections?: Section[];
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;
