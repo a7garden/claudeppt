@@ -8,6 +8,7 @@
 //   renderPage           한 장을 캔버스에 그린다 (미리 보기와 PDF 가 함께 쓴다)
 //   printPdf             모든 장 → PDF 바이트
 import type { Deck, SlideRef } from "./deck";
+import { notesHfOf } from "./headerFooter";
 import { imagePdf, snapSlide } from "./pdf";
 
 /** 인쇄 대상 — PowerPoint 와 같은 셋: 전체 페이지 슬라이드 · 슬라이드 노트 · 유인물 */
@@ -113,23 +114,27 @@ export function wrap(g: Pick<CanvasRenderingContext2D, "measureText">, text: str
 const FONT = `"Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`;
 
 /** 한 장을 캔버스에 — imgs 는 이 장의 슬라이드 그림(차례대로) · notes 는 같은 차례의 메모. no 는 장 번호(1 부터) */
-export function renderPage(c: HTMLCanvasElement, o: PrintOpts, aspect: number, imgs: CanvasImageSource[], notes: string[], meta: { title: string; date: string; no: number }) {
+/** meta.hf — 머리글/바닥글 「메모 및 유인물」을 정해 두었으면 그 글(notesHfOf). 없으면 예전처럼 제목 · 오늘 날짜 · 장 번호 */
+export function renderPage(c: HTMLCanvasElement, o: PrintOpts, aspect: number, imgs: CanvasImageSource[], notes: string[], meta: { title: string; date: string; no: number; hf?: ReturnType<typeof notesHfOf> }) {
 	const L = layout(o, aspect);
 	c.width = L.page.w;
 	c.height = L.page.h;
 	const g = c.getContext("2d")!;
 	g.fillStyle = "#fff";
 	g.fillRect(0, 0, c.width, c.height);
-	// 머리글(제목 · 날짜) · 바닥글(장 번호) — 전체 페이지 슬라이드는 슬라이드만 (PowerPoint 와 같다)
+	// 머리글 · 날짜(위) · 바닥글 · 페이지 번호(아래) — 전체 페이지 슬라이드는 슬라이드만 (PowerPoint 와 같다).
+	// 「메모 및 유인물」을 정해 두었으면 PowerPoint 자리 그대로: 머리글 왼쪽 위 · 날짜 오른쪽 위 · 바닥글 왼쪽 아래 · 번호 오른쪽 아래
 	if (o.kind !== "full") {
+		const t = meta.hf ?? { header: meta.title, date: meta.date, num: String(meta.no) };
 		g.fillStyle = "#555";
 		g.font = `22px ${FONT}`;
 		g.textBaseline = "middle";
 		g.textAlign = "left";
-		g.fillText(meta.title, M, M + BAND / 2, c.width / 2);
+		if (t.header) g.fillText(t.header, M, M + BAND / 2, c.width / 2);
+		if (t.footer) g.fillText(t.footer, M, c.height - M - BAND / 2, c.width / 2);
 		g.textAlign = "right";
-		g.fillText(meta.date, c.width - M, M + BAND / 2);
-		g.fillText(String(meta.no), c.width - M, c.height - M - BAND / 2);
+		if (t.date) g.fillText(t.date, c.width - M, M + BAND / 2);
+		if (t.num) g.fillText(t.num, c.width - M, c.height - M - BAND / 2);
 	}
 	L.cells.forEach((r, i) => {
 		const img = imgs[i];
@@ -170,7 +175,7 @@ export async function printPdf(deck: Deck, projectId: string, o: PrintOpts, prog
 			progress(pages.length * per + imgs.length, list.length);
 			imgs.push(await slideImage(deck, projectId, s, cache, revOf(s.id)));
 		}
-		renderPage(c, o, aspect, imgs, part.map((s) => s.notes || ""), { title: deck.title, date: today(), no: p + 1 });
+		renderPage(c, o, aspect, imgs, part.map((s) => s.notes || ""), { title: deck.title, date: today(), no: p + 1, hf: deck.hfNotes ? notesHfOf(deck.hfNotes, p + 1) : undefined });
 		const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("JPEG"))), "image/jpeg", 0.9));
 		pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
 	}

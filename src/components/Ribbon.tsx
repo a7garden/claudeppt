@@ -147,7 +147,7 @@ export interface SelInfo {
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
-	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; cropping: boolean; ratio: number } | null;
+	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number } | null;
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
@@ -1300,9 +1300,17 @@ function PictureTab(c: Ctx) {
 					])} />
 				<Big icon={<Icon><circle cx="6" cy="6.5" r="3.5" /><circle cx="10" cy="6.5" r="3.5" /><circle cx="8" cy="10" r="3.5" /></Icon>} label={t("rbPicColor")} disabled={!pic}
 					menu={(e) => openMenu(e, [
-						{ label: t("rbOriginalColor"), checked: !pic?.gray, run: () => send("picGray", false) },
-						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picGray", true) },
+						// 채도 — PowerPoint 「색 채도」와 같은 일곱 걸음
+						...[0, 0.33, 0.66, 1, 1.33, 1.66, 2].map((v) => ({ label: `${t("rbSaturation")} ${Math.round(v * 100)}%`, checked: Math.abs((pic?.sat ?? 1) - v) < 0.05, run: () => send("picAdjust", { sat: v }) })),
+						"-" as const,
+						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia, run: () => send("picRecolor", "none") },
+						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picRecolor", "gray") },
+						{ label: t("rbSepia"), checked: !!pic?.sepia, run: () => send("picRecolor", "sepia") },
+						// 희미하게 — PowerPoint 가 밝기 +70% · 대비 -70% 로 쓰는 것과 같다
+						{ label: t("rbWashout"), checked: Math.abs((pic?.bright ?? 0) - 0.7) < 0.05 && Math.abs((pic?.contrast ?? 0) + 0.7) < 0.05, run: () => send("picAdjust", { bright: 0.7, contrast: -0.7 }) },
 					])} />
+				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" strokeDasharray="1.5 1.5" /><circle cx="8" cy="8" r="2.5" /></Icon>} label={t("rbArtistic")} disabled={!pic}
+					menu={(e) => openMenu(e, [0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => send("picAdjust", { blur: v }) })))} />
 				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 13.5l11-11M2.5 9l6.5-6.5M7 13.5l6.5-6.5" strokeWidth="1" /></Icon>} label={t("rbPicTransparency")} disabled={!pic}
 					menu={(e) => openMenu(e, [0, 15, 30, 50, 65, 80].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))} />
 				<Col>

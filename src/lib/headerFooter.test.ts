@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Deck } from "./deck";
 import { putFields } from "./exportPptx";
-import { dateText, hfOf } from "./headerFooter";
+import { dateText, hfOf, notesHfOf } from "./headerFooter";
 
 describe("날짜 꼴", () => {
 	// 2026.12.01 이 PC 의 PowerPoint 가 lang="ko-KR" 필드 datetime1 ~ 13 을 2026-12-01(화) 12:13:22 에 그린 글
@@ -53,5 +53,15 @@ describe("PowerPoint 필드", () => {
 		// 필드 id 는 GUID 꼴이고 겹치지 않는다
 		const ids = [...out.matchAll(/<a:fld id="(\{[0-9A-F-]{36}\})"/g)].map((m) => m[1]);
 		expect(new Set(ids).size).toBe(2);
+	});
+});
+
+describe("메모 및 유인물 (인쇄)", () => {
+	it("켠 칸만 · 날짜는 꼴대로 · 번호는 장 번호", () => {
+		const now = new Date(2026, 11, 1, 9, 5, 0);
+		expect(notesHfOf({ header: " 사업 보고 ", num: true, footer: null, date: { auto: true, fmt: 4, lang: "ko-KR" } }, 3, now))
+			.toEqual({ header: "사업 보고", date: dateText(4, now, "ko-KR"), num: "3" });
+		expect(notesHfOf({ date: { auto: false, fmt: 1, lang: "ko-KR", text: "대외비" }, footer: "시선아이티" }, 1, now)).toEqual({ date: "대외비", footer: "시선아이티" });
+		expect(notesHfOf({}, 2, now)).toEqual({});
 	});
 });
