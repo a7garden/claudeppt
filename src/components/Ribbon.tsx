@@ -33,6 +33,7 @@
 //   접기 · 펴기는 PowerPoint 와 같다 — 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추. 고른 요소 곁에는 PowerPoint 의 미니 도구 모음만 남긴다
 // 2026.11.30 : PowerPoint 를 대신하는 것이 목표다(사용자 결정) — 탭 · 묶음 · 큰 단추 자리를 PowerPoint 와 같게 두고, 묶음 이름을 아래에 쓴다.
 //   탭은 기능이 들어올 때 세운다(녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
+// 2026.12.01 : 그림을 고르면 「도형 서식」 대신 「그림 서식」이 선다 (PowerPoint 와 같다 · PictureTab)
 // 2026.12.01 : 「애니메이션」 탭을 세웠다 — 나타내기 효과 여섯 · 효과 옵션(방향) · 타이밍 · 차례 (RibbonTabs AnimationsTab)
 import { open } from "@tauri-apps/plugin-dialog";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -116,13 +117,15 @@ export interface SelInfo {
 	flipV: boolean;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
 	anim: (Anim & { no: number }) | null;
+	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
+	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; cropping: boolean; ratio: number } | null;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "table";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "table"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -174,7 +177,7 @@ const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
 const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
-	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
+	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
 		set({ mini });
 		try { localStorage.setItem(MINI_KEY, mini ? "1" : "0"); } catch {}
@@ -322,8 +325,10 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
-	const tab: Tab = tabs.some(([k]) => k === saved) ? saved : "home";
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : [])];
+	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
+	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
+	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert, placing, win, onDone: done };
 	const dim = off && EDIT_TABS.has(tab);
 	// 잠깐 연 도구 — 밖을 누르거나 Esc 면 들어간다. 도구 안의 판(색 · 표 칸 · 기호)이 열려 있으면 Esc 는 그 판이 먼저 받는다
@@ -357,7 +362,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "table" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -382,6 +387,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "review" && <ReviewTab {...c} />}
 					{tab === "view" && <ViewTab {...c} />}
 					{tab === "shape" && <ShapeTab {...c} />}
+					{tab === "picture" && <PictureTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
 				</div>
 			)}
@@ -880,9 +886,8 @@ function dateFormats(lang: string, now = new Date()) {
 	])];
 }
 
-function ShapeTab(c: Ctx) {
-	const { t, info, send } = c;
-	const none = !info;
+/** 높이 · 너비(cm) — 도형 서식 · 그림 서식의 「크기」 */
+function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const dim = (k: "width" | "height", text: string) => {
 		const v = parseFloat(text.replace(",", "."));
@@ -892,10 +897,17 @@ function ShapeTab(c: Ctx) {
 	const dimField = (k: "width" | "height", label: Key) => (
 		<label className="rb-dim" title={t(label)}>
 			<span aria-hidden>{k === "height" ? "↕" : "↔"}</span>
-			<Field value={cm(k === "width" ? info?.w : info?.h)} commit={(v) => dim(k, v)} label={t(label)} disabled={none || !info?.box} mono />
+			<Field value={cm(k === "width" ? info?.w : info?.h)} commit={(v) => dim(k, v)} label={t(label)} disabled={!info?.box} mono />
 			<span className="unit">cm</span>
 		</label>
 	);
+	return <>{dimField("height", "rbHeight")}{dimField("width", "rbWidth")}</>;
+}
+
+function ShapeTab(c: Ctx) {
+	const { t, info, send } = c;
+	const none = !info;
+	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const pos = (k: "x" | "y", text: string) => {
 		const v = parseFloat(text.replace(",", "."));
 		const cur = info?.[k];
@@ -934,8 +946,7 @@ function ShapeTab(c: Ctx) {
 				<Arrange t={t} info={info} send={send} />
 			</Grp>
 			<Grp label={t("rbSizeGrp")}>
-				{dimField("height", "rbHeight")}
-				{dimField("width", "rbWidth")}
+				<DimFields t={t} info={info} send={send} />
 			</Grp>
 			{/* 위치 · 회전: PowerPoint 는 서식 창에 두지만, 따로 창이 없으니 띠에 둔다. 여러 개면 첫째의 자리를 옮긴 만큼 모두 민다 */}
 			<Grp label={t("rbPosGrp")}>
@@ -946,6 +957,70 @@ function ShapeTab(c: Ctx) {
 					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.abs} mono />
 					<span className="unit">°</span>
 				</label>
+			</Grp>
+		</>
+	);
+}
+
+// 그림 서식 — 밝기 · 대비 단계 (PowerPoint 「수정」 목록과 같은 걸음) · 자르기 비율 · 도형
+const PIC_STEPS = [-0.4, -0.2, 0, 0.2, 0.4];
+const CROP_RATIOS: [string, number][] = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["3:4", 3 / 4], ["4:3", 4 / 3], ["9:16", 9 / 16], ["16:9", 16 / 9]];
+
+/** 그림 서식 — PowerPoint 차례대로 조정(수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비) */
+function PictureTab(c: Ctx) {
+	const { t, info, send } = c;
+	const pic = info?.pic;
+	const sign = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
+	const transparency = info ? 100 - info.opacity : 0;
+	return (
+		<>
+			<Grp label={t("rbAdjust")}>
+				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></Icon>} label={t("rbCorrections")} disabled={!pic}
+					menu={(e) => openMenu(e, [
+						...PIC_STEPS.map((v) => ({ label: `${t("rbBrightness")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.bright ?? 0) - v) < 0.05, run: () => send("picAdjust", { bright: v }) })),
+						"-" as const,
+						...PIC_STEPS.map((v) => ({ label: `${t("rbContrast")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.contrast ?? 0) - v) < 0.05, run: () => send("picAdjust", { contrast: v }) })),
+					])} />
+				<Big icon={<Icon><circle cx="6" cy="6.5" r="3.5" /><circle cx="10" cy="6.5" r="3.5" /><circle cx="8" cy="10" r="3.5" /></Icon>} label={t("rbPicColor")} disabled={!pic}
+					menu={(e) => openMenu(e, [
+						{ label: t("rbOriginalColor"), checked: !pic?.gray, run: () => send("picGray", false) },
+						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picGray", true) },
+					])} />
+				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 13.5l11-11M2.5 9l6.5-6.5M7 13.5l6.5-6.5" strokeWidth="1" /></Icon>} label={t("rbPicTransparency")} disabled={!pic}
+					menu={(e) => openMenu(e, [0, 15, 30, 50, 65, 80].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))} />
+				<Col>
+					<button className="wide" disabled={!pic} onClick={() => send("picReset")} title={t("rbPicResetHint")}><Icon d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" />{t("rbPicReset")}</button>
+				</Col>
+			</Grp>
+			<Grp label={t("rbPicStyles")}>
+				<OutlinePop {...c} />
+				<button disabled={!pic} title={t("rbPicEffects")} aria-label={t("rbPicEffects")}
+					onClick={(e) => openMenu(e, [
+						{ label: t("rbShadow"), checked: !!info?.shadow, run: () => send("shadow", !info?.shadow) },
+						"-",
+						...RADII.map(([v, k]) => ({ label: t(k), checked: info ? (v === "9999px" ? info.round || info.radius >= 999 : !info.round && Math.abs(info.radius - parseFloat(v)) < 1) : false, run: () => send("radius", v) })),
+					])}>
+					<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="2" /><path d="M13.5 5.5v8h-8" /></Icon><Caret />
+				</button>
+			</Grp>
+			<Grp label={t("rbArrange")}>
+				<Arrange t={t} info={info} send={send} />
+			</Grp>
+			<Grp label={t("rbSizeGrp")}>
+				<Big icon={<Icon d="M4.5 1.5v10h10M1.5 4.5h10v10" />} label={t("rbCrop")} title={`${t("rbCrop")} · ${t("rbCropHint")}`} pressed={!!pic?.cropping} disabled={!pic}
+					onClick={() => send("crop", !pic?.cropping)}
+					menu={(e) => openMenu(e, [
+						{ label: t("rbCrop"), checked: !!pic?.cropping, run: () => send("crop", !pic?.cropping) },
+						"-",
+						{ label: `${t("rbCropShape")} · ${t("rbShapeRect")}`, run: () => send("cropShape", "rect") },
+						{ label: `${t("rbCropShape")} · ${t("rbShapeEllipse")}`, run: () => send("cropShape", "ellipse") },
+						{ label: `${t("rbCropShape")} · ${t("rbShapeRoundRect")}`, run: () => send("cropShape", "roundRect") },
+						"-",
+						...CROP_RATIOS.map(([k, v]) => ({ label: `${t("rbAspect")} ${k}`, run: () => send("cropRatio", v) })),
+					])} />
+				<Col>
+					<DimFields t={t} info={info} send={send} />
+				</Col>
 			</Grp>
 		</>
 	);
