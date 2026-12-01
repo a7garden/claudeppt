@@ -46,7 +46,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 		const k = (e: MouseEvent) => {
 			const el = e.target as Element;
 			// .xd-back : 「추가 기능」 갈래가 여는 승인 · 만들기 창 (Extensions.tsx). 그 창을 누를 때 설정이 닫히면 창의 일이 끊긴다
-			if (ref.current?.contains(el) || el.closest?.(".ctxmenu, .pop, .xd-back")) return;
+			if (ref.current?.contains(el) || el.closest?.(".ctxmenu, .pop, .xd-back, [data-settings-toggle]")) return;
 			onClose();
 		};
 		addEventListener("mousedown", k);

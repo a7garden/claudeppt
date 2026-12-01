@@ -122,6 +122,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .tb-btn[disabled] { opacity: 0.4; pointer-events: none; }
 /* 2026.12.01 : 아이콘 단추는 28px 정사각 — 처음 화면 · 되돌리기 · 다시 실행의 누를 자리가 아이콘 폭마다 달랐다 */
 .tb-btn.icon { width: 28px; height: 28px; padding: 0; justify-content: center; }
+/* 덱 일 | 앱 일 가름 · 설정이 열려 있으면 설정 단추를 눌린 꼴로 */
+.tb-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--hair-2); flex: none; }
+.app:has(.settings) [data-settings-toggle] { color: var(--text); background: var(--raise-2); }
 .undoredo { display: inline-flex; gap: 2px; }
 .qat .undoredo { margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--hair); }
 .titlebar .app-name { padding-left: 6px; }

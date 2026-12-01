@@ -59,6 +59,8 @@ export default function App() {
 	useEffect(() => { if (loaded && !remote) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [loaded]);
 	// 리본 「파일 › 옵션」
 	useEffect(() => onAppCmd("settings", () => { if (!remote) setSettings(true); }), []);
+	// 제목 줄 설정 단추 — 다시 누르면 닫는다
+	useEffect(() => onAppCmd("settingsToggle", () => { if (!remote) setSettings((v) => !v); }), []);
 	// 리본 「추가 기능 › 관리」
 	useEffect(() => onAppCmd("addins", () => { if (!remote) { setSettingsTab("addins"); setSettings(true); } }), []);
 	useEffect(() => {
