@@ -4,7 +4,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./Workspace", () => ({ SlideFrame: () => null }));
+vi.mock("./Workspace", () => ({
+	SlideFrame: () => {
+		const g = globalThis as { __slidePaints?: number };
+		g.__slidePaints = (g.__slidePaints || 0) + 1;
+		return null;
+	},
+}));
 vi.mock("../lib/store", async () => {
 	const { create } = await import("zustand");
 	const useDeck = create<{ deck: unknown; current: number; rev: Record<string, number>; setCurrent: (i: number) => void }>()((set, get) => ({
@@ -168,5 +174,24 @@ describe("쇼 중 도구", () => {
 		act(() => root.unmount());
 		expect(Object.keys(useShowTools.getState().keepAsk || {})).toEqual(["c"]);
 		useShowTools.getState().set({ keepAsk: null });
+	});
+
+	it("레이저를 움직여도 슬라이드 창을 다시 그리지 않고, 확대는 다시 그린다", async () => {
+		const g = globalThis as { __slidePaints?: number };
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		useDeck.getState().setCurrent(0);
+		startShow(0, false);
+		await act(async () => root.render(<SlideShow />));
+		const painted = g.__slidePaints ?? 0;
+		expect(painted).toBeGreaterThan(0);
+		await act(async () => { useShowTools.getState().set({ laser: [12, 34] }); });
+		expect(g.__slidePaints).toBe(painted);
+		await act(async () => { useShowTools.getState().set({ zoom: [12, 34] }); });
+		expect(g.__slidePaints).toBeGreaterThan(painted);
+		act(() => root.unmount());
+		useShowTools.getState().set({ laser: null, zoom: null });
+		useView.getState().setShow(false);
 	});
 });

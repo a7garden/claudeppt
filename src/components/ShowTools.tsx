@@ -58,11 +58,19 @@ export function InkSvg({ w, h, strokes, live, laser, laserColor }: { w: number; 
 	);
 }
 
+const NO_STROKES: Stroke[] = [];
+
 /** 지금 쪽 위 판. 도구가 화살표면 누르기를 지나가게 둔다(쇼가 다음으로 넘긴다).
  *  onChange — 잉크 · 레이저가 바뀔 때마다 (보는 사람 화면에 보낸다) */
 export function InkLayer({ slideId, w, h, laserColor, onChange }: { slideId: string; w: number; h: number; laserColor?: string; onChange: (ink: Stroke[], laser: [number, number] | null) => void }) {
-	const { tool, color, inkOn, laser, set, setInk } = useShowTools();
-	const strokes = useShowTools((s) => s.ink[slideId]) || [];
+	const tool = useShowTools((s) => s.tool);
+	const color = useShowTools((s) => s.color);
+	const inkOn = useShowTools((s) => s.inkOn);
+	const laser = useShowTools((s) => s.laser);
+	const set = useShowTools((s) => s.set);
+	const setInk = useShowTools((s) => s.setInk);
+	// 잉크가 없는 쪽에 매번 새 배열을 돌려주면, 레이저가 움직일 때마다 이 판이 잉크까지 다시 그린다
+	const strokes = useShowTools((s) => s.ink[slideId] ?? NO_STROKES);
 	const [live, setLive] = useState<Stroke | null>(null);
 	const active = tool !== "arrow";
 	const at = (e: React.PointerEvent): [number, number] => {
@@ -120,7 +128,11 @@ const Ico = ({ d, children }: { d?: string; children?: React.ReactNode }) => <sv
 /** 쇼 단추 줄. faint 면 PowerPoint 쇼처럼 왼쪽 아래에 흐리게 두고 올리면 또렷해진다 */
 export function ShowToolbar({ go, close, faint }: { go: (d: number) => void; close: () => void; faint?: boolean }) {
 	const t = useT();
-	const { tool, color, set, uiOn, screen } = useShowTools();
+	const tool = useShowTools((s) => s.tool);
+	const color = useShowTools((s) => s.color);
+	const uiOn = useShowTools((s) => s.uiOn);
+	const screen = useShowTools((s) => s.screen);
+	const set = useShowTools((s) => s.set);
 	const [menu, setMenu] = useState<"" | "pen" | "more">("");
 	if (faint && !uiOn) return null;
 	const pick = (tool: ShowTool) => { set({ tool, laser: null, zoom: tool === "zoom" ? useShowTools.getState().zoom : null }); setMenu(""); };

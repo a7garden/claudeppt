@@ -123,7 +123,9 @@ describe("쇼 중 도구 → 보는 사람 화면", () => {
 		await tick();
 		await act(async () => bus.fire("audience", { t: "slide", id: "d1", size: { w: 1280, h: 720 }, slide: { id: "a", file: "a.html" }, rev: 0, from: null, fromRev: 0, dir: 1 }));
 		await act(async () => bus.fire("audience", last));
+		const painted = frames.length;
 		await act(async () => bus.fire("audience", { t: "laser", p: [100, 100] }));
+		expect(frames.length).toBe(painted);
 		expect(h2.querySelectorAll(".show-ink-svg path").length).toBe(1);
 		expect(h2.querySelector(".show-laser")).not.toBeNull();
 		expect(h2.querySelector(".show-screen.black")).not.toBeNull();

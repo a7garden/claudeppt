@@ -357,10 +357,14 @@ export function SlideShow() {
 		useShowTools.getState().start(useDeck.getState().deck?.show?.penColor);
 		return () => useShowTools.getState().finish();
 	}, []);
-	// 쇼 도구 상태 — 보는 사람 화면에 지금 쪽의 잉크 · 화면 · 확대를 보낸다
-	const tl = useShowTools();
-	const inkNow = slide ? tl.ink[slide.id] : undefined;
-	useEffect(() => { toAud({ t: "tools", strokes: inkNow || [], on: tl.inkOn, screen: tl.screen, zoom: tl.zoom }); }, [slide?.id, inkNow, tl.inkOn, tl.screen, tl.zoom]);
+	// 쇼 도구 중 화면이 쓰는 것만 고른다. 레이저 자리는 매 이동마다 바뀌므로 여기 넣지 않는다 — 넣으면 슬라이드 창까지 다시 그린다
+	const slideId = slide?.id;
+	const zoom = useShowTools((s) => s.zoom);
+	const tool = useShowTools((s) => s.tool);
+	const screen = useShowTools((s) => s.screen);
+	const inkOn = useShowTools((s) => s.inkOn);
+	const inkNow = useShowTools((s) => (slideId ? s.ink[slideId] : undefined));
+	useEffect(() => { toAud({ t: "tools", strokes: inkNow || [], on: inkOn, screen, zoom }); }, [slideId, inkNow, inkOn, screen, zoom]);
 	const onInk = (_: Stroke[], laser: [number, number] | null) => toAud({ t: "laser", p: laser });
 	// 전체 화면을 Esc 로 웹뷰가 먼저 풀면 쇼도 닫는다
 	useEffect(() => {
@@ -428,7 +432,7 @@ export function SlideShow() {
 	const s = Math.min(area.w / deck.size.w, area.h / deck.size.h);
 	const w = deck.size.w * s, h = deck.size.h * s;
 	// 확대 — 누른 곳을 두 배로 (그 점이 제자리에 남는다)
-	const zoomStyle: React.CSSProperties | undefined = tl.zoom ? { transformOrigin: `${(tl.zoom[0] / deck.size.w) * 100}% ${(tl.zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
+	const zoomStyle: React.CSSProperties | undefined = zoom ? { transformOrigin: `${(zoom[0] / deck.size.w) * 100}% ${(zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
 		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
@@ -485,9 +489,9 @@ export function SlideShow() {
 		);
 	}
 	return (
-		<div className={"show" + (tl.tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
-			onClick={(e) => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow") void click(e); }}
-			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen) go(-1); }}
+		<div className={"show" + (tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
+			onClick={(e) => { if (screen) useShowTools.getState().set({ screen: null }); else if (tool === "arrow") void click(e); }}
+			onContextMenu={(e) => { e.preventDefault(); if (tool === "arrow" && !screen) go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
 			{sheet}
 			<span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>
