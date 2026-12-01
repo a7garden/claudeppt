@@ -29,6 +29,7 @@ import { CheckBar, CheckMarks, PageGuides } from "./CheckMarks";
 import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
+import { AnimPane, useAnimPane } from "./AnimPane";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { FindBar, useFind } from "./Find";
 import { useSync } from "./Trust";
@@ -475,6 +476,7 @@ function Stage() {
 	const selKey = useRef("");
 	const [placing, setPlacing] = useState<string | null>(null);
 	const notesOpen = useView((s) => s.notes);
+	const animPane = useAnimPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 
 	useLayoutEffect(() => {
@@ -520,6 +522,8 @@ function Stage() {
 			return setSelInfo(m.info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
+		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
+		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
 		if (preview) return;
@@ -646,6 +650,7 @@ function Stage() {
 					</div>
 				)}
 			</div>
+			<div className="stage-row">
 			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
 				onWheel={flow ? undefined : (e) => { if (e.ctrlKey) zoomStep(e.deltaY < 0 ? 1 : -1, fit); else if (!scrolls.current) wheel(e.deltaY); }}>
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
@@ -668,6 +673,9 @@ function Stage() {
 						{selInfo && !preview && !compare && tool === "select" && !placing && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
 					</div>
 				)}
+			</div>
+			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
+			{animPane && !preview && !flow && !compare && <AnimPane win={win} />}
 			</div>
 			{!preview && box.w > 0 && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다

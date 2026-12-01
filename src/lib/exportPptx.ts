@@ -5,7 +5,7 @@
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
-import { type Anim, animOf, animSort, animSteps, type Deck, type Transition } from "./deck";
+import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
 import { ask, offscreen, tell } from "./frames";
 import { hfOf } from "./headerFooter";
@@ -168,10 +168,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		if (data.background) slide.background = { color: data.background.hex };
 		if (ref.notes) slide.addNotes(ref.notes);
 		const chains: number[][] = [];
-		// 애니메이션 — rt.js 가 data-anim 요소의 번호(g)와 속성을 문서 차례로 준다
-		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string> }[])
-			.map((a) => ({ g: a.g, anim: animOf((k) => a.attrs[k]) }))
-			.filter((a): a is { g: number; anim: Anim } => !!a.anim);
+		// 애니메이션 — rt.js 가 data-anim 요소의 번호(g) · 속성 · 단락(문단 · 목록 항목) 요소 번호를 문서 차례로 준다.
+		// 한 요소의 효과 여럿(첫 효과 · data-anim-more)을 효과 하나씩으로 편다
+		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string>; paras?: number[] }[])
+			.flatMap((a) => animsOf((k) => a.attrs[k]).map((anim) => ({ g: a.g, anim, paras: a.paras || [] })));
 		plan.push({ chains, names: data.groups || {}, anims });
 		for (const it of data.items) {
 			// 아래 다섯 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
@@ -301,21 +301,32 @@ export function putTransition(xml: string, tr: Transition | undefined) {
 //   tmRoot › mainSeq › 클릭 묶음 par(delay=indefinite) › 시간 묶음 par(delay=앞 묶음이 끝나는 때) › 효과 par(presetID · nodeType)
 // 효과 번호는 PowerPoint 효과 갤러리의 번호다 (LibreOffice oox/source/ppt/commontimenodecontext.cxx 대응표):
 //   나타내기 1 · 날아오기 2 · 밝기 변화 10 · 닦아내기 22 · 떠오르기 42 · 확대/축소 53
+//   강조 (2026.12.01) 크게/작게 6 · 회전 8 · 펄스 26 · 흔들기 32 / 끝내기 사라지기 1 · 날아가기 2 · 밝기 변화 10 · 확대/축소 53 (presetClass 가 갈래를 가른다)
 // bldLst 는 쓰지 않는다 — 없으면 PowerPoint 가 「한 개체로」 움직인다 (LibreOffice 도 쓰지 않는다).
 // 전환은 이 뒤(tidyZip)에 </p:clrMapOvr> 바로 뒤로 들어가 스키마 차례(transition · timing)가 맞는다
 
-const PRESET: Record<Anim["kind"], number> = { appear: 1, fly: 2, fade: 10, wipe: 22, float: 42, zoom: 53 };
+const PRESET: Record<Anim["kind"], number> = {
+	appear: 1, fly: 2, fade: 10, wipe: 22, float: 42, zoom: 53,
+	grow: 6, spin: 8, pulse: 26, teeter: 32,
+	disappear: 1, "fly-out": 2, "fade-out": 10, "zoom-out": 53,
+};
 /** 방향 → PowerPoint presetSubtype (위 1 · 오른쪽 2 · 아래 4 · 왼쪽 8) */
 const SUBTYPE: Record<Anim["dir"], number> = { top: 1, right: 2, bottom: 4, left: 8 };
 /** 닦아내기 방향 → 필터. 「아래에서」는 아래에서 위로(up) 드러난다 */
 const WIPE: Record<Anim["dir"], string> = { bottom: "up", top: "down", left: "right", right: "left" };
 
-/** 효과 하나의 행동들 — set(보이기) · animEffect(필터) · anim(자리 · 크기). n() 은 cTn 번호를 하나씩 준다 */
+/** 효과 하나의 행동들 — set(보이기 · 숨기기) · animEffect(필터) · anim(자리 · 크기) · animRot · animScale. n() 은 cTn 번호를 하나씩 준다 */
 function behaviors(a: Anim, spid: number, n: () => number) {
 	const ms = Math.max(1, Math.round(a.dur * 1000));
 	const tgt = `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
-	const set = `<p:set><p:cBhvr><p:cTn id="${n()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>`;
-	const filter = (f: string) => `<p:animEffect transition="in" filter="${f}"><p:cBhvr><p:cTn id="${n()}" dur="${ms}"/>${tgt}</p:cBhvr></p:animEffect>`;
+	const vis = (v: "visible" | "hidden", at: number) => `<p:set><p:cBhvr><p:cTn id="${n()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${at}"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${v}"/></p:to></p:set>`;
+	const set = vis("visible", 0);
+	// 끝내기는 움직임이 끝나는 때에 숨긴다 (PowerPoint 가 쓰는 꼴)
+	const hide = () => vis("hidden", Math.max(0, ms - 1));
+	const filter = (f: string, dir: "in" | "out" = "in") => `<p:animEffect transition="${dir}" filter="${f}"><p:cBhvr><p:cTn id="${n()}" dur="${ms}"/>${tgt}</p:cBhvr></p:animEffect>`;
+	// 돌리기 · 크기 — by 는 1/60000 도 · 1/1000 % (100000 = 그대로)
+	const rot = (by: number, dur = ms, at = 0) => `<p:animRot by="${by}"><p:cBhvr><p:cTn id="${n()}" dur="${dur}" fill="hold"${at ? `><p:stCondLst><p:cond delay="${at}"/></p:stCondLst></p:cTn>` : "/>"}${tgt}<p:attrNameLst><p:attrName>r</p:attrName></p:attrNameLst></p:cBhvr></p:animRot>`;
+	const scale = (by: number, dur = ms, rev = false) => `<p:animScale><p:cBhvr><p:cTn id="${n()}" dur="${dur}"${rev ? ` autoRev="1"` : ""} fill="hold"/>${tgt}</p:cBhvr><p:by x="${by}" y="${by}"/></p:animScale>`;
 	const move = (attr: string, from: string, to: string, extra = "") =>
 		`<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${n()}" dur="${ms}" fill="hold"${extra}/>${tgt}<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr>` +
 		`<p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="${to}"/></p:val></p:tav></p:tavLst></p:anim>`;
@@ -332,6 +343,21 @@ function behaviors(a: Anim, spid: number, n: () => number) {
 		case "zoom": return set + move("ppt_w", "0", "#ppt_w") + move("ppt_h", "0", "#ppt_h") + filter("fade");
 		// 떠오르기 — 쪽 높이 10% 아래에서 밝아지며 올라온다. 끝으로 갈수록 느려진다(decel)
 		case "float": return set + filter("fade") + move("ppt_x", "#ppt_x", "#ppt_x") + move("ppt_y", "#ppt_y+.1", "#ppt_y", ` decel="100000"`);
+		// 강조 — 보이는 채로 움직이고 제자리로 (크게/작게는 PowerPoint 처럼 1.5배로 남는다)
+		case "pulse": return scale(105000, Math.max(1, Math.round(ms / 2)), true);
+		case "spin": return rot(21600000);
+		case "grow": return scale(150000);
+		// 흔들기 — 왼쪽 오른쪽으로 다섯 번 (1/5 씩 차례로)
+		case "teeter": { const k = Math.max(1, Math.round(ms / 5)); return [120000, -240000, 240000, -240000, 120000].map((by, i) => rot(by, k, i * k)).join(""); }
+		// 끝내기 — 움직인 뒤 숨긴다
+		case "disappear": return vis("hidden", 0);
+		case "fade-out": return filter("fade", "out") + hide();
+		case "fly-out": {
+			const x = a.dir === "left" ? "0-#ppt_w/2" : a.dir === "right" ? "1+#ppt_w/2" : "#ppt_x";
+			const y = a.dir === "top" ? "0-#ppt_h/2" : a.dir === "bottom" ? "1+#ppt_h/2" : "#ppt_y";
+			return move("ppt_x", "#ppt_x", x) + move("ppt_y", "#ppt_y", y) + hide();
+		}
+		case "zoom-out": return move("ppt_w", "#ppt_w", "0") + move("ppt_h", "#ppt_h", "0") + filter("fade", "out") + hide();
 	}
 }
 
@@ -355,8 +381,8 @@ export function animTiming(effects: { spid: number; anim: Anim }[]) {
 				const a = e.anim;
 				// 저절로 도는 첫 묶음은 그 첫 효과도 클릭이 아니다
 				const type = a.start === "after" ? "afterEffect" : a.start === "with" || (si === 0 && auto && !pi && !k) ? "withEffect" : "clickEffect";
-				const sub = a.kind === "fly" || a.kind === "wipe" ? SUBTYPE[a.dir] : a.kind === "zoom" ? 16 : 0;
-				return `<p:par><p:cTn id="${n()}" presetID="${PRESET[a.kind]}" presetClass="entr" presetSubtype="${sub}" fill="hold" grpId="0" nodeType="${type}">` +
+				const sub = a.kind === "fly" || a.kind === "wipe" || a.kind === "fly-out" ? SUBTYPE[a.dir] : a.kind === "zoom" || a.kind === "zoom-out" ? 16 : 0;
+				return `<p:par><p:cTn id="${n()}" presetID="${PRESET[a.kind]}" presetClass="${animClass(a.kind)}" presetSubtype="${sub}" fill="hold" grpId="0" nodeType="${type}">` +
 					`<p:stCondLst><p:cond delay="${Math.round(a.delay * 1000)}"/></p:stCondLst><p:childTnLst>${behaviors(a, e.spid, n)}</p:childTnLst></p:cTn></p:par>`;
 			}).join("");
 			return `<p:par><p:cTn id="${pid}" fill="hold"><p:stCondLst><p:cond delay="${Math.round(p.at * 1000)}"/></p:stCondLst><p:childTnLst>${effs}</p:childTnLst></p:cTn></p:par>`;
@@ -484,7 +510,7 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 }
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
-interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim }[] }
+interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[] }
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
 	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length))) return false;
@@ -539,12 +565,17 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> 
 		const idOf = (el: Element) => +el.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("id")!;
 		// 효과를 단 요소 → 그 요소에서 나온 도형들. 하나면 그 도형, 그룹이 되었으면 그 그룹,
 		// 묶이지 않았으면(쪽 전체를 감싼 요소) 도형마다 같은 효과를 함께 건다
-		const effects = animSort(p.anims).flatMap(({ g, anim }) => {
+		const idsOf = (g: number) => {
 			const mine = p.chains.flatMap((c, k) => (c.includes(g) ? [k] : []));
 			if (!mine.length) return [];
 			const one = mine.length === 1 ? shapes[mine[0]] : made.get(mine.join(","));
-			const ids = one ? [idOf(one)] : mine.map((k) => idOf(shapes[k]));
-			return ids.map((spid, k) => ({ spid, anim: k ? { ...anim, start: "with" as const } : anim }));
+			return one ? [idOf(one)] : mine.map((k) => idOf(shapes[k]));
+		};
+		// 단락별로 — 문단 · 목록 항목은 내보내면 저마다 글상자가 된다(rt.js extract). 그래서 PowerPoint 의 단락 빌드(bldP build="p") 대신
+		// 단락 글상자마다 같은 효과를 차례로 건다 — 그룹 안 도형에도 효과를 걸 수 있다 (2026.12.01 PowerPoint 로 확인). 둘째 단락부터도 같은 시작이다 (PowerPoint 와 같다)
+		const effects = animSort(p.anims).flatMap(({ g, anim, paras }) => {
+			const parts = anim.by === "p" && paras.length > 1 ? paras : [g];
+			return parts.flatMap((t) => idsOf(t).map((spid, k) => ({ spid, anim: k ? { ...anim, start: "with" as const } : anim })));
 		});
 		let xml = new XMLSerializer().serializeToString(doc);
 		if (effects.length) xml = putTiming(xml, animTiming(effects));

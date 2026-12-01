@@ -307,6 +307,38 @@ input, textarea, select { font: inherit; color: inherit; }
 .pv-notes .dim { color: #777; }
 .stage-banner { height: 0; overflow: visible; z-index: 3; }
 .canvas { position: relative; min-height: 0; overflow: hidden; }
+/* 무대 줄 — 슬라이드 자리와 오른쪽 애니메이션 창 */
+.stage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+.stage-row > .canvas { min-width: 0; }
+.anim-pane { width: 260px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--hair); background: var(--raise); font-size: 12.5px; }
+.ap-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--hair); }
+.ap-head b { flex: 1; font-weight: 600; }
+.ap-head button { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; color: var(--dim); border-radius: var(--r-ctl); }
+.ap-head button:hover:not([disabled]) { color: var(--text); background: var(--hair); }
+.ap-head button.x { padding: 0 5px; }
+.anim-pane svg { stroke: currentColor; fill: none; stroke-width: 1.4; }
+.ap-empty { padding: 12px; color: var(--faint); line-height: 1.5; }
+.ap-list { list-style: none; margin: 0; padding: 4px 0; overflow: auto; }
+.ap-list li { display: grid; grid-template-columns: 18px 16px 8px auto minmax(0, 1fr) 20px; align-items: center; gap: 5px; height: 28px; padding: 0 6px 0 10px; cursor: default; }
+.ap-list li:hover { background: var(--hair); }
+.ap-list li.on { background: var(--hair-2); box-shadow: inset 2px 0 var(--accent); }
+.ap-list li.over { box-shadow: inset 0 2px var(--accent); }
+.ap-list .no { color: var(--dim); text-align: right; }
+.ap-list .st { color: var(--faint); display: inline-flex; }
+.ap-list .cls { width: 8px; height: 8px; border-radius: 2px; }
+.cls.entr, .rb-clsb.entr[aria-checked="true"] { background: #3f9b5b; }
+.cls.emph, .rb-clsb.emph[aria-checked="true"] { background: #d4a017; }
+.cls.exit, .rb-clsb.exit[aria-checked="true"] { background: #c0392b; }
+.ap-list .nm { white-space: nowrap; }
+.ap-list .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.ap-list .del { visibility: hidden; display: inline-flex; padding: 2px; color: var(--dim); border-radius: var(--r-ctl); }
+.ap-list li:hover .del { visibility: visible; }
+.ap-list .del:hover { color: var(--text); background: var(--hair-2); }
+/* 애니메이션 갤러리의 갈래 단추 (나타내기 · 강조 · 끝내기) — 고른 갈래만 칠한다 */
+.rb-cls { display: flex; flex-direction: column; gap: 2px; margin-right: 4px; }
+.ribbon .rb-clsb { height: 19px; min-width: 52px; padding: 0 6px; font-size: 11px; justify-content: flex-start; }
+.ribbon .rb-clsb[aria-checked="true"] { color: #fff; }
+.ribbon .rb-tile.emph svg { color: #b8860b; } .ribbon .rb-tile.exit svg { color: #c0392b; } .ribbon .rb-tile.entr svg { color: #2f7d47; }
 .sheet { position: absolute; transform-origin: 0 0; box-shadow: 0 1px 0 var(--hair), var(--shadow); }
 .sheet iframe { display: block; border: 0; background: #fff; }
 .sheet .overlay { position: absolute; inset: 0; }
