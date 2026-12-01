@@ -43,6 +43,8 @@ export interface Template {
 	guide: string;
 	/** 어디서 왔는지 — PPTX · 템플릿 파일에서 들였으면 그 파일 이름 */
 	from?: string;
+	/** 슬라이드 레이아웃을 이 템플릿의 HTML 로 (layouts.ts LayoutId → <section class="slide" data-layout> HTML). 없는 틀은 기본 틀 (2026.12.01) */
+	layouts?: Partial<Record<string, string>>;
 }
 
 /** 초대 링크를 내주는 길 — app: 앱끼리(p2p.rs) · office: 같은 사무실 망 브라우저(collab_lan) · internet: 어디서나 브라우저(tunnel.rs) */
