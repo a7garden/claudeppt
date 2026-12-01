@@ -1380,6 +1380,21 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-dim input { width: 52px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 .rb-dim input:disabled { opacity: 0.4; }
 .rb-dim .unit { color: var(--faint); }
+/* 차트 데이터 편집 — 행은 항목, 열은 계열 (PowerPoint 의 엑셀 창 대신) */
+/* 표가 계열 수만큼 넓어진다 — 띄움 상자의 고정 너비(232px)를 풀어 준다 */
+.rb-menu:has(> .ch-data), .rb-menu:has(> .ch-ins) { width: auto; max-width: min(680px, calc(100vw - 16px)); }
+.ribbon .ch-ins .rb-tile { width: 80px; }
+.rb-dim input.font { width: 160px; text-align: left; font: 12.5px var(--font, inherit); }
+.ch-data { padding: 4px; min-width: 320px; }
+.ch-grid { max-height: 300px; max-width: 640px; overflow: auto; }
+.ch-grid table { border-collapse: collapse; }
+.ch-grid th, .ch-grid td { padding: 1px; position: relative; }
+.ch-grid input { width: 92px; height: 26px; padding: 0 6px; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
+.ch-grid th input { font-weight: 600; }
+.ch-grid td input { text-align: right; }
+.ch-grid .x { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); min-width: 18px; height: 18px; padding: 0; font-size: 12px; color: var(--faint); }
+.ch-acts { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.ch-acts .grow { flex: 1; }
 /* 「머리글/바닥글」 창 — PowerPoint 와 같은 칸, 오른쪽 미리 보기 (HeaderFooter.tsx) */
 .hf-back { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, 0.28); }
 .hf-dlg { width: min(620px, calc(100vw - 32px)); background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); padding: 16px 18px 14px; display: grid; gap: 12px; animation: in 0.14s ease-out; }
