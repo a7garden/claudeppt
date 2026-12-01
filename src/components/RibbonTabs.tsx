@@ -22,7 +22,7 @@ import { api, join } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
 import { GRID_STEPS, useGrid } from "../lib/grid";
-import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
+import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
 import { tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
@@ -156,6 +156,12 @@ const TR_ICON: Record<TransitionKind | "none", React.ReactNode> = {
 	split: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M2 8h12M8 6.5V5M8 9.5V11" /></>,
 	cover: <><rect x="2" y="3.5" width="9" height="7" rx="1" /><rect x="5" y="5.5" width="9" height="7" rx="1" /></>,
 	zoom: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><rect x="5.5" y="6" width="5" height="4" rx=".5" /></>,
+	uncover: <><rect x="5" y="5.5" width="9" height="7" rx="1" /><rect x="2" y="3.5" width="9" height="7" rx="1" /><path d="M4 7h-1.5" /></>,
+	cut: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M8 3.5v9" /></>,
+	circle: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><circle cx="8" cy="8" r="2.8" /></>,
+	wheel: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M8 8V3.5M8 8l4 3" /></>,
+	blinds: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M2 6.5h12M2 9.5h12" /></>,
+	morph: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><circle cx="5.5" cy="8" r="1.5" /><rect x="9" y="6" width="3.5" height="4" rx=".5" /><path d="M7.2 8h1.4" strokeDasharray="1 .8" /></>,
 };
 
 /** 전환 — 지금 슬라이드의 전환을 고른다. 고르면 바로 미리 보인다 (PowerPoint 와 같다) */
@@ -165,8 +171,11 @@ export function TransitionsTab({ t }: Ctx) {
 	const put = (next: Transition | null) => (cur ? st().setTransition([cur.id], next) : Promise.resolve());
 	const pick = (k: TransitionKind | null) => {
 		if (!k) return void put(null);
-		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...(tr?.after != null ? { after: tr.after } : {}) }).then(previewTransition);
+		// 방향은 새 전환도 고를 수 있는 값일 때만 남긴다 — PowerPoint 도 전환을 바꾸면 그 전환의 기본 방향으로 돌아간다
+		const keepDir = tr?.dir && TRANSITION_DIRS[k]?.includes(tr.dir) ? { dir: tr.dir } : {};
+		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...keepDir, ...(tr?.after != null ? { after: tr.after } : {}) }).then(previewTransition);
 	};
+	const dirs = tr ? TRANSITION_DIRS[tr.kind] : undefined;
 	const secs = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 	const dur = (text: string) => {
 		const v = parseFloat(text.replace(",", "."));
@@ -195,6 +204,11 @@ export function TransitionsTab({ t }: Ctx) {
 						</button>
 					))}
 				</span>
+			</Grp>
+			{/* 효과 옵션 — 방향 (2026.12.01). 고르면 바로 미리 보인다 */}
+			<Grp label={t("rbEffectOpts")}>
+				<Big icon={<Icon d="M8 13V3M4.5 6.5L8 3l3.5 3.5M3 13h10" />} label={t("rbEffectOpts")} disabled={!dirs}
+					menu={(e) => openMenu(e, (dirs ?? []).map((d) => ({ label: t(`trd_${d}` as Key), checked: (tr && trDir(tr)) === d, run: () => { if (tr) void put({ ...tr, dir: d }).then(previewTransition); } })))} />
 			</Grp>
 			<Grp label={t("rbTiming")} stack>
 				<Line>

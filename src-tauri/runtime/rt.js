@@ -32,6 +32,9 @@
 //                                              menu {x, y, path, tag, text}  우클릭 — 앱이 그 자리에 메뉴를 연다
 //   cmd {cmd, v}        서식 띠 명령           sel {info}                고른 것의 서식 (없으면 null)
 //   anim {req,shown,play}  쇼: 앞 shown 묶음만 보이기 · play 면 마지막 묶음을 재생     animed {req, n, auto}
+//   morphInfo {req}     형태 변환: 앞 쪽 개체의 자리 · 모양      morphed {req, items}
+//   morphIn {req,items,dur}  형태 변환: 새 쪽에서 맞춰 움직이기  morphed {req, keys}
+//   morphOut {keys}     형태 변환: 앞 쪽에서 맞은 개체 숨기기 · 바탕 비우기
 //   animPreview {from}  편집 화면에서 쪽의 효과를 차례로 한 번 (from 효과부터)        attr {path, attrs}    애니메이션 속성을 바꿨다
 //   animPick {path,slot}  애니메이션 창에서 효과를 골랐다                            anims {list}          쪽의 효과 목록 (애니메이션 창)
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
@@ -3215,6 +3218,99 @@
 	// 쇼가 연 쪽 — 그리기 전에 숨긴다 (메시지를 기다리면 다 보였다가 사라진다)
 	if (/[?&]anim=start\b/.test(location.search)) showAnims(0, false);
 
+	// ── 형태 변환 (Morph) ── 슬라이드 쇼에서 앞 쪽과 이 쪽에 함께 있는 개체를 앞 자리 · 크기 · 돌림 · 색에서 제자리로 움직인다 (앱 TransitionFx useMorph).
+	//   같은 개체로 보는 차례 (PowerPoint 는 「!!이름」 · 같은 글 · 같은 종류 도형 차례로 맞춘다):
+	//     1. data-name 이 같다   2. id 가 같다   3. 그림 주소가 같다   4. 태그와 글이 같다(200자까지)   5. 글 없는 도형은 같은 꼴(태그 · data-shape · 둥근 정도)끼리 문서 차례로
+	//   한 쪽에서 같은 열쇠가 둘 이상이면 그 열쇠는 쓰지 않는다. 바깥 요소와 열쇠가 같은 안쪽 요소(같은 글을 감싼 p)는 바깥 하나로 본다.
+	//   맞은 요소의 안쪽은 따로 맞추지 않는다 — 바깥이 움직이면 함께 움직인다
+	const morphKeys = () => {
+		const out = new Map(), seen = new Map(), shapes = new Map();
+		const walk = (el, parentKey) => {
+			for (const ch of el.children) {
+				if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.id === "deck-ui" || ch.id === "deck-hf") continue;
+				let k = null;
+				const nm = ch.getAttribute("data-name");
+				if (nm) k = "n:" + nm;
+				else if (ch.id) k = "i:" + ch.id;
+				else if (ch.tagName === "IMG") k = "img:" + (ch.getAttribute("src") || "");
+				else {
+					const tx = (ch.textContent || "").replace(/\s+/g, " ").trim();
+					if (tx && tx.length <= 200) k = "t:" + ch.tagName + ":" + tx;
+					else if (!tx) {
+						const s = css(ch);
+						if (s.backgroundColor !== "rgba(0, 0, 0, 0)" || s.borderTopStyle !== "none" || ch.tagName === "svg") {
+							const sig = ch.tagName + "|" + (ch.getAttribute("data-shape") || "") + "|" + (s.borderTopLeftRadius.includes("%") ? "round" : parseFloat(s.borderTopLeftRadius) > 0.5 ? "rr" : "");
+							const n = shapes.get(sig) || 0;
+							shapes.set(sig, n + 1);
+							k = "o:" + sig + "#" + n;
+						}
+					}
+				}
+				if (k && k === parentKey) k = null;
+				if (k) { out.set(ch, k); seen.set(k, (seen.get(k) || 0) + 1); }
+				walk(ch, k || parentKey);
+			}
+		};
+		walk(root, null);
+		for (const [el, k] of out) if (seen.get(k) > 1) out.delete(el);
+		return out;
+	};
+	/** 요소의 가운데(돌려도 그대로) · 돌리기 전 크기. 돌린 요소의 감싼 네모로 재면 크기가 부풀어 맞춰 줄이기가 어긋난다 */
+	const morphBox = (el, S) => {
+		const r = el.getBoundingClientRect();
+		const w = el.offsetWidth || r.width, h = el.offsetHeight || r.height;
+		return { cx: r.left - S.left + r.width / 2, cy: r.top - S.top + r.height / 2, w, h };
+	};
+	/** 앞 쪽(나가는 쪽)에서 — 열쇠마다 자리 · 크기 · 돌림 · 투명도 · 색 */
+	const morphInfo = () => {
+		const S = root.getBoundingClientRect(), items = [];
+		for (const [el, key] of morphKeys()) {
+			if (!visible(el)) continue;
+			const s = css(el);
+			items.push({ key, ...morphBox(el, S), rot: rotOf(el), op: s.opacity, bg: s.backgroundColor, color: s.color });
+		}
+		return { items };
+	};
+	/** 새 쪽(들어오는 쪽)에서 — 맞은 요소는 앞 자리에서 제자리로, 맞지 않은 요소는 흐리게 나타난다. 맞은 열쇠를 돌려준다(앞 쪽이 그것을 숨긴다) */
+	const morphIn = (items, dur) => {
+		const old = new Map((items || []).map((it) => [it.key, it]));
+		const keys = morphKeys(), used = [];
+		const S = root.getBoundingClientRect(), ms = Math.max(1, dur * 1000), o = { duration: ms, easing: "ease-in-out" };
+		const go = (el, it) => {
+			const b = morphBox(el, S), s = css(el);
+			const dx = it.cx - b.cx, dy = it.cy - b.cy;
+			const sx = b.w > 0.5 ? it.w / b.w : 1, sy = b.h > 0.5 ? it.h / b.h : 1;
+			// transform 째로 움직인다 — 늘이기(scale)를 요소 제 돌림보다 안쪽에 두어야 돌린 요소를 늘일 때 평행사변형으로 찌그러지지 않는다.
+			// (scale 속성은 transform 바깥에 얹혀 돌린 뒤에 늘인다.) 두 끝의 함수 목록을 같게 두어(rotate 를 늘 쓴다) 행렬로 섞이지 않고 각도대로 돈다
+			const p = tfOf(el), rot = p.rot, from = rot + ((it.rot - rot + 540) % 360 - 180);
+			const tf = (x, y, r, kx, ky) => [`translate(${x}px, ${y}px)`, p.rest, `rotate(${r}deg)`, p.x ? "scaleX(-1)" : "", p.y ? "scaleY(-1)" : "", `scale(${kx}, ${ky})`].filter(Boolean).join(" ");
+			el.animate([
+				{ transform: tf(dx, dy, from, sx, sy), opacity: it.op, backgroundColor: it.bg, color: it.color },
+				{ transform: tf(0, 0, rot, 1, 1), opacity: s.opacity, backgroundColor: s.backgroundColor, color: s.color },
+			], o);
+		};
+		const visit = (el) => {
+			let n = 0;
+			for (const ch of el.children) {
+				if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.id === "deck-ui") continue;
+				const k = keys.get(ch), it = k && old.get(k);
+				if (it) { used.push(k); go(ch, it); n++; continue; }
+				const inner = visit(ch);
+				if (!inner) ch.animate([{ opacity: 0 }, { opacity: css(ch).opacity }], o);
+				n += inner;
+			}
+			return n;
+		};
+		visit(root);
+		return { keys: used };
+	};
+	/** 앞 쪽 — 새 쪽이 맞춘 요소는 숨기고 바탕을 비운다. 남은 것(새 쪽에 없는 개체)만 위에서 흐려진다 */
+	const morphOut = (want) => {
+		const set = new Set(want || []);
+		for (const [el, k] of morphKeys()) if (set.has(k)) el.style.visibility = "hidden";
+		for (const el of [document.documentElement, document.body, root]) el.style.background = "transparent";
+	};
+
 	addEventListener("message", async (e) => {
 		const m = e.data;
 		if (!m || !m.__deck) return;
@@ -3265,6 +3361,12 @@
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
 			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 튼다
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
+		} else if (m.t === "morphInfo") {
+			post({ t: "morphed", req: m.req, ...morphInfo() });
+		} else if (m.t === "morphIn") {
+			post({ t: "morphed", req: m.req, ...morphIn(m.items, Number(m.dur) || 2) });
+		} else if (m.t === "morphOut") {
+			morphOut(m.keys);
 		} else if (m.t === "animPreview") {
 			if (mode === "edit" && !edit) void previewAnims(m.from);
 		} else if (m.t === "panePick") {
