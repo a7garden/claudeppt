@@ -3530,6 +3530,12 @@
 				}
 				CSS.highlights.set("deck-find", new Highlight(...ranges));
 			} catch {}
+		} else if (m.t === "claudeFind") {
+			// Claude 가 고치는 자리 (2026.12.01 live.ts · ClaudeMarks.tsx) — 고침 조각의 글 · 선택자로 요소를 찾아 쪽 기준 자리만 돌려준다.
+			// 표시는 앱이 무대 위에 그린다: 쪽 안에 그리면 말풍선이 쪽 가장자리에서 잘리고, 굽기 · 뽑기에 섞일 수 있다
+			let groups = [];
+			try { groups = (m.groups || []).map(claudeBoxes); } catch {}
+			post({ t: "claudeFind", req: m.req, groups });
 		} else if (m.t === "cmd") {
 			if (mode === "edit") command(m.cmd, m.v, m);
 		} else if (m.t === "anim") {
@@ -3640,6 +3646,35 @@
 			if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
 		}
 		return true;
+	};
+	// claudeFind 한 묶음(고침 하나) → 자리들. 글이 있으면 그 글을 품은 가장 안쪽 요소, 없으면 선택자(class · id · CSS 규칙)로 찾는다.
+	// 한 고침의 글 조각이 여럿이면(카드 제목 + 본문) 함께 품은 가장 가까운 요소 하나로 묶는다 — 사람 눈에는 「카드 하나를 고친다」다.
+	// 묶은 요소가 쪽 대부분(60% 넘게)을 덮으면 묶지 않는다: 쪽 전체 테두리는 어디를 고치는지 알려 주지 못한다
+	const claudeBoxes = ({ texts = [], sels = [] }) => {
+		const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+		const all = [...root.querySelectorAll("*")].filter((e) => !e.closest("script, style, #deck-ui") && e.namespaceURI !== "http://www.w3.org/2000/svg" && visible(e));
+		const own = new Map(all.map((e) => [e, norm(e.textContent)]));
+		let found = [];
+		for (const t of texts) {
+			const q = norm(t);
+			if (!q) continue;
+			const hit = all.filter((e) => own.get(e).includes(q));
+			found.push(...hit.filter((e) => !hit.some((o) => o !== e && e.contains(o))).slice(0, 3));
+		}
+		if (!found.length) for (const s of sels) { try { found.push(...[...root.querySelectorAll(s)].filter(visible).slice(0, 4)); } catch {} }
+		// 글 조각(굵게 · 색 바꾼 낱말)은 그것을 담은 블록으로 — 낱말 하나에 테두리를 두르면 무엇을 고치는지 읽히지 않는다
+		found = [...new Set(found.map((e) => { while (e.parentElement && e.parentElement !== root && css(e).display === "inline") e = e.parentElement; return e; }))];
+		const S = root.getBoundingClientRect();
+		if (found.length > 1 && texts.length > 1) {
+			let c = found[0];
+			while (c && c !== root && !found.every((e) => c.contains(e))) c = c.parentElement;
+			const r = c && c !== root ? c.getBoundingClientRect() : null;
+			if (r && r.width * r.height < S.width * S.height * 0.6) found = [c];
+		}
+		return found.slice(0, 6).map((e) => {
+			const r = e.getBoundingClientRect();
+			return { x: Math.round(r.left - S.left), y: Math.round(r.top - S.top), w: Math.round(r.width), h: Math.round(r.height) };
+		}).filter((b) => b.w > 1 && b.h > 1);
 	};
 	// 감사(audit.ts)용 — 보이는 요소마다 그려진 자리와 계산된 서식. 굽지 않아 extract 보다 훨씬 빠르다.
 	// SVG 속은 그림이라 세지 않는다 (그림 안 색 · 글꼴은 템플릿 밖이어도 PowerPoint 에서 그림이다)

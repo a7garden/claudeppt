@@ -306,11 +306,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .rail-item .no .drift { font: 600 9px var(--mono); color: var(--accent); letter-spacing: -0.04em; }
 .rail-item.drift .thumb { outline: 1.5px dashed var(--accent); }
 .thumb .fresh { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1.5px var(--bg); }
-/* Claude 가 지금 손대는 쪽 (2026.12.01 trail.ts liveFiles) — 고치는 쪽은 주홍 테두리 · 읽는 쪽은 옅은 테두리, 왼쪽 아래에 무엇을 하는지 */
-.rail-item .thumb.claude-edit { outline: 1.5px solid var(--accent); outline-offset: 1px; }
-.rail-item .thumb.claude-read { outline: 1.5px solid var(--hair-2); outline-offset: 1px; }
-.thumb .claude-at { position: absolute; left: 4px; bottom: 4px; height: 16px; padding: 0 5px; border-radius: 4px; font: 600 10px/16px var(--ui); color: var(--accent-ink); background: var(--accent); white-space: nowrap; animation: pulse 1.6s ease-in-out infinite; }
-.thumb.claude-read .claude-at { color: var(--text); background: var(--raise-2); box-shadow: 0 0 0 1px var(--hair-2); }
 /* 쪽 사이 + — 틈(12px)에 손을 대면 가는 줄과 + 가 뜬다 */
 .rail-ins { position: absolute; left: 24px; right: 0; bottom: -12px; height: 12px; opacity: 0; display: grid; place-items: center; z-index: 1; }
 .rail-ins i { position: relative; width: 100%; height: 2px; border-radius: 1px; background: var(--accent); }
@@ -1358,6 +1353,63 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .check-bar button:hover { background: var(--hair); color: var(--text); }
 .check-bar .cb-item { display: inline-flex; align-items: center; gap: 7px; color: var(--dim); }
 .check-bar .msg.off { text-decoration: line-through; color: var(--dim); }
+
+/* Claude 가 지금 손대는 자리 (ClaudeMarks.tsx · 2026.12.01) — 교정 쪽지. 바뀔 요소를 흐리게 누르고 그 안에 「→ 새 글」, 고침마다 차례 번호.
+   손 편집의 고른 테두리(빨강 실선 · 손잡이)와 섞이지 않게: 점선 · 흐림 · 번호. 움직임은 새 글이 흐르는 것과 ✻ 하나로 그친다 (테두리가 맥박 치면 쪽 전체가 산만하다) */
+.claude-marks, .claude-status, .rail-item .claude-at, .thumb[class*="claude-"] { --claude: #d97757; }
+.claude-marks { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.claude-marks i, .claude-marks em { font-style: normal; }
+.claude-marks .cl-box { position: absolute; box-sizing: border-box; border-radius: 4px; }
+/* 고치는 중 — 옛 내용을 잿빛으로 눌러 「곧 바뀐다」를 보인다. 바탕이 어두운 쪽에서도 같은 뜻으로 읽히게 색을 빼는 거르개를 쓴다 */
+.claude-marks .cl-box.on { border: 1.5px dashed var(--claude); background: color-mix(in srgb, var(--claude) 6%, rgb(255 255 255 / 0.4)); backdrop-filter: grayscale(1); }
+.claude-marks .cl-box.done { border: 1.5px solid color-mix(in srgb, var(--claude) 70%, transparent); background: color-mix(in srgb, var(--claude) 4%, transparent); }
+.claude-marks .cl-box.fresh { border: 2px solid var(--claude); animation: cl-fresh 4.5s ease-out forwards; }
+.claude-marks .cl-no { position: absolute; left: -9px; top: -9px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--claude); color: #fff; font: 600 10.5px/18px var(--mono); text-align: center; }
+.claude-marks .cl-box.done .cl-no { background: #fff; color: var(--claude); box-shadow: inset 0 0 0 1.5px var(--claude); line-height: 18px; }
+/* 쪽지 — 바뀔 요소 안 왼쪽 위에. 요소가 낮으면 요소 밑에 */
+.claude-marks .cl-note { position: absolute; left: 6px; top: 6px; display: block; box-sizing: border-box; padding: 3px 9px 3px 8px; border-radius: 3px; border-left: 3px solid var(--claude); background: #fffdf9; color: #2b2724; font-size: 12px; line-height: 16px; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; max-height: 38px; overflow: hidden; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.2); animation: cl-in 0.15s ease-out; }
+.claude-marks .cl-note.below { top: calc(100% + 5px); }
+.claude-marks .cl-note.loose { left: 10px; top: 10px; max-width: 60%; }
+.claude-marks .cl-note em { margin-right: 6px; color: var(--claude); font-style: normal; font-weight: 700; }
+.cl-caret { display: inline-block; width: 1.5px; height: 12px; margin-left: 2px; vertical-align: -1px; background: var(--claude); animation: cl-blink 0.9s steps(1) infinite; }
+/* 새로 쓰는 쪽 · 덱 전체를 다시 씀 */
+.claude-marks .cl-whole { position: absolute; inset: -3px; border-radius: 4px; }
+.claude-marks .cl-whole.on { border: 1.5px dashed var(--claude); }
+.claude-marks .cl-whole.done { border: 1.5px solid color-mix(in srgb, var(--claude) 70%, transparent); }
+.claude-marks .cl-whole.fresh { border: 2px solid var(--claude); animation: cl-fresh 4.5s ease-out forwards; }
+/* 읽는 중 — 줄을 따라 내려갔다 올라오는 가는 선 */
+.claude-marks .cl-scan { position: absolute; inset: 0; overflow: hidden; }
+.claude-marks .cl-scan::before { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: color-mix(in srgb, var(--claude) 75%, transparent); box-shadow: 0 0 14px 5px color-mix(in srgb, var(--claude) 22%, transparent); animation: cl-scan 1.6s ease-in-out infinite alternate; }
+
+/* 무대 왼쪽 위 한 줄 — 비교 · 점검 띠와 같은 알약. 슬라이드 내용을 덮지 않게 슬라이드 밖에 */
+.claude-status { position: absolute; left: 14px; top: 10px; z-index: 4; display: inline-flex; align-items: center; gap: 7px; max-width: min(520px, 60%); height: 28px; padding: 0 12px 0 10px; box-sizing: border-box; border-radius: 999px; background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); color: var(--text); font-size: 12px; white-space: nowrap; animation: cl-in 0.15s ease-out; }
+.claude-status .cl-what { font-weight: 600; }
+.claude-status .cl-sub, .claude-status .cl-typed { color: var(--dim); }
+.claude-status .cl-sub::before, .claude-status .cl-typed::before { content: "·"; margin-right: 7px; }
+.claude-status .cl-typed { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.claude-status.away:hover { background: var(--hair); }
+.claude-status .cl-go { color: var(--dim); font-size: 14px; }
+.claude-status.fresh { animation: cl-in 0.15s ease-out, cl-out 0.6s ease-in 3.9s forwards; }
+.cl-who { display: inline-block; color: var(--claude); font-size: 14px; line-height: 1; }
+.claude-status.open .cl-who, .claude-status.away .cl-who, .rail-item .claude-at.edit, .rail-item .claude-at.read { animation: cl-spin 2.4s linear infinite; }
+
+/* 쪽 목록 — 번호 칸의 ✻ 와 미리보기 테두리 */
+.rail-item .no .claude-at { display: inline-block; color: var(--claude); font-size: 12px; line-height: 1; }
+.rail-item .no .claude-at.fresh { animation: cl-out 0.6s ease-in 3.9s forwards; }
+.thumb.claude-edit { outline: 1.5px dashed var(--claude); outline-offset: 2px; }
+.thumb.claude-done { outline: 1.5px solid color-mix(in srgb, var(--claude) 70%, transparent); outline-offset: 2px; }
+.thumb.claude-fresh { outline: 2px solid var(--claude); outline-offset: 2px; animation: cl-fresh 4.5s ease-out forwards; }
+.thumb.claude-read { overflow: hidden; }
+.thumb.claude-read::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; pointer-events: none; background: var(--claude); box-shadow: 0 0 8px 3px color-mix(in srgb, var(--claude) 30%, transparent); animation: cl-scan 1.6s ease-in-out infinite alternate; }
+@keyframes cl-fresh { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--claude) 55%, transparent), 0 0 16px color-mix(in srgb, var(--claude) 50%, transparent); opacity: 1; } 70% { opacity: 1; } 100% { box-shadow: 0 0 0 8px transparent; opacity: 0; } }
+@keyframes cl-scan { from { top: 0; } to { top: calc(100% - 2px); } }
+@keyframes cl-spin { to { transform: rotate(360deg); } }
+@keyframes cl-blink { 50% { opacity: 0; } }
+@keyframes cl-in { from { opacity: 0; } }
+@keyframes cl-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+	.claude-marks *, .claude-marks *::before, .claude-status, .claude-status *, .rail-item .claude-at, .thumb.claude-read::after { animation: none !important; }
+}
 /* 쪽 여백 안내선 */
 .page-guides { position: absolute; pointer-events: none; z-index: 1; outline: 1px dashed color-mix(in srgb, var(--k-template) 70%, transparent); }
 
