@@ -12,7 +12,7 @@
 //   PlaybackTab     (비디오 · 오디오를 골랐을 때) 재생 미리 듣기 · 볼륨 · 시작(클릭할 때 · 자동 실행) · 쇼 동안 숨기기 · 반복 재생
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
-//   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
+//   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 슬라이드 마스터 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
 import { useEffect, useState } from "react";
@@ -433,6 +433,12 @@ export function ViewTab({ t }: Ctx) {
 				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow && !sorter} onClick={() => setViewMode("flow")} />
 				<Big icon={<Icon><rect x="1.5" y="2.5" width="5.5" height="4" rx=".5" /><rect x="9" y="2.5" width="5.5" height="4" rx=".5" /><rect x="1.5" y="9.5" width="5.5" height="4" rx=".5" /><rect x="9" y="9.5" width="5.5" height="4" rx=".5" /></Icon>} label={t("sorter")} title={t("sorterHint")} pressed={sorter} onClick={() => setViewMode("sorter")} />
 			</Grp>
+			{/* 마스터 보기 — 덱 전체의 색 · 글꼴 · 글자 크기 · 여백 (SlideMaster.tsx). 공유 덱 창에서는 theme.css 를 쓰지 못한다 */}
+			{!remote && (
+				<Grp label={t("rbMasterViews")}>
+					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />
+				</Grp>
+			)}
 			<Grp label={t("rbShowGrp")}>
 				{/* PowerPoint 「표시」: 눈금자 · 눈금선 · 안내선. 간격 · 맞춤 · 안내선 더하기는 「눈금 및 안내선」 메뉴 (2026.12.01) */}
 				<Col>

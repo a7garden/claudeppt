@@ -2,7 +2,8 @@
 // 그 창의 열림 상태는 제 컴포넌트 안에 있다(TitleBar · DeckActions · App). 상태를 밖으로 꺼내 옮기는 대신 이름으로 부른다 —
 // 옮기면 제목 줄 · 내보내기의 diff 가 커지고, 같은 창이 두 자리에서 따로 열리는 일이 생긴다.
 /** headerFooter — 「삽입 › 머리글/바닥글 · 슬라이드 번호」 창 (Workspace 의 HeaderFooterDialog) */
-export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home" | "headerFooter" | "print";
+/** slideMaster — 「보기 › 슬라이드 마스터」 (Workspace 의 SlideMaster) */
+export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home" | "headerFooter" | "print" | "slideMaster";
 
 const bus = new EventTarget();
 

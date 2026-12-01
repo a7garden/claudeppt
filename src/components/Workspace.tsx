@@ -17,6 +17,7 @@ import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
 import { HeaderFooterDialog } from "./HeaderFooter";
+import { SlideMaster } from "./SlideMaster";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
@@ -708,6 +709,7 @@ function Stage() {
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
 			{!preview && !flow && !sorter && <FindBar win={win} />}
 			<HeaderFooterDialog />
+			<SlideMaster />
 			{notesOpen && !flow && !sorter && <NotesPane slideId={slide.id} />}
 			<StageStatus fit={fit} scale={scale} hint={preview || compare || sorter ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
 			</div>

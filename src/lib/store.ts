@@ -170,6 +170,8 @@ interface S {
 	addSlide: (at: number, layout?: LayoutId) => Promise<void>;
 	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
 	setLayout: (i: number, layout: LayoutId) => Promise<void>;
+	/** 덱의 theme.css 를 통째로 바꾼다 — 「슬라이드 마스터」. 되돌리기 한 걸음 */
+	setThemeCss: (css: string) => Promise<void>;
 	duplicateSlide: (i: number) => Promise<void>;
 	/** 발표자 메모 (deck.json 의 쪽 notes) — 내보내면 PowerPoint 슬라이드 노트가 된다 */
 	setNotes: (slideId: string, notes: string) => Promise<void>;
@@ -1415,6 +1417,22 @@ export const useDeck = create<S>()((set, get) => ({
 			syncHist();
 		}
 		markEditing(get, slideId, by);
+		directCommit(dir, get, by);
+	}),
+
+	setThemeCss: (css) => serial(async () => {
+		const { dir, deck } = get();
+		if (!deck) return;
+		const file = deck.theme || "theme.css", by = me();
+		const before = await api.readText(dir, file).catch(() => null);
+		if (before === css) return;
+		await api.writeText(dir, file, css);
+		if (before != null) {
+			undoStack.push({ file, text: before, after: css, by });
+			if (undoStack.length > UNDO_MAX) undoStack.shift();
+			redoStack = redoStack.filter((x) => x.by !== by);
+			syncHist();
+		}
 		directCommit(dir, get, by);
 	}),
 
