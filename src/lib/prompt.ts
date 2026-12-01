@@ -162,7 +162,8 @@ export interface PinNote { n: number; slide: string; slideNo: number; x: number;
 // 2026.11.27 : 요소를 찾았으면(target.css) 그 요소만 고치라 이른다 — 쪽 전체로 받아 다른 곳까지 고치던 것을 막는다
 export const pinLine = (p: PinNote) =>
 	`${p.n}. slide ${p.slideNo} (${p.file ?? `slides/${p.slide}.html`}) ` + (p.shape ? describe(p.shape) : `at (${Math.round(p.x)}, ${Math.round(p.y)})`) +
-	(p.target?.css ? ` on the element \`${p.target.css}\`` : p.target ? ` on <${p.target.tag}>${p.target.text ? ` "${p.target.text}"` : ""}` : "") +
+	// 화살표의 target 은 화살촉 자리의 요소다 — 「on」 이라 쓰면 꼬리(옮길 것)로 읽힐 수 있다
+	(p.target?.css ? ` on the element \`${p.target.css}\`` : p.target ? `${p.shape?.kind === "arrow" ? ", its head is on" : " on"} <${p.target.tag}>${p.target.text ? ` "${p.target.text}"` : ""}` : "") +
 	(p.by ? ` (comment by ${p.by})` : "") + `\n   ${p.text.trim() || (p.shape ? "(no comment — look at what this mark shows)" : "(no comment — look at this spot)")}` +
 	(p.target?.html ? `\n   That element now: ${p.target.html}\n   This comment is about that element: change it (and what is inside it) only, and leave the rest of the slide as it is unless the comment clearly asks for more.` : "");
 
@@ -185,9 +186,11 @@ export function turnPrompt(text: string, pins: PinNote[], current: { id: string;
 		);
 	}
 	if (pins.length) {
-		// 표시(펜 · 화살표 · 상자)는 좌표만으로는 뜻이 흐려서, 표시를 그려 넣은 쪽 그림을 첨부로 함께 준다 (markup.ts markedPictures)
+		// 표시(펜 · 화살표)와 빈자리 핀은 좌표만으로는 뜻이 흐려서, 핀 · 표시를 그려 넣은 쪽 그림을 첨부로 함께 준다 (markup.ts markedPictures).
+		// 안내는 그림이 실제로 붙었을 때만 — 굽다 실패했는데 「먼저 읽으라」 하면 없는 파일을 찾는다
+		const pictured = attachments.some((a) => /(^|\/)marks-[^/]*\.png$/.test(a));
 		parts.push(
-			"Pins (numbered marks the person placed on slides; coordinates are slide pixels" + (pins.some((p) => p.shape) ? ". The attached marks-*.png pictures show each slide with the marks drawn in red and numbered — Read them first" : "") + "):\n" +
+			"Pins (numbered marks the person placed on slides; coordinates are slide pixels" + (pictured ? ". The attached marks-*.png pictures show those slides with the pins and marks drawn in red and numbered; a pin's pointed tip touches the exact spot, and an arrow's number sits beside the middle of its shaft. Read them first" : "") + "):\n" +
 				pins.map(pinLine).join("\n"),
 		);
 	}

@@ -5,14 +5,14 @@
 // 목차
 //   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 인쇄 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
 //   DrawTab         그리기 — 그리기 도구(선택 · 올가미 · 지우개 · 펜 · 형광펜) · 변환(잉크를 도형으로): 쪽에 남는 잉크 (InkTools.tsx)
-//                   · Claude 의견 표시(펜 · 화살표 · 사각형 · 스케치): 쪽에 남지 않고 Claude 에게 가리킨다
+//   MARK_TOOLS      의견 도구 목록(핀 · 펜 · 화살표) — 무대 도구 띠와 검토 탭이 같이 쓴다
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
 //   PlaybackTab     (비디오 · 오디오를 골랐을 때) 재생 미리 듣기 · 볼륨 · 시작(클릭할 때 · 자동 실행) · 쇼 동안 숨기기 · 반복 재생
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
-//   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
+//   ReviewTab       맞춤법(Claude) · 점검 · Claude 의견 표시(핀 · 펜 · 화살표: 쪽에 남지 않고 Claude 에게 가리킨다) · 스케치 · 비교 · 변경 기록
 //   ViewTab         기본 · 이어 보기 · 여러 슬라이드 · 슬라이드 마스터 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
@@ -25,6 +25,7 @@ import { GRID_STEPS, useGrid } from "../lib/grid";
 import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
 import { ask, tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
+import type { Tool } from "../lib/markup";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -64,27 +65,37 @@ export function FileTab({ t }: Pick<Ctx, "t">) {
 	);
 }
 
-/** 그리기 — 앞은 쪽에 남는 잉크(InkTools.tsx), 뒤는 Claude 에게 가리키는 의견 표시(무대 도구 띠와 같은 도구 · 글자 키 V · 1 · 2 · 3 · 4) */
+/** 그리기 — 쪽에 남는 잉크만 (InkTools.tsx, PowerPoint 그리기 탭과 같다).
+ *  2026.12.01 : Claude 의견 표시(펜 · 화살표 · 사각형 · 스케치)를 검토 탭으로 옮겼다 — 잉크 펜 · 의견 펜 · 스케치 펜이 한 탭에 있어
+ *  어느 펜이 쪽에 남고 어느 펜이 Claude 에게 가는지 헷갈렸다. PowerPoint 도 메모는 검토 탭에 둔다 */
 export function DrawTab(c: Ctx) {
-	const { t } = c;
+	return <InkGroups {...c} />;
+}
+
+/** 의견 도구 — 무대 도구 띠(Workspace StageTools) · 검토 탭이 같은 목록을 쓴다. [도구 · 이름 · 단축키 · 아이콘] */
+export const MARK_TOOLS: [Tool, Key, string, React.ReactNode][] = [
+	["pin", "toolPin", "1", <><path d="M8 14.5s-4.5-4.3-4.5-7.7a4.5 4.5 0 019 0c0 3.4-4.5 7.7-4.5 7.7z" /><circle cx="8" cy="6.8" r="1.6" /></>],
+	["pen", "toolPen", "2", <path d="M2.5 11.5c2-4 3.5-6 5-6s.5 4 2 4 2-3 4-6" />],
+	["arrow", "toolArrow", "3", <path d="M3 13L13 3M7 3h6v6" />],
+];
+/** 스케치 아이콘 — 검토 탭 · 요청칸이 같이 쓴다 */
+export const SKETCH_ICON = <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 10.5c1.5-3 2.5-4 3.5-4s.5 2.5 1.5 2.5 1.5-1.5 2.5-3" /></>;
+
+/** 검토 › Claude 의견 — 핀 · 펜 · 화살표와 스케치. 스케치는 의견 표시가 아니라 그림을 그려 요청에 붙이는 일이라 묶음을 나눈다 */
+function MarkGroups({ t }: { t: Ctx["t"] }) {
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
 	const inkOn = useInk((s) => !!s.tool);
-	const tools: [Parameters<typeof setTool>[0], Key, string, React.ReactNode][] = [
-		["select", "toolSelect", "V", <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />],
-		["pen", "toolPen", "1", <path d="M2.5 11.5c2-4 3.5-6 5-6s.5 4 2 4 2-3 4-6" />],
-		["arrow", "toolArrow", "2", <path d="M3 13L13 3M7 3h6v6" />],
-		["box", "toolBox", "3", <rect x="2.5" y="4" width="11" height="8" rx="1" />],
-		["sketch", "sketch", "4", <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 6h4M4.5 9h7" /></>],
-	];
+	const pick = (k: Parameters<typeof setTool>[0]) => { useInk.getState().setTool(null); setTool(k); };
 	return (
 		<>
-			<InkGroups {...c} />
 			<Grp label={t("rbMarkGrp")}>
-				{tools.slice(1).map(([k, label, key, icon]) => (
-					<Big key={k} icon={<Icon>{icon}</Icon>} label={t(label)} title={`${t(label)} (${key}) · ${t("rbMarkHint")}`} pressed={!inkOn && tool === k}
-						onClick={() => { useInk.getState().setTool(null); setTool(k); }} />
+				{MARK_TOOLS.map(([k, label, key, icon]) => (
+					<Big key={k} icon={<Icon>{icon}</Icon>} label={t(label)} title={`${t(label)} (${key}) · ${t("rbMarkHint")}`} pressed={!inkOn && tool === k} onClick={() => pick(k)} />
 				))}
+			</Grp>
+			<Grp label={t("sketch")}>
+				<Big icon={<Icon>{SKETCH_ICON}</Icon>} label={t("sketch")} title={t("sketchOpen")} pressed={!inkOn && tool === "sketch"} onClick={() => pick("sketch")} />
 			</Grp>
 		</>
 	);
@@ -520,6 +531,8 @@ export function ReviewTab({ t, info }: Ctx) {
 				<Big icon={<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M4.5 10l2-4 2 4M5.2 8.6h2.6M10 6v4M10 10h2" /></Icon>} label={t("rbAltText")} disabled={!info}
 					onClick={() => useFind.getState().show("alt")} />
 			</Grp>
+			{/* Claude 의견 — PowerPoint 검토 탭의 「메모」 자리 (2026.12.01 그리기 탭에서 옮겨 왔다) */}
+			<MarkGroups t={t} />
 			<Grp label={t("compare")}>
 				<Big icon={<Icon><rect x="1.5" y="3.5" width="6" height="9" rx="1" /><rect x="8.5" y="3.5" width="6" height="9" rx="1" /></Icon>} label={t("compare")} title={t("compareHint")} disabled={versions < 2} onClick={() => void st().startCompare()} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></Icon>} label={t("versions")} onClick={() => appCmd("history")} />

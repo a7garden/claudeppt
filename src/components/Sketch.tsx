@@ -1,6 +1,8 @@
 // 스케치 — 무대 위에 손으로 배치를 그려 Claude 에게 보낸다.
-// 펜 · 화살표 · 범위 표시는 「표시 하나 = 의견 하나」라 여러 획으로 된 배치(여기 제목, 이쪽에 카드 셋)를 전하기 어렵다.
+// 핀 · 펜 · 화살표는 「표시 하나 = 의견 하나」라 여러 획으로 된 배치(여기 제목, 이쪽에 카드 셋)를 전하기 어렵다.
 // 스케치는 획 여럿이 그림 한 장이다 — 보낼 때 그림으로 구워 첨부하고, 무엇을 바라는지(이 쪽 다시 잡기 · 새 쪽 · 의견)를 함께 말한다.
+// 2026.12.01 : 의견 도구 띠에서 빼고 요청칸 · 검토 탭에서 연다. 여는 동안은 쪽을 파란 테로 두르고 위에 「스케치」 이름표와 닫기를 세운다 —
+//   의견 펜(빨강)과 같은 띠에 있어 지금 무엇을 그리는지 헷갈렸다
 //
 // 목차
 //   Stroke · board 상태    쪽마다 그리던 스케치를 도구를 바꿔도 남긴다 (앱을 끄면 사라진다)
@@ -99,6 +101,13 @@ export function SketchBoard({ slideId, w, h, scale, room = 0 }: { slideId: strin
 
 	return (
 		<div className={"sketch" + (b.bg === "paper" ? " paper" : "")}>
+			<div className="sketch-tag">
+				<b>{t("sketch")}</b>
+				<span>{t("sketchSends")}</span>
+				<button onClick={() => useDeck.getState().setTool("select")} title={`${t("sketchClose")} (Esc)`} aria-label={t("sketchClose")}>
+					<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+				</button>
+			</div>
 			<svg className="sketch-ink" data-pen={pen} width={w * scale} height={h * scale} viewBox={`0 0 ${w} ${h}`}
 				onPointerDown={(e) => {
 					if (e.button !== 0 || pen === "erase") return;

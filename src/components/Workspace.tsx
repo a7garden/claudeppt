@@ -22,11 +22,12 @@ import { SlideMaster } from "./SlideMaster";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
-import { anchor, bbox, MARK, MARK_GLYPH, type Shape, shapePath, tiny, type Tool } from "../lib/markup";
+import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pointed, type Shape, shapePath, tiny, type Tool } from "../lib/markup";
 import { type Pin, useDeck, usePinHot } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
 import { FormatBar, Ribbon, type SelInfo } from "./Ribbon";
+import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
 import { useCollab, useFrameMode, useRole } from "../lib/collab";
@@ -216,14 +217,14 @@ function navKey(key: string): boolean {
 }
 
 /** 도구 키 — 앱 화면에서 누른 것도, 슬라이드 창이 넘겨준 것(rt.js key)도 여기서 처리한다. 처리했으면 true.
- *  V 고르기 · 1 2 3 긋는 도구 · 4 스케치 (P 는 예전 「핀」 모드 손버릇 — 펜으로) · C 비교 · S 이어 보기 · F 서식 도구 */
+ *  V 선택 · 1 핀(P) · 2 펜 · 3 화살표 · C 비교 · S 이어 보기 · F 서식 도구.
+ *  2026.12.01 : 1 을 핀에 주고 펜 · 화살표를 한 칸씩 밀었다. 상자(3)는 걷었고 스케치(4)는 요청칸 · 검토 탭에서 연다 — 의견 도구와 같은 줄에 있어 헷갈렸다 */
 function toolKey(raw: string): boolean {
 	const st = useDeck.getState(), key = raw.toLowerCase();
 	if (key === "v" || key === "e") st.setTool("select");
-	else if (key === "p" || key === "1") st.setTool("pen");
-	else if (key === "2") st.setTool("arrow");
-	else if (key === "3") st.setTool("box");
-	else if (key === "4") st.setTool("sketch");
+	else if (key === "p" || key === "1") st.setTool("pin");
+	else if (key === "2") st.setTool("pen");
+	else if (key === "3") st.setTool("arrow");
 	else if (key === "c") { if (st.vdiff) st.closeCompare(); else st.startCompare(); }
 	// 여러 슬라이드 보기에서 S 는 이어 보기로 — 이어 보기가 여러 슬라이드 보기 밑에 가려 켜도 보이지 않는다
 	else if (key === "s") setViewMode(st.flow && !useSorter.getState().on ? "normal" : "flow");
@@ -745,10 +746,9 @@ function Stage() {
 			...(mode === "edit" && clip && !flow && !compare ? [{ label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) }] : []),
 			"-",
 			{ label: t("toolSelect"), kbd: "V", checked: tool === "select", run: () => setTool("select") },
-			{ label: t("toolPen"), kbd: "1", checked: tool === "pen", run: () => setTool("pen") },
-			{ label: t("toolArrow"), kbd: "2", checked: tool === "arrow", run: () => setTool("arrow") },
-			{ label: t("toolBox"), kbd: "3", checked: tool === "box", run: () => setTool("box") },
-			{ label: t("sketch"), kbd: "4", checked: tool === "sketch", run: () => setTool("sketch") },
+			{ label: t("toolPin"), kbd: "1", checked: tool === "pin", run: () => setTool("pin") },
+			{ label: t("toolPen"), kbd: "2", checked: tool === "pen", run: () => setTool("pen") },
+			{ label: t("toolArrow"), kbd: "3", checked: tool === "arrow", run: () => setTool("arrow") },
 			{ label: t("flow"), kbd: "S", checked: flowOn, run: () => setFlow(!flowOn) },
 			{ label: t("compare"), kbd: "C", checked: !!st.vdiff, run: () => (st.vdiff ? st.closeCompare() : st.startCompare()), disabled: st.versions.length < 2 },
 			"-",
@@ -800,7 +800,7 @@ function Stage() {
 						{!preview && !compare && <ClaudeMarks file={slide.file} scale={scale} win={win} winN={winN} />}
 						{compare && <VersionLens slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} />}
 						{!preview && !compare && (
-							<SlideMarks slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} />
+							<SlideMarks slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} onPin={pinAt} />
 						)}
 						{!preview && !compare && tool === "sketch" && <SketchBoard slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} room={box.h - top - deck.size.h * scale} />}
 						{selInfo && !preview && !compare && tool === "select" && !placing && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
@@ -814,7 +814,8 @@ function Stage() {
 			{/* 선택 창 — 애니메이션 창과 같은 자리. 둘 다 열면 나란히 선다 (2026.12.01) */}
 			{selPane && !preview && !flow && !sorter && !compare && <SelPane win={win} />}
 			</div>
-			{!preview && box.w > 0 && !sorter && (flow
+			{/* 스케치 중에는 도구 띠를 걷는다 — 스케치 판이 제 도구 줄을 갖고, 두 줄이 같이 서면 어느 펜인지 헷갈린다 */}
+			{!preview && box.w > 0 && !sorter && tool !== "sketch" && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
@@ -847,44 +848,62 @@ function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
 }
 
 // ── 표시 ──
-/** 그 쪽 (x, y) 에 핀을 꽂고 id 를 돌려준다. 표시면 그 모양도 함께. 그 자리(표시면 가운데) 요소는 슬라이드 창에 물어 붙인다 */
+/** 그 쪽 (x, y) 에 핀을 꽂고 id 를 돌려준다. 표시면 그 모양도 함께. 가리킨 자리의 요소는 슬라이드 창에 물어 붙인다.
+ *  2026.12.01 : 전에는 표시를 감싼 네모 가운데를 물어 화살표가 지나가는 빈자리 · 엉뚱한 요소가 잡혔다.
+ *  화살표 — 머리의 요소가 target, 꼬리의 요소는 shape.from (「이것을 저기로」를 Claude 가 가린다).
+ *  펜 — 가운데. 비었으면 선 바로 위(밑줄은 글자 아래를 지나간다) */
 async function placePin(slideId: string, win: Window | null, x: number, y: number, shape?: Shape) {
 	let target: Pin["target"];
-	const b = shape && bbox(shape);
 	try {
 		if (win) {
-			const hit: any = await ask(win, { t: "hit", x: b ? (b.x0 + b.x1) / 2 : x, y: b ? (b.y0 + b.y1) / 2 : y }, 1500);
-			target = { tag: hit.tag, text: hit.text, path: hit.path };
+			const hitAt = async (p: { x: number; y: number }) => { const h: any = await ask(win, { t: "hit", x: p.x, y: p.y }, 1500); return h.path?.length ? h : null; };
+			if (shape?.kind === "arrow") {
+				const [head, tail] = await Promise.all([hitAt(aimAt(shape)), hitAt({ x: shape.pts[0], y: shape.pts[1] })]);
+				if (head) target = { tag: head.tag, text: head.text, path: head.path };
+				if (tail && tail.path.join() !== head?.path.join()) shape = { ...shape, from: { tag: tail.tag, text: tail.text } };
+			} else {
+				const hit = (await hitAt(shape ? aimAt(shape) : { x, y })) || (shape ? await hitAt(aimAbove(shape)) : null);
+				if (hit) target = { tag: hit.tag, text: hit.text, path: hit.path };
+			}
 		}
 	} catch {}
 	return useDeck.getState().addPin({ slide: slideId, x, y, text: "", target, shape });
 }
 
-/** 긋기를 마쳤다 — 거의 안 움직였으면 누른 것으로 보고 핀, 아니면 표시 */
+/** 긋기를 마쳤다 — 거의 안 움직였으면 누른 것으로 보고 핀, 아니면 표시. 표시의 x · y 는 가리킨 자리다 (번호 표식은 모양에서 따로 잰다 — badgeAt) */
 function markToPin(s: Shape, pinAt: (x: number, y: number, shape?: Shape) => void) {
 	if (tiny(s)) return pinAt(s.pts[0], s.pts[1]);
-	const a = anchor(s);
+	const a = aimAt(s);
 	pinAt(a.x, a.y, s);
 }
 
-/** 한 쪽 위의 표시 · 핀 층. 한 쪽 보기와 이어 보기가 같이 쓴다 — 핀 번호는 덱 전체에서 꽂은 차례다 */
-function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark }: { slideId: string; w: number; h: number; scale: number; drawing: boolean; active: string | null; setActive: (id: string | null) => void; onMark: (s: Shape) => void }) {
+/** 한 쪽 위의 표시 · 핀 층. 한 쪽 보기와 이어 보기가 같이 쓴다 — 핀 번호는 덱 전체에서 꽂은 차례다.
+ *  표시의 번호 표식은 선 밖(badgeAt)에 두고 쪽 안에 가둔다 — 쪽 가장자리에 그은 표시의 번호가 잘리지 않게 */
+function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark, onPin }: { slideId: string; w: number; h: number; scale: number; drawing: boolean; active: string | null; setActive: (id: string | null) => void; onMark: (s: Shape) => void; onPin: (x: number, y: number) => void }) {
 	const pins = useDeck((s) => s.pins);
 	// 해결된 의견은 감춘다 (의견 목록의 「해결됨」에서 다시 연다)
 	const mine = pins.filter((p) => p.slide === slideId && !p.done);
+	const edge = 13 / scale;
+	const spot = (p: Pin) => {
+		if (!p.shape) return { x: p.x, y: p.y };
+		const b = badgeAt(p.shape, 15 / scale);
+		return { x: Math.max(edge, Math.min(w - edge, b.x)), y: Math.max(edge, Math.min(h - edge, b.y)) };
+	};
 	return (
 		<div className="overlay">
-			<MarkLayer marks={mine} w={w} h={h} scale={scale} drawing={drawing} active={active} onMark={onMark} />
-			{mine.map((p) => (
-				<PinMark key={p.id} pin={p} n={pins.indexOf(p) + 1} scale={scale} flip={p.x * scale > w * scale - 290} up={p.y * scale > h * scale - 190} open={active === p.id} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />
-			))}
+			<MarkLayer marks={mine} w={w} h={h} scale={scale} drawing={drawing} active={active} onMark={onMark} onPin={onPin} />
+			{mine.map((p) => {
+				const at = spot(p);
+				return <PinMark key={p.id} pin={p} at={at} n={pins.indexOf(p) + 1} scale={scale} flip={at.x * scale > w * scale - 290} up={at.y * scale > h * scale - 190} open={active === p.id} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />;
+			})}
 		</div>
 	);
 }
 
-/** 그어 놓은 표시와 지금 긋는 표시. drawing 이면 누르기 · 끌기를 받는다 — 펜은 지난 길을, 화살표 · 상자는 시작점에서 지금 자리까지.
- *  그리는 동안의 점은 이 층 안 상태로만 들고 있다 — 무대 전체를 다시 그리면 슬라이드 iframe 까지 흔들린다 */
-function MarkLayer({ marks, w, h, scale, drawing, active, onMark }: { marks: Pin[]; w: number; h: number; scale: number; drawing: boolean; active: string | null; onMark: (s: Shape) => void }) {
+/** 그어 놓은 표시와 지금 긋는 표시. drawing 이면 누르기 · 끌기를 받는다 — 핀 도구는 누른 자리에 바로 핀, 펜은 지난 길을, 화살표는 시작점에서 지금 자리까지.
+ *  그리는 동안의 점은 이 층 안 상태로만 들고 있다 — 무대 전체를 다시 그리면 슬라이드 iframe 까지 흔들린다.
+ *  선마다 흰 테두리(halo)를 밑에 깐다 — 붉은 도형 · 사진 위에 그은 붉은 선이 묻혔다 */
+function MarkLayer({ marks, w, h, scale, drawing, active, onMark, onPin }: { marks: Pin[]; w: number; h: number; scale: number; drawing: boolean; active: string | null; onMark: (s: Shape) => void; onPin: (x: number, y: number) => void }) {
 	const tool = useDeck((s) => s.tool);
 	const [draft, setDraft] = useState<Shape | null>(null);
 	const at = (e: React.PointerEvent) => {
@@ -895,9 +914,10 @@ function MarkLayer({ marks, w, h, scale, drawing, active, onMark }: { marks: Pin
 		<svg className={"marks" + (drawing ? " drawing" : "")} data-tool={tool} width={w * scale} height={h * scale} viewBox={`0 0 ${w} ${h}`}
 			onPointerDown={drawing ? (e) => {
 				if (e.button !== 0) return;
-				e.currentTarget.setPointerCapture(e.pointerId);
 				const [x, y] = at(e);
-				setDraft({ kind: tool as Tool, pts: tool === "pen" ? [x, y] : [x, y, x, y] });
+				if (tool === "pin") return onPin(x, y);
+				e.currentTarget.setPointerCapture(e.pointerId);
+				setDraft({ kind: tool === "arrow" ? "arrow" : "pen", pts: tool === "arrow" ? [x, y, x, y] : [x, y] });
 			} : undefined}
 			onPointerMove={draft ? (e) => {
 				const [x, y] = at(e);
@@ -909,9 +929,12 @@ function MarkLayer({ marks, w, h, scale, drawing, active, onMark }: { marks: Pin
 			onPointerUp={draft ? () => { onMark(draft); setDraft(null); } : undefined}
 			onPointerCancel={() => setDraft(null)}>
 			{marks.filter((p) => p.shape).map((p) => (
-				<path key={p.id} d={shapePath(p.shape!)} className={(p.text ? "" : "draft") + (active === p.id ? " on" : "")} stroke={MARK} />
+				<g key={p.id} className={(p.text ? "" : "draft") + (active === p.id ? " on" : "")}>
+					<path className="halo" d={shapePath(p.shape!)} />
+					<path d={shapePath(p.shape!)} stroke={MARK} />
+				</g>
 			))}
-			{draft && !tiny(draft) && <path d={shapePath(draft)} className="live" stroke={MARK} />}
+			{draft && !tiny(draft) && <g className="live"><path className="halo" d={shapePath(draft)} /><path d={shapePath(draft)} stroke={MARK} /></g>}
 		</svg>
 	);
 }
@@ -921,6 +944,7 @@ function MarkLayer({ marks, w, h, scale, drawing, active, onMark }: { marks: Pin
  *  띠 폭이 계속 늘었다 줄었다 했다. 상태 표시줄은 자리가 정해져 있어 글이 바뀌어도 다른 단추가 움직이지 않는다 */
 function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { tool: Tool | "select" | "sketch"; flow: boolean; sel: SelInfo | null; placing: string | null }) {
 	if (tool === "sketch") return t("sketchHint");
+	if (tool === "pin") return t("toolPinHint");
 	if (tool !== "select") return t("toolHint");
 	if (flow) return t("hintFlow");
 	if (placing) return t("rbPlaceHint");
@@ -943,7 +967,9 @@ function readDock(): ToolsDock {
 	} catch { return { pos: null, fold: false }; }
 }
 
-/** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 도구(고르기 · 펜 · 화살표 · 상자 · 스케치).
+/** 무대 도구 띠 — 슬라이드 위 가장자리에 붙는다. 도구(선택 · 핀 · 펜 · 화살표).
+ *  2026.12.01 : 상자 · 스케치를 걷고 핀을 더했다 (markup.ts Tool). 스케치는 요청칸 · 검토 탭에서 연다 — 의견 펜(빨강) 옆에 스케치(파랑 · 제 펜 줄)가 있어
+ *  어느 쪽이 의견인지 헷갈렸다. 그리기 탭의 잉크 펜(쪽에 남는 것)과도 셋이 겹쳤다
  *  2026.11.30 : 「서식」 단추를 걷었다 — 서식은 무대 맨 위 리본과 요소 곁 미니 도구 모음이 맡는다. 「요청에 넣기」도 미니 도구 모음으로 옮겼다.
  *  같은 날 「삽입」 단추 · 그 아래 상자도 걷었다 — 리본의 「삽입」 탭이 맡는다
  *  2026.11.30 : 오른쪽 끝에 늘 떠 있던 「비교」를 걷었다 — 비교는 고친 직후에 쓰는 일이라 대화의 턴 끝줄 · 변경 기록 머리에 둔다 (단축키 C 는 그대로)
@@ -968,12 +994,9 @@ function StageTools({ left, top, onUndo, canUndo }: { left: number; top: number;
 		el.style.setProperty("--th", el.offsetHeight + "px");
 	});
 	const y = top > 50 ? top - 44 : top + 8;
-	const tools: { k: Tool | "select" | "sketch"; key: string; label: string; icon: React.ReactNode }[] = [
+	const tools: { k: Tool | "select"; key: string; label: string; icon: React.ReactNode }[] = [
 		{ k: "select", key: "V", label: t("toolSelect"), icon: <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" /> },
-		{ k: "pen", key: "1", label: t("toolPen"), icon: <path d="M2.5 11.5c2-4 3.5-6 5-6s.5 4 2 4 2-3 4-6" /> },
-		{ k: "arrow", key: "2", label: t("toolArrow"), icon: <path d="M3 13L13 3M7 3h6v6" /> },
-		{ k: "box", key: "3", label: t("toolBox"), icon: <rect x="2.5" y="4" width="11" height="8" rx="1" /> },
-		{ k: "sketch", key: "4", label: t("sketch"), icon: <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 6h4M4.5 9h7" /></> },
+		...MARK_TOOLS.map(([k, label, key, icon]) => ({ k, key, label: t(label), icon })),
 	];
 	const shown = dock.fold ? tools.filter((x) => x.k === tool) : tools;
 	// 누르기만 한 동안은 제자리 그대로 그린다
@@ -1027,7 +1050,7 @@ function StageTools({ left, top, onUndo, canUndo }: { left: number; top: number;
 					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{x.icon}</svg>
 				</button>
 			))}
-			{!dock.fold && tool !== "select" && tool !== "sketch" && (
+			{!dock.fold && tool !== "select" && (
 				<>
 					<i />
 					<button onClick={onUndo} disabled={!canUndo} title={`${t("undoMark")} (Ctrl+Z)`} aria-label={t("undoMark")}>
@@ -1112,6 +1135,11 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 				<div style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
 					{deck.slides.map((sl, i) => {
 						const n = pins.filter((p) => p.slide === sl.id).length;
+						const pinHere = async (x: number, y: number, shape?: Shape) => {
+							fromScroll.current = true;
+							setCurrent(i);
+							setActive(await placePin(sl.id, wins.current.get(sl.id) || null, x, y, shape));
+						};
 						return (
 							<div key={sl.id} className={"flow-item" + (i === current ? " on" : "")} style={{ top: topOf(i), left: (box.w - width) / 2, width, height }}
 								draggable={!revHash && !drawing} onDragStart={(e) => dragSlide(e, sl.id)}
@@ -1126,11 +1154,7 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 									onWin={(w) => { if (w) wins.current.set(sl.id, w); else wins.current.delete(sl.id); }} />
 								{!revHash && (
 									<SlideMarks slideId={sl.id} w={deck.size.w} h={deck.size.h} scale={width / deck.size.w} drawing={drawing} active={active} setActive={setActive}
-										onMark={(s) => markToPin(s, async (x, y, shape) => {
-											fromScroll.current = true;
-											setCurrent(i);
-											setActive(await placePin(sl.id, wins.current.get(sl.id) || null, x, y, shape));
-										})} />
+										onMark={(s) => markToPin(s, pinHere)} onPin={pinHere} />
 								)}
 							</div>
 						);
@@ -1154,7 +1178,9 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 	return <div ref={ref} className="flow-sheet">{near && <SlideFrame {...p} />}<div className="flow-cover" /></div>;
 }
 
-function PinMark({ pin, n, scale, flip, up, open, onOpen, onClose }: { pin: Pin; n: number; scale: number; flip: boolean; up?: boolean; open: boolean; onOpen: () => void; onClose: () => void }) {
+/** 핀 · 표시 번호. 핀은 끝이 그 자리를 찌르는 물방울(몸통은 위로 — 가리킨 글을 덮지 않는다), 표시는 선 밖에 둔 둥근 번호(at).
+ *  2026.12.01 : 모두 불투명하게 칠하고 흰 테두리를 둘렀다. 의견을 안 단 핀이 속 빈 테두리라 아래 선 · 도형이 비쳐 번호가 읽히지 않았다 */
+function PinMark({ pin, at, n, scale, flip, up, open, onOpen, onClose }: { pin: Pin; at: { x: number; y: number }; n: number; scale: number; flip: boolean; up?: boolean; open: boolean; onOpen: () => void; onClose: () => void }) {
 	const t = useT();
 	const update = useDeck((s) => s.updatePin);
 	const remove = useDeck((s) => s.removePin);
@@ -1174,9 +1200,9 @@ function PinMark({ pin, n, scale, flip, up, open, onOpen, onClose }: { pin: Pin;
 		<div className="pn-head">
 			<b className="pn-n">{n}</b>
 			{!mine && <span className="pn-by">{pin.by}</span>}
-			<span className="pn-at" title={pin.target?.text || undefined}>
+			<span className="pn-at" title={pointed(pin.target, pin.shape) || undefined}>
 				{pin.shape ? <i>{MARK_GLYPH[pin.shape.kind]}</i> : null}
-				{pin.target?.text || (pin.target?.tag ? `<${pin.target.tag}>` : "")}
+				{pointed(pin.target, pin.shape)}
 			</span>
 			<button className="pn-x" onClick={() => { if (mine) commit(); onClose(); }} aria-label={t("close")} title={`${t("close")} (Esc)`}>
 				<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
@@ -1186,7 +1212,7 @@ function PinMark({ pin, n, scale, flip, up, open, onOpen, onClose }: { pin: Pin;
 	// 다른 사람의 의견 — 고치지 않고 읽는다. 해결하거나 이 쪽 세션에 보낼 수 있다
 	if (!mine) {
 		return (
-			<div className={"pinmark other" + (hot ? " hot" : "")} style={{ left: pin.x * scale, top: pin.y * scale }} onClick={(e) => e.stopPropagation()}>
+			<div className={"pinmark other" + (pin.shape ? " mark" : "") + (hot ? " hot" : "")} style={{ left: at.x * scale, top: at.y * scale }} onClick={(e) => e.stopPropagation()}>
 				<button className="dot" onClick={onOpen} aria-label={`${t("pin")} ${n} · ${pin.by}`} title={pin.by}><span>{n}</span></button>
 				{open && (
 					<div className="pin-note" style={side} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
@@ -1203,7 +1229,7 @@ function PinMark({ pin, n, scale, flip, up, open, onOpen, onClose }: { pin: Pin;
 		);
 	}
 	return (
-		<div className={"pinmark" + (pin.text ? "" : " draft") + (hot ? " hot" : "")} style={{ left: pin.x * scale, top: pin.y * scale }} onClick={(e) => e.stopPropagation()}>
+		<div className={"pinmark" + (pin.shape ? " mark" : "") + (pin.text ? "" : " draft") + (hot ? " hot" : "")} style={{ left: at.x * scale, top: at.y * scale }} onClick={(e) => e.stopPropagation()}>
 			<button className="dot" onClick={onOpen} aria-label={`${t("pin")} ${n}`}><span>{n}</span></button>
 			{open && (
 				<div className="pin-note" style={side}>

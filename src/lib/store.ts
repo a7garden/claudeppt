@@ -39,7 +39,7 @@ import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
-import { markedPictures, type Shape, type Tool } from "./markup";
+import { markedPictures, needsPicture, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
 import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
@@ -47,7 +47,7 @@ import { type Step, closeAll, toolInfo } from "./trail";
 import { templateOf, useSettings } from "./settings";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
-/** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 상자)이고 x, y 는 그 번호 표식 자리다 (markup.ts) */
+/** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
 /** by — 꽂은 사람 (협업 의견). done — 해결됨 (무대 · 목록에서 감춘다). 바깥 CLI 가 읽는 꼴은 그대로 — 칸만 더했다 */
 export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean }
 /** 내 핀인가 — 요청칸 위 초안 · 보내기에 드는 것은 내가 꽂은 열린 핀만 (다른 사람 의견은 무대 · 의견 목록에) */
@@ -941,10 +941,12 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 끝나면 그대로 되돌려 놓는다(hidden.restore) — 빈 내용이 덱에 얹히면 남의 쪽이 지워진다
 			hidden = from?.hide?.length ? await hideIn(work, deck, from.hide) : null;
 			const seen = hidden?.deck ?? deck;
-			// 표시가 있으면 그 쪽 그림 위에 그려 붙인다. 못 만들어도 좌표 글은 가므로 턴은 그대로 돈다
-			if (notes.some((n) => n.shape)) {
+			// 표시가 있거나 요소를 못 잡은 핀이 있으면 그 쪽 그림 위에 핀 · 표시를 그려 붙인다. 못 만들어도 좌표 글은 가므로 턴은 그대로 돈다.
+			// 2026.12.01 : 빈자리에 꽂은 핀도 그림을 붙인다 — 잡은 요소가 없으면 글로는 좌표 한 쌍뿐이라 그 자리에 무엇이 있는지 알 길이 없다
+			const marked = new Set(notes.filter(needsPicture).map((n) => n.slide));
+			if (marked.size) {
 				stage(tNow("marking"));
-				attachments = [...attachments, ...(await markedPictures(dir, get().id, deck, notes).catch(() => []))];
+				attachments = [...attachments, ...(await markedPictures(dir, get().id, deck, notes.filter((n) => marked.has(n.slide))).catch(() => []))];
 				stage();
 			}
 			// 핀이 가리킨 요소를 사본의 쪽 파일에서 찾아 CSS 경로 · HTML 조각을 붙인다 (2026.11.27) — 태그 · 글만 주면 Claude 가 쪽 전체를 보고 짐작했다
