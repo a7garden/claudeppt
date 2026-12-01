@@ -277,9 +277,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 
 /* 무대 — 슬라이드가 화면을 갖는다 */
-.stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--well); }
+/* 2026.12.01 : 열 너비를 minmax(0, 1fr) 로 못 박는다 — 정하지 않으면 열이 안의 리본 최소 너비(탭 · 묶음을 한 줄로 늘어놓은 폭, 약 1160px)만큼 늘어,
+   좁은 창에서 리본 · 슬라이드가 대화 칸을 덮고 화면 전체가 옆으로 밀렸다. 칸 안에 가두면 리본은 옆으로 밀어 보고(#67) 슬라이드는 칸에 맞춰 준다 */
+.stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--well); }
 /* 무대 = 서식 띠(접으면 빈 칸) + 슬라이드 자리. 띠를 펴면 슬라이드 자리만 줄어든다 — 도구 띠 · 판 알림은 슬라이드 자리 기준으로 놓인다 */
-.stage-main { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; min-width: 0; min-height: 0; }
+.stage-main { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
 /* 상태 띠 — PowerPoint 아래쪽 표시줄: 쪽 번호 · 메모 · 슬라이드 쇼 · 확대/축소 */
 .stage-status { display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px; font-size: 12px; color: var(--dim); border-top: 1px solid var(--hair); background: var(--raise); }
 .stage-status .grow { flex: 1; }
@@ -292,6 +294,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .stage-status button[aria-pressed="true"] { color: var(--text); }
 .stage-status button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .stage-status .pct { min-width: 46px; justify-content: center; }
+/* 2026.12.01 : 좁은 무대에서 「한 장씩」 · 「슬라이드 1 / 2」 가 두 줄로 꺾였다 — 글은 꺾지 않고 조작 안내만 줄인다.
+   더 좁으면 메모 · 슬라이드 쇼 단추는 그림만 (이름은 마우스를 올리면 보인다) */
+.stage-status { container-type: inline-size; overflow: hidden; }
+.stage-status > *, .stage-status button { flex-shrink: 0; white-space: nowrap; }
+.stage-status .st-hint { flex-shrink: 1; }
+@container (max-width: 620px) { .stage-status button > span { display: none; } .stage-status .st-hint { display: none; } }
 /* 한 장씩 · 이어 보기 — 상태줄 안이라 상자 없이 글자 두 개, 고른 쪽만 진하게 · 밑줄 */
 .stage-status .view-seg { display: inline-flex; gap: 2px; }
 /* 2026.11.30 : 밑줄을 실제로 단다 — 굵기만으로는 어둡게 판에서 두 글자의 차이가 작아 고른 쪽이 안 보였다 */
