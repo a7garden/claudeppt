@@ -142,6 +142,8 @@ export interface SelInfo {
 	textLink?: string | null;
 	alt?: string;
 	deco?: boolean;
+	/** 애니메이션 복사 중 (rt.js animPainter) */
+	animPaint?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */

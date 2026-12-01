@@ -60,35 +60,65 @@ export const trDir = (tr: Transition): TransitionDir | undefined => {
  *    data-anim-delay="0.25"    지연(초) — 없으면 0
  *    data-anim-dir="left"      날아오기 · 닦아내기 · 날아가기의 방향 (bottom · top · left · right) — 없으면 아래 (PowerPoint 기본)
  *    data-anim-by="p"          단락별로 — 안의 문단 · 목록 항목마다 따로 나온다. 없으면 하나의 개체로
+ *    data-anim-path="M0,0L0,0.25"  이동 경로 (path-*) — 요소의 지금 자리에서 얼마나 옮기나. 쪽 너비 · 높이에 대한 비율(PowerPoint 와 같은 단위), M · L · C 만
+ *    data-anim-trigger="btn"   트리거 — 쇼에서 이 data-name(없으면 id)의 개체를 누를 때 돈다. 없으면 차례대로 (2026.12.01)
  *  둘째 효과부터는 한 속성에 「;」로 잇는다 (2026.12.01 「애니메이션 추가」). 값의 이름은 위와 같다:
  *    data-anim-more="kind=spin order=4 start=with; kind=fade-out order=6 dur=1"
  *  슬라이드 쇼가 rt.js 로 그리고, PPTX 에는 PowerPoint 효과(<p:timing>)로 나간다 (exportPptx.ts animTiming) */
-export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float" | "pulse" | "spin" | "grow" | "teeter" | "disappear" | "fade-out" | "fly-out" | "zoom-out";
-/** 효과 갈래 — PowerPoint presetClass 이름 그대로 (나타내기 · 강조 · 끝내기) */
-export type AnimClass = "entr" | "emph" | "exit";
+export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float" | "pulse" | "spin" | "grow" | "teeter" | "disappear" | "fade-out" | "fly-out" | "zoom-out"
+	| "path-line" | "path-arc" | "path-turn" | "path-circle" | "path-loop" | "path-custom";
+/** 효과 갈래 — PowerPoint presetClass 이름 그대로 (나타내기 · 강조 · 끝내기 · 이동 경로) */
+export type AnimClass = "entr" | "emph" | "exit" | "path";
 export type AnimStart = "click" | "with" | "after";
 export type AnimDir = "bottom" | "top" | "left" | "right";
 /** one 하나의 개체로 · p 단락별로 */
 export type AnimBy = "one" | "p";
-export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null; by: AnimBy }
+/** path — 이동 경로 (쪽 비율, 「M0,0L0,0.25」) · trigger — 누르면 이 효과가 도는 개체의 data-name 또는 id */
+export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null; by: AnimBy; path?: string; trigger?: string }
 export const ANIM_GROUPS: Record<AnimClass, AnimKind[]> = {
 	entr: ["appear", "fade", "fly", "wipe", "zoom", "float"],
 	emph: ["pulse", "spin", "grow", "teeter"],
 	exit: ["disappear", "fade-out", "fly-out", "zoom-out"],
+	path: ["path-line", "path-arc", "path-turn", "path-circle", "path-loop", "path-custom"],
 };
-export const ANIMS: AnimKind[] = [...ANIM_GROUPS.entr, ...ANIM_GROUPS.emph, ...ANIM_GROUPS.exit];
-export const animClass = (k: AnimKind): AnimClass => (ANIM_GROUPS.emph.includes(k) ? "emph" : ANIM_GROUPS.exit.includes(k) ? "exit" : "entr");
+export const ANIMS: AnimKind[] = [...ANIM_GROUPS.entr, ...ANIM_GROUPS.emph, ...ANIM_GROUPS.exit, ...ANIM_GROUPS.path];
+export const animClass = (k: AnimKind): AnimClass => (ANIM_GROUPS.emph.includes(k) ? "emph" : ANIM_GROUPS.exit.includes(k) ? "exit" : ANIM_GROUPS.path.includes(k) ? "path" : "entr");
 /** PowerPoint 가 효과마다 처음 주는 재생 시간(초) — 나타내기 · 사라지기는 시간이 없다 */
 export const ANIM_DUR: Record<AnimKind, number> = {
 	appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1,
 	pulse: 0.5, spin: 2, grow: 2, teeter: 1,
 	disappear: 0, "fade-out": 0.5, "fly-out": 0.5, "zoom-out": 0.5,
+	"path-line": 2, "path-arc": 2, "path-turn": 2, "path-circle": 2, "path-loop": 2, "path-custom": 2,
 };
 /** 방향을 고를 수 있는 효과 */
 const FOUR: AnimDir[] = ["bottom", "left", "right", "top"];
 export const ANIM_DIRS: Partial<Record<AnimKind, AnimDir[]>> = { fly: FOUR, wipe: FOUR, "fly-out": FOUR };
 /** 첫 효과의 낱 속성과 둘째부터의 묶음 속성 — 리본이 쓰고 지우는 것은 이것뿐이다 (edits.ts isAnimAttr) */
-export const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-more"];
+export const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-path", "data-anim-trigger", "data-anim-more"];
+
+/** 이동 경로 꼴 — 「M0,0L0,0.25」(쉼표로 x,y · 띄어쓰기 없음: data-anim-more 가 띄어쓰기로 값을 가른다) */
+const PATH_RE = /^M-?[\d.]+,-?[\d.]+([LC](-?[\d.]+,-?[\d.]+)(,-?[\d.]+,-?[\d.]+,-?[\d.]+,-?[\d.]+)?)+$/;
+/** 트리거 이름 — data-name · id 그대로. 띄어쓰기 · 「;」 · 「=」는 묶음 속성을 깨므로 받지 않는다 */
+const TRIGGER_RE = /^[^\s;=]{1,80}$/;
+/** 이동 경로 갤러리의 기본 꼴 — 쪽 높이에 대한 길이로 그려 쪽 비율(aspect = 너비/높이)로 바꾼다. rt.js pathPreset 과 같다.
+ *  선은 아래로 · 호는 아래로 볼록 · 회전은 아래로 가다 오른쪽 · 도형은 원(시계 방향) · 루프는 한 바퀴 돌아 오른쪽으로 (PowerPoint 갤러리 첫 칸) */
+export function pathPreset(kind: AnimKind, aspect = 16 / 9): string {
+	const k = 0.5523, r = 0.12;
+	const P: Record<string, number[][]> = {
+		"path-line": [[0, 0], [0, 0.25]],
+		"path-arc": [[0, 0], [0, 0.2, 0.3, 0.2, 0.3, 0]],
+		"path-turn": [[0, 0], [0, 0.2, 0.05, 0.25, 0.2, 0.25]],
+		"path-circle": [[0, 0], [k * r, 0, r, r - k * r, r, r], [r, r + k * r, k * r, 2 * r, 0, 2 * r], [-k * r, 2 * r, -r, r + k * r, -r, r], [-r, r - k * r, -k * r, 0, 0, 0]],
+		"path-loop": [[0, 0], [0.2, 0, 0.22, 0.2, 0.1, 0.2], [-0.02, 0.2, 0, 0, 0.3, 0.05]],
+	};
+	const segs = P[kind] ?? P["path-line"];
+	const f = (v: number, i: number) => String(Math.round((i % 2 ? v : v / aspect) * 10000) / 10000);
+	return segs.map((s, i) => (i ? (s.length > 2 ? "C" : "L") : "M") + s.map(f).join(",")).join("");
+}
+/** 이동 경로 꼴 → 점 목록 [명령, 수...] — 쇼 · 내보내기 · 무대 그리기가 함께 쓴다 */
+export function pathSegs(p: string): { c: "M" | "L" | "C"; v: number[] }[] {
+	return [...p.matchAll(/([MLC])([-\d.,]+)/g)].map((m) => ({ c: m[1] as "M" | "L" | "C", v: m[2].split(",").map(Number) }));
+}
 
 /** 효과 하나 — get 은 이름(kind · order · start · dur · delay · dir · by) → 값 */
 function animOne(get: (name: string) => string | null | undefined): Anim | null {
@@ -104,6 +134,8 @@ function animOne(get: (name: string) => string | null | undefined): Anim | null 
 		dur: still ? 0 : num(get("dur"), ANIM_DUR[kind]), delay: num(get("delay"), 0),
 		dir: ANIM_DIRS[kind]?.includes(dir) ? dir : "bottom", order: Number.isFinite(order) ? order : null,
 		by: get("by") === "p" ? "p" : "one",
+		...(ANIM_GROUPS.path.includes(kind) ? { path: PATH_RE.test(get("path") ?? "") ? get("path")! : pathPreset(kind) } : {}),
+		...(TRIGGER_RE.test(get("trigger") ?? "") ? { trigger: get("trigger")! } : {}),
 	};
 }
 
@@ -127,6 +159,7 @@ export function animAttrs(list: Anim[]): Record<string, string | null> {
 		kind: a.kind, order: a.order != null ? String(a.order) : null, start: a.start === "click" ? null : a.start,
 		dur: a.kind === "appear" || a.kind === "disappear" || a.dur === ANIM_DUR[a.kind] ? null : String(a.dur),
 		delay: a.delay ? String(a.delay) : null, dir: ANIM_DIRS[a.kind] && a.dir !== "bottom" ? a.dir : null, by: a.by === "p" ? "p" : null,
+		path: animClass(a.kind) === "path" && a.path ? a.path : null, trigger: a.trigger || null,
 	});
 	if (!list.length) return out;
 	for (const [k, v] of Object.entries(fields(list[0]))) out[k === "kind" ? "data-anim" : `data-anim-${k}`] = v;

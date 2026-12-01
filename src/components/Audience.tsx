@@ -1,6 +1,7 @@
 // 보는 사람 화면 — 다른 모니터에 띄운 창(audience.rs)의 화면. 발표자 보기(주 창 Show.tsx)가 보내는 사건대로 지금 쪽만 꽉 차게 그린다 (2026.12.01)
 //   받는 사건 audience   {t:"slide", id, size, slide, from, dir}  쪽이 바뀌었다 — from 이 있으면 그 위로 전환을 그린다
 //                        {t:"anim", shown, play}                  애니메이션 묶음 (rt.js anim 과 같은 뜻)
+//                        {t:"trig", x, y}                         트리거 개체를 눌렀다 (rt.js triggerAt)
 //                        {t:"ended", on}                          쇼의 끝 화면
 //                        {t:"tools", strokes, on, screen, zoom}   쇼 중 도구 — 지금 쪽의 잉크 · 잉크 보임 · 검은/흰 화면 · 확대 (ShowTools.tsx)
 //                        {t:"laser", p}                           레이저 포인터 자리 (쪽 px · 없으면 null)
@@ -19,6 +20,7 @@ import { SlideFrame } from "./Workspace";
 export type AudienceMsg =
 	| { t: "slide"; id: string; size: { w: number; h: number }; slide: SlideRef; rev: number; from: SlideRef | null; fromRev: number; dir: 1 | -1 }
 	| { t: "anim"; shown: number; play: boolean }
+	| { t: "trig"; x: number; y: number }
 	| { t: "ended"; on: boolean }
 	| { t: "tools"; strokes: Stroke[]; on: boolean; screen: "black" | "white" | null; zoom: [number, number] | null }
 	| { t: "laser"; p: [number, number] | null };
@@ -45,7 +47,8 @@ export default function Audience() {
 			} else if (m.t === "anim") {
 				shown.current = m.shown;
 				tell(win.current, { t: "anim", shown: m.shown, play: m.play });
-			} else if (m.t === "ended") setEnded(m.on);
+			} else if (m.t === "trig") tell(win.current, { t: "triggerAt", x: m.x, y: m.y });
+			else if (m.t === "ended") setEnded(m.on);
 			else if (m.t === "tools") setTools(m);
 			else if (m.t === "laser") setLaser(m.p);
 		});
