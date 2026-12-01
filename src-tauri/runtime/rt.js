@@ -8,6 +8,7 @@
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
+//   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -23,8 +24,10 @@
 //                                              menu {x, y, path, tag, text}  우클릭 — 앱이 그 자리에 메뉴를 연다
 //   cmd {cmd, v}        서식 띠 명령           sel {info}                고른 것의 서식 (없으면 null)
 //   anim {req,shown,play}  쇼: 앞 shown 묶음만 보이기 · play 면 마지막 묶음을 재생     animed {req, n, auto}
-//   animPreview         편집 화면에서 쪽의 효과를 차례로 한 번                     attr {path, attrs}    애니메이션 속성을 바꿨다
+//   animPreview {from}  편집 화면에서 쪽의 효과를 차례로 한 번 (from 효과부터)        attr {path, attrs}    애니메이션 속성을 바꿨다
+//   animPick {path,slot}  애니메이션 창에서 효과를 골랐다                            anims {list}          쪽의 효과 목록 (애니메이션 창)
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
+//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
 //                                              copy {html} · pasteReq    복사 · 붙여 넣기 (앱이 복사한 요소를 들고 있다)
@@ -115,7 +118,13 @@
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
 		[data-deck-anim-hide] { visibility: hidden !important }
+		#deck-hf { position: absolute; pointer-events: none; z-index: 2147483646; font-family: var(--font, sans-serif); color: var(--muted, #888); font-size: 14px; line-height: 1.3 }
+		#deck-hf > div { position: absolute; bottom: max(10px, calc(var(--margin-b, var(--margin, 48px)) * 0.36)); white-space: nowrap }
+		#deck-hf .dt { left: var(--margin-l, var(--margin, 48px)) }
+		#deck-hf .ft { left: 25%; right: 25%; text-align: center }
+		#deck-hf .sn { right: var(--margin-r, var(--margin, 48px)); text-align: right }
 		#deck-ui .ab { position: absolute; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; background: #fff; border: 1px solid #8a8a8a; color: #333; font: 600 10px/13px system-ui, sans-serif; text-align: center; border-radius: 2px }
+		#deck-ui .ab.em { border-color: #d4a017 } #deck-ui .ab.out { border-color: #c0392b }
 		#deck-ui .ab.on { background: #e5482d; border-color: #e5482d; color: #fff }
 		#deck-ui .spin:active { cursor: grabbing }`;
 	document.head.appendChild(style);
@@ -248,8 +257,9 @@
 		return c;
 	};
 
-	/** 고른 것 · 고치는 글의 서식을 앱에 알린다 — 서식 띠가 눌린 단추 · 글자 크기 · 색을 보인다 */
+	/** 고른 것 · 고치는 글의 서식을 앱에 알린다 — 서식 띠가 눌린 단추 · 글자 크기 · 색을 보인다. 애니메이션 창 목록도 함께 (바뀐 때만) */
 	const announce = () => {
+		postAnimList();
 		const el = edit ? edit.el : sel;
 		if (mode !== "edit" || !el || !el.isConnected) return post({ t: "sel", info: null });
 		const b = shapeOf(el), s = css(el), bs = css(b);
@@ -267,7 +277,7 @@
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
-			anim: (() => { const a = animOf(b); if (!a) return null; return { ...a, no: animNumbers().get(b) ?? 0 }; })(),
+			anim: animInfo(b),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
 			count: edit ? 1 : picks().length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			x: Math.round(br.x), y: Math.round(br.y), rot: rotOf(b), flipH: flipOf(b, "x"), flipV: flipOf(b, "y"),
@@ -1806,29 +1816,75 @@
 			e.preventDefault();
 	}
 
-	// ── 애니메이션 ── 나타내기 효과 (PowerPoint 「애니메이션」 탭). 속성 · 차례 규칙은 앱의 deck.ts animOf · animSort · animSteps 와 같다 — 한쪽을 고치면 다른 쪽도
-	//   속성    data-anim(효과) · -order(차례) · -start(click · with · after) · -dur · -delay(초) · -dir(bottom · top · left · right)
-	//   명령    anim {kind} 효과 넣기 · 바꾸기(null 이면 없애기) · {start} {dur} {delay} {dir} 타이밍 · {move: -1|1} 차례 앞 · 뒤로. 고른 것 모두에
+	// ── 애니메이션 ── (PowerPoint 「애니메이션」 탭). 속성 · 차례 규칙은 앱의 deck.ts animsOf · animAttrs · animSort · animSteps 와 같다 — 한쪽을 고치면 다른 쪽도
+	//   속성    첫 효과는 data-anim(효과) · -order(차례) · -start(click · with · after) · -dur · -delay(초) · -dir · -by(p 단락별로)
+	//           둘째 효과부터 data-anim-more="kind=spin order=4 start=with; …" (2026.12.01 「애니메이션 추가」)
+	//   갈래    나타내기(entr) · 강조(emph: 보이는 채로 움직인다) · 끝내기(exit: 움직인 뒤 숨는다)
+	//   명령    anim {kind} 고른 효과 바꾸기(null 이면 없애기 · 효과가 없으면 넣기) · {add} 효과 더하기 · {start} {dur} {delay} {dir} {by}
+	//           · {move: -1|1} 차례 한 칸 · {moveTo} 차례 그 자리로. at {path, slot} 이 있으면 그 효과에(애니메이션 창), 없으면 고른 것 모두의 고른 효과에
 	//           차례는 늘 1 부터 빈틈없이 다시 매긴다 — Claude 가 읽는 HTML 에서 차례가 곧 보이는 번호다
-	//   쇼      쪽을 anim=start 로 열면 효과 요소를 처음부터 숨긴다(깜빡임 없이). anim {shown, play} 로 묶음을 하나씩 드러낸다. 브라우저 Web Animations 로 그린다
-	const ANIM_DUR = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1 };
-	const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir"];
+	//   고른 효과  animSlot — 한 요소에 효과가 여럿이면 리본이 다루는 효과 (애니메이션 창에서 고른다 · 요소를 새로 고르면 첫 효과)
+	//   창       편집 모드에서 쪽의 효과 목록을 앱에 알린다(anims) — 리본 「애니메이션 창」이 그린다
+	//   쇼      쪽을 anim=start 로 열면 처음에 안 보일 요소를 미리 숨긴다(깜빡임 없이). anim {shown, play} 로 묶음을 하나씩. 브라우저 Web Animations 로 그린다
+	const ANIM_DUR = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1, pulse: 0.5, spin: 2, grow: 2, teeter: 1, disappear: 0, "fade-out": 0.5, "fly-out": 0.5, "zoom-out": 0.5 };
+	const ANIM_EMPH = new Set(["pulse", "spin", "grow", "teeter"]), ANIM_EXIT = new Set(["disappear", "fade-out", "fly-out", "zoom-out"]);
+	const ANIM_DIRS = new Set(["fly", "wipe", "fly-out"]);
+	const animClass = (k) => (ANIM_EMPH.has(k) ? "emph" : ANIM_EXIT.has(k) ? "exit" : "entr");
+	const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-more"];
 	const HIDE = "data-deck-anim-hide";
-	let badges = false, animRun = [];
-	const animOf = (el) => {
-		const kind = el?.getAttribute?.("data-anim");
+	let badges = false, animRun = [], animHeld = [], animToken = 0, previewRun = 0, animSlot = 0, animSlotFor = null, animPosted = "";
+	const animOne = (get) => {
+		const kind = get("kind");
 		if (!kind || !(kind in ANIM_DUR)) return null;
-		const num = (n, d) => { const v = parseFloat(el.getAttribute(n)); return v >= 0 ? v : d; };
-		const st = el.getAttribute("data-anim-start"), dir = el.getAttribute("data-anim-dir"), o = parseInt(el.getAttribute("data-anim-order"), 10);
+		const num = (v, d) => { const n = parseFloat(v); return n >= 0 ? n : d; };
+		const st = get("start"), dir = get("dir"), o = parseInt(get("order"), 10);
 		return {
 			kind, start: st === "with" || st === "after" ? st : "click",
-			dur: kind === "appear" ? 0 : num("data-anim-dur", ANIM_DUR[kind]), delay: num("data-anim-delay", 0),
-			dir: (kind === "fly" || kind === "wipe") && ["top", "left", "right"].includes(dir) ? dir : "bottom", order: Number.isFinite(o) ? o : null,
+			dur: kind === "appear" || kind === "disappear" ? 0 : num(get("dur"), ANIM_DUR[kind]), delay: num(get("delay"), 0),
+			dir: ANIM_DIRS.has(kind) && ["top", "left", "right"].includes(dir) ? dir : "bottom", order: Number.isFinite(o) ? o : null,
+			by: get("by") === "p" ? "p" : "one",
 		};
 	};
-	/** 쪽의 효과 — 차례대로 */
-	const animList = () => [...root.querySelectorAll("[data-anim]")].map((el, i) => ({ el, anim: animOf(el), i })).filter((x) => x.anim)
-		.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
+	/** 요소의 효과들 — 첫 효과(낱 속성) · 묶음 속성 차례로 */
+	const animsOf = (el) => {
+		if (!el?.getAttribute) return [];
+		const first = animOne((k) => el.getAttribute(k === "kind" ? "data-anim" : "data-anim-" + k));
+		const more = (el.getAttribute("data-anim-more") || "").split(";").map((part) => {
+			const kv = new Map(part.trim().split(/\s+/).map((t) => t.split("=")).filter((x) => x.length === 2));
+			return animOne((k) => kv.get(k));
+		});
+		return [first, ...more].filter(Boolean);
+	};
+	/** 효과들 → 속성 (없앨 것은 null) — deck.ts animAttrs 와 같다 */
+	const animWrite = (list) => {
+		const out = Object.fromEntries(ANIM_ATTRS.map((k) => [k, null]));
+		const fields = (a) => ({
+			kind: a.kind, order: a.order != null ? String(a.order) : null, start: a.start === "click" ? null : a.start,
+			dur: a.kind === "appear" || a.kind === "disappear" || a.dur === ANIM_DUR[a.kind] ? null : String(a.dur),
+			delay: a.delay ? String(a.delay) : null, dir: ANIM_DIRS.has(a.kind) && a.dir !== "bottom" ? a.dir : null, by: a.by === "p" ? "p" : null,
+		});
+		if (!list.length) return out;
+		for (const [k, v] of Object.entries(fields(list[0]))) out[k === "kind" ? "data-anim" : "data-anim-" + k] = v;
+		const more = list.slice(1).map((a) => Object.entries(fields(a)).filter(([, v]) => v != null).map(([k, v]) => k + "=" + v).join(" "));
+		out["data-anim-more"] = more.length ? more.join("; ") : null;
+		return out;
+	};
+	/** 단락 — 안의 덩이 자식(문단 · 목록 항목). 둘이 안 되면 요소 하나. 내보낼 때 저마다 글상자가 되는 단위와 같다 */
+	const parasOf = (el) => {
+		const kids = [...el.children].filter((c) => c.tagName !== "SCRIPT" && c.tagName !== "STYLE" && css(c).display !== "none" && !css(c).display.startsWith("inline")
+			// innerText 는 숨긴(visibility) 글을 빼고 돌려준다 — 쇼에서 단락을 숨긴 뒤 다시 세면 단락이 사라져 묶음 수가 바뀌었다. 글은 textContent 로 센다
+			&& ((c.textContent || "").trim() || c.querySelector("img, svg")));
+		return kids.length > 1 ? kids : [el];
+	};
+	/** 쪽의 효과 — 차례대로. owner 는 효과를 단 요소 · slot 은 그 요소 안 몇째 효과 */
+	const animList = () => {
+		const out = [];
+		let i = 0;
+		for (const el of root.querySelectorAll("[data-anim]")) animsOf(el).forEach((anim, slot) => out.push({ owner: el, slot, anim, i: i++ }));
+		return out.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
+	};
+	/** 효과 → 움직일 요소들. 단락별로면 단락마다 같은 효과 (둘째 단락부터도 같은 시작 — PowerPoint 와 같다) */
+	const animItems = (list = animList()) => list.flatMap((e) => (e.anim.by === "p" ? parasOf(e.owner) : [e.owner]).map((el) => ({ el, anim: e.anim, eff: e })));
 	/** 한 번 누를 때 함께 나오는 묶음 · 묶음 안에서 시작하는 때(초) — deck.ts animSteps 와 같다 */
 	const animSteps = (list) => {
 		const steps = [];
@@ -1845,95 +1901,158 @@
 		}
 		return { auto: !!list.length && list[0].anim.start !== "click", steps };
 	};
-	/** 요소 → 편집 화면 번호. PowerPoint 처럼 클릭 묶음 번호이고, 쪽이 뜨자마자 도는 첫 묶음은 0 */
-	const animNumbers = () => {
-		const { auto, steps } = animSteps(animList()), m = new Map();
-		steps.forEach((st, i) => { for (const { item } of st) m.set(item.el, auto ? i : i + 1); });
-		return m;
-	};
-	/** 리본 명령 — 고른 것(여럿이면 모두)의 상자에 */
+	/** 묶음 번호 — PowerPoint 편집 화면처럼 클릭 묶음 번호이고, 쪽이 뜨자마자 도는 첫 묶음은 0 */
+	const stepNo = (auto, i) => (auto ? i : i + 1);
+	/** 요소를 새로 고르면 첫 효과부터 */
+	const slotOf = (el) => { if (el !== animSlotFor) { animSlot = 0; animSlotFor = el; } return animSlot; };
+	/** 리본 · 애니메이션 창 명령 */
 	const animCmd = (v) => {
 		if (!v || typeof v !== "object") return;
-		const targets = [...new Set(picks().map(shapeOf))].filter((x) => x && x !== root && x.isConnected);
+		let targets, slot;
+		if (v.at) {
+			const el = atPath(v.at.path || []);
+			if (!el || el === root) return;
+			targets = [el];
+			slot = Math.max(0, v.at.slot | 0);
+		} else {
+			targets = [...new Set(picks().map(shapeOf))].filter((x) => x && x !== root && x.isConnected);
+			slot = targets[0] ? slotOf(targets[0]) : 0;
+		}
 		if (!targets.length) return;
-		const touched = new Map();
-		const put = (el, n, val) => {
-			const now = val == null ? null : String(val);
-			if (el.getAttribute(n) === now) return;
-			if (now == null) el.removeAttribute(n); else el.setAttribute(n, now);
-			touched.set(el, { ...(touched.get(el) || {}), [n]: now });
-		};
+		// 쪽의 효과 전체를 한 줄로 두고 고친 뒤, 요소마다 속성으로 되쓴다
+		let all = animList();
+		const owners = new Set([...all.map((e) => e.owner), ...targets]);
+		const mineOf = (el) => all.filter((e) => e.owner === el).sort((a, b) => a.slot - b.slot);
+		const pickOf = (el) => mineOf(el)[slot];
 		const sec = (x) => Math.round(Math.max(0, Math.min(60, +x || 0)) * 100) / 100;
-		let order = null;
-		if ("kind" in v) {
-			let k = 0;
+		const fresh = (kind, k) => ({ kind, start: "click", dur: ANIM_DUR[kind], delay: 0, dir: "bottom", order: 100000 + k, by: "one" });
+		let k = 0;
+		if ("kind" in v || "add" in v) {
+			const kind = "add" in v ? v.add : v.kind;
+			if (kind && !(kind in ANIM_DUR)) return;
 			for (const el of targets) {
-				const had = animOf(el);
-				if (!v.kind || !(v.kind in ANIM_DUR)) { for (const n of ANIM_ATTRS) put(el, n, null); continue; }
-				put(el, "data-anim", v.kind);
-				// 새로 넣은 효과는 맨 뒤 차례로 (고른 차례대로). 효과를 바꾸면 그 효과의 기본 재생 시간 · 방향으로 돌아간다 (PowerPoint 와 같다)
-				if (!had) put(el, "data-anim-order", 100000 + k++);
-				else if (had.kind !== v.kind) { put(el, "data-anim-dur", null); if (v.kind !== "fly" && v.kind !== "wipe") put(el, "data-anim-dir", null); }
+				const cur = "add" in v ? null : pickOf(el);
+				if (!kind) { if (cur) all = all.filter((e) => e !== cur); continue; }
+				if (cur) {
+					// 효과를 바꾸면 그 효과의 기본 재생 시간 · 방향으로 돌아간다 (PowerPoint 와 같다)
+					cur.anim = { ...cur.anim, kind, dur: ANIM_DUR[kind], dir: ANIM_DIRS.has(kind) ? cur.anim.dir : "bottom" };
+				} else {
+					const n = mineOf(el).length;
+					all.push({ owner: el, slot: n, anim: fresh(kind, k++), i: 1e9 + k });
+					// 더한 효과를 고른 효과로 — 이어서 타이밍을 바로 고치게
+					if ("add" in v && el === targets[0]) { animSlot = n; animSlotFor = el; }
+				}
 			}
-		} else if ("move" in v) {
-			// 고른 것을 한 칸씩 — 붙어 있는 둘을 옮길 때 앞의 것이 뒤의 것을 뛰어넘지 않게 옮기는 쪽 끝부터
-			order = animList();
-			const idx = order.map((x, i) => (targets.includes(x.el) ? i : -1)).filter((i) => i >= 0);
-			for (const i of v.move < 0 ? idx : idx.reverse()) {
-				const j = i + (v.move < 0 ? -1 : 1);
-				if (j < 0 || j >= order.length || targets.includes(order[j].el)) continue;
-				[order[i], order[j]] = [order[j], order[i]];
+			all.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
+		} else if ("move" in v || "moveTo" in v) {
+			const mine = targets.map(pickOf).filter(Boolean);
+			if ("moveTo" in v) {
+				const e = mine[0];
+				if (!e) return;
+				all = all.filter((x) => x !== e);
+				all.splice(Math.max(0, Math.min(all.length, v.moveTo | 0)), 0, e);
+			} else {
+				// 고른 것을 한 칸씩 — 붙어 있는 둘을 옮길 때 앞의 것이 뒤의 것을 뛰어넘지 않게 옮기는 쪽 끝부터
+				const idx = all.map((x, i) => (mine.includes(x) ? i : -1)).filter((i) => i >= 0);
+				for (const i of v.move < 0 ? idx : idx.reverse()) {
+					const j = i + (v.move < 0 ? -1 : 1);
+					if (j < 0 || j >= all.length || mine.includes(all[j])) continue;
+					[all[i], all[j]] = [all[j], all[i]];
+				}
 			}
 		} else {
 			for (const el of targets) {
-				const a = animOf(el);
-				if (!a) continue;
-				// 기본값은 적지 않는다 — HTML 이 짧고 Claude 가 읽기 쉽다
-				if ("start" in v) put(el, "data-anim-start", v.start === "with" || v.start === "after" ? v.start : null);
-				if ("dur" in v && a.kind !== "appear") { const d = sec(v.dur); put(el, "data-anim-dur", d > 0 && d !== ANIM_DUR[a.kind] ? d : null); }
-				if ("delay" in v) { const d = sec(v.delay); put(el, "data-anim-delay", d || null); }
-				if ("dir" in v && (a.kind === "fly" || a.kind === "wipe")) put(el, "data-anim-dir", ["top", "left", "right"].includes(v.dir) ? v.dir : null);
+				const e = pickOf(el);
+				if (!e) continue;
+				const a = { ...e.anim };
+				if ("start" in v) a.start = v.start === "with" || v.start === "after" ? v.start : "click";
+				if ("dur" in v && a.dur > 0) { const d = sec(v.dur); if (d > 0) a.dur = d; }
+				if ("delay" in v) a.delay = sec(v.delay);
+				if ("dir" in v && ANIM_DIRS.has(a.kind)) a.dir = ["top", "left", "right"].includes(v.dir) ? v.dir : "bottom";
+				if ("by" in v) a.by = v.by === "p" ? "p" : "one";
+				e.anim = a;
 			}
 		}
-		(order || animList()).forEach((x, i) => put(x.el, "data-anim-order", i + 1));
-		if (!touched.size) return;
+		all.forEach((e, i) => { e.anim = { ...e.anim, order: i + 1 }; });
+		const touched = new Map();
+		for (const el of owners) {
+			if (!el.isConnected) continue;
+			const want = animWrite(mineOf(el).map((e) => e.anim));
+			const diff = {};
+			for (const [n, val] of Object.entries(want)) {
+				if (el.getAttribute(n) === val) continue;
+				if (val == null) el.removeAttribute(n); else el.setAttribute(n, val);
+				diff[n] = val;
+			}
+			if (Object.keys(diff).length) touched.set(el, diff);
+		}
+		const left = mineOf(targets[0]).length;
+		if (animSlotFor === targets[0] && animSlot >= left) animSlot = Math.max(0, left - 1);
+		if (!touched.size) return announce();
 		together(() => {
 			for (const [el, attrs] of touched) post({ t: "attr", path: pathOf(el), attrs });
 			later = sel || targets[0];
 		});
 	};
-	/** 편집 화면의 차례 번호 — 효과가 있는 요소 왼쪽 위 바깥에. 고른 것의 번호는 칠한다 */
+	/** 애니메이션 창 — 쪽의 효과를 차례대로 앱에 알린다 (바뀐 때만) */
+	const postAnimList = () => {
+		if (mode !== "edit") return;
+		// 번호는 같은 효과 목록(effs)에서 — animList 를 다시 부르면 다른 물건이라 번호를 못 찾는다
+		const effs = animList(), { auto, steps } = animSteps(animItems(effs)), no = new Map();
+		steps.forEach((st, i) => { for (const { item } of st) if (!no.has(item.eff)) no.set(item.eff, stepNo(auto, i)); });
+		const cur = sel ? shapeOf(sel) : null;
+		const list = effs.map((e) => ({
+			path: pathOf(e.owner), slot: e.slot, kind: e.anim.kind, start: e.anim.start, by: e.anim.by, no: no.get(e) ?? 0,
+			// 글이 없는 도형은 이름표 · id · class 로 (내보낼 때 그룹 이름과 같은 차례)
+			label: label(e.owner) || e.owner.dataset?.name || e.owner.getAttribute("aria-label") || e.owner.id || (typeof e.owner.className === "string" && e.owner.className.trim().split(/\s+/)[0]) || e.owner.tagName.toLowerCase(),
+			on: e.owner === cur && e.slot === slotOf(cur),
+		}));
+		const s = JSON.stringify(list);
+		if (s === animPosted) return;
+		animPosted = s;
+		post({ t: "anims", list });
+	};
+	/** 리본에 보일 고른 효과 — 효과 · 차례 번호 · 몇째(slot) · 요소의 효과 수 */
+	const animInfo = (b) => {
+		const effs = animsOf(b);
+		if (!effs.length) return null;
+		const slot = Math.min(slotOf(b), effs.length - 1);
+		const items = animItems(), { auto, steps } = animSteps(items);
+		let no = 0;
+		steps.forEach((st, i) => { for (const { item } of st) if (item.eff.owner === b && item.eff.slot === slot && !no) no = stepNo(auto, i); });
+		return { ...effs[slot], no, slot, count: effs.length };
+	};
+	/** 편집 화면의 차례 번호 — 움직일 요소 왼쪽 위 바깥에 (효과가 여럿이면 옆으로 잇는다). 고른 것의 번호는 칠한다 */
 	const drawBadges = () => {
 		for (const b of ui.querySelectorAll(".ab")) b.remove();
 		if (!badges || mode !== "edit") return;
-		const nums = animNumbers(), at = new Map(), mine = new Set(picks().map(shapeOf));
-		for (const [el, no] of nums) {
-			if (!el.isConnected || !visible(el)) continue;
-			const r = el.getBoundingClientRect();
-			// 같은 자리에 번호가 여럿이면(겹친 요소) 옆으로 잇는다
-			const key = Math.round(r.left) + "," + Math.round(r.top), k = at.get(key) || 0;
-			at.set(key, k + 1);
-			const b = document.createElement("div");
-			b.className = "ab" + (mine.has(el) ? " on" : "");
-			b.textContent = String(no);
-			b.style.left = Math.max(0, r.left - 17 - k * 17) + "px";
-			b.style.top = Math.max(0, r.top) + "px";
-			ui.appendChild(b);
-		}
+		const items = animItems(), { auto, steps } = animSteps(items), at = new Map(), mine = new Set(picks().map(shapeOf));
+		steps.forEach((st, i) => {
+			for (const { item } of st) {
+				const el = item.el;
+				if (!el.isConnected || !visible(el)) continue;
+				const r = el.getBoundingClientRect();
+				const key = Math.round(r.left) + "," + Math.round(r.top), k = at.get(key) || 0;
+				at.set(key, k + 1);
+				const b = document.createElement("div");
+				b.className = "ab" + (mine.has(item.eff.owner) ? " on" : "") + (animClass(item.anim.kind) === "exit" ? " out" : animClass(item.anim.kind) === "emph" ? " em" : "");
+				b.textContent = String(stepNo(auto, i));
+				b.style.left = Math.max(0, r.left - 17 - k * 17) + "px";
+				b.style.top = Math.max(0, r.top) + "px";
+				ui.appendChild(b);
+			}
+		});
 	};
-	/** 효과 하나 그리기 — at 초 뒤에 시작. 시작 전에는 첫 모습(안 보임)으로 머문다(fill backwards) */
+	/** 효과 하나 그리기 — at 초 뒤에 시작. 나타내기는 시작 전에 첫 모습(안 보임)으로 머문다(fill backwards) */
 	const animate = (el, a, at) => {
 		const o = { duration: Math.max(1, a.dur * 1000), delay: at * 1000, fill: "backwards", easing: "ease-out" };
 		const S = root.getBoundingClientRect(), r = el.getBoundingClientRect(), op = css(el).opacity;
+		// 쪽 밖까지의 거리 — translate 속성은 요소의 transform(돌리기)과 따로 얹힌다
+		const off = (dir) => ({ dx: dir === "left" ? S.left - r.right : dir === "right" ? S.right - r.left : 0, dy: dir === "top" ? S.top - r.bottom : dir === "bottom" ? S.bottom - r.top : 0 });
 		switch (a.kind) {
 			case "appear": return [el.animate([{ visibility: "hidden" }, { visibility: "hidden" }], { duration: Math.max(1, at * 1000) })];
 			case "fade": return [el.animate([{ opacity: 0 }, { opacity: op }], o)];
-			case "fly": {
-				// 쪽 밖에서 — translate 속성은 요소의 transform(돌리기)과 따로 얹힌다
-				const dx = a.dir === "left" ? S.left - r.right : a.dir === "right" ? S.right - r.left : 0;
-				const dy = a.dir === "top" ? S.top - r.bottom : a.dir === "bottom" ? S.bottom - r.top : 0;
-				return [el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], o)];
-			}
+			case "fly": { const { dx, dy } = off(a.dir); return [el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], o)]; }
 			case "wipe": {
 				// 모양 도형은 clip-path 로 그린 것이라 덮어쓰면 모양이 풀린다 — 밝기 변화로 대신한다
 				if (css(el).clipPath !== "none") return [el.animate([{ opacity: 0 }, { opacity: op }], o)];
@@ -1942,35 +2061,91 @@
 			}
 			case "zoom": return [el.animate([{ scale: "0", opacity: 0 }, { scale: "1", opacity: op }], o)];
 			case "float": return [el.animate([{ opacity: 0, translate: `0 ${S.height * 0.1}px` }, { opacity: op, translate: "0 0" }], { ...o, easing: "cubic-bezier(0, 0, .2, 1)" })];
+			// 강조 — 보이는 채로. 시작 전 모습이 따로 없다(fill none). 크게/작게는 끝 모습(1.5배)으로 남는다
+			case "pulse": return [el.animate([{ scale: "1" }, { scale: "1.05" }, { scale: "1" }], { ...o, fill: "none", easing: "ease-in-out" })];
+			case "spin": return [el.animate([{ rotate: "0deg" }, { rotate: "360deg" }], { ...o, fill: "none", easing: "ease-in-out" })];
+			case "grow": return [el.animate([{ scale: "1" }, { scale: "1.5" }], { ...o, fill: "forwards", easing: "ease-in-out" })];
+			case "teeter": return [el.animate([0, 2, -4, 4, -4, 2, 0].map((d) => ({ rotate: d + "deg" })), { ...o, fill: "none", easing: "linear" })];
+			// 끝내기 — 끝 모습(안 보임)으로 남는다(fill forwards). 다 돌면 숨김 표시로 바꾼다(showAnims)
+			case "disappear": return [el.animate([{ visibility: "visible" }, { visibility: "visible" }], { duration: Math.max(1, at * 1000) })];
+			case "fade-out": return [el.animate([{ opacity: op }, { opacity: 0 }], { ...o, fill: "forwards", easing: "ease-in" })];
+			case "fly-out": { const { dx, dy } = off(a.dir); return [el.animate([{ translate: "0 0" }, { translate: `${dx}px ${dy}px` }], { ...o, fill: "forwards", easing: "ease-in" })]; }
+			case "zoom-out": return [el.animate([{ scale: "1", opacity: op }, { scale: "0", opacity: 0 }], { ...o, fill: "forwards", easing: "ease-in" })];
 		}
 		return [];
 	};
-	/** 쇼 — 앞 shown 묶음만 보이고 그 뒤는 숨긴다. play 면 마지막 보인 묶음(shown-1)을 재생. 돌던 효과는 끝 모습으로 마친다 */
+	/** 쇼 — 앞 shown 묶음까지 돈 모습으로 두고, play 면 마지막 묶음(shown-1)을 재생한다. 돌던 효과는 거둔다.
+	 *  요소마다 보임은 나타내기 · 끝내기 효과로 정한다: 첫 그런 효과가 나타내기면 처음엔 숨고, 돈 효과 가운데 마지막 것을 따른다. 강조는 보임을 바꾸지 않는다 */
 	const showAnims = (shown, play) => {
-		for (const x of animRun) try { x.finish(); } catch {}
+		const token = ++animToken;
+		for (const x of [...animRun, ...animHeld]) try { x.cancel(); } catch {}
 		animRun = [];
-		const { auto, steps } = animSteps(animList());
+		animHeld = [];
+		const { auto, steps } = animSteps(animItems());
 		shown = Math.max(0, Math.min(shown, steps.length));
+		const vis = new Map();
+		for (const st of steps) for (const { item } of st) { const c = animClass(item.anim.kind); if (c !== "emph" && !vis.has(item.el)) vis.set(item.el, c === "exit"); }
 		steps.forEach((st, i) => {
-			for (const { item, at } of st) {
-				if (i < shown) item.el.removeAttribute(HIDE); else item.el.setAttribute(HIDE, "");
-				if (play && i === shown - 1) animRun.push(...animate(item.el, item.anim, at));
+			if (i >= shown) return;
+			for (const { item } of st) {
+				const c = animClass(item.anim.kind);
+				if (c === "entr") vis.set(item.el, true);
+				else if (c === "exit") vis.set(item.el, false);
+				// 앞서 돈 크게/작게는 끝 모습 그대로
+				else if (item.anim.kind === "grow" && !(play && i === shown - 1)) animHeld.push(item.el.animate([{ scale: "1.5" }, { scale: "1.5" }], { duration: 1, fill: "forwards" }));
 			}
 		});
+		const playing = play && shown ? steps[shown - 1] : [];
+		// 지금 도는 끝내기는 다 돌 때까지 보인다
+		for (const { item } of playing) if (animClass(item.anim.kind) === "exit") vis.set(item.el, true);
+		for (const [el, v] of vis) if (v) el.removeAttribute(HIDE); else el.setAttribute(HIDE, "");
+		for (const { item, at } of playing) {
+			const runs = animate(item.el, item.anim, at);
+			animRun.push(...runs);
+			if (animClass(item.anim.kind) === "exit") Promise.all(runs.map((x) => x.finished)).then(() => { if (token === animToken) item.el.setAttribute(HIDE, ""); }, () => {});
+		}
 		return { n: steps.length, auto, shown };
 	};
-	/** 편집 화면 「미리 보기」 — 묶음을 차례로 한 번 돌리고 제 모습으로 */
-	const previewAnims = async () => {
-		const n = showAnims(0, false).n;
-		for (let i = 1; i <= n; i++) {
+	/** 편집 화면 「미리 보기」 · 애니메이션 창 「재생」 — from 효과({path, slot})가 든 묶음부터 차례로 한 번 돌리고 제 모습으로 */
+	const previewAnims = async (from) => {
+		const { steps } = animSteps(animItems());
+		let first = 0;
+		if (from) {
+			const el = atPath(from.path || []);
+			first = Math.max(0, steps.findIndex((st) => st.some(({ item }) => item.eff.owner === el && item.eff.slot === (from.slot | 0))));
+		}
+		// 미리 보기를 다시 누르면 앞의 것은 거기서 멈춘다
+		const run = ++previewRun;
+		showAnims(first, false);
+		for (let i = first + 1; i <= steps.length; i++) {
 			showAnims(i, true);
 			await Promise.all(animRun.map((x) => x.finished.catch(() => {})));
 			await new Promise((f) => setTimeout(f, 250));
+			if (run !== previewRun) return;
 		}
+		++animToken;
+		for (const x of [...animRun, ...animHeld]) try { x.cancel(); } catch {}
+		animRun = [];
+		animHeld = [];
 		for (const el of root.querySelectorAll("[" + HIDE + "]")) el.removeAttribute(HIDE);
 	};
+	// ── 머리글/바닥글 ── 쪽 뿌리 밖(<html> 바로 밑)에 쪽과 같은 자리 · 크기의 판을 깔고 그 위에 세 칸을 둔다.
+	// 쪽 안에 넣으면 편집이 원본에 되쓸 때 섞이고, 새로 넣은 요소의 자식 번호가 원본과 어긋난다.
+	// 자리는 PowerPoint 기본과 같다: 날짜 왼쪽 · 바닥글 가운데 · 번호 오른쪽, 쪽 여백 안쪽 아래
+	const hfBox = document.createElement("div");
+	hfBox.id = "deck-hf";
+	const drawHf = (v) => {
+		hfBox.replaceChildren();
+		const parts = [["dt", v?.date], ["ft", v?.footer], ["sn", v?.num]].filter(([, x]) => x);
+		if (!parts.length) return hfBox.remove();
+		const r = root.getBoundingClientRect();
+		Object.assign(hfBox.style, { left: r.left + scrollX + "px", top: r.top + scrollY + "px", width: r.width + "px", height: r.height + "px" });
+		for (const [k, x] of parts) { const d = document.createElement("div"); d.className = k; d.textContent = x; hfBox.appendChild(d); }
+		if (!hfBox.isConnected) document.documentElement.appendChild(hfBox);
+	};
+
 	// 쇼가 연 쪽 — 그리기 전에 숨긴다 (메시지를 기다리면 다 보였다가 사라진다)
-	if (/[?&]anim=start\b/.test(location.search)) for (const el of root.querySelectorAll("[data-anim]")) if (animOf(el)) el.setAttribute(HIDE, "");
+	if (/[?&]anim=start\b/.test(location.search)) showAnims(0, false);
 
 	addEventListener("message", async (e) => {
 		const m = e.data;
@@ -1980,7 +2155,7 @@
 			setTimeout(placeHandles, 300);
 		} else if (m.t === "mode") {
 			mode = m.mode;
-			if (typeof m.badges === "boolean") badges = m.badges;
+			if (typeof m.badges === "boolean") { badges = m.badges; drawBadges(); }
 			document.documentElement.toggleAttribute("data-deck-edit", mode === "edit");
 			if (mode !== "edit") { if (place) setPlace(null); select(null); }
 			else {
@@ -2013,7 +2188,13 @@
 		} else if (m.t === "anim") {
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
 		} else if (m.t === "animPreview") {
-			if (mode === "edit" && !edit) void previewAnims();
+			if (mode === "edit" && !edit) void previewAnims(m.from);
+		} else if (m.t === "animPick") {
+			// 애니메이션 창에서 효과 하나를 골랐다 — 그 요소를 고르고 그 효과를 리본이 다룰 효과로
+			const el = mode === "edit" && atPath(m.path || []);
+			if (el && el !== root) { animSlotFor = shapeOf(el); animSlot = Math.max(0, m.slot | 0); select(el); }
+		} else if (m.t === "hf") {
+			drawHf(m);
 		} else if (m.t === "badges") {
 			badges = !!m.on;
 			drawBadges();
@@ -2505,7 +2686,7 @@
 		};
 		// 묶음 — 도형마다 그것을 낳은 요소와 그 조상 요소의 번호(g)를 단다. 내보낼 때 같은 요소에서 나온 도형 둘 이상을
 		// PowerPoint 그룹으로 묶는다 (exportPptx.ts groupSlides). 카드 하나가 상자 · 제목 · 본문으로 흩어지면 옮길 때 하나씩 끌어야 했다
-		const groups = {}, anims = [];
+		const groups = {}, animEls = [], gidOf = new Map();
 		let gid = 0;
 		/** 도형 하나를 (cx, cy) 를 축으로 deg 만큼 돌린다 — 가운데 자리를 옮기고 PowerPoint 회전 각을 더한다. 선은 두 끝을 옮긴다 */
 		const turnItem = (it, cx, cy, deg) => {
@@ -2531,8 +2712,9 @@
 				// 그룹 이름 — PowerPoint 「선택 창」에서 알아보게 이름표 · 첫 줄 글 · class 순으로 고른다 (div 만으로는 어느 묶음인지 모른다)
 				const line = (ch.innerText || "").trim().split(/\r?\n/)[0].trim();
 				groups[gid] = ch.dataset?.name || ch.getAttribute("aria-label") || ch.id || (line && (line.length > 24 ? line.slice(0, 24) + "…" : line)) || (typeof ch.className === "string" && ch.className.trim().split(/\s+/)[0]) || ch.tagName.toLowerCase();
-				// 애니메이션 — 이 요소에서 나온 도형 · 그룹에 효과를 건다 (exportPptx.ts groupSlides)
-				if (ch.hasAttribute("data-anim")) anims.push({ g: gid, attrs: Object.fromEntries(ANIM_ATTRS.map((n) => [n, ch.getAttribute(n)]).filter(([, v]) => v != null)) });
+				// 애니메이션 — 이 요소에서 나온 도형 · 그룹에 효과를 건다 (exportPptx.ts groupSlides). 단락별 효과의 단락 번호는 다 돈 뒤에 잇는다
+				gidOf.set(ch, gid);
+				if (ch.hasAttribute("data-anim")) animEls.push({ el: ch, g: gid });
 				const start = items.length;
 				await one(ch, me);
 				// 자손이 먼저 자기 번호를 달았으므로 아직 비어 있는 것이 이 요소가 낳은 도형이다
@@ -2649,7 +2831,17 @@
 			await visit(ch, me);
 		};
 		await visit(root, []);
-		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims };
+		const anims = animEls.map(({ el, g }) => ({
+			g, attrs: Object.fromEntries(ANIM_ATTRS.map((n) => [n, el.getAttribute(n)]).filter(([, v]) => v != null)),
+			// 단락 — 내보내면 저마다 글상자가 되는 덩이 자식. 단락별 효과가 있을 때만
+			paras: animsOf(el).some((a) => a.by === "p") ? parasOf(el).filter((x) => x !== el).map((x) => gidOf.get(x)).filter(Boolean) : [],
+		}));
+		// 머리글/바닥글 칸의 자리 · 글꼴 — 내보내기가 같은 자리에 PowerPoint 필드로 쓴다 (exportPptx.ts)
+		const hf = [...hfBox.children].map((el) => {
+			const cs = css(el), r = R(el.getBoundingClientRect()), c = color(cs.color);
+			return { kind: el.className, text: el.textContent, ...r, size: parseFloat(cs.fontSize), color: c ? c.hex : "888888", alpha: c ? c.alpha : 1, font: fontOf(cs), align: el.className === "ft" ? "center" : el.className === "sn" ? "right" : "left" };
+		});
+		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf };
 	}
 
 	// 시험 도구(tools/cdp.mjs)가 슬라이드 안에서 굽기 · 뽑기를 바로 부를 수 있게

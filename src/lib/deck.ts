@@ -15,6 +15,7 @@
 
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { api } from "./api";
+import type { HeaderFooter } from "./headerFooter";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -22,7 +23,8 @@ export const FORMAT = "claudeppt/1";
 /** hidden — 공유 덱 창에서 담당이 아니라 내용 없이 자리만 받은 쪽 (collab.rs limit_view). file 이 빈 글이다 */
 /** skip — 숨긴 슬라이드 (PowerPoint 「슬라이드 숨기기」): 쇼에서 건너뛰고 PPTX 에서도 숨긴다 */
 /** transition — 이 쪽으로 들어올 때의 화면 전환 (PowerPoint 「전환」 탭). 슬라이드 쇼가 그리고 PPTX 의 <p:transition> 으로 나간다 */
-export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition }
+/** hf — 이 쪽만 다른 머리글/바닥글 (「머리글/바닥글 › 적용」). 없으면 덱의 hf 를 따른다 (headerFooter.ts) */
+export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter }
 
 /** 화면 전환 — 이름은 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 방향은 PowerPoint 기본(오른쪽에서) 하나만 쓴다.
  *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다 */
@@ -32,38 +34,89 @@ export const TRANSITIONS: TransitionKind[] = ["fade", "push", "wipe", "split", "
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
 export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, zoom: 0.5 };
 
-/** 애니메이션 나타내기 효과 (PowerPoint 「애니메이션」 탭) — 쪽 HTML 의 요소 속성에 적는다. deck.json 이 아니라 요소에 두는 까닭은
+/** 애니메이션 (PowerPoint 「애니메이션」 탭) — 쪽 HTML 의 요소 속성에 적는다. deck.json 이 아니라 요소에 두는 까닭은
  *  Claude 가 쪽을 고쳐 요소를 옮기거나 지워도 효과가 그 요소를 따라가야 해서다 (자식 번호 길 · id 로 가리키면 고칠 때마다 어긋난다).
- *    data-anim="fade"          효과 (appear · fade · fly · wipe · zoom · float)
+ *  첫 효과는 낱 속성으로 — 대부분의 요소는 효과가 하나라 읽기 쉽다:
+ *    data-anim="fade"          효과 (나타내기 appear · fade · fly · wipe · zoom · float / 강조 pulse · spin · grow · teeter / 끝내기 disappear · fade-out · fly-out · zoom-out)
  *    data-anim-order="2"       쪽 안 차례 (1 부터). 없으면 차례 있는 것 뒤에 문서 차례로
  *    data-anim-start="with"    시작 — 없으면 클릭할 때 · with 이전 효과와 함께 · after 이전 효과 다음에
  *    data-anim-dur="0.5"       재생 시간(초) — 없으면 효과 기본값
  *    data-anim-delay="0.25"    지연(초) — 없으면 0
- *    data-anim-dir="left"      날아오기 · 닦아내기의 방향 (bottom · top · left · right) — 없으면 아래에서 (PowerPoint 기본)
+ *    data-anim-dir="left"      날아오기 · 닦아내기 · 날아가기의 방향 (bottom · top · left · right) — 없으면 아래 (PowerPoint 기본)
+ *    data-anim-by="p"          단락별로 — 안의 문단 · 목록 항목마다 따로 나온다. 없으면 하나의 개체로
+ *  둘째 효과부터는 한 속성에 「;」로 잇는다 (2026.12.01 「애니메이션 추가」). 값의 이름은 위와 같다:
+ *    data-anim-more="kind=spin order=4 start=with; kind=fade-out order=6 dur=1"
  *  슬라이드 쇼가 rt.js 로 그리고, PPTX 에는 PowerPoint 효과(<p:timing>)로 나간다 (exportPptx.ts animTiming) */
-export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float";
+export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float" | "pulse" | "spin" | "grow" | "teeter" | "disappear" | "fade-out" | "fly-out" | "zoom-out";
+/** 효과 갈래 — PowerPoint presetClass 이름 그대로 (나타내기 · 강조 · 끝내기) */
+export type AnimClass = "entr" | "emph" | "exit";
 export type AnimStart = "click" | "with" | "after";
 export type AnimDir = "bottom" | "top" | "left" | "right";
-export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null }
-export const ANIMS: AnimKind[] = ["appear", "fade", "fly", "wipe", "zoom", "float"];
-/** PowerPoint 가 효과마다 처음 주는 재생 시간(초) — 나타내기는 시간이 없다 */
-export const ANIM_DUR: Record<AnimKind, number> = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1 };
+/** one 하나의 개체로 · p 단락별로 */
+export type AnimBy = "one" | "p";
+export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null; by: AnimBy }
+export const ANIM_GROUPS: Record<AnimClass, AnimKind[]> = {
+	entr: ["appear", "fade", "fly", "wipe", "zoom", "float"],
+	emph: ["pulse", "spin", "grow", "teeter"],
+	exit: ["disappear", "fade-out", "fly-out", "zoom-out"],
+};
+export const ANIMS: AnimKind[] = [...ANIM_GROUPS.entr, ...ANIM_GROUPS.emph, ...ANIM_GROUPS.exit];
+export const animClass = (k: AnimKind): AnimClass => (ANIM_GROUPS.emph.includes(k) ? "emph" : ANIM_GROUPS.exit.includes(k) ? "exit" : "entr");
+/** PowerPoint 가 효과마다 처음 주는 재생 시간(초) — 나타내기 · 사라지기는 시간이 없다 */
+export const ANIM_DUR: Record<AnimKind, number> = {
+	appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1,
+	pulse: 0.5, spin: 2, grow: 2, teeter: 1,
+	disappear: 0, "fade-out": 0.5, "fly-out": 0.5, "zoom-out": 0.5,
+};
 /** 방향을 고를 수 있는 효과 */
-export const ANIM_DIRS: Partial<Record<AnimKind, AnimDir[]>> = { fly: ["bottom", "left", "right", "top"], wipe: ["bottom", "left", "right", "top"] };
+const FOUR: AnimDir[] = ["bottom", "left", "right", "top"];
+export const ANIM_DIRS: Partial<Record<AnimKind, AnimDir[]>> = { fly: FOUR, wipe: FOUR, "fly-out": FOUR };
+/** 첫 효과의 낱 속성과 둘째부터의 묶음 속성 — 리본이 쓰고 지우는 것은 이것뿐이다 (edits.ts isAnimAttr) */
+export const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir", "data-anim-by", "data-anim-more"];
 
-/** 요소 속성 → 효과. 효과가 없거나 모르는 이름이면 null. get 은 속성 읽기 (DOM · 뽑기 결과 어디서나 쓰게) */
-export function animOf(get: (name: string) => string | null | undefined): Anim | null {
-	const kind = get("data-anim") as AnimKind;
+/** 효과 하나 — get 은 이름(kind · order · start · dur · delay · dir · by) → 값 */
+function animOne(get: (name: string) => string | null | undefined): Anim | null {
+	const kind = get("kind") as AnimKind;
 	if (!ANIMS.includes(kind)) return null;
 	const num = (v: string | null | undefined, d: number) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) && n >= 0 ? n : d; };
-	const start = get("data-anim-start");
-	const dir = get("data-anim-dir") as AnimDir;
-	const order = parseInt(get("data-anim-order") ?? "", 10);
+	const start = get("start");
+	const dir = get("dir") as AnimDir;
+	const order = parseInt(get("order") ?? "", 10);
+	const still = kind === "appear" || kind === "disappear";
 	return {
 		kind, start: start === "with" || start === "after" ? start : "click",
-		dur: kind === "appear" ? 0 : num(get("data-anim-dur"), ANIM_DUR[kind]), delay: num(get("data-anim-delay"), 0),
+		dur: still ? 0 : num(get("dur"), ANIM_DUR[kind]), delay: num(get("delay"), 0),
 		dir: ANIM_DIRS[kind]?.includes(dir) ? dir : "bottom", order: Number.isFinite(order) ? order : null,
+		by: get("by") === "p" ? "p" : "one",
 	};
+}
+
+/** 요소 속성 → 효과들 (첫 효과 · 묶음 속성의 효과 차례로). get 은 속성 읽기 (DOM · 뽑기 결과 어디서나 쓰게) */
+export function animsOf(get: (name: string) => string | null | undefined): Anim[] {
+	const first = animOne((k) => get(k === "kind" ? "data-anim" : `data-anim-${k}`));
+	const more = (get("data-anim-more") || "").split(";").map((part) => {
+		const kv = new Map(part.trim().split(/\s+/).map((t) => t.split("=") as [string, string]).filter((x) => x.length === 2));
+		return animOne((k) => kv.get(k));
+	});
+	return [first, ...more].filter((a): a is Anim => !!a);
+}
+
+/** 요소의 첫 효과 (없으면 null) */
+export const animOf = (get: (name: string) => string | null | undefined): Anim | null => animsOf(get)[0] ?? null;
+
+/** 효과들 → 요소 속성 (없앨 것은 null). 기본값은 적지 않는다 — HTML 이 짧고 Claude 가 읽기 쉽다. rt.js animWrite 와 같다 */
+export function animAttrs(list: Anim[]): Record<string, string | null> {
+	const out: Record<string, string | null> = Object.fromEntries(ANIM_ATTRS.map((k) => [k, null]));
+	const fields = (a: Anim) => ({
+		kind: a.kind, order: a.order != null ? String(a.order) : null, start: a.start === "click" ? null : a.start,
+		dur: a.kind === "appear" || a.kind === "disappear" || a.dur === ANIM_DUR[a.kind] ? null : String(a.dur),
+		delay: a.delay ? String(a.delay) : null, dir: ANIM_DIRS[a.kind] && a.dir !== "bottom" ? a.dir : null, by: a.by === "p" ? "p" : null,
+	});
+	if (!list.length) return out;
+	for (const [k, v] of Object.entries(fields(list[0]))) out[k === "kind" ? "data-anim" : `data-anim-${k}`] = v;
+	const more = list.slice(1).map((a) => Object.entries(fields(a)).filter(([, v]) => v != null).map(([k, v]) => `${k}=${v}`).join(" "));
+	out["data-anim-more"] = more.length ? more.join("; ") : null;
+	return out;
 }
 
 /** 효과 차례 — order 있는 것 먼저(작은 순), 같으면 · 없으면 문서 차례. 들어온 목록은 문서 차례여야 한다 */
@@ -101,6 +154,8 @@ export interface Deck {
 	template?: string;
 	/** 쪽 설정 — 이 덱의 쪽 여백(px). 없으면 템플릿 여백을 네 변에 똑같이 쓴다 (2026.11.26) */
 	page?: { margin: Margins };
+	/** 머리글/바닥글 — 「모두 적용」한 값 (headerFooter.ts) */
+	hf?: HeaderFooter;
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;

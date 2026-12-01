@@ -1,7 +1,8 @@
 // 리본이 다른 자리의 창을 여는 길 — 「파일」 · 「검토」 탭의 단추가 제목 줄의 내보내기 · 점검 · 변경 기록 · 설정 · 페이지 설정을 연다.
 // 그 창의 열림 상태는 제 컴포넌트 안에 있다(TitleBar · DeckActions · App). 상태를 밖으로 꺼내 옮기는 대신 이름으로 부른다 —
 // 옮기면 제목 줄 · 내보내기의 diff 가 커지고, 같은 창이 두 자리에서 따로 열리는 일이 생긴다.
-export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home" | "print";
+/** headerFooter — 「삽입 › 머리글/바닥글 · 슬라이드 번호」 창 (Workspace 의 HeaderFooterDialog) */
+export type AppCmd = "export" | "audit" | "history" | "settings" | "pageSetup" | "home" | "headerFooter" | "print";
 
 const bus = new EventTarget();
 
