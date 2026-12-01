@@ -8,7 +8,7 @@ import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
 import { chartPptx } from "./chart";
-import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
+import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition, TRANSITION_DIRS, trDir } from "./deck";
 import { installedNames } from "./fonts";
 import { parse, toOMML } from "./math";
 import { ask, offscreen, tell } from "./frames";
@@ -314,21 +314,45 @@ export function putFields(xml: string, flds: Fld[], i: number) {
 // ── 화면 전환 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 전환을 쓰지 못한다. 다 쓴 슬라이드 XML 의 <p:clrMapOvr> 뒤(스키마 차례: cSld · clrMapOvr · transition · timing)에 넣는다.
 // 기간은 PowerPoint 2007 꼴의 세 걸음(spd)으로만 쓴다 — 정확한 초(p14:dur)는 mc:AlternateContent 로 감싸야 해서 깨질 자리가 늘어난다.
-// 방향은 쓰지 않는다: 기본값(push · wipe · cover 는 오른쪽에서, split 은 가로로 바깥쪽)이 쇼(app.css tr-*)와 같다
+// 방향(효과 옵션)은 기본값이면 쓰지 않는다 — PowerPoint 도 기본값은 빼고 쓴다. 쇼(app.css tr-*)와 같은 방향이다.
+// 형태 변환은 PowerPoint 2016 이 더한 요소라(p159:morph) mc:AlternateContent 로 감싸고, 모르는 프로그램은 밝기 변화로 읽게 한다.
+// 슬라이드 뿌리는 mc · p159 를 선언하지 않으므로 그 요소에서 선언한다 (LibreOffice sd/source/filter/eppt/pptx-epptooxml.cxx 와 같은 꼴)
+
+/** 전환 요소 하나 — <p:push dir="u"/> 같은. 형태 변환의 대체(Fallback)는 밝기 변화 */
+function trElement(tr: Transition) {
+	const d = trDir(tr);
+	const dirAttr = d && d !== TRANSITION_DIRS[tr.kind]?.[0] ? d : undefined;
+	switch (tr.kind) {
+		case "uncover": return `<p:pull${dirAttr ? ` dir="${dirAttr}"` : ""}/>`;
+		case "split": {
+			const [orient, io] = (d ?? "horz-out").split("-");
+			return `<p:split${orient !== "horz" ? ` orient="${orient}"` : ""}${io !== "out" ? ` dir="${io}"` : ""}/>`;
+		}
+		case "wheel": return `<p:wheel spokes="1"/>`;
+		case "morph": return `<p:fade/>`;
+		default: return `<p:${tr.kind}${dirAttr ? ` dir="${dirAttr}"` : ""}/>`;
+	}
+}
 
 /** 전환 하나의 XML — 없으면 빈 글 */
 export function transitionXml(tr: Transition | undefined) {
 	if (!tr) return "";
-	const spd = tr.dur <= 0.5 ? "fast" : tr.dur <= 0.9 ? "med" : "slow";
+	const spd = tr.kind === "cut" || tr.dur <= 0.5 ? "fast" : tr.dur <= 0.9 ? "med" : "slow";
 	const adv = tr.after != null ? ` advTm="${Math.round(tr.after * 1000)}"` : "";
-	return `<p:transition spd="${spd}"${adv}><p:${tr.kind}/></p:transition>`;
+	const plain = `<p:transition spd="${spd}"${adv}>${trElement(tr)}</p:transition>`;
+	if (tr.kind !== "morph") return plain;
+	return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+		`<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">` +
+		`<p:transition spd="${spd}"${adv}><p159:morph option="byObject"/></p:transition></mc:Choice>` +
+		`<mc:Fallback>${plain}</mc:Fallback></mc:AlternateContent>`;
 }
 
 /** 슬라이드 XML 에 전환을 넣는다 — 이미 있으면 바꾼다 */
 export function putTransition(xml: string, tr: Transition | undefined) {
 	const t = transitionXml(tr);
 	if (!t) return xml;
-	const clean = xml.replace(/<p:transition[\s>][\s\S]*?<\/p:transition>|<p:transition\/>/, "");
+	// 형태 변환은 mc:AlternateContent 로 감쌌다 — 감싼 것째 걷는다 (전환 말고 다른 것을 감싼 것은 건드리지 않는다)
+	const clean = xml.replace(/<mc:AlternateContent[^>]*><mc:Choice[^>]*><p:transition[\s\S]*?<\/mc:AlternateContent>|<p:transition[\s>][\s\S]*?<\/p:transition>|<p:transition\/>/, "");
 	const at = clean.indexOf("</p:clrMapOvr>");
 	if (at >= 0) return clean.slice(0, at + 14) + t + clean.slice(at + 14);
 	const end = clean.lastIndexOf("</p:sld>");
