@@ -19,7 +19,7 @@
 //     FontList    찾기 칸이 붙은 글꼴 목록
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
-//     TableTab    행 · 열 넣기와 지우기 · 표 지우기 · 칸 채우기
+//     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
 //     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
 //   ColorPop      색 고르기 — 테마 색(덱 theme.css 변수) · 표준 색 · 없음 · 다른 색
@@ -45,6 +45,7 @@ import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
 import { LAYOUTS, type LayoutId } from "../lib/layouts";
 import { fontIndex } from "../lib/fonts";
+import type { TblInfo } from "../lib/tableStyle";
 import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
@@ -61,6 +62,7 @@ import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
 import { useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
+import { TableDesignTab, TableLayoutTab } from "./TableTabs";
 
 export interface SelInfo {
 	tag: string;
@@ -153,6 +155,8 @@ export interface SelInfo {
 	animPaint?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
+	/** 표(또는 그 칸)를 골랐을 때 — 「테이블 디자인 · 레이아웃」 탭이 보일 값 (rt.js tblInfo) */
+	tbl: TblInfo | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
 	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number } | null;
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
@@ -162,12 +166,12 @@ export interface SelInfo {
 	pointEdit?: boolean;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "chart" | "playback";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "tableLayout" | "chart" | "playback";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
 /** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart", "playback"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "tableLayout", "chart", "playback"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -227,7 +231,7 @@ export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean)
 	setTab: (tab) => {
 		set({ tab });
 		// 표 탭은 기억하지 않는다: 표를 고를 때만 서는 탭이라 다음에 켤 때는 없을 때가 많다
-		try { if (tab !== "table") localStorage.setItem(TAB_KEY, tab); } catch {}
+		try { if (tab !== "table" && tab !== "tableLayout") localStorage.setItem(TAB_KEY, tab); } catch {}
 	},
 }));
 
@@ -367,7 +371,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTblDesign"] as [Tab, Key], ["tableLayout", "rbTblLayout"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
 	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
 	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
 	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
@@ -404,7 +408,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "tableLayout" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -431,7 +435,8 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "addins" && <AddinsTab t={t} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "picture" && <PictureTab {...c} />}
-					{tab === "table" && <TableTab {...c} />}
+					{tab === "table" && <TableDesignTab {...c} />}
+					{tab === "tableLayout" && <TableLayoutTab {...c} />}
 					{tab === "chart" && <ChartTab {...c} />}
 					{tab === "playback" && <PlaybackTab {...c} />}
 				</div>
@@ -1483,58 +1488,6 @@ function PictureTab(c: Ctx) {
 				<Col>
 					<DimFields t={t} info={info} send={send} />
 				</Col>
-			</Grp>
-		</>
-	);
-}
-
-function TableTab({ t, info, send, vars }: Ctx) {
-	// 칸은 글을 고치는 중이거나 방금 고친 칸이 든 표를 골랐을 때 닿는다 (rt.js lastCell).
-	// 단추는 모두 hold: 포커스를 뺏으면 고치기가 끝나 표 전체가 골라진다
-	const cell = !!info?.cell;
-	const b = (how: string, k: Key, d: string) => (
-		<button className="wide" disabled={!cell} onMouseDown={hold} onClick={() => send("tbl", how)} title={t(k)}><Icon d={d} />{t(k)}</button>
-	);
-	return (
-		<>
-			<Grp label={t("rbRowsCols")}>
-				{b("rowAbove", "rbRowAbove", "M2.5 8.5h11v5h-11zM8 2v4.5M6 4.5h4")}
-				{b("rowBelow", "rbRowBelow", "M2.5 2.5h11v5h-11zM8 9.5V14M6 11.5h4")}
-				{b("colLeft", "rbColLeft", "M8.5 2.5h5v11h-5zM2 8h4.5M4.25 6v4")}
-				{b("colRight", "rbColRight", "M2.5 2.5h5v11h-5zM9.5 8H14M11.75 6v4")}
-			</Grp>
-			<Grp label={t("rbDelete")}>
-				{b("rowDel", "rbRowDel", "M2.5 5.5h11v5h-11zM6 6.5l4 3M10 6.5l-4 3")}
-				{b("colDel", "rbColDel", "M5.5 2.5h5v11h-5zM6.5 6l3 4M9.5 6l-3 4")}
-				<button className="wide" onMouseDown={hold} onClick={() => send("tbl", "del")} title={t("rbTableDel")}>
-					<Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("rbTableDel")}
-				</button>
-			</Grp>
-			<Grp label={t("rbMerge")}>
-				{b("mergeRight", "rbMergeRight", "M2.5 4.5h11v7h-11zM6 8h4M8.5 6.5L10 8l-1.5 1.5")}
-				{b("mergeDown", "rbMergeDown", "M4.5 2.5h7v11h-7zM8 6v4M6.5 8.5L8 10l1.5-1.5")}
-				<button className="wide" disabled={!cell || !info?.merged} onMouseDown={hold} onClick={() => send("tbl", "split")} title={t("rbSplit")}>
-					<Icon d="M2.5 4.5h11v7h-11zM8 4.5v7" />{t("rbSplit")}
-				</button>
-			</Grp>
-			<Grp label={t("rbCellFill")}>
-				<ColorPop label={t("rbCellFill")} current={info?.fill} disabled={!cell} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
-					<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
-				</ColorPop>
-				{/* 표 테두리 — 모든 칸의 네 변을 같게. 없음 · 색 · 두께 */}
-				<ColorPop label={t("rbTblBorder")} current={null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { border: { color: v } })} onNone={() => send("tbl", { border: { none: true } })}
-					extra={
-						<>
-							<h4>{t("rbWeight")}</h4>
-							<div className="rb-row">
-								{[1, 2, 3, 4].map((w) => (
-									<button key={w} className="rb-w" onMouseDown={hold} onClick={() => send("tbl", { border: { width: w } })} title={`${w}px`}><span style={{ height: w }} /></button>
-								))}
-							</div>
-						</>
-					}>
-					<Icon d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11" />
-				</ColorPop>
 			</Grp>
 		</>
 	);
