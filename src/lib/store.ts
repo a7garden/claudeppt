@@ -19,7 +19,7 @@
 //   내보낸 PPTX 확인     verifyPptx — 내보내기 · 릴리즈 뒤 PowerPoint 가 그린 모양을 웹과 견주어 다를 때만 알린다 (check.ts) · fixDiff
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
-import { api, type Commit, type Hold, type Landed, type Sian, type Where } from "./api";
+import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, slideHtml, type Transition, writeDeck } from "./deck";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
@@ -27,6 +27,7 @@ import type { Built } from "./exportPptx";
 import type { Report } from "./check";
 import { tell } from "./frames";
 import { tNow } from "./i18n";
+import { remote } from "./transport";
 import { askClaude, linkFonts } from "./fonts";
 import { fillGenerated } from "./imagegen";
 import { markedPictures, type Shape, type Tool } from "./markup";
@@ -230,6 +231,8 @@ interface S {
 	/** 사본 폴더의 변경을 이 덱의 가지로 가져온다 */
 	fetchFork: (from: string, name: string) => Promise<void>;
 	exportTo: (path: string, exact?: boolean) => Promise<void>;
+	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
+	exportPdf: (path: string) => Promise<void>;
 	release: (name: string, notes: string) => Promise<void>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
 	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; sticky?: boolean }) => void;
@@ -1435,6 +1438,36 @@ export const useDeck = create<S>()((set, get) => ({
 				if (!exact) verifyPptx(get, deck, b, reveal);
 			};
 			await write();
+		} catch (e) {
+			get().notify(String(e), "err");
+		} finally {
+			set({ busy: null });
+		}
+	},
+
+	exportPdf: async (path) => {
+		const { deck, id, dir } = get();
+		if (!deck) return;
+		const busy = (i: number, n: number) => set({ busy: `${tNow("exporting")} ${i}/${n}` });
+		set({ busy: tNow("exporting") });
+		try {
+			let pictures = false;
+			try {
+				// 공유 덱 창(남의 PC)에서는 호스트의 PowerPoint 를 부르지 않는다 — 바로 쪽 그림으로
+				if (remote) throw new Error("remote");
+				const { buildPptx } = await import("./exportPptx");
+				const b = await buildPptx(deck, id, busy);
+				// 다리 놓는 PPTX 는 앱 상태 자리에 — 판(git)에 들지 않고, 다음 PDF 가 덮어쓴다
+				await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
+				await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), path);
+			} catch (e) {
+				if (!remote) console.warn("pdf: PowerPoint", e);
+				pictures = true;
+				const { slidesPdf } = await import("./pdf");
+				await api.absWriteBytes(path, await slidesPdf(deck, id, busy));
+			}
+			const name = path.split(/[\\/]/).pop()!;
+			get().notify(pictures ? `${name} · ${tNow("pdfAsImages")}` : name, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
 		} catch (e) {
 			get().notify(String(e), "err");
 		} finally {

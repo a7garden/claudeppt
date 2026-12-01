@@ -154,6 +154,7 @@ pub fn run() {
 			imagegen::tools_detect,
 			imagegen::image_generate,
 			pptsnap::ppt_snapshot,
+			pptsnap::ppt_pdf,
 			metafile::metafile_png,
 			fonts::font_index,
 			fonts::font_install,
