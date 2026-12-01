@@ -373,6 +373,20 @@ export function ShowTab({ t }: Ctx) {
 	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
 	const usePresenter = useView((s) => s.usePresenter);
 	const setUsePresenter = useView((s) => s.setUsePresenter);
+	const monitor = useView((s) => s.monitor);
+	const setMonitor = useView((s) => s.setMonitor);
+	// 모니터 목록은 누를 때 읽는다 — 모니터를 꽂고 뺄 수 있다
+	const pickMonitor = async (e: React.MouseEvent) => {
+		const list = await api.monitorsList().catch(() => []);
+		const name = (m: (typeof list)[number], i: number) => `${t("rbMonitorN").replace("{n}", String(i + 1))} · ${m.w}×${m.h}${m.primary ? ` (${t("rbMonitorPrimary")})` : ""}${m.main ? ` · ${t("rbMonitorHere")}` : ""}`;
+		openMenu(e, [
+			{ label: t("rbMonitorAuto"), checked: monitor === "auto", run: () => setMonitor("auto") },
+			{ label: t("rbMonitorPrimary"), checked: monitor === "primary", run: () => setMonitor("primary") },
+			...(list.length ? ["-" as const] : []),
+			...list.map((m, i) => ({ label: name(m, i), checked: monitor === String(i), disabled: m.main, run: () => setMonitor(String(i)) })),
+		]);
+	};
+	const monitorLabel = monitor === "auto" ? t("rbMonitorAuto") : monitor === "primary" ? t("rbMonitorPrimary") : t("rbMonitorN").replace("{n}", String(+monitor + 1));
 	return (
 		<>
 			<Grp label={t("rbStartShow")}>
@@ -382,9 +396,15 @@ export function ShowTab({ t }: Ctx) {
 			<Grp label={t("rbSetUp")}>
 				<Big icon={<Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />} label={t("skipSlide")} pressed={skip} onClick={() => st().toggleSkip(st().current)} />
 			</Grp>
-			{/* PowerPoint 「모니터」 묶음 — 보는 사람 화면을 다른 모니터에 따로 띄우는 것은 아직 없다. 발표자 보기는 한 화면에 연다 */}
+			{/* PowerPoint 「모니터」 묶음 — 발표자 보기를 켜고 모니터가 둘 이상이면 고른 모니터에 보는 사람 화면을 띄운다 (audience.rs) */}
 			<Grp label={t("rbMonitors")}>
 				<Col>
+					{!remote && (
+						<span className="rb-dim" title={t("rbMonitorHint")}>
+							<span>{t("rbMonitor")}</span>
+							<button className="wide rb-drop" aria-haspopup="menu" onClick={(e) => void pickMonitor(e)}><span>{monitorLabel}</span><Caret /></button>
+						</span>
+					)}
 					<label className="rb-check" title={t("rbUsePresenterHint")}><input type="checkbox" checked={usePresenter} onChange={(e) => setUsePresenter(e.target.checked)} />{t("rbUsePresenter")}</label>
 				</Col>
 			</Grp>

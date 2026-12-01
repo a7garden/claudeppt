@@ -1591,3 +1591,5 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .eq-box textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: 13px; }
 .eq-view { min-height: 56px; display: flex; align-items: center; justify-content: center; padding: 8px; font-size: 26px; background: #fff; color: #111; border: 1px solid var(--hair); border-radius: var(--r-ctl); overflow: auto; }
 .eq-box .acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+/* 보는 사람 화면 (Audience.tsx) — 다른 모니터에 지금 쪽만. 마우스는 숨긴다 */
+.show.audience { cursor: none; }

@@ -11,13 +11,18 @@
 //                 애니메이션(쪽 HTML 의 data-anim)은 넘기기 전에 한 번 누를 때마다 다음 묶음을 재생한다 — 뒤로 가면 한 묶음씩 거둔다.
 //                 앞으로 들어온 쪽은 효과 요소를 숨긴 채 열고(저절로 도는 첫 묶음은 전환이 끝나면 재생), 뒤로 들어온 쪽은 다 보인 채로 연다
 //                 발표자 보기(presenter)면 왼쪽에 지금 쪽을 크게, 오른쪽에 다음 쪽 · 메모를, 위에 경과 시간 · 시각 · 쪽 번호를 둔다 (PowerPoint Alt+F5).
-//                 보는 사람 화면은 따로 띄우지 않는다 — 한 화면에서 연습하거나, 화면 공유로 지금 쪽만 내보낼 때 쓴다 (2026.12.01)
+//                 모니터가 둘 이상이면 다른 모니터에 보는 사람 화면을 띄워(audience.rs · Audience.tsx) 쪽 · 애니메이션 · 전환 · 끝 화면을 사건으로 맞춘다.
+//                 하나면 발표자 보기만 연다 — 한 화면에서 연습하거나, 화면 공유로 지금 쪽만 내보낼 때 (2026.12.01)
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { api } from "../lib/api";
 import { ask, tell } from "../lib/frames";
+import { remote } from "../lib/transport";
+import type { AudienceMsg } from "./Audience";
 import { useDeck } from "../lib/store";
 import { setViewMode, useSorter } from "./Sorter";
 import { SlideFrame } from "./Workspace";
@@ -27,9 +32,16 @@ const NOTES_KEY = "claudeppt.notes";
 /** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
 /** presenter — 지금 쇼가 발표자 보기다 · usePresenter — 「발표자 보기 사용」(F5 도 발표자 보기로 연다 · 이 PC 에 기억) */
 const PRESENTER_KEY = "claudeppt.presenter";
-export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; presenter: boolean; usePresenter: boolean; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
+/** 보는 사람 화면을 띄울 모니터 — auto(발표자 보기가 없는 모니터) · primary(주 모니터) · 모니터 순번. 이 PC 에 기억 */
+const MONITOR_KEY = "claudeppt.monitor";
+export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; presenter: boolean; usePresenter: boolean; monitor: string; setMonitor: (m: string) => void; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
 	zoom: null,
 	presenter: false,
+	monitor: (() => { try { return localStorage.getItem(MONITOR_KEY) || "auto"; } catch { return "auto"; } })(),
+	setMonitor: (monitor) => {
+		set({ monitor });
+		try { localStorage.setItem(MONITOR_KEY, monitor); } catch {}
+	},
 	usePresenter: (() => { try { return localStorage.getItem(PRESENTER_KEY) === "1"; } catch { return false; } })(),
 	setUsePresenter: (usePresenter) => {
 		set({ usePresenter });
@@ -183,6 +195,8 @@ export function SlideShow() {
 	const [noteSize, setNoteSize] = useState(20);
 	const clock = useClock(presenter);
 	const [ended, setEnded] = useState(false);
+	const endedRef = useRef(false);
+	endedRef.current = ended;
 	const typed = useRef("");
 	const slide = deck?.slides[Math.min(current, (deck?.slides.length || 1) - 1)];
 	const tr = slide?.transition;
@@ -202,7 +216,39 @@ export function SlideShow() {
 		build.current = { win: null, n: 0, auto: false, shown: 0 };
 		setLeft(0);
 		setAnim(current > before && tr && deck ? { from: deck.slides[before] ?? null } : null);
+		sendSlide(current > before && tr && deck ? deck.slides[before] ?? null : null);
 	}, [current]);
+	// 보는 사람 화면 — 발표자 보기로 열었고 모니터가 둘 이상이면 다른 모니터에 띄운다. 그 창이 뜨면(audience-ready) 지금 상태를 다시 보낸다
+	const aud = useRef(false);
+	const toAud = (m: AudienceMsg) => { if (aud.current) void emitTo("audience", "audience", m).catch(() => {}); };
+	/** 지금 쪽 — from 이 있으면 그 위로 전환 */
+	const sendSlide = (from: SlideRef | null) => {
+		const st = useDeck.getState(), sl = st.deck?.slides[st.current];
+		if (!st.deck || !sl) return;
+		toAud({ t: "slide", id: st.id, size: st.deck.size, slide: sl, rev: st.rev[sl.id] || 0, from, fromRev: from ? st.rev[from.id] || 0 : 0, dir: enter.current });
+	};
+	const goRef = useRef<(d: number) => void>(() => {});
+	const closeRef = useRef<() => void>(() => {});
+	useEffect(() => {
+		if (!presenter || preview || remote) return;
+		let on = true;
+		const ready = listen("audience-ready", () => {
+			aud.current = true;
+			sendSlide(null);
+			if (build.current.win) toAud({ t: "anim", shown: build.current.shown, play: false });
+			toAud({ t: "ended", on: endedRef.current });
+		});
+		// 보는 사람 화면에서 누른 키 · 누르기 — 발표자 보기에서 누른 것과 같다
+		const key = listen<{ d?: number; esc?: boolean }>("audience-key", ({ payload: k }) => { if (k.esc) closeRef.current(); else if (k.d) goRef.current(k.d); });
+		void api.audienceOpen(useView.getState().monitor).then((ok) => { if (on && ok) aud.current = true; }).catch(() => {});
+		return () => {
+			on = false;
+			aud.current = false;
+			void ready.then((f) => f());
+			void key.then((f) => f());
+			void api.audienceClose().catch(() => {});
+		};
+	}, [presenter, preview]);
 	/** 쇼의 쪽 창이 읽혔다 — 지금 쪽이면 들어온 방향대로 처음 · 끝 모습으로. 밑에 깐 앞 쪽(새로 띄운 것)은 다 보인다 */
 	const onPlay = async (win: Window, id: string) => {
 		const st = useDeck.getState();
@@ -213,6 +259,7 @@ export function SlideShow() {
 			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd ? 0 : 9999, play: false, enter: fwd }, 3000);
 			build.current = { win, n: r.n, auto: r.auto, shown: r.shown };
 			setLeft(r.n - r.shown);
+			toAud({ t: "anim", shown: r.shown, play: false });
 			// 저절로 도는 첫 묶음 — 전환이 끝난 뒤에 (PowerPoint 와 같다)
 			if (fwd && r.auto) setTimeout(() => { if (build.current.win === win && build.current.shown === 0) stepAnim(1); }, (here.transition?.dur ?? 0) * 1000);
 		} catch {}
@@ -221,8 +268,8 @@ export function SlideShow() {
 	const stepAnim = (d: number) => {
 		const b = build.current;
 		if (!b.win) return false;
-		if (d > 0 && b.shown < b.n) { b.shown++; setLeft(b.n - b.shown); tell(b.win, { t: "anim", shown: b.shown, play: true }); return true; }
-		if (d < 0 && b.shown > (b.auto ? 1 : 0)) { b.shown--; setLeft(b.n - b.shown); tell(b.win, { t: "anim", shown: b.shown, play: false }); return true; }
+		if (d > 0 && b.shown < b.n) { b.shown++; setLeft(b.n - b.shown); tell(b.win, { t: "anim", shown: b.shown, play: true }); toAud({ t: "anim", shown: b.shown, play: true }); return true; }
+		if (d < 0 && b.shown > (b.auto ? 1 : 0)) { b.shown--; setLeft(b.n - b.shown); tell(b.win, { t: "anim", shown: b.shown, play: false }); toAud({ t: "anim", shown: b.shown, play: false }); return true; }
 		return false;
 	};
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
@@ -282,6 +329,10 @@ export function SlideShow() {
 		const id = setTimeout(() => go(1), (tr.dur + tr.after) * 1000);
 		return () => clearTimeout(id);
 	}, [current, ended]);
+	// 끝 화면도 보는 사람 화면에
+	useEffect(() => { toAud({ t: "ended", on: ended }); }, [ended]);
+	goRef.current = go;
+	closeRef.current = close;
 	// 휠은 무대와 같이 모아서 한 쪽씩 — 터치패드 한 번 밀기 · 고해상도 휠이 사건을 수십 개 보낸다
 	const wheel = useWheelNav(go);
 	if (!deck || !n || !slide) return null;

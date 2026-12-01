@@ -1,0 +1,7 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "audience",
+	"description": "보는 사람 화면 (슬라이드 쇼를 다른 모니터에 · audience.rs) — 앱 명령 없이 주 창의 사건을 듣고 키 · 누르기를 돌려보낸다",
+	"windows": ["audience"],
+	"permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit"]
+}

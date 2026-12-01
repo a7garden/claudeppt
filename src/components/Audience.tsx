@@ -1,0 +1,84 @@
+// 보는 사람 화면 — 다른 모니터에 띄운 창(audience.rs)의 화면. 발표자 보기(주 창 Show.tsx)가 보내는 사건대로 지금 쪽만 꽉 차게 그린다 (2026.12.01)
+//   받는 사건 audience   {t:"slide", id, size, slide, from, dir}  쪽이 바뀌었다 — from 이 있으면 그 위로 전환을 그린다
+//                        {t:"anim", shown, play}                  애니메이션 묶음 (rt.js anim 과 같은 뜻)
+//                        {t:"ended", on}                          쇼의 끝 화면
+//   보내는 사건 audience-ready (뜨자마자 · 주 창이 지금 상태를 다시 보낸다) · audience-key {d | esc} (이 창에서 누른 키 · 누르기)
+// 앱 명령은 부르지 않는다 — 이 창에는 권한이 없다 (capabilities/audience.json)
+import { emit, listen } from "@tauri-apps/api/event";
+import { useEffect, useRef, useState } from "react";
+import type { SlideRef } from "../lib/deck";
+import { tell } from "../lib/frames";
+import { useDeck } from "../lib/store";
+import { SlideFrame } from "./Workspace";
+
+export type AudienceMsg =
+	| { t: "slide"; id: string; size: { w: number; h: number }; slide: SlideRef; rev: number; from: SlideRef | null; fromRev: number; dir: 1 | -1 }
+	| { t: "anim"; shown: number; play: boolean }
+	| { t: "ended"; on: boolean };
+
+export default function Audience() {
+	const [st, setSt] = useState<Extract<AudienceMsg, { t: "slide" }> | null>(null);
+	const [ended, setEnded] = useState(false);
+	const [box, setBox] = useState({ w: innerWidth, h: innerHeight });
+	const [tr, setTr] = useState(false);
+	// 지금 쪽의 슬라이드 창 · 마지막으로 받은 묶음 수 — 창이 늦게 읽히면 읽힌 뒤 그 상태로 맞춘다
+	const win = useRef<Window | null>(null);
+	const shown = useRef(0);
+	useEffect(() => {
+		const un = listen<AudienceMsg>("audience", ({ payload: m }) => {
+			if (m.t === "slide") {
+				useDeck.setState({ id: m.id });
+				win.current = null;
+				shown.current = m.dir > 0 ? 0 : 9999;
+				setEnded(false);
+				setSt(m);
+				setTr(!!(m.from && m.slide.transition));
+			} else if (m.t === "anim") {
+				shown.current = m.shown;
+				tell(win.current, { t: "anim", shown: m.shown, play: m.play });
+			} else if (m.t === "ended") setEnded(m.on);
+		});
+		void emit("audience-ready");
+		const r = () => setBox({ w: innerWidth, h: innerHeight });
+		addEventListener("resize", r);
+		const k = (e: KeyboardEvent) => {
+			const d = ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key) ? -1 : 0;
+			if (e.key === "Escape") void emit("audience-key", { esc: true });
+			else if (d) void emit("audience-key", { d });
+			else return;
+			e.preventDefault();
+		};
+		addEventListener("keydown", k);
+		return () => { void un.then((f) => f()); removeEventListener("resize", r); removeEventListener("keydown", k); };
+	}, []);
+	// 전환이 끝나면 앞 쪽을 걷는다
+	useEffect(() => {
+		if (!tr || !st?.slide.transition) return;
+		const id = setTimeout(() => setTr(false), st.slide.transition.dur * 1000 + 60);
+		return () => clearTimeout(id);
+	}, [tr, st]);
+	if (!st) return <div className="show audience" />;
+	const s = Math.min(box.w / st.size.w, box.h / st.size.h);
+	const w = st.size.w * s, h = st.size.h * s;
+	const t = st.slide.transition;
+	const layers = (tr && st.from ? [{ r: st.from, rev: st.fromRev }] : []).concat([{ r: st.slide, rev: st.rev }]);
+	return (
+		<div className="show audience" onClick={() => void emit("audience-key", { d: 1 })} onContextMenu={(e) => { e.preventDefault(); void emit("audience-key", { d: -1 }); }}>
+			{ended
+				? null
+				: <div className="show-sheet" style={{ width: w, height: h, left: (box.w - w) / 2, top: (box.h - h) / 2, ...(tr && t ? { "--tr": `${t.dur}s` } as React.CSSProperties : {}) }}>
+					{layers.map(({ r, rev }) => (
+						<div key={r.id} className={"show-layer" + (tr && t ? (r === st.slide ? ` tr-${t.kind}` : ` tr-${t.kind}-out`) : "")}>
+							<SlideFrame file={r.file} rev={rev} w={st.size.w} h={st.size.h} width={w}
+								onPlay={(fw) => {
+									if (r !== st.slide) return void tell(fw, { t: "anim", shown: 9999 });
+									win.current = fw;
+									tell(fw, { t: "anim", shown: shown.current, play: false });
+								}} />
+						</div>
+					))}
+					<div className="show-cover" />
+				</div>}
+		</div>
+	);
+}

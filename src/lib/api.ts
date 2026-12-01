@@ -74,6 +74,10 @@ export const api = {
 	reveal: (path: string) => invoke<void>("reveal", { path }),
 	/** 있는 .pdf 를 기본 PDF 프로그램으로 연다 (인쇄) */
 	openPdf: (path: string) => invoke<void>("open_pdf", { path }),
+	/** 모니터 목록 · 보는 사람 화면 (슬라이드 쇼를 다른 모니터에). open 은 모니터가 하나면 false */
+	monitorsList: () => invoke<{ name: string; x: number; y: number; w: number; h: number; primary: boolean; main: boolean }[]>("monitors_list"),
+	audienceOpen: (choice: string) => invoke<boolean>("audience_open", { choice }),
+	audienceClose: () => invoke<void>("audience_close"),
 	/** 덱 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
 	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
 
