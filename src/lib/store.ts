@@ -28,6 +28,7 @@ import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { layoutHtml, type LayoutId, type PhName, PH_PROMPT, relayout } from "./layouts";
+import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
@@ -176,6 +177,10 @@ interface S {
 	addZoomSummary: (starts: string[]) => Promise<void>;
 	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
 	setLayout: (i: number, layout: LayoutId) => Promise<void>;
+	/** 「레이아웃 › 다시 설정」 — 개체 틀의 자리 · 크기 · 서식을 틀대로 (내용 · 개체 틀 밖 요소는 그대로). 틀로 만든 쪽이 아니면 false */
+	resetLayout: (i: number) => Promise<boolean>;
+	/** 「디자인 › 슬라이드 크기」 — deck.json 크기 · theme.css .slide 크기와, 맞춤 · 최대화면 모든 쪽 내용의 배율 · 자리. 한 걸음 */
+	setSlideSize: (size: { w: number; h: number }, mode: "fit" | "max") => Promise<void>;
 	/** 덱의 theme.css 를 통째로 바꾼다 — 「슬라이드 마스터」. 되돌리기 한 걸음 */
 	setThemeCss: (css: string) => Promise<void>;
 	duplicateSlide: (i: number) => Promise<void>;
@@ -1190,6 +1195,37 @@ export const useDeck = create<S>()((set, get) => ({
 		});
 		// 틀로 만든 쪽이 아니면(Claude 가 자유롭게 짠 쪽) 배치를 Claude 에게 — 내용을 잃지 않게 옮기는 일은 글을 읽어야 한다
 		if (!out) void get().send(`@${i + 1} ${tNow("layoutAsk").replace("{name}", tNow(`lay_${layout}` as Key))}`);
+	},
+	resetLayout: async (i) => {
+		const { dir, deck } = get();
+		const ref = deck?.slides[i];
+		if (!deck || !ref?.file) return false;
+		const src = await api.readText(dir, ref.file).catch(() => "");
+		const lay = (/data-layout="([\w]+)"/.exec(src)?.[1] ?? ref.layout) as LayoutId | undefined;
+		const out = src && lay ? relayout(src, lay, phPrompt) : null;
+		if (!out) return false;
+		await get().writeFiles([{ file: ref.file, text: out }]);
+		return true;
+	},
+	setSlideSize: async (size, mode) => {
+		const { dir, deck } = get();
+		if (!deck || (deck.size.w === size.w && deck.size.h === size.h)) return;
+		const { k, dx, dy } = fitPlan(deck.size, size, mode);
+		const files: { file: string; text: string }[] = [];
+		const theme = deck.theme || "theme.css";
+		const css = await api.readText(dir, theme).catch(() => null);
+		if (css != null) files.push({ file: theme, text: resizeThemeCss(css, size, k) });
+		for (const sl of deck.slides) {
+			if (!sl.file) continue;
+			const src = await api.readText(dir, sl.file).catch(() => null);
+			if (src != null) files.push({ file: sl.file, text: fitSlideHtml(src, k, dx, dy) });
+		}
+		const next = { ...deck, size: { w: size.w, h: size.h } };
+		const { updated: _, ...plain } = next as Deck & { updated?: unknown };
+		files.push({ file: "deck.json", text: JSON.stringify(plain, null, 2) + "\n" });
+		await get().writeFiles(files);
+		set({ deck: next, cssRev: get().cssRev + 1 });
+		for (const w of get().frames) w.postMessage({ __deck: 1, t: "css" }, "*");
 	},
 	toggleSkip: (i) => void deckStep(get, async () => {
 		const deck = get().deck;
