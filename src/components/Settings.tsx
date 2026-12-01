@@ -1,4 +1,4 @@
-// 설정 — 오른쪽에서 펴는 판. 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
+// 설정 — 창 가운데 대화 상자(PowerPoint 「옵션」 꼴 · 2026.12.01 오른쪽 서랍에서 바꿨다). 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
 // 갈래: 일반 · 템플릿(덱 만드는 스타일 한 벌) · Claude · 이미지 · 바깥 연결(앱 밖 Claude Code 의 CLI · 스킬) · 업데이트
 // 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 덱마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
 //              Claude 탭의 「프롬프트」 · 「추가 지침」 칸은 없앴다 (prompt.ts 머리말).
@@ -50,7 +50,9 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 	const tabs: Tab[] = ["general", "templates", "claude", "image", "connect", "collab", "update"];
 	const names: Record<Tab, Key> = { general: "general", templates: "templates", claude: "claude", image: "image", connect: "connect", collab: "collab", update: "update" };
 	return (
-		<div className="settings" role="dialog" aria-label={t("settings")} ref={ref}>
+		<>
+		<div className="settings-scrim" aria-hidden />
+		<div className="settings" role="dialog" aria-modal="true" aria-label={t("settings")} ref={ref}>
 			<nav>
 				{tabs.map((x) => <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{t(names[x])}</button>)}
 				<button className="close" onClick={onClose}>{t("close")} <span className="mono" style={{ fontSize: 10 }}>Esc</span></button>
@@ -66,6 +68,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 				{tab === "update" && <Update />}
 			</div>
 		</div>
+		</>
 	);
 }
 
