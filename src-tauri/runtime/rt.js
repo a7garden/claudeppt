@@ -2016,10 +2016,11 @@
 	// ── 그림 서식 ── PowerPoint 「그림 서식」 탭 (2026.12.01)
 	//   자르기    CSS object-view-box: inset(위 오른쪽 아래 왼쪽) — 원본 그림에 대한 % 라 PPTX 의 srcRect 로 그대로 간다.
 	//             자르기 모드(cropping)에서 손잡이는 그림 크기를 바꾸지 않고 보이는 몫만 바꾼다. 원본 전체는 흐리게 깔아 보인다
-	//   수정 · 색  CSS filter: brightness(1+밝기) contrast(1+대비) grayscale(1). PowerPoint 의 밝기 · 대비(lum)와 셈이 달라 웹과 조금 다르게 보인다
+	//   수정 · 색  CSS filter: brightness(1+밝기) contrast(1+대비) saturate(채도) grayscale(1) sepia(1) blur(px). PowerPoint 의 밝기 · 대비(lum)와 셈이 달라 웹과 조금 다르게 보인다
+	//              2026.12.01 : 채도(PPTX hsl sat) · 다시 칠하기 세피아(duotone) · 꾸밈 효과 흐리게(blur)를 더했다
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
-	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picReset"]);
+	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset"]);
 	const cropBg = document.createElement("img");
 	cropBg.className = "cropbg";
 	cropBg.style.display = "none";
@@ -2042,9 +2043,17 @@
 	const picFx = (el) => {
 		const f = css(el).filter || "";
 		const g = (n, d) => { const m = new RegExp(n + "\\(([\\d.]+)\\)").exec(f); return m ? parseFloat(m[1]) : d; };
-		return { bright: Math.round((g("brightness", 1) - 1) * 100) / 100, contrast: Math.round((g("contrast", 1) - 1) * 100) / 100, gray: g("grayscale", 0) >= 0.5 };
+		const bl = /blur\(([\d.]+)px\)/.exec(f);
+		return {
+			bright: Math.round((g("brightness", 1) - 1) * 100) / 100, contrast: Math.round((g("contrast", 1) - 1) * 100) / 100, gray: g("grayscale", 0) >= 0.5,
+			sat: Math.round(g("saturate", 1) * 100) / 100, sepia: g("sepia", 0) >= 0.5, blur: bl ? parseFloat(bl[1]) : 0,
+		};
 	};
-	const fxText = (x) => [x.bright ? `brightness(${Math.round((1 + x.bright) * 100) / 100})` : "", x.contrast ? `contrast(${Math.round((1 + x.contrast) * 100) / 100})` : "", x.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+	const fxText = (x) => [
+		x.bright ? `brightness(${Math.round((1 + x.bright) * 100) / 100})` : "", x.contrast ? `contrast(${Math.round((1 + x.contrast) * 100) / 100})` : "",
+		x.sat != null && Math.abs(x.sat - 1) > 0.001 ? `saturate(${Math.round(x.sat * 100) / 100})` : "",
+		x.gray ? "grayscale(1)" : "", x.sepia ? "sepia(1)" : "", x.blur ? `blur(${Math.round(x.blur * 10) / 10}px)` : "",
+	].filter(Boolean).join(" ");
 	/** 자르기 손잡이 끌기 — 그림이 놓인 자리 · 배율은 그대로 두고 끄는 변만 옮기며 그만큼 자른 몫을 바꾼다 (PowerPoint 자르기와 같다) */
 	const cropMove = (sz, dx, dy) => {
 		const [t0, r0, b0, l0] = sz.crop, d = sz.dir;
@@ -2094,6 +2103,8 @@
 		}
 		if (cmd === "picAdjust") return setStyle(el, { filter: fxText({ ...picFx(el), ...v }) });
 		if (cmd === "picGray") return setStyle(el, { filter: fxText({ ...picFx(el), gray: !!v }) });
+		// 다시 칠하기 — 원래 색 · 회색조 · 세피아 (PowerPoint 「색 › 다시 칠하기」). 채도는 그대로 둔다
+		if (cmd === "picRecolor") return setStyle(el, { filter: fxText({ ...picFx(el), gray: v === "gray", sepia: v === "sepia" }) });
 		if (cmd === "picReset") {
 			// 그림 원래대로 — 서식을 모두 걷고 원본 비율로 (너비는 둔다)
 			cropping = null;
@@ -2104,7 +2115,7 @@
 	 *  옮기는 것: 자르기(object-view-box · object-fit: cover) · 밝기 · 대비 · 회색조 · 투명도 · 네 변이 같은 테두리 · 같은 모서리(둥근 사각형 · 타원) · 바깥 그림자 하나 */
 	const picItem = async (el, s, r, op) => {
 		if (s.transform !== "none" || s.clipPath !== "none" || (s.maskImage && s.maskImage !== "none") || s.mixBlendMode !== "normal" || s.writingMode !== "horizontal-tb") return null;
-		if (s.filter !== "none" && !/^(\s*(brightness|contrast|grayscale)\([\d.]+\))+\s*$/.test(s.filter)) return null;
+		if (s.filter !== "none" && !/^(\s*((brightness|contrast|grayscale|saturate|sepia)\([\d.]+\)|blur\([\d.]+px\)))+\s*$/.test(s.filter)) return null;
 		if (!["fill", "cover"].includes(s.objectFit)) return null;
 		if (["Top", "Right", "Bottom", "Left"].some((k) => parseFloat(s["padding" + k]))) return null;
 		const nw = el.naturalWidth, nh = el.naturalHeight;
@@ -2116,8 +2127,23 @@
 		const rad = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius];
 		if (new Set(rad).size > 1 || rad[0].trim().includes(" ")) return null;
 		if (s.boxShadow !== "none" && !simpleShadow(s)) return null;
-		const data = await toData(el.currentSrc || el.src);
+		let data = await toData(el.currentSrc || el.src);
 		if (!/^data:image\/(png|jpe?g|gif)[;,]/i.test(data || "")) return null;
+		// 채도 · 흐리게는 그림 픽셀에 입혀 넘긴다 — PowerPoint 에서 같은 효과를 서식으로 다는 꼴이 결과 그림을 본 그림으로 둬야 해서다 (exportPptx.ts picParts).
+		// 원본 크기에서 입히므로 흐리게 반지름은 원본 대 화면 배율만큼 키운다. 나머지(자르기 · 밝기 · 대비 · 색 · 테두리)는 그대로 PowerPoint 서식이다
+		const fx0 = picFx(el);
+		if (Math.abs(fx0.sat - 1) > 0.001 || fx0.blur > 0) {
+			const img = new Image();
+			img.src = data;
+			await img.decode();
+			const cv = document.createElement("canvas");
+			cv.width = nw; cv.height = nh;
+			const g = cv.getContext("2d");
+			const k = nw / Math.max(1, r.w);
+			g.filter = [Math.abs(fx0.sat - 1) > 0.001 ? `saturate(${fx0.sat})` : "", fx0.blur ? `blur(${fx0.blur * k}px)` : ""].filter(Boolean).join(" ");
+			g.drawImage(img, 0, 0, nw, nh);
+			data = cv.toDataURL("image/png");
+		}
 		// 자른 몫 [위, 오른쪽, 아래, 왼쪽] — object-fit: cover 면 그림 칸 비율에 맞춰 object-position 쪽으로 더 자른다
 		let [t, rr, b, l] = cropOf(el);
 		if (s.objectFit === "cover") {
@@ -2131,7 +2157,7 @@
 		return {
 			type: "image", x: r.x, y: r.y, w: r.w, h: r.h, data, alt: el.getAttribute("alt") || "", tag: "img",
 			pic: {
-				crop: [t, rr, b, l], bright: fx.bright, contrast: fx.contrast, gray: fx.gray, alpha: op,
+				crop: [t, rr, b, l], bright: fx.bright, contrast: fx.contrast, gray: fx.gray, sepia: fx.sepia, alpha: op,
 				line: lc ? { hex: lc.hex, alpha: lc.alpha, w: bw, dash: s.borderTopStyle } : null,
 				radius: parseFloat(rad[0]) || 0, round: rad[0].includes("%") && parseFloat(rad[0]) >= 50, shadow: simpleShadow(s),
 			},
@@ -2142,7 +2168,9 @@
 	//   그린 SVG 는 data-deck-gen 을 달아 원본에 되쓰지 않는다(clean) — HTML 에 그림이 남으면 Claude 가 값만 고쳤을 때 그림과 어긋난다
 	//   명령    chart {insert: 종류} 쪽 가운데에 예제 차트 · {spec} 고른 차트의 값 · 종류 · 제목 · 범례를 바꾼다
 	//   뽑기    extract 가 차트 상자를 굽지 않고 chart 항목(값 + 테마 색 · 글꼴)으로 넘긴다 — 내보내면 PowerPoint 차트가 된다
-	const CHART_TYPES = ["col", "bar", "line", "pie", "area"];
+	const CHART_TYPES = ["col", "bar", "line", "pie", "area", "doughnut", "scatter"];
+	const canStack = (t) => t === "col" || t === "bar" || t === "area";
+	const isRound = (t) => t === "pie" || t === "doughnut";
 	const chartOf = (el) => {
 		let j;
 		try { j = JSON.parse(el?.getAttribute?.("data-chart") || ""); } catch { return null; }
@@ -2151,30 +2179,57 @@
 		const series = (Array.isArray(j.series) ? j.series : []).slice(0, 12).filter((s) => s && typeof s === "object")
 			.map((s, i) => ({ name: String(s.name ?? `계열 ${i + 1}`), values: cats.map((_, k) => { const v = Number(Array.isArray(s.values) ? s.values[k] : 0); return Number.isFinite(v) ? v : 0; }) }));
 		if (!cats.length || !series.length) return null;
-		return { type: CHART_TYPES.includes(j.type) ? j.type : "col", title: typeof j.title === "string" ? j.title : "", legend: j.legend !== false, labels: j.labels === true, cats, series };
+		const type = CHART_TYPES.includes(j.type) ? j.type : "col";
+		const pick = (v, ok, d) => (ok.includes(v) ? v : d);
+		return {
+			type, title: typeof j.title === "string" ? j.title : "", legend: j.legend !== false, labels: j.labels === true, cats, series,
+			stack: canStack(type) ? pick(j.stack, ["none", "stacked", "percent"], "none") : "none",
+			combo: type === "col" && series.length > 1 && j.combo === true,
+			legendPos: pick(j.legendPos, ["b", "t", "r", "l"], "b"), labelPos: pick(j.labelPos, ["auto", "out", "in", "ctr"], "auto"),
+			grid: j.grid !== false, catTitle: typeof j.catTitle === "string" ? j.catTitle : "", valTitle: typeof j.valTitle === "string" ? j.valTitle : "",
+			palette: pick(j.palette, ["theme", "mono", "gray"], "theme"),
+			colors: Array.isArray(j.colors) ? j.colors.slice(0, 50).map((c) => (typeof c === "string" && /^#?[0-9a-f]{6}$/i.test(c) ? (c.startsWith("#") ? c : "#" + c).toLowerCase() : null)) : [],
+		};
 	};
 	/** 차트 상자 또는 그 안 — 고른 것에서 차트를 찾는다 */
 	const chartBox = (el) => (el && el.closest ? el.closest("[data-chart]") : null);
-	/** 테마 색 · 글꼴 — 강조색 다음 테마 색 여섯 (theme.css --accent · --c1…--c6). 변수 값이 color-mix 여도 브라우저가 푼 색을 읽는다 */
-	const chartLook = (el) => {
+	/** 두 색 섞기 (hex 6자리) — 색 변경의 단색 · 회색 차례를 만든다 */
+	const blendHex = (a, b, t) => {
+		const p = (h, i) => parseInt(h.slice(i, i + 2), 16);
+		return [0, 2, 4].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, "0")).join("").toUpperCase();
+	};
+	/** 테마 색 · 글꼴 — 강조색 다음 테마 색 여섯 (theme.css --accent · --c1…--c6). 변수 값이 color-mix 여도 브라우저가 푼 색을 읽는다.
+	 *  spec 을 주면 colors 는 계열(원형은 조각) 차례로 푼 색이다: 직접 고른 계열 색 → 색 변경(테마 · 단색 · 회색). 내보내기도 이 색을 그대로 쓴다 */
+	const chartLook = (el, spec) => {
 		const probe = document.createElement("i");
 		ui.appendChild(probe);
 		const read = (v) => { probe.style.color = ""; probe.style.color = v; return color(css(probe).color)?.hex || null; };
-		const colors = [...new Set(["--accent", "--c1", "--c2", "--c3", "--c4", "--c5", "--c6"].map((k) => (css(document.documentElement).getPropertyValue(k).trim() ? read(`var(${k})`) : null)).filter(Boolean))];
+		const theme = [...new Set(["--accent", "--c1", "--c2", "--c3", "--c4", "--c5", "--c6"].map((k) => (css(document.documentElement).getPropertyValue(k).trim() ? read(`var(${k})`) : null)).filter(Boolean))];
 		const line = (css(document.documentElement).getPropertyValue("--line").trim() && read("var(--line)")) || "D9D9D9";
 		probe.remove();
 		const s = css(el);
+		const base = theme.length ? theme : ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
+		let colors = base;
+		if (spec) {
+			const n = Math.max(1, isRound(spec.type) ? spec.cats.length : spec.series.length);
+			colors = Array.from({ length: n }, (_, i) => {
+				const own = spec.colors?.[i];
+				if (own) return own.replace("#", "").toUpperCase();
+				if (spec.palette === "mono") return blendHex(base[0], "FFFFFF", n > 1 ? (0.65 * i) / (n - 1) : 0);
+				if (spec.palette === "gray") return blendHex("404040", "FFFFFF", n > 1 ? (0.7 * i) / (n - 1) : 0);
+				return base[i % base.length];
+			});
+		}
 		return {
-			colors: colors.length ? colors : ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"],
-			font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), ink: color(s.color)?.hex || "333333", line,
+			colors, font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), ink: color(s.color)?.hex || "333333", line,
 			size: parseFloat(s.fontSize) || 14,
 		};
 	};
 	const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 	const num = (v) => String(Math.round(v * 100) / 100);
-	/** 눈금 — 0 을 품고 다섯 칸 안팎의 보기 좋은 걸음 (1 · 2 · 5 × 10ⁿ) */
-	const ticks = (lo, hi) => {
-		lo = Math.min(0, lo); hi = Math.max(0, hi);
+	/** 눈금 — 0 을 품고 다섯 칸 안팎의 보기 좋은 걸음 (1 · 2 · 5 × 10ⁿ). zero 가 false 면 0 을 품지 않는다 (분산형 X 축) */
+	const ticks = (lo, hi, zero = true) => {
+		if (zero) { lo = Math.min(0, lo); hi = Math.max(0, hi); }
 		if (hi === lo) hi = lo + 1;
 		const raw = (hi - lo) / 5, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw);
 		const out = [];
@@ -2193,77 +2248,138 @@
 		drawn.set(el, key);
 		old?.remove();
 		if (!spec || w < 20 || h < 20) return;
-		const L = chartLook(el), fs = L.size, ink = "#" + L.ink, grid = "#" + L.line;
+		const L = chartLook(el, spec), fs = L.size, ink = "#" + L.ink, grid = "#" + L.line;
 		const col = (i) => "#" + L.colors[i % L.colors.length];
-		const pie = spec.type === "pie";
+		const round = isRound(spec.type);
 		const out = [];
 		const text = (x, y, t, a = "middle", extra = "", fill = ink) => out.push(`<text x="${num(x)}" y="${num(y)}" text-anchor="${a}" dominant-baseline="central" fill="${fill}" ${extra}>${esc(t)}</text>`);
-		let top = 6, bottom = h - 6;
+		let top = 6, bottom = h - 6, left = 6, right = w - 6;
 		if (spec.title) { text(w / 2, top + fs * 0.8, spec.title, "middle", `font-size="${num(fs * 1.4)}"`); top += fs * 1.9; }
-		// 범례 — 아래 가운데. 원형은 항목 · 나머지는 계열
+		// 범례 — 아래 · 위는 가로 한 줄 가운데, 왼쪽 · 오른쪽은 세로 목록 가운데 (PowerPoint 범례 위치). 원형 · 도넛형은 항목 · 나머지는 계열
 		if (spec.legend) {
-			const names = pie ? spec.cats : spec.series.map((s) => s.name);
-			const widths = names.map((n) => fs * 1.2 + n.length * fs * 0.62 + fs);
-			let x = (w - widths.reduce((a, b) => a + b, 0)) / 2;
-			const y = bottom - fs * 0.7;
-			names.forEach((n, i) => {
-				out.push(`<rect x="${num(x)}" y="${num(y - fs * 0.35)}" width="${num(fs * 0.7)}" height="${num(fs * 0.7)}" fill="${col(i)}"/>`);
-				text(x + fs * 0.95, y, n, "start");
-				x += widths[i];
-			});
-			bottom -= fs * 1.8;
+			const names = round ? spec.cats : spec.series.map((s) => s.name);
+			const key = (x, y, i) => out.push(`<rect x="${num(x)}" y="${num(y - fs * 0.35)}" width="${num(fs * 0.7)}" height="${num(fs * 0.7)}" fill="${col(i)}"/>`);
+			if (spec.legendPos === "b" || spec.legendPos === "t") {
+				const widths = names.map((n) => fs * 1.2 + n.length * fs * 0.62 + fs);
+				let x = (w - widths.reduce((a, b) => a + b, 0)) / 2;
+				const y = spec.legendPos === "b" ? bottom - fs * 0.7 : top + fs * 0.7;
+				names.forEach((n, i) => { key(x, y, i); text(x + fs * 0.95, y, n, "start"); x += widths[i]; });
+				if (spec.legendPos === "b") bottom -= fs * 1.8; else top += fs * 1.8;
+			} else {
+				const lw = Math.max(...names.map((n) => n.length)) * fs * 0.62 + fs * 2;
+				const x = spec.legendPos === "r" ? right - lw + fs * 0.4 : left + fs * 0.2;
+				let y = (top + bottom) / 2 - ((names.length - 1) * fs * 1.5) / 2;
+				names.forEach((n, i) => { key(x, y, i); text(x + fs * 0.95, y, n, "start"); y += fs * 1.5; });
+				if (spec.legendPos === "r") right -= lw; else left += lw;
+			}
 		}
-		if (pie) {
+		if (round) {
 			const vals = spec.series[0].values.map((v) => Math.max(0, v)), sum = vals.reduce((a, b) => a + b, 0) || 1;
-			const cx = w / 2, cy = (top + bottom) / 2, r = Math.max(4, Math.min(w - 16, bottom - top) / 2);
+			const cx = (left + right) / 2, cy = (top + bottom) / 2, r = Math.max(4, Math.min(right - left - 10, bottom - top) / 2);
+			// 도넛형은 구멍 크기 50% (PowerPoint 기본)
+			const ri = spec.type === "doughnut" ? r * 0.5 : 0;
 			// 12시에서 시계 방향 (PowerPoint 기본 첫 조각 각도 0°)
 			let a0 = -Math.PI / 2;
 			vals.forEach((v, i) => {
 				const a1 = a0 + (v / sum) * Math.PI * 2;
-				const p = (a) => `${num(cx + r * Math.cos(a))} ${num(cy + r * Math.sin(a))}`;
-				out.push(v >= sum ? `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" fill="${col(i)}"/>`
-					: `<path d="M${num(cx)} ${num(cy)}L${p(a0)}A${num(r)} ${num(r)} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}Z" fill="${col(i)}" stroke="#fff" stroke-width="1"/>`);
-				if (spec.labels && v > 0) { const m = (a0 + a1) / 2; text(cx + r * 0.65 * Math.cos(m), cy + r * 0.65 * Math.sin(m), num(v), "middle", "", "#fff"); }
+				const p = (a, rr) => `${num(cx + rr * Math.cos(a))} ${num(cy + rr * Math.sin(a))}`;
+				const big = a1 - a0 > Math.PI ? 1 : 0;
+				if (v >= sum) out.push(ri ? `<path d="M${p(0, r)}A${num(r)} ${num(r)} 0 1 1 ${p(Math.PI, r)}A${num(r)} ${num(r)} 0 1 1 ${p(0, r)}ZM${p(0, ri)}A${num(ri)} ${num(ri)} 0 1 0 ${p(Math.PI, ri)}A${num(ri)} ${num(ri)} 0 1 0 ${p(0, ri)}Z" fill="${col(i)}" fill-rule="evenodd"/>` : `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" fill="${col(i)}"/>`);
+				else if (ri) out.push(`<path d="M${p(a0, r)}A${num(r)} ${num(r)} 0 ${big} 1 ${p(a1, r)}L${p(a1, ri)}A${num(ri)} ${num(ri)} 0 ${big} 0 ${p(a0, ri)}Z" fill="${col(i)}" stroke="#fff" stroke-width="1"/>`);
+				else out.push(`<path d="M${num(cx)} ${num(cy)}L${p(a0, r)}A${num(r)} ${num(r)} 0 ${big} 1 ${p(a1, r)}Z" fill="${col(i)}" stroke="#fff" stroke-width="1"/>`);
+				if (spec.labels && v > 0) { const m = (a0 + a1) / 2, rr = ri ? (r + ri) / 2 : r * 0.65; text(cx + rr * Math.cos(m), cy + rr * Math.sin(m), num(v), "middle", "", "#fff"); }
 				a0 = a1;
 			});
 		} else {
-			const all = spec.series.flatMap((s) => s.values), tk = ticks(Math.min(...all), Math.max(...all));
+			const horiz = spec.type === "bar", scatter = spec.type === "scatter", pct = spec.stack === "percent", stacked = spec.stack !== "none";
+			// 콤보 — 마지막 계열은 보조 축 꺾은선. 나머지가 주 축 막대
+			const main = spec.combo ? spec.series.slice(0, -1) : spec.series, side = spec.combo ? spec.series[spec.series.length - 1] : null;
+			// 누적 — 항목마다 앞 계열들 위(음수는 아래)에 쌓는다. 100% 누적은 항목 합(절댓값)을 100 으로
+			const n = spec.cats.length;
+			const tot = spec.cats.map((_, k) => main.reduce((a, s) => a + Math.abs(s.values[k]), 0) || 1);
+			const val = (s, k) => (pct ? (s.values[k] / tot[k]) * 100 : s.values[k]);
+			const base = main.map(() => new Array(n).fill(0));
+			if (stacked) {
+				const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
+				main.forEach((s, si) => s.values.forEach((_, k) => { const v = val(s, k); base[si][k] = v >= 0 ? pos[k] : neg[k]; if (v >= 0) pos[k] += v; else neg[k] += v; }));
+			}
+			const all = stacked ? main.flatMap((s, si) => s.values.map((_, k) => base[si][k] + val(s, k))).concat(0) : main.flatMap((s) => s.values);
+			const tk = pct ? ticks(Math.min(0, ...all), 100) : ticks(Math.min(...all), Math.max(...all));
 			const lo = tk[0], hi = tk[tk.length - 1];
-			const horiz = spec.type === "bar";
-			// 값 축 글 너비 · 항목 축 글 높이만큼 비운다
-			const vw = Math.max(...tk.map((v) => num(v).length)) * fs * 0.62 + 8;
+			const tk2 = side ? ticks(Math.min(...side.values), Math.max(...side.values)) : null;
+			const xs = scatter ? spec.cats.map((c) => Number(c) || 0) : null;
+			// 분산형 X 축도 0 부터 — PowerPoint 자동 축과 같다 (점이 왼쪽 끝에 붙지 않는다)
+			const tkx = scatter ? ticks(Math.min(...xs), Math.max(...xs)) : null;
+			const lab = (v) => num(v) + (pct ? "%" : "");
+			// 값 축 글 너비 · 항목 축 글 높이 · 축 제목만큼 비운다
+			const vw = Math.max(...tk.map((v) => lab(v).length)) * fs * 0.62 + 8;
+			const vw2 = tk2 ? Math.max(...tk2.map((v) => num(v).length)) * fs * 0.62 + 8 : 0;
 			const cw = horiz ? Math.max(...spec.cats.map((c) => c.length)) * fs * 0.9 + 10 : vw;
-			const x0 = 8 + cw, x1 = w - 12, y0 = top + fs * 0.6, y1 = bottom - (horiz ? fs * 1.6 : fs * 1.7);
-			const n = spec.cats.length, band = (horiz ? y1 - y0 : x1 - x0) / n;
-			// 값 → 자리 (세로 막대 · 꺾은선 · 영역은 y, 가로 막대는 x)
+			const tv = spec.valTitle ? fs * 1.6 : 0, tc = spec.catTitle ? fs * 1.6 : 0;
+			const x0 = left + 2 + cw + (horiz ? 0 : tv), x1 = right - 6 - vw2, y0 = top + fs * 0.6, y1 = bottom - (horiz ? fs * 1.6 : fs * 1.7) - (horiz ? tv : tc);
+			if (spec.valTitle) { if (horiz) text((x0 + x1) / 2, bottom - fs * 0.7, spec.valTitle); else text(left + fs * 0.7, (y0 + y1) / 2, spec.valTitle, "middle", `transform="rotate(-90 ${num(left + fs * 0.7)} ${num((y0 + y1) / 2)})"`); }
+			if (spec.catTitle) { if (horiz) text(left + fs * 0.7, (y0 + y1) / 2, spec.catTitle, "middle", `transform="rotate(-90 ${num(left + fs * 0.7)} ${num((y0 + y1) / 2)})"`); else text((x0 + x1) / 2, bottom - fs * 0.7, spec.catTitle); }
+			const band = (horiz ? y1 - y0 : x1 - x0) / n;
+			// 값 → 자리 (세로 막대 · 꺾은선 · 영역 · 분산형은 y, 가로 막대는 x)
 			const at = (v) => (horiz ? x0 + ((v - lo) / (hi - lo)) * (x1 - x0) : y1 - ((v - lo) / (hi - lo)) * (y1 - y0));
+			const at2 = tk2 ? (v) => y1 - ((v - tk2[0]) / (tk2[tk2.length - 1] - tk2[0])) * (y1 - y0) : null;
+			const atx = tkx ? (v) => x0 + ((v - tkx[0]) / (tkx[tkx.length - 1] - tkx[0])) * (x1 - x0) : null;
 			for (const v of tk) {
 				const p = at(v);
-				out.push(horiz ? `<line x1="${num(p)}" y1="${num(y0)}" x2="${num(p)}" y2="${num(y1)}" stroke="${grid}"/>` : `<line x1="${num(x0)}" y1="${num(p)}" x2="${num(x1)}" y2="${num(p)}" stroke="${grid}"/>`);
-				if (horiz) text(p, y1 + fs * 0.8, num(v)); else text(x0 - 6, p, num(v), "end");
+				if (spec.grid) out.push(horiz ? `<line x1="${num(p)}" y1="${num(y0)}" x2="${num(p)}" y2="${num(y1)}" stroke="${grid}"/>` : `<line x1="${num(x0)}" y1="${num(p)}" x2="${num(x1)}" y2="${num(p)}" stroke="${grid}"/>`);
+				if (horiz) text(p, y1 + fs * 0.8, lab(v)); else text(x0 - 6, p, lab(v), "end");
 			}
-			spec.cats.forEach((c, k) => { const m = (horiz ? y0 : x0) + band * (k + 0.5); if (horiz) text(x0 - 6, m, c, "end"); else text(m, y1 + fs * 0.85, c); });
+			if (tk2) for (const v of tk2) text(x1 + 6, at2(v), num(v), "start");
+			if (scatter) for (const v of tkx) text(atx(v), y1 + fs * 0.85, num(v));
+			else spec.cats.forEach((c, k) => { const m = (horiz ? y0 : x0) + band * (k + 0.5); if (horiz) text(x0 - 6, m, c, "end"); else text(m, y1 + fs * 0.85, c); });
 			const z = at(0);
+			// 레이블 자리 — 막대 끝 바깥(out) · 안쪽 끝(in) · 가운데(ctr). 누적은 가운데가 기본 (PowerPoint 와 같다)
+			const lp = spec.labelPos === "auto" ? (stacked ? "ctr" : "out") : spec.labelPos;
+			const barLabel = (v, p, q, thick, mid) => {
+				// p · q 는 막대의 시작 · 끝 자리, mid 는 막대 두께 방향 가운데
+				const dir = Math.sign(q - p) || 1, inset = fs * 0.8;
+				const at1 = lp === "ctr" ? (p + q) / 2 : lp === "in" ? q - dir * inset : q + dir * inset;
+				// 글 색은 자리와 상관없이 글자 색 — PowerPoint 도 막대 안 레이블을 글자 색으로 그린다 (2026.12.01 견주었다)
+				const fill = ink;
+				if (horiz) text(at1, mid, lab(v), lp === "out" ? (dir < 0 ? "end" : "start") : "middle", "", fill);
+				else text(mid, at1, lab(v), "middle", "", fill);
+			};
 			if (spec.type === "col" || horiz) {
-				// 묶은 막대 — 항목 칸의 62% 를 계열 수로 나눈다
-				const gw = band * 0.62, bw = gw / spec.series.length;
-				spec.series.forEach((s, si) => s.values.forEach((v, k) => {
-					const o = band * k + (band - gw) / 2 + bw * si, p = at(v);
-					if (horiz) out.push(`<rect x="${num(Math.min(z, p))}" y="${num(y0 + o)}" width="${num(Math.abs(p - z))}" height="${num(bw)}" fill="${col(si)}"/>`);
-					else out.push(`<rect x="${num(x0 + o)}" y="${num(Math.min(z, p))}" width="${num(bw)}" height="${num(Math.abs(p - z))}" fill="${col(si)}"/>`);
-					if (spec.labels) { if (horiz) text(p + (v < 0 ? -4 : 4), y0 + o + bw / 2, num(v), v < 0 ? "end" : "start"); else text(x0 + o + bw / 2, p + (v < 0 ? fs * 0.7 : -fs * 0.7), num(v)); }
+				// 묶은 막대 — 항목 칸의 62% 를 계열 수로 나눈다. 누적은 한 막대에 쌓는다
+				const gw = band * 0.62, bw = stacked ? gw : gw / main.length;
+				main.forEach((s, si) => s.values.forEach((_, k) => {
+					const v = val(s, k), b0 = stacked ? base[si][k] : 0;
+					const o = band * k + (band - gw) / 2 + (stacked ? 0 : bw * si), p = at(b0), q = at(b0 + v);
+					if (horiz) out.push(`<rect x="${num(Math.min(p, q))}" y="${num(y0 + o)}" width="${num(Math.abs(q - p))}" height="${num(bw)}" fill="${col(si)}"/>`);
+					else out.push(`<rect x="${num(x0 + o)}" y="${num(Math.min(p, q))}" width="${num(bw)}" height="${num(Math.abs(q - p))}" fill="${col(si)}"/>`);
+					if (spec.labels) barLabel(v, p, q, bw, horiz ? y0 + o + bw / 2 : x0 + o + bw / 2);
+				}));
+			} else if (scatter) {
+				main.forEach((s, si) => s.values.forEach((v, k) => {
+					out.push(`<circle cx="${num(atx(xs[k]))}" cy="${num(at(v))}" r="4" fill="${col(si)}"/>`);
+					if (spec.labels) text(atx(xs[k]), at(v) - fs * 0.8, num(v));
 				}));
 			} else {
-				spec.series.forEach((s, si) => {
-					const pts = s.values.map((v, k) => [x0 + band * (k + 0.5), at(v)]);
+				main.forEach((s, si) => {
+					const pts = s.values.map((_, k) => [x0 + band * (k + 0.5), at((stacked ? base[si][k] : 0) + val(s, k))]);
 					const line = pts.map((p) => `${num(p[0])},${num(p[1])}`).join(" ");
-					if (spec.type === "area") out.push(`<polygon points="${num(pts[0][0])},${num(z)} ${line} ${num(pts[pts.length - 1][0])},${num(z)}" fill="${col(si)}" fill-opacity="0.85"/>`);
-					else {
+					if (spec.type === "area") {
+						// 누적 영역은 앞 계열의 위 선을 바닥으로 — 겹쳐 보이지 않게 칠한다
+						const floor = stacked ? s.values.map((_, k) => `${num(x0 + band * (k + 0.5))},${num(at(base[si][k]))}`).reverse().join(" ") : `${num(pts[pts.length - 1][0])},${num(z)} ${num(pts[0][0])},${num(z)}`;
+						out.push(`<polygon points="${line} ${floor}" fill="${col(si)}" fill-opacity="${stacked ? 1 : 0.85}"/>`);
+					} else {
 						out.push(`<polyline points="${line}" fill="none" stroke="${col(si)}" stroke-width="2.5" stroke-linejoin="round"/>`);
 						for (const p of pts) out.push(`<circle cx="${num(p[0])}" cy="${num(p[1])}" r="3.5" fill="${col(si)}"/>`);
 					}
-					if (spec.labels) s.values.forEach((v, k) => text(pts[k][0], pts[k][1] - fs * 0.8, num(v)));
+					if (spec.labels) s.values.forEach((_, k) => text(pts[k][0], pts[k][1] - fs * 0.8, lab(val(s, k))));
 				});
+			}
+			if (side) {
+				const si = spec.series.length - 1;
+				const pts = side.values.map((v, k) => [x0 + band * (k + 0.5), at2(v)]);
+				out.push(`<polyline points="${pts.map((p) => `${num(p[0])},${num(p[1])}`).join(" ")}" fill="none" stroke="${col(si)}" stroke-width="2.5" stroke-linejoin="round"/>`);
+				for (const p of pts) out.push(`<circle cx="${num(p[0])}" cy="${num(p[1])}" r="3.5" fill="${col(si)}"/>`);
+				if (spec.labels) side.values.forEach((v, k) => text(pts[k][0], pts[k][1] - fs * 0.8, num(v)));
 			}
 			out.push(horiz ? `<line x1="${num(z)}" y1="${num(y0)}" x2="${num(z)}" y2="${num(y1)}" stroke="${ink}" stroke-opacity="0.45"/>` : `<line x1="${num(x0)}" y1="${num(z)}" x2="${num(x1)}" y2="${num(z)}" stroke="${ink}" stroke-opacity="0.45"/>`);
 		}
@@ -3508,7 +3624,7 @@
 			// 차트 — 값 그대로 PowerPoint 차트로 (exportPptx.ts chartPptx). 읽을 수 없는 값이면 아래로 내려가 그림으로 굽는다
 			if (ch.hasAttribute("data-chart")) {
 				const spec = chartOf(ch);
-				if (spec) { items.push({ type: "chart", ...r, spec, look: chartLook(ch) }); return; }
+				if (spec) { items.push({ type: "chart", ...r, spec, look: chartLook(ch, spec) }); return; }
 			}
 			// 화살표 — 끝에 촉이 달린 PowerPoint 선 하나 (촉 <i> 는 따로 넘기지 않는다)
 			if (ch.hasAttribute("data-arrow")) {

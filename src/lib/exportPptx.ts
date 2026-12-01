@@ -267,7 +267,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			} else if (it.type === "chart") {
 				// 차트 — PowerPoint 에서 「데이터 편집」으로 값을 고칠 수 있는 차트 (2026.12.01). 색 · 글꼴은 쪽에서 잰 테마 그대로
 				const c = chartPptx(it.spec, it.look);
-				slide.addChart(c.type as any, c.data, { x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(it.h), ...c.opts } as any);
+				const box = { x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(it.h), ...c.opts };
+				// 콤보(막대 + 보조 축 꺾은선)는 갈래 목록으로 부른다 (pptxgenjs addChart(types[], opts))
+				if (c.multi) slide.addChart(c.multi as any, box as any);
+				else slide.addChart(c.type as any, c.data, box as any);
 			} else if (it.type === "table") {
 				const rows = it.rows.map((row: any[]) => row.map((c) => ({
 					text: c.runs?.length ? toRuns(c.runs, fonts) : c.text,
@@ -571,13 +574,15 @@ function putHeadSize(sp: Element, size: string) {
 
 // ── 그림 서식 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그림에 자르기 · 밝기 · 테두리를 달지 못한다. 다 쓴 슬라이드 XML 의 <p:pic> 에 PowerPoint 가 쓰는 꼴 그대로 넣는다:
-//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비), blip 뒤에 srcRect(자르기)
+//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비) · duotone(세피아), blip 뒤에 srcRect(자르기). 채도 · 흐리게는 그림 픽셀에 입힌다
 //   spPr 안에 prstGeom(사각형 · 타원 · 둥근 사각형) · ln(테두리) · effectLst(그림자)
 // 밝기 · 대비는 웹(CSS brightness · contrast 는 곱하기)과 PowerPoint(lum 은 더하기에 가깝다)의 셈이 달라 조금 다르게 보인다
 
 /** rt.js picItem 이 잰 그림 서식 — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율, bright · contrast 는 -1~1 */
 export interface PicFmt {
 	crop: number[]; bright: number; contrast: number; gray: boolean; alpha: number;
+	/** 다시 칠하기 세피아 — 2026.12.01. 채도 · 흐리게는 그림 픽셀에 입혀 오므로 여기 없다 */
+	sepia?: boolean;
 	line: { hex: string; alpha: number; w: number; dash: string } | null;
 	radius: number; round: boolean; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null;
 }
@@ -591,7 +596,11 @@ export function picParts(p: PicFmt, w: number, h: number) {
 	const [t, r, b, l] = p.crop;
 	const srcRect = [t, r, b, l].some((v) => v > 0.0005) ? `<a:srcRect l="${pct(l)}" t="${pct(t)}" r="${pct(r)}" b="${pct(b)}"/>` : "";
 	const fx = (p.alpha < 0.999 ? `<a:alphaModFix amt="${pct(p.alpha)}"/>` : "") + (p.gray ? "<a:grayscl/>" : "") +
-		(p.bright || p.contrast ? `<a:lum bright="${pct(p.bright)}" contrast="${pct(p.contrast)}"/>` : "");
+		(p.bright || p.contrast ? `<a:lum bright="${pct(p.bright)}" contrast="${pct(p.contrast)}"/>` : "") +
+		// 세피아 — PowerPoint 「다시 칠하기 › 세피아」가 쓰는 두 색(검정 · 엷은 갈색)
+		(p.sepia ? `<a:duotone><a:prstClr val="black"/><a:srgbClr val="D9C3A5"><a:tint val="50000"/><a:satMod val="180000"/></a:srgbClr></a:duotone>` : "");
+	// 채도 · 흐리게는 여기서 쓰지 않는다 — 내보낼 때 그림 픽셀에 입혀 넘긴다 (rt.js picItem). blip 안의 hsl · blur 는 PowerPoint 가
+	// 채도를 회색 · 검정으로, 흐리게를 빈 그림으로 그렸고, 2010 그림 효과(a14:imgEffect)는 효과를 입힌 결과를 본 그림으로 둬야 해서 소용이 없었다 (2026.12.01 PowerPoint 쪽 그림으로 확인)
 	// 둥근 사각형의 adj 는 짧은 변에 대한 모서리 반지름 비율(최대 0.5)
 	const geom = p.round ? { prst: "ellipse", adj: null } : p.radius > 0.5 ? { prst: "roundRect", adj: Math.min(50000, Math.round((p.radius / Math.max(1, Math.min(w, h))) * 100000)) } : { prst: "rect", adj: null };
 	const ln = p.line ? `<a:ln w="${Math.round(p.line.w * EMU)}"><a:solidFill>${clr(p.line.hex, p.line.alpha)}</a:solidFill>${p.line.dash === "dashed" ? `<a:prstDash val="dash"/>` : p.line.dash === "dotted" ? `<a:prstDash val="sysDot"/>` : ""}</a:ln>` : "";
