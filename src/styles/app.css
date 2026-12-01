@@ -295,6 +295,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .rail-item .no .drift { font: 600 9px var(--mono); color: var(--accent); letter-spacing: -0.04em; }
 .rail-item.drift .thumb { outline: 1.5px dashed var(--accent); }
 .thumb .fresh { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1.5px var(--bg); }
+/* Claude 가 지금 손대는 쪽 (2026.12.01 trail.ts liveFiles) — 고치는 쪽은 주홍 테두리 · 읽는 쪽은 옅은 테두리, 왼쪽 아래에 무엇을 하는지 */
+.rail-item .thumb.claude-edit { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+.rail-item .thumb.claude-read { outline: 1.5px solid var(--hair-2); outline-offset: 1px; }
+.thumb .claude-at { position: absolute; left: 4px; bottom: 4px; height: 16px; padding: 0 5px; border-radius: 4px; font: 600 10px/16px var(--ui); color: var(--accent-ink); background: var(--accent); white-space: nowrap; animation: pulse 1.6s ease-in-out infinite; }
+.thumb.claude-read .claude-at { color: var(--text); background: var(--raise-2); box-shadow: 0 0 0 1px var(--hair-2); }
 /* 쪽 사이 + — 틈(12px)에 손을 대면 가는 줄과 + 가 뜬다 */
 .rail-ins { position: absolute; left: 24px; right: 0; bottom: -12px; height: 12px; opacity: 0; display: grid; place-items: center; z-index: 1; }
 .rail-ins i { position: relative; width: 100%; height: 2px; border-radius: 1px; background: var(--accent); }
@@ -723,6 +728,48 @@ span.node:hover { color: var(--dim); box-shadow: 0 0 0 1px var(--hair-2); }
 span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: none; }
 .turn .foot .run, .sp-run { width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
+
+/* 작업 과정 (Trail.tsx) — 요청과 답 사이. 단계 표식을 가는 실로 잇는다. 끝난 단계는 흐리게, 맨 아래 「지금」 줄만 또렷하게.
+   2026.12.01 : 보내고 첫 글자까지 뛰는 점 하나뿐이던 자리를 바꿨다 */
+.trail { margin-top: 8px; }
+.trail ol { list-style: none; margin: 0; padding: 0 2px; display: grid; }
+.trail li { position: relative; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 6px; align-items: start; padding: 2px 0; font-size: 12px; line-height: 18px; color: var(--faint); }
+.trail li::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 1px; background: var(--hair); }
+.trail li:first-child::before { top: 11px; }
+.trail li:last-child::before { bottom: auto; height: 11px; }
+.trail li:only-child::before { display: none; }
+.trail .mk { position: relative; z-index: 1; width: 7px; height: 7px; margin: 5.5px 0 0 3px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--hair-2); }
+.trail .what { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; text-align: left; }
+.trail .what > b { font-weight: 500; color: var(--dim); white-space: nowrap; }
+.trail button.what { border-radius: 4px; }
+.trail button.what:hover > b { color: var(--text); }
+.trail .tgt { height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 18px; color: var(--dim); background: var(--hair); white-space: nowrap; }
+.trail button.tgt:hover { color: var(--text); background: var(--hair-2); }
+.trail .sub { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.trail .sub.q { font-family: var(--mono); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trail .sub.bad { color: var(--err); }
+/* 고친 뒤 글 — 무엇이 바뀌었는지 한 줄. 넘치면 말줄임 (전문은 마우스를 올리면) */
+.trail .note { flex: 1 1 8ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+.trail .note::before { content: "「"; }
+.trail .note::after { content: "」"; }
+.trail li.err .mk { background: var(--err); box-shadow: none; }
+/* 지금 줄 — 주홍 점이 뛰고, 하는 일 글자 위로 빛이 지나간다 (움직임 줄이기를 켜면 둘 다 멈춘다) */
+.trail .now { color: var(--dim); }
+.trail .now .mk { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); animation: pulse 1.2s ease-in-out infinite; }
+.trail .now .what > b { color: transparent; background: linear-gradient(90deg, var(--text) 0 35%, var(--faint) 50%, var(--text) 65% 100%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 2.4s linear infinite; }
+.trail .clock { grid-column: 3; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; padding-left: 6px; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* 생각 글 — 도는 중이면 마지막 세 줄만 흐르고 위가 흐려진다. 끝난 것은 펼친 전문 */
+.trail .thought { grid-column: 2 / -1; margin: 2px 0 4px; font-size: 12px; line-height: 1.55; color: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trail .thought.live { height: calc(1.55em * 3); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.4em); mask-image: linear-gradient(to bottom, transparent, #000 1.4em); }
+.trail .thought:not(.live) { max-height: 260px; overflow-y: auto; padding: 2px 0 2px 10px; border-left: 2px solid var(--hair); scrollbar-width: thin; }
+/* 접힌 한 줄 — 「생각 6초 · 읽음 4 · 고침 2 · 0:41」. 누르면 편다 */
+.trail-sum { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 2px 6px 2px 4px; border-radius: 4px; font-size: 12px; color: var(--faint); }
+.trail-sum:hover { color: var(--dim); background: var(--hair); }
+.trail-sum .mono { font-size: 11px; font-variant-numeric: tabular-nums; }
+.trail-sum.open { margin: 0 0 2px; }
+.chev { flex: none; transition: transform 0.12s; }
+.chev.open { transform: rotate(90deg); }
 
 /* 요청칸 — 핀 묶음은 입력칸 위에 쌓인다 */
 .composer { position: relative; padding: 8px 16px 14px; }
