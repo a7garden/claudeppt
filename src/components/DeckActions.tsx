@@ -1,10 +1,12 @@
-// 제목 줄의 프레젠테이션 일 — 오른쪽(DeckActions)은 점검 · 내보내기, 덱 이름 옆(DeckMenu)은 이름 바꾸기 · 페이지 설정 · 폴더 열기. 누른 단추 아래에 작은 띄움 상자로 편다.
+// 제목 줄의 프레젠테이션 일 — 오른쪽(DeckActions)은 내보내기(점검 상자도 그 아래 뜬다), 덱 이름 옆(DeckMenu)은 이름 바꾸기 · 페이지 설정 · 폴더 열기. 누른 단추 아래에 작은 띄움 상자로 편다.
 // 2026.11.18 : 내보내기의 「비교」는 무대 도구 띠 오른쪽으로 옮겼다 — 내보내는 일이 아니라 무대에서 보는 일이다.
 // 2026.11.26 : 「점검」(처음 이름은 감사)을 더했다 — 서식 · 배치 · 표현 규칙에 걸린 곳을 쪽마다 짚고, 고르면 Claude 에게 고치게 한다 (audit.ts).
 //              「쪽 설정」을 더했다 — 덱의 쪽 여백을 네 변으로 정한다.
 // 2026.11.27 : 점검에 「Claude 검토」 갈래를 더했다 — 규칙 점검이 잰 것과 쪽 그림을 함께 넘겨, 규칙이 못 보는 것을 짚고 규칙 결과 가운데 의도한 것을 가린다 (review.ts).
 // 2026.11.30 : 제목 줄 오른쪽의 단추(페이지 설정 · 점검 · 내보내기 · 버전 만들기)가 같은 무게로 서 있었다.
 //              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 덱마다 한 번 정하는 페이지 설정 · 폴더 열기는 덱 이름 옆 메뉴로 옮겼다
+// 2026.12.01 : 제목 줄의 「점검」 단추를 걷었다. 제목 줄 오른쪽은 Office · Figma 처럼 덱을 밖으로 내는 일(공유 · 내보내기)만 둔다.
+//              점검은 PowerPoint 의 접근성 검사처럼 리본 「검토 › 점검」에서, 대화칸에서는 /check 로 연다. 열린 상자는 전처럼 여기(내보내기 아래)에 뜬다
 import { save } from "@tauri-apps/plugin-dialog";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { api, join } from "../lib/api";
@@ -51,7 +53,6 @@ export default function DeckActions() {
 	const why = useDeck((s) => (!s.busy && s.running ? t("busyClaude") : undefined));
 	return (
 		<span ref={ref} className="deck-acts">
-			<button className={"tb-btn" + (open === "audit" ? " on" : "")} onClick={() => flip("audit")} disabled={busy}>{t("audit")}</button>
 			{/* 작업을 끝내는 곳 — 제목 줄에서 이것 하나만 테를 둘러, 끝낼 때 찾는 자리를 정한다 */}
 			<button className={"tb-btn out" + (open === "export" ? " on" : "")} onClick={() => flip("export")} disabled={busy} title={why ?? `${t("export")} (Ctrl+E)`}>{t("export")}</button>
 			{open === "audit" && <AuditPop onDone={() => setOpen("")} />}

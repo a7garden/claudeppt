@@ -56,7 +56,8 @@ export interface Settings {
 	/** 덱 폴더들이 쌓이는 저장 폴더 */
 	library: string;
 	recent: string[];
-	claude: { path: string; model: string; effort: string };
+	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리 */
+	claude: { path: string; model: string; effort: string; isolated: boolean };
 	image: { provider: ImageProvider; openaiKey: string; geminiKey: string; openaiModel: string; geminiModel: string };
 	templates: Template[];
 	/** 새 덱에 쓰는 템플릿 id */
@@ -113,7 +114,7 @@ export const DEFAULTS: Settings = {
 	theme: "system",
 	library: "",
 	recent: [],
-	claude: { path: "", model: "", effort: "" },
+	claude: { path: "", model: "", effort: "", isolated: true },
 	image: { provider: "svg", openaiKey: "", geminiKey: "", openaiModel: "gpt-image-1", geminiModel: "gemini-2.5-flash-image" },
 	templates: [BASIC],
 	template: BASIC.id,
@@ -143,7 +144,7 @@ const merge = (v: any): Settings => {
 	return {
 		...DEFAULTS,
 		...rest,
-		claude: { ...DEFAULTS.claude, ...claude },
+		claude: { ...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false },
 		image: { ...DEFAULTS.image, ...image },
 		templates,
 		template: templates.some((x) => x.id === v?.template) ? v.template : templates[0].id,

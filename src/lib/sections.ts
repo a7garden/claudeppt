@@ -7,7 +7,7 @@
 //   슬라이드가 하나도 남지 않은 구역은 없앤다 — PowerPoint 는 빈 구역을 남기지만, 시작 슬라이드로 적는 꼴에서는 나타낼 수 없다.
 //
 // 목차
-//   ranges          구역 → 슬라이드 범위 [from, to). 쪽 목록 · 여러 슬라이드 보기 · PPTX 내보내기가 쓴다
+//   ranges          구역 → 슬라이드 범위 [from, to). 쪽 목록 · PPTX 내보내기가 쓴다
 //   normalize       없는 슬라이드를 가리키는 구역 · 겹친 시작을 걷고, 첫 구역을 첫 슬라이드로 당긴다
 //   moveIds         슬라이드 여럿을 한 자리로 옮긴다 (끌어 놓기) · removeIds 지운다 — 시작 슬라이드가 빠지면 시작을 넘긴다
 //   addSection · removeSection · moveSection · renameSection   리본 「구역」 메뉴 · 구역 머리 우클릭

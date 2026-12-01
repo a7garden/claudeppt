@@ -44,7 +44,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 		const k = (e: MouseEvent) => {
 			const el = e.target as Element;
 			// .xd-back : 「추가 기능」 갈래가 여는 승인 · 만들기 창 (Extensions.tsx). 그 창을 누를 때 설정이 닫히면 창의 일이 끊긴다
-			if (ref.current?.contains(el) || el.closest?.("[data-settings-toggle], .ctxmenu, .pop, .xd-back")) return;
+			if (ref.current?.contains(el) || el.closest?.(".ctxmenu, .pop, .xd-back")) return;
 			onClose();
 		};
 		addEventListener("mousedown", k);
@@ -117,7 +117,11 @@ function Claude() {
 			<Row k={t("effort")}>
 				<Seg value={c.effort} options={[{ v: "", label: t("auto") }, { v: "low", label: "low" }, { v: "medium", label: "medium" }, { v: "high", label: "high" }, { v: "xhigh", label: "xhigh" }, { v: "max", label: "max" }]} onChange={(effort) => put({ effort })} />
 			</Row>
-			<Row k={t("isolation")}><span className="note ok" style={{ whiteSpace: "normal" }}>{t("isolationOn")}</span></Row>
+			{/* 2026.12.01 : 늘 격리였던 것을 고를 수 있게 했다. 끄면 대화 요청이 내 CLAUDE.md · 스킬 · MCP 를 쓴다 (claude.rs 머리말) */}
+			<Row k={t("isolation")}>
+				<Seg value={c.isolated ? "on" : "off"} options={[{ v: "on", label: t("isolationOn") }, { v: "off", label: t("isolationOff") }]} onChange={(v) => put({ isolated: v === "on" })} />
+			</Row>
+			<Row k=""><span className={"note" + (c.isolated ? " ok" : "")} style={{ whiteSpace: "normal" }}>{t(c.isolated ? "isolationOnNote" : "isolationOffNote")}</span></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("styleInTemplate")}</span></Row>
 			<UsageRows Row={Row} />
 		</>

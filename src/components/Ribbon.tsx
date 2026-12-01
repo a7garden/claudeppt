@@ -55,7 +55,7 @@ import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { useZoomKind } from "./Zoom";
-import { sectionItems } from "./Sorter";
+import { sectionItems } from "./Sections";
 import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
@@ -63,6 +63,7 @@ import { IconPop } from "./InkTools";
 import { useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab } from "./TableTabs";
+import { HScroll } from "./HScroll";
 
 export interface SelInfo {
 	tag: string;
@@ -415,8 +416,9 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					<Icon d={mini ? "M4 6l4 4 4-4" : "M4 10l4-4 4 4"} />
 				</button>
 			</div>
+			{/* 넘치면 옆으로 민다 — 기본 스크롤바 대신 얇은 띄운 막대 · 가장자리 화살표 (HScroll.tsx · 2026.12.01) */}
 			{open && (
-				<div className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}
+				<HScroll className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}
 					onWheel={(e) => {
 						// 좁아서 옆으로 넘칠 때 세로 휠도 옆으로 민다 — 터치패드는 원래 옆으로 민다. 열린 메뉴 안(글꼴 목록)의 휠은 그 목록의 것이다
 						const el = e.currentTarget;
@@ -439,7 +441,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "tableLayout" && <TableLayoutTab {...c} />}
 					{tab === "chart" && <ChartTab {...c} />}
 					{tab === "playback" && <PlaybackTab {...c} />}
-				</div>
+				</HScroll>
 			)}
 			<EqEditor win={win} />
 		</div>
