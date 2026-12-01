@@ -231,6 +231,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .read-bar button { height: 24px; min-width: 26px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: var(--r-ctl); color: var(--dim); }
 .read-bar button:hover { background: var(--hair); color: var(--text); }
 .read-bar svg { stroke: currentColor; fill: none; stroke-width: 1.5; }
+/* 디자인 › 변형 · 슬라이드 크기 (DesignTools.tsx) */
+.ribbon .va-tile { width: 62px; height: 60px; display: grid; place-items: center; gap: 2px; padding: 6px 4px 5px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.ribbon .va-tile b { font-size: 15px; }
+.ribbon .va-tile .bar { display: flex; gap: 2px; }
+.ribbon .va-tile .bar i { width: 10px; height: 4px; border-radius: 1px; }
+.ribbon .va-tile[aria-selected="true"] { outline: 2px solid var(--accent); }
+.sz-dlg { width: min(520px, calc(100vw - 32px)); }
+.sz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 12.5px; }
+.sz-row label { display: inline-flex; align-items: center; gap: 6px; }
+.sz-row .field { width: 74px; height: 28px; text-align: right; }
+.sz-dlg p { margin: 0; font-size: 12px; line-height: 1.5; }
 /* 글꼴 바꾸기 창 */
 .fr-dlg { width: min(420px, calc(100vw - 32px)); }
 .fr-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12.5px; }
@@ -360,6 +371,10 @@ input, textarea, select { font: inherit; color: inherit; }
 .findbar .alt-text:disabled { opacity: 0.5; }
 .findbar button.primary { color: #fff; background: var(--accent); outline: none; }
 .findbar button.primary:hover:not(:disabled) { color: #fff; background: var(--accent); filter: brightness(1.08); }
+.findbar .zoom-pick { list-style: none; margin: 0; padding: 2px; max-height: 260px; overflow: auto; background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
+.findbar .zoom-pick label { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; font-size: 12.5px; color: var(--text); }
+.findbar .zoom-pick label:hover { background: var(--hair-2); }
+.findbar .zoom-pick .mono { margin-left: auto; font-size: 11px; }
 .findbar .grow { flex: 1; }
 /* 발표자 메모 — 슬라이드 아래 칸 (PowerPoint 「메모」) */
 .notes-pane { border-top: 1px solid var(--hair); background: var(--raise); }
@@ -483,6 +498,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .ink-keep .acts .send { background: var(--accent); color: #fff; }
 /* 링크 · 동작 위 — 손가락 커서 (rt.js linkAt 로 잰다) */
 .show-sheet.on-link .show-cover { cursor: pointer; }
+/* 확대/축소 — 미리 보기 자리(--zx · --zy · --zk)에서 들어오는 쪽을 키운다 (Show.tsx zoomIn) */
+.show-layer.zoom-in { transform-origin: 0 0; animation: zoom-in-from 0.6s cubic-bezier(.3, 0, .2, 1) both; }
+@keyframes zoom-in-from { from { transform: translate(var(--zx), var(--zy)) scale(var(--zk)); } to { transform: none; } }
 .show-end { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #bbb; font-size: 14px; }
 .show-no { position: absolute; right: 14px; bottom: 10px; color: rgba(255, 255, 255, 0.35); font-size: 12px; }
 /* 발표자 보기 — PowerPoint 처럼 어두운 판에 지금 쪽 · 다음 쪽 · 메모 */
@@ -1716,6 +1734,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 차트 데이터 편집 — 행은 항목, 열은 계열 (PowerPoint 의 엑셀 창 대신) */
 /* 표가 계열 수만큼 넓어진다 — 띄움 상자의 고정 너비(232px)를 풀어 준다 */
 .rb-menu:has(> .ch-data), .rb-menu:has(> .ch-ins) { width: auto; max-width: min(680px, calc(100vw - 16px)); }
+/* 레이아웃 판 — 세 칸(108px × 3)이 232px 메뉴에 들지 않아 셋째 칸이 판 밖으로 나왔다 (2026.12.01) */
+.rb-menu:has(.rb-layouts) { width: auto; }
 .ribbon .ch-ins .rb-tile { width: 80px; }
 .rb-dim input.font { width: 160px; text-align: left; font: 12.5px var(--font, inherit); }
 .ch-data { padding: 4px; min-width: 320px; }

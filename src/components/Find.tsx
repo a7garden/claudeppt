@@ -7,10 +7,11 @@ import { tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { ActionDialog, AltDialog, LinkDialog } from "./LinkDialog";
+import { ZoomDialog } from "./Zoom";
 import type { SelInfo } from "./Ribbon";
 
 // 2026.12.01 : 링크 · 동작 설정 · 대체 텍스트 창도 이 자리에 뜬다 (LinkDialog.tsx)
-type Mode = "find" | "replace" | "link" | "action" | "alt";
+type Mode = "find" | "replace" | "link" | "action" | "alt" | "zoom";
 export const useFind = create<{ open: Mode | null; show: (m: Mode) => void; close: () => void }>()((set) => ({
 	open: null,
 	show: (open) => set({ open }),
@@ -57,6 +58,7 @@ export function FindBar({ win, info }: { win: React.MutableRefObject<Window | nu
 	if (open === "link") return <LinkDialog win={win} info={info} />;
 	if (open === "action") return <ActionDialog win={win} info={info} />;
 	if (open === "alt") return <AltDialog win={win} info={info} />;
+	if (open === "zoom") return <ZoomDialog win={win} />;
 	if (!open || !deck) return null;
 	const total = counts.reduce((a, b) => a + b, 0);
 	const pages = counts.filter(Boolean).length;
