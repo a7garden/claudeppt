@@ -1348,6 +1348,29 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-dim input { width: 52px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 .rb-dim input:disabled { opacity: 0.4; }
 .rb-dim .unit { color: var(--faint); }
+/* 「머리글/바닥글」 창 — PowerPoint 와 같은 칸, 오른쪽 미리 보기 (HeaderFooter.tsx) */
+.hf-back { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, 0.28); }
+.hf-dlg { width: min(620px, calc(100vw - 32px)); background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); padding: 16px 18px 14px; display: grid; gap: 12px; animation: in 0.14s ease-out; }
+.hf-dlg h3 { margin: 0; font-size: 14px; }
+.hf-body { display: grid; grid-template-columns: 1fr 170px; gap: 18px; }
+.hf-form { display: grid; gap: 6px; font-size: 13px; }
+.hf-sec { font-size: 12px; color: var(--dim); font-weight: 600; }
+.hf-row { display: flex; align-items: center; gap: 7px; }
+.hf-gap { margin-top: 6px; }
+.hf-sub { display: grid; gap: 6px; padding-left: 22px; }
+.hf-sub[aria-disabled="true"] { opacity: 0.5; }
+.hf-pair { display: flex; gap: 6px; }
+.hf-pair select:first-child { flex: 1; min-width: 0; }
+.hf-form select, .hf-form .field { height: 28px; font-size: 12.5px; }
+.hf-prev { display: grid; gap: 6px; align-content: start; font-size: 12px; color: var(--dim); }
+.hf-sheet { position: relative; aspect-ratio: 16 / 9; background: var(--bg); outline: 1px solid var(--hair-2); border-radius: 2px; }
+.hf-sheet i { position: absolute; bottom: 7%; height: 6%; outline: 1px dashed var(--hair-2); }
+.hf-sheet i.on { background: var(--accent); outline: none; }
+.hf-sheet .dt { left: 5%; width: 22%; }
+.hf-sheet .ft { left: 35%; width: 30%; }
+.hf-sheet .sn { right: 5%; width: 10%; }
+.hf-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.hf-acts button { height: 30px; padding: 0 14px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); }
 /* 애니메이션 「시작」 — 값을 보이는 목록 칸 (PowerPoint 콤보 상자 자리) */
 .ribbon .rb-drop { width: 132px; height: 26px; justify-content: space-between; padding: 0 6px 0 8px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); }
 .ribbon .rb-drop:disabled { opacity: 0.4; }
