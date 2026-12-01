@@ -1101,6 +1101,25 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .tpl-list .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tpl-list .tag { font-size: 11px; color: var(--faint); }
 .tpl-list .tag.on { color: var(--ok); }
+/* 색 제안 (ColorSuggest) — 카드 하나가 작은 슬라이드: 바탕 위 글자와 강조 · 보조 색 막대 */
+.row > .v.cs { flex-direction: column; align-items: stretch; gap: 8px; }
+.cs-seed { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cs-dot { width: 18px; height: 18px; border-radius: 50%; padding: 0; border: 1px solid var(--hair-2); }
+.cs-dot[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+.cs-cards { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cs-card { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 8px; border: 1px solid var(--hair); text-align: left; color: var(--dim); }
+.cs-card:hover { border-color: var(--hair-2); color: var(--text); }
+.cs-card[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
+.cs-mini { flex: none; display: flex; flex-direction: column; justify-content: space-between; height: 46px; border-radius: 5px; padding: 6px 8px; outline: 1px solid var(--hair); }
+.cs-mini b { font-size: 13px; line-height: 1; }
+.cs-bars { display: flex; align-items: flex-end; gap: 2px; height: 55%; }
+.cs-bars i { flex: 1; border-radius: 2px 2px 0 0; }
+.cs-name { font-size: 12px; padding: 0 2px; }
+.cs-warn { font-size: 11px; color: var(--faint); padding: 0 2px; line-height: 1.3; }
+.cs-ask { display: flex; gap: 6px; }
+.cs-ask .field { flex: 1; min-width: 0; }
+.cs-err { color: var(--err); white-space: normal; }
+.cs-tag { font-style: normal; font-size: 11px; color: var(--ok); margin-left: 6px; }
 .tpl-list .add { color: var(--faint); font-size: 12px; }
 
 /* 작은 띄움 상자 (내보내기 · 릴리즈 · 새 판) — 연 단추 바로 아래, 오른쪽 끝을 단추 묶음에 맞춘다.
