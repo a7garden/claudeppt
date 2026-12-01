@@ -43,6 +43,7 @@ import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
 import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
+import { LAYOUTS, type LayoutId } from "../lib/layouts";
 import { fontIndex } from "../lib/fonts";
 import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
@@ -652,30 +653,58 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	const current = useDeck((s) => s.current);
 	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
 	const n = useDeck((s) => s.deck?.slides.length || 0);
+	const layout = useDeck((s) => s.deck?.slides[s.current]?.layout);
 	const st = () => useDeck.getState();
-	const add = () => { void st().addSlide(st().current + 1); onDone(); };
+	const add = (lay?: LayoutId) => { void st().addSlide(st().current + 1, lay); onDone(); };
 	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
 	const hide = () => { st().toggleSkip(st().current); onDone(); };
 	const del = () => { st().removeSlide(st().current); onDone(); };
 	const icon = <Icon><rect x="1.5" y="3" width="11" height="8" rx="1" /><path d="M12.5 11.5v3M11 13h3" /></Icon>;
 	return (
 		<Grp label={t("rbSlides")}>
-			<Big icon={icon} label={t("rbNewSlide")} onClick={add}
-				menu={(e) => openMenu(e, [
-					{ label: t("rbNewSlide"), run: add },
-					{ label: t("duplicate"), run: dup },
-					{ label: t("skipSlide"), checked: skip, run: hide },
-					"-",
-					{ label: t("removeSlide"), danger: true, disabled: n <= 1, run: del },
-				])} />
+			{/* 새 슬라이드 — 위는 PowerPoint 처럼 지금 쪽과 같은 틀로 바로 넣고, 아래는 레이아웃 그림에서 골라 넣는다 (layouts.ts) */}
+			<Pop label={t("rbNewSlideHint")} big={t("rbNewSlide")} icon={icon} split={() => add()} className="rb-layouts-menu">
+				{(close) => (
+					<>
+						<h4>{t("rbLayoutsHead")}</h4>
+						<LayoutGrid t={t} pick={(id) => { add(id); close(); }} />
+						<div className="rb-menu-sep" />
+						<button className="rb-menu-row" onClick={() => { dup(); close(); }}>{t("duplicate")}</button>
+					</>
+				)}
+			</Pop>
 			{full && (
 				<Col>
+					<Pop label={t("rbLayout")} icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M2 6h12M7.5 6v7.5" /></Icon>} wide={<span>{t("rbLayout")}</span>} className="rb-layouts-menu">
+						{(close) => (
+							<>
+								<h4>{t("rbLayoutsHead")}</h4>
+								<LayoutGrid t={t} current={layout} pick={(id) => { void st().setLayout(st().current, id); onDone(); close(); }} />
+							</>
+						)}
+					</Pop>
 					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-pressed={skip} onClick={hide} title={`${t("skipSlide")} · ${current + 1}`}><Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />{t("skipSlide")}</button>
 					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
 				</Col>
 			)}
 		</Grp>
+	);
+}
+
+/** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리). 자리 수는 layouts.ts 와 같다 */
+function LayoutGrid({ t, current, pick }: { t: Ctx["t"]; current?: string; pick: (id: LayoutId) => void }) {
+	return (
+		<div className="rb-layouts">
+			{LAYOUTS.map((l) => (
+				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={t(`lay_${l.id}` as Key)}>
+					<span className="lt">
+						{l.phs.map((p) => <i key={p.name} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}
+					</span>
+					<span className="ln">{t(`lay_${l.id}` as Key)}</span>
+				</button>
+			))}
+		</div>
 	);
 }
 
@@ -1092,8 +1121,10 @@ function TableTab({ t, info, send, vars }: Ctx) {
 }
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
-export function Pop({ label, icon, wide, big, disabled, current, className, chip, children }: {
+/** split — 큰 단추를 위 · 아래로 나눈다: 위(그림)는 split 을 바로 하고 아래(이름 ▾)가 판을 연다 (PowerPoint 「새 슬라이드」) */
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
+	split?: () => void;
 	children: (close: () => void) => React.ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
@@ -1131,7 +1162,12 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	return (
 		<div className="rb-pop" ref={ref}>
-			{big != null ? (
+			{big != null && split ? (
+				<span className="rb-big rb-split">
+					<button className="top" disabled={disabled} onMouseDown={hold} onClick={split} title={big} aria-label={big}>{icon}</button>
+					<button className="bot" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-haspopup="dialog"><span>{big}</span><Caret /></button>
+				</span>
+			) : big != null ? (
 				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-label={label}>
 					{icon}<span>{big}<Caret /></span>
 				</button>
