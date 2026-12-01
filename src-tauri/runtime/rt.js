@@ -8,6 +8,7 @@
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
+//   자동 맞춤             data-fit — 넘칠 때 텍스트 크기 조정(shrink · 이 창에서만 줄인다) · 도형을 텍스트 크기에 맞춤(grow)
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
 //   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
@@ -124,6 +125,9 @@
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
 		[data-deck-anim-hide] { visibility: hidden !important }
+		[data-deck-fit="kids"] > * { zoom: var(--deck-fit, 1) }
+		[data-deck-fit="self"] { font-size: calc(var(--deck-fit-fs) * var(--deck-fit, 1)) !important }
+		[data-fit="grow"] { height: auto !important }
 		[data-deck-edit] [data-ph] { outline: 1px dashed rgba(128,128,128,.5); outline-offset: -1px }
 		[data-deck-edit] [data-ph]:empty::before { content: attr(data-ph-text); color: var(--muted, #999); opacity: .75 }
 		#deck-ui.crop .h { background: #111; border-color: #fff; border-radius: 0 }
@@ -264,7 +268,7 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-fit"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		return c;
@@ -290,6 +294,8 @@
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
+			// 자동 맞춤 — 그 상자의 data-fit 과 지금 줄인 비율
+			fit: b.getAttribute?.("data-fit") || null, fitScale: fitScale.get(b) ?? 1,
 			anim: animInfo(b),
 			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
 			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0 } : null,
@@ -1164,8 +1170,9 @@
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
-		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim"].includes(cmd) && edit) edit.el.blur();
+		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim", "fit"].includes(cmd) && edit) edit.el.blur();
 		if (cmd === "anim") return animCmd(v);
+		if (cmd === "fit") return fitCmd(v);
 		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
 		if (cmd === "selectAll") return selectAll();
 		if (cmd === "group") return groupSel();
@@ -1853,6 +1860,68 @@
 			nudge = { fn, all, props, timer: setTimeout(() => { nudge = null; fn(); }, 400) };
 			e.preventDefault();
 	}
+
+	// ── 자동 맞춤 ── PowerPoint 「텍스트 자동 맞춤」 (도형 서식 › 자동 맞춤 · 2026.12.01)
+	//   data-fit="shrink"  넘칠 때 텍스트 크기 조정 — 글이 상자를 넘치면 넘치지 않을 때까지 글을 줄인다(25% 까지).
+	//                      자식 요소는 zoom 으로(줄 바꿈 자리도 PowerPoint 처럼 다시 정해진다), 맨 글만 든 요소는 제 글자 크기로 줄인다.
+	//                      줄인 비율은 이 창에서만 쓴다(--deck-fit) — 원본 HTML 에 쓰지 않으니 글을 고치거나 Claude 가 쪽을 바꾸면 다시 잰다
+	//   data-fit="grow"    도형을 텍스트 크기에 맞춤 — 상자 높이가 글을 따라간다 (CSS height:auto)
+	//   내보내기는 원래 글자 크기에 PowerPoint fontScale(normAutofit) · spAutoFit 를 달아 PowerPoint 에서도 계속 맞춰진다
+	const FIT_MIN = 0.25;
+	const fitScale = new WeakMap();
+	let fitting = false;
+	const fitOne = (el) => {
+		el.style.removeProperty("--deck-fit");
+		el.style.removeProperty("--deck-fit-fs");
+		el.removeAttribute("data-deck-fit");
+		if (el.getAttribute("data-fit") !== "shrink" || !visible(el)) return void fitScale.delete(el);
+		const over = () => el.scrollHeight > el.clientHeight + 1;
+		if (!over()) return void fitScale.set(el, 1);
+		// 맨 글이 섞였으면 제 글자 크기를(자식 중 em 으로 쓴 것도 따라온다), 아니면 자식마다 zoom
+		const self = ![...el.children].some((c) => !["BR", "SCRIPT", "STYLE"].includes(c.tagName)) || [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+		if (self) el.style.setProperty("--deck-fit-fs", css(el).fontSize);
+		el.setAttribute("data-deck-fit", self ? "self" : "kids");
+		let lo = FIT_MIN, hi = 1;
+		for (let i = 0; i < 9; i++) {
+			const mid = (lo + hi) / 2;
+			el.style.setProperty("--deck-fit", String(mid));
+			if (over()) hi = mid; else lo = mid;
+		}
+		const s = Math.floor(lo * 100) / 100;
+		el.style.setProperty("--deck-fit", String(s));
+		fitScale.set(el, s);
+	};
+	const fitAll = () => {
+		fitting = true;
+		// 줄여 두었다가 자동 맞춤을 끈 상자([data-deck-fit])도 — 걷지 않으면 끈 뒤에도 줄어든 채로 남는다
+		try { for (const el of root.querySelectorAll('[data-fit="shrink"], [data-deck-fit]')) fitOne(el); }
+		finally { fitObs.takeRecords(); fitting = false; }
+	};
+	// 글을 고치는 동안에도 그 자리에서 줄인다 (PowerPoint 와 같다) — 한 틀에 한 번
+	let fitQueued = false;
+	const fitObs = new MutationObserver(() => {
+		if (fitting || fitQueued || !root.querySelector("[data-fit]")) return;
+		fitQueued = true;
+		requestAnimationFrame(() => { fitQueued = false; fitAll(); });
+	});
+	fitObs.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "class", "data-fit"] });
+	/** 자동 맞춤 명령 — shrink · grow · null(자동 맞춤 안 함). 고른 것 모두의 상자에 */
+	const fitCmd = (v) => {
+		// 글을 고치던 상자도 — 고치기를 마친 뒤에도 고른 것이 비어 있을 수 있다
+		const targets = [...new Set((picks().length ? picks() : edit ? [edit.el] : []).map(shapeOf))].filter((x) => x && x !== root && x.isConnected);
+		if (!targets.length) return;
+		const val = v === "shrink" || v === "grow" ? v : null;
+		together(() => {
+			for (const el of targets) {
+				// 「도형을 텍스트 크기에 맞춤」을 끄면 지금 높이를 남긴다 — 꺼도 상자가 옛 높이로 튀지 않게 (PowerPoint 와 같다)
+				if (el.getAttribute("data-fit") === "grow" && val !== "grow") setStyle(el, { height: P(el.offsetHeight) });
+				if (val) el.setAttribute("data-fit", val); else el.removeAttribute("data-fit");
+				post({ t: "attr", path: pathOf(el), attrs: { "data-fit": val } });
+			}
+			later = sel || targets[0];
+		});
+		fitAll();
+	};
 
 	// ── 그림 서식 ── PowerPoint 「그림 서식」 탭 (2026.12.01)
 	//   자르기    CSS object-view-box: inset(위 오른쪽 아래 왼쪽) — 원본 그림에 대한 % 라 PPTX 의 srcRect 로 그대로 간다.
@@ -3051,6 +3120,17 @@
 				if (ch.hasAttribute("data-anim")) animEls.push({ el: ch, g: gid });
 				const start = items.length;
 				await one(ch, me);
+				// 자동 맞춤 — 그 상자에서 나온 글에 줄인 비율 · 늘이기를 단다. zoom 아래에서 브라우저는 글자 크기 · 줄 높이를 줄이기 전 값으로 주고(kids),
+				// 제 글자 크기를 줄인 상자는 줄인 값을 준다(self). PPTX 는 원래 크기 + fontScale 이라 둘 다 원래 크기로 맞추고, 줄 높이는 실제로 그린 값으로
+				const fitMode = ch.getAttribute?.("data-fit"), fs = fitScale.get(ch) ?? 1, how = ch.getAttribute?.("data-deck-fit");
+				if (fitMode) for (let k = start; k < items.length; k++) {
+					const it = items[k];
+					if (it.type !== "text" || it.fit) continue;
+					it.fit = { mode: fitMode, scale: fitMode === "shrink" ? fs : 1 };
+					if (fitMode !== "shrink" || fs >= 1) continue;
+					if (how === "kids") { if (it.lineHeight) it.lineHeight *= fs; if (it.size0) it.size0 *= fs; }
+					else for (const r of it.runs || []) if (r.size) r.size /= fs;
+				}
 				// 자손이 먼저 자기 번호를 달았으므로 아직 비어 있는 것이 이 요소가 낳은 도형이다
 				for (let k = start; k < items.length; k++) if (!items[k].g) items[k].g = me;
 			}
@@ -3185,6 +3265,9 @@
 		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf };
 	}
 
+	// 자동 맞춤 — 처음 그릴 때 · 글꼴이 다 읽힌 뒤 (글꼴이 바뀌면 글 폭이 달라진다). 뽑기(extract)도 글꼴을 기다리므로 그보다 먼저 맞춰진다
+	fitAll();
+	within(document.fonts.ready, 3000).then(fitAll);
 	// 시험 도구(tools/cdp.mjs)가 슬라이드 안에서 굽기 · 뽑기를 바로 부를 수 있게
 	window.__rt = { bake, extract, styledClone };
 	// 차트는 준비를 알리기 전에 그린다 — 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다. 여기서야 color() 등이 다 섰다

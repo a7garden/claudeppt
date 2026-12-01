@@ -176,8 +176,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		// 한 요소의 효과 여럿(첫 효과 · data-anim-more)을 효과 하나씩으로 편다
 		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string>; paras?: number[] }[])
 			.flatMap((a) => animsOf((k) => a.attrs[k]).map((anim) => ({ g: a.g, anim, paras: a.paras || [] })));
-		const pics: Plan["pics"] = [];
-		plan.push({ chains, names: data.groups || {}, anims, pics });
+		const pics: Plan["pics"] = [], fits: Plan["fits"] = [];
+		plan.push({ chains, names: data.groups || {}, anims, pics, fits });
 		for (const it of data.items) {
 			// 아래 여섯 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table", "chart"].includes(it.type)) chains.push(it.g || []);
@@ -224,6 +224,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				if (it.bullet && runs[0]) (runs[0] as any).options.bullet = it.bullet.num
 					? { type: "number", numberStartAt: it.bullet.num, indent: PT(it.bullet.indent) }
 					: { characterCode: (it.bullet.char.codePointAt(0) ?? 0x2022).toString(16).toUpperCase().padStart(4, "0"), indent: PT(it.bullet.indent) };
+				// 자동 맞춤 — 글자는 원래 크기로 쓰고 fontScale 을 달아 PowerPoint 가 같은 비율로 줄여 그리게 한다 (fitXml)
+				if (it.fit) fits.push({ i: chains.length - 1, mode: it.fit.mode, scale: it.fit.scale });
 				slide.addText(runs as any, {
 					x: IN(x), y: IN(it.y + shift), w: IN(it.w + extra), h: IN(Math.max(it.h, 1)),
 					margin: 0, valign: it.valign, align: it.align === "justify" ? "justify" : it.align, fit: "none", wrap: true,
@@ -422,6 +424,29 @@ export function putTiming(xml: string, timing: string) {
 	return end < 0 ? xml : clean.slice(0, end) + timing + clean.slice(end);
 }
 
+// ── 자동 맞춤 ──────────────────────────────────────────────────────────
+// PowerPoint 는 글상자의 bodyPr 안에 자동 맞춤을 둔다: normAutofit(넘칠 때 텍스트 크기 조정 · fontScale 은 1/1000 %) · spAutoFit(도형을 텍스트 크기에 맞춤).
+// pptxgenjs 는 fontScale 을 쓰지 못해 다 쓴 XML 에 넣는다. 글자 크기는 원래대로 두었으니(rt.js) PowerPoint 가 이 비율로 줄여 웹과 같게 그리고, 글을 고치면 다시 맞춘다
+
+/** 자동 맞춤 → bodyPr 안 요소 */
+export function fitXml(mode: string, scale: number) {
+	if (mode === "grow") return "<a:spAutoFit/>";
+	if (mode !== "shrink") return "";
+	const fs = Math.round(Math.max(0.25, Math.min(1, scale)) * 100) * 1000;
+	return fs >= 100000 ? "<a:normAutofit/>" : `<a:normAutofit fontScale="${fs}"/>`;
+}
+
+/** 글상자(<p:sp>)의 bodyPr 에 자동 맞춤을 넣는다 — 있던 자동 맞춤은 바꾼다 */
+function putAutofit(sp: Element, xml: string) {
+	const body = kid(sp, "txBody"), pr = body && kid(body, "bodyPr");
+	if (!pr || !xml) return;
+	for (const k of ["noAutofit", "normAutofit", "spAutoFit"]) kid(pr, k)?.remove();
+	const [e] = [...new DOMParser().parseFromString(`<w xmlns:a="${NS_A}">${xml}</w>`, "application/xml").documentElement.children];
+	// 스키마 차례: prstTxWarp 뒤 · scene3d · sp3d · flatTx · extLst 앞
+	const before = [...pr.children].find((c) => ["scene3d", "sp3d", "flatTx", "extLst"].includes(c.localName)) || null;
+	pr.insertBefore(sp.ownerDocument.importNode(e, true), before);
+}
+
 // ── 그림 서식 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그림에 자르기 · 밝기 · 테두리를 달지 못한다. 다 쓴 슬라이드 XML 의 <p:pic> 에 PowerPoint 가 쓰는 꼴 그대로 넣는다:
 //   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비), blip 뒤에 srcRect(자르기)
@@ -597,17 +622,17 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 }
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
-interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[] }
+interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[] }
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length && !p.pics.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -647,6 +672,7 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> 
 		const tail = kid(tbl, "extLst") || null;
 		if (grouping) for (const n of tree) tbl.insertBefore(build(n), tail);
 		for (const pc of p.pics) if (shapes[pc.i]?.localName === "pic") stylePic(shapes[pc.i], picParts(pc.fmt, pc.w, pc.h));
+		for (const f of p.fits) if (shapes[f.i]) putAutofit(shapes[f.i], fitXml(f.mode, f.scale));
 		// 도형 번호를 처음부터 다시 매긴다 — pptxgenjs 는 표(graphicFrame) 번호를 도형 번호와 겹쳐 쓴다 (2026.11.23 실측 · 58쪽 중 7쪽)
 		[...doc.getElementsByTagNameNS(NS_P, "cNvPr")].forEach((e, k) => e.setAttribute("id", String(k + 1)));
 		// 도형 · 그룹의 번호는 그 안 첫 cNvPr (그룹은 nvGrpSpPr 이 맨 앞이라 제 번호가 먼저 나온다)
