@@ -34,7 +34,7 @@
 // 2026.11.30 : PowerPoint 를 대신하는 것이 목표다(사용자 결정) — 탭 · 묶음 · 큰 단추 자리를 PowerPoint 와 같게 두고, 묶음 이름을 아래에 쓴다.
 //   탭은 기능이 들어올 때 세운다(애니메이션 · 녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
@@ -293,7 +293,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
  *  상태는 펼침 · 접힘(탭만) 둘뿐이고 숨기지 않는다. 접기 · 펴기는 PowerPoint 와 같다: 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추.
  *  접혀 있을 때 탭을 누르면 도구가 슬라이드 위로 잠깐 내려오고, 하나 쓰거나 밖을 누르거나 Esc 면 다시 들어간다.
  *  off: 지난 판 보기 · 이어 보기 · 비교 중 — 고칠 슬라이드 창이 하나로 정해지지 않아 도구를 흐리게 둔다 */
-export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
+// 2026.12.01 : memo — 리본은 무대 맨 위에 늘 붙어 있어, 창 · 칸 크기를 끄는 동안(틀마다) · 쪽 파일이 바뀔 때마다 무대와 함께 열린 탭 전체(단추 60여 개)가 다시 그려졌다. 받는 것은 그대로다
+export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
@@ -375,7 +376,7 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 			)}
 		</div>
 	);
-}
+});
 
 /** 간단히 — 고른 것을 손볼 때 가장 자주 누르는 것만. 고른 것에 닿지 않는 묶음은 아예 세우지 않는다(흐린 단추를 늘어놓지 않는다) */
 function Quick({ t, info, send, vars }: Ctx) {
@@ -721,7 +722,7 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	const [fams, setFams] = useState<string[]>([]);
 	const [q, setQ] = useState("");
 	useEffect(() => { families().then(setFams, () => {}); }, []);
-	const shown = fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300);
+	const shown = useMemo(() => fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300), [fams, q]);
 	return (
 		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes">
 			{(close) => (

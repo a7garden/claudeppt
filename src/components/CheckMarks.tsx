@@ -3,7 +3,7 @@
 //   CheckMarks   걸린 요소에 갈래 색 테두리와 차례 번호. 지금 보는 항목은 진하게, 나머지는 옅게. 누르기는 슬라이드로 지나간다
 //   CheckBar     무대 위 띠 — 지금 항목의 갈래 색 체크(수정 요청에 넣기) · 한 줄, ◀ ▶ 로 덱 전체를 차례로, 끄기. 점검 뒤 고친 쪽은 자리가 맞지 않아 표시를 걷고 다시 점검을 권한다
 //   PageGuides   쪽 설정의 여백 안쪽을 점선으로 — 「쪽 설정 › 여백 안내선 보기」
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { AuditKind } from "../lib/audit";
 import { findingKey, flat, hideCheck, runCheck, stepCheck, toggleSkip, useCheck, useGuides } from "../lib/checkView";
 import { type Key, useT } from "../lib/i18n";
@@ -26,6 +26,7 @@ export function CheckMarks({ slideId, scale }: { slideId: string; scale: number 
 	const s = report?.slides.find((x) => x.id === slideId);
 	if (!show || !s || stale) return null;
 	const pad = 3;
+	const off = new Set(skip);
 	return (
 		<div className="check-marks" aria-hidden>
 			{s.findings.map((f, i) => {
@@ -34,7 +35,7 @@ export function CheckMarks({ slideId, scale }: { slideId: string; scale: number 
 				// Claude 검토가 의도한 것으로 본 규칙 결과는 그리지 않는다
 				return (f.ok ? [] : f.boxes || []).map((b, j) => (
 					// 수정 요청에서 뺀 것은 점선으로 옅게 — 자리는 남겨 무엇을 뺐는지 무대에서도 보인다
-					<i key={`${i}-${j}`} className={`cm k-${f.kind}${on ? " on" : ""}${dim ? " dim" : ""}${skip.includes(findingKey(slideId, i)) ? " off" : ""}`}
+					<i key={`${i}-${j}`} className={`cm k-${f.kind}${on ? " on" : ""}${dim ? " dim" : ""}${off.has(findingKey(slideId, i)) ? " off" : ""}`}
 						style={{ left: b.x * scale - pad, top: b.y * scale - pad, width: b.w * scale + pad * 2, height: b.h * scale + pad * 2 }}>
 						{j === 0 && <b>{i + 1}</b>}
 					</i>
@@ -44,13 +45,14 @@ export function CheckMarks({ slideId, scale }: { slideId: string; scale: number 
 	);
 }
 
-export function CheckBar({ slideId }: { slideId: string }) {
+// 2026.12.01 : memo · flat 을 보고서가 바뀔 때만 — 무대가 다시 그려질 때마다(창 크기를 끄는 동안 틀마다 · 쪽 파일이 바뀔 때마다) 덱의 모든 항목을 새로 펼쳤다
+export const CheckBar = memo(function CheckBar({ slideId }: { slideId: string }) {
 	const t = useT();
 	const { report, show, active, skip } = useCheck();
 	const stale = useStale(slideId);
 	const [step, setStep] = useState<[number, number, string?] | null>(null);
+	const all = useMemo(() => (report ? flat(report) : []), [report]);
 	if (!show || !report) return null;
-	const all = flat(report);
 	const k = active ? all.findIndex((x) => x.slide === active.slide && x.i === active.i) : -1;
 	const cur = k >= 0 ? all[k] : null;
 	const here = report.slides.find((s) => s.id === slideId)?.findings.filter((f) => !f.ok).length ?? 0;
@@ -83,7 +85,7 @@ export function CheckBar({ slideId }: { slideId: string }) {
 			<button onClick={hideCheck} title={t("auditHide")}>{t("auditHide")}</button>
 		</div>
 	);
-}
+});
 
 export function PageGuides({ w, h, scale }: { w: number; h: number; scale: number }) {
 	const on = useGuides((s) => s.on);
