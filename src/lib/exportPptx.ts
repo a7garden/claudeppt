@@ -10,7 +10,7 @@ import { deckUrl } from "./api";
 import { chartPptx } from "./chart";
 import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
-import { inkPoints } from "./ink";
+import { inkPoints } from "./slideInk";
 import { parse, toOMML } from "./math";
 import { ask, offscreen, tell } from "./frames";
 import { hfOf } from "./headerFooter";

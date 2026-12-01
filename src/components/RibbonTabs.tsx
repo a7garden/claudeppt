@@ -31,7 +31,7 @@ import { remote } from "../lib/transport";
 import { useAnimPane } from "./AnimPane";
 import { openMenu } from "./ContextMenu";
 import { InkGroups } from "./InkTools";
-import { useInk } from "../lib/ink";
+import { useInk } from "../lib/slideInk";
 import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";

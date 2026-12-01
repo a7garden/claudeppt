@@ -36,11 +36,12 @@ import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
 import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
+import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
 import { FindBar, useFind } from "./Find";
-import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/ink";
+import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
@@ -319,6 +320,8 @@ export default function Workspace() {
 	return (
 		<main className="work" style={{ gridTemplateColumns: `${railW}px minmax(0, 1fr) ${sideW}px` }}>
 			{show && <SlideShow />}
+			{/* 쇼를 마친 뒤 잉크를 남길지 — 쇼가 닫혀도 떠 있어야 해서 쇼 밖에 둔다 */}
+			<InkKeep />
 			<Rail />
 			<Stage />
 			<Talk />

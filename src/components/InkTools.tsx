@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { tell } from "../lib/frames";
 import { type Key } from "../lib/i18n";
-import { HL_COLORS, HL_WIDTHS, type InkTool, PEN_COLORS, PEN_WIDTHS, useInk } from "../lib/ink";
+import { HL_COLORS, HL_WIDTHS, type InkTool, PEN_COLORS, PEN_WIDTHS, useInk } from "../lib/slideInk";
 import { useDeck } from "../lib/store";
 import { Big, type Ctx, Grp, hold, Icon, Pop } from "./Ribbon";
 
