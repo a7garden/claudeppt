@@ -73,3 +73,36 @@ describe("슬라이드 쇼", () => {
 		act(() => root.unmount());
 	});
 });
+
+describe("발표자 보기", () => {
+	it("메모 · 다음 슬라이드(숨긴 것 건너뜀) · 경과 시간 · 쇼 마침", async () => {
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const saved = useDeck.getState().deck as any;
+		useDeck.setState({ deck: { ...saved, slides: [{ id: "a", file: "a.html", notes: "인사하고 목차" }, { id: "b", file: "b.html", skip: true }, { id: "c", file: "c.html" }] } as any });
+		useDeck.getState().setCurrent(0);
+		startShow(undefined, true);
+		expect(useView.getState().presenter).toBe(true);
+		await act(async () => root.render(<SlideShow />));
+		expect(host.querySelector(".pv-notes")?.textContent).toBe("인사하고 목차");
+		expect(host.querySelector(".pv-time")?.textContent).toMatch(/^00:00:0\d$/);
+		await act(async () => { dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" })); });
+		// b 는 숨긴 슬라이드라 c 로 간다 · c 는 메모가 없다
+		expect(useDeck.getState().current).toBe(2);
+		expect(host.querySelector(".pv-notes")?.textContent).toBe("pvNoNotes");
+		await act(async () => (host.querySelector(".pv-end") as HTMLButtonElement).click());
+		expect(useView.getState().show).toBe(false);
+		act(() => root.unmount());
+		useDeck.setState({ deck: saved });
+	});
+	it("「발표자 보기 사용」을 켜 두면 보통 시작도 발표자 보기", () => {
+		useView.getState().setUsePresenter(true);
+		startShow(0);
+		expect(useView.getState().presenter).toBe(true);
+		useView.getState().setUsePresenter(false);
+		startShow(0);
+		expect(useView.getState().presenter).toBe(false);
+		useView.getState().setShow(false);
+	});
+});

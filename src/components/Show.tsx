@@ -10,6 +10,8 @@
 //                 화면 전환(deck.json transition)은 앞 쪽 위에 들어오는 쪽을 CSS 애니메이션으로 그린다 · 「다음 시간 후」면 저절로 넘긴다
 //                 애니메이션(쪽 HTML 의 data-anim)은 넘기기 전에 한 번 누를 때마다 다음 묶음을 재생한다 — 뒤로 가면 한 묶음씩 거둔다.
 //                 앞으로 들어온 쪽은 효과 요소를 숨긴 채 열고(저절로 도는 첫 묶음은 전환이 끝나면 재생), 뒤로 들어온 쪽은 다 보인 채로 연다
+//                 발표자 보기(presenter)면 왼쪽에 지금 쪽을 크게, 오른쪽에 다음 쪽 · 메모를, 위에 경과 시간 · 시각 · 쪽 번호를 둔다 (PowerPoint Alt+F5).
+//                 보는 사람 화면은 따로 띄우지 않는다 — 한 화면에서 연습하거나, 화면 공유로 지금 쪽만 내보낼 때 쓴다 (2026.12.01)
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -22,8 +24,16 @@ import { SlideFrame } from "./Workspace";
 const NOTES_KEY = "claudeppt.notes";
 /** preview — 「전환 › 미리 보기」: 쇼를 창 안에서만 열어 지금 쪽의 전환을 한 번 보이고 저절로 닫는다 */
 /** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
-export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
+/** presenter — 지금 쇼가 발표자 보기다 · usePresenter — 「발표자 보기 사용」(F5 도 발표자 보기로 연다 · 이 PC 에 기억) */
+const PRESENTER_KEY = "claudeppt.presenter";
+export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; presenter: boolean; usePresenter: boolean; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
 	zoom: null,
+	presenter: false,
+	usePresenter: (() => { try { return localStorage.getItem(PRESENTER_KEY) === "1"; } catch { return false; } })(),
+	setUsePresenter: (usePresenter) => {
+		set({ usePresenter });
+		try { localStorage.setItem(PRESENTER_KEY, usePresenter ? "1" : "0"); } catch {}
+	},
 	badges: false,
 	setBadges: (badges) => {
 		set({ badges });
@@ -38,7 +48,7 @@ export const useView = create<{ zoom: number | null; notes: boolean; show: boole
 		set({ notes });
 		try { localStorage.setItem(NOTES_KEY, notes ? "1" : "0"); } catch {}
 	},
-	setShow: (show, preview = false) => set({ show, preview: show && preview }),
+	setShow: (show, preview = false, presenter = false) => set({ show, preview: show && preview, presenter: show && !preview && presenter }),
 }));
 
 // 배율 걸음 (쪽 실제 크기 = 1)
@@ -52,13 +62,13 @@ export function zoomStep(dir: 1 | -1, fit: number) {
 	useView.getState().setZoom(next ?? cur);
 }
 
-/** 슬라이드 쇼를 연다 — from 이 없으면 지금 쪽부터 */
-export function startShow(from?: number) {
+/** 슬라이드 쇼를 연다 — from 이 없으면 지금 쪽부터. presenter 를 주지 않으면 「발표자 보기 사용」을 따른다 */
+export function startShow(from?: number, presenter = useView.getState().usePresenter) {
 	const st = useDeck.getState();
 	if (!st.deck?.slides.length) return;
 	// 처음부터면 숨기지 않은 첫 쪽부터
 	if (from != null) { let i = from; while (i < st.deck.slides.length - 1 && st.deck.slides[i]?.skip) i++; st.setCurrent(i); }
-	useView.getState().setShow(true);
+	useView.getState().setShow(true, false, presenter);
 	// 슬라이드 창에 포커스가 남으면 쇼의 키가 무대 슬라이드로 가 고른 것이 옮겨진다 — 앱으로 가져온다
 	(document.activeElement as HTMLElement | null)?.blur?.();
 	window.focus();
@@ -164,7 +174,12 @@ export function SlideShow() {
 	const rev = useDeck((s) => s.rev);
 	const setShow = useView((s) => s.setShow);
 	const preview = useView((s) => s.preview);
+	const presenter = useView((s) => s.presenter);
 	const [box, setBox] = useState({ w: innerWidth, h: innerHeight });
+	// 발표자 보기 — 이 쪽에 남은 클릭(애니메이션 묶음) 수 · 메모 글자 크기 · 경과 시간(멈춘 동안은 세지 않는다)
+	const [left, setLeft] = useState(0);
+	const [noteSize, setNoteSize] = useState(20);
+	const clock = useClock(presenter);
 	const [ended, setEnded] = useState(false);
 	const typed = useRef("");
 	const slide = deck?.slides[Math.min(current, (deck?.slides.length || 1) - 1)];
@@ -183,6 +198,7 @@ export function SlideShow() {
 		if (before === current) return;
 		enter.current = current > before ? 1 : -1;
 		build.current = { win: null, n: 0, auto: false, shown: 0 };
+		setLeft(0);
 		setAnim(current > before && tr && deck ? { from: deck.slides[before] ?? null } : null);
 	}, [current]);
 	/** 쇼의 쪽 창이 읽혔다 — 지금 쪽이면 들어온 방향대로 처음 · 끝 모습으로. 밑에 깐 앞 쪽(새로 띄운 것)은 다 보인다 */
@@ -194,6 +210,7 @@ export function SlideShow() {
 		try {
 			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd ? 0 : 9999, play: false }, 3000);
 			build.current = { win, n: r.n, auto: r.auto, shown: r.shown };
+			setLeft(r.n - r.shown);
 			// 저절로 도는 첫 묶음 — 전환이 끝난 뒤에 (PowerPoint 와 같다)
 			if (fwd && r.auto) setTimeout(() => { if (build.current.win === win && build.current.shown === 0) stepAnim(1); }, (here.transition?.dur ?? 0) * 1000);
 		} catch {}
@@ -202,8 +219,8 @@ export function SlideShow() {
 	const stepAnim = (d: number) => {
 		const b = build.current;
 		if (!b.win) return false;
-		if (d > 0 && b.shown < b.n) { b.shown++; tell(b.win, { t: "anim", shown: b.shown, play: true }); return true; }
-		if (d < 0 && b.shown > (b.auto ? 1 : 0)) { b.shown--; tell(b.win, { t: "anim", shown: b.shown, play: false }); return true; }
+		if (d > 0 && b.shown < b.n) { b.shown++; setLeft(b.n - b.shown); tell(b.win, { t: "anim", shown: b.shown, play: true }); return true; }
+		if (d < 0 && b.shown > (b.auto ? 1 : 0)) { b.shown--; setLeft(b.n - b.shown); tell(b.win, { t: "anim", shown: b.shown, play: false }); return true; }
 		return false;
 	};
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
@@ -266,25 +283,98 @@ export function SlideShow() {
 	// 휠은 무대와 같이 모아서 한 쪽씩 — 터치패드 한 번 밀기 · 고해상도 휠이 사건을 수십 개 보낸다
 	const wheel = useWheelNav(go);
 	if (!deck || !n || !slide) return null;
-	const s = Math.min(box.w / deck.size.w, box.h / deck.size.h);
+	// 발표자 보기 — 왼쪽 62% 에 지금 쪽, 오른쪽에 다음 쪽 · 메모. 위 · 아래 띠의 높이
+	const HEAD = 48, FOOT = 52, PAD = 16;
+	const area = presenter ? { x: PAD, y: HEAD + PAD, w: box.w * 0.62 - PAD * 1.5, h: box.h - HEAD - FOOT - PAD * 2 } : { x: 0, y: 0, w: box.w, h: box.h };
+	const s = Math.min(area.w / deck.size.w, area.h / deck.size.h);
 	const w = deck.size.w * s, h = deck.size.h * s;
+	const sheet = ended
+		? <div className="show-end">{t("showEnd")}</div>
+		: <div className="show-sheet" style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
+				onClick={presenter ? () => go(1) : undefined}>
+				{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
+				{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
+					<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
+						<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
+					</div>
+				))}
+				{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
+				<div className="show-cover" />
+			</div>;
+	if (presenter) {
+		// 다음에 나올 쪽 — 숨긴 슬라이드는 건너뛴다. 이 쪽에 클릭(애니메이션)이 남았으면 이름표가 그 수를 알린다 — 빈 칸보다 다음 쪽이 낫다
+		let ni = current + 1;
+		while (ni < n && deck.slides[ni]?.skip) ni++;
+		const next = deck.slides[ni];
+		const sideX = area.x + area.w + PAD, sideW = box.w - sideX - PAD;
+		const nw = Math.max(0, Math.min(sideW, (area.h * 0.42 * deck.size.w) / deck.size.h));
+		return (
+			<div className="show presenter" role="dialog" aria-label={t("pvTitle")} tabIndex={-1} ref={(d) => d?.focus()}
+				onContextMenu={(e) => { e.preventDefault(); go(-1); }} onWheel={(e) => wheel(e.deltaY)}>
+				<div className="pv-head" style={{ height: HEAD }}>
+					<span className="pv-time mono" title={t("pvElapsed")}>{clock.text}</span>
+					<button onClick={clock.toggle} title={clock.paused ? t("pvResume") : t("pvPause")} aria-label={clock.paused ? t("pvResume") : t("pvPause")}>
+						<Ico d={clock.paused ? "M5 3.5l7 4.5-7 4.5z" : "M5.5 3.5v9M10.5 3.5v9"} />
+					</button>
+					<button onClick={clock.reset} title={t("pvReset")} aria-label={t("pvReset")}><Ico d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" /></button>
+					<span className="pv-now mono">{clock.now}</span>
+					<span className="pv-no mono" aria-live="polite">{t("slideOf").replace("{n}", String(current + 1)).replace("{m}", String(n))}</span>
+					<button className="pv-end" onClick={close}>{t("pvEnd")}</button>
+				</div>
+				{sheet}
+				<div className="pv-side" style={{ left: sideX, top: area.y, width: sideW, bottom: FOOT }}>
+					<div className="pv-lbl">{left > 0 ? t("pvClicksLeft").replace("{n}", String(left)) : t("pvNext")}</div>
+					<div className="pv-next" style={{ width: nw, height: (nw * deck.size.h) / deck.size.w }}>
+						{!next || ended
+							? <div className="pv-none">{t("showEnd")}</div>
+							: <SlideFrame key={next.id} file={next.file} rev={rev[next.id] || 0} w={deck.size.w} h={deck.size.h} width={nw} />}
+					</div>
+					<div className="pv-lbl">{t("notes")}</div>
+					<div className="pv-notes" style={{ fontSize: noteSize }}>{slide.notes?.trim() || <span className="dim">{t("pvNoNotes")}</span>}</div>
+				</div>
+				<div className="pv-foot" style={{ height: FOOT }}>
+					<button onClick={() => go(-1)} title={t("pvPrev")} aria-label={t("pvPrev")}><Ico d="M10 3.5L5.5 8l4.5 4.5" /></button>
+					<button onClick={() => go(1)} title={t("pvNextBtn")} aria-label={t("pvNextBtn")}><Ico d="M6 3.5L10.5 8 6 12.5" /></button>
+					<i className="sep" />
+					<button onClick={() => setNoteSize((x) => Math.max(12, x - 2))} title={t("pvSmaller")} aria-label={t("pvSmaller")}><span className="glyph">가</span><Ico d="M4 8h8" /></button>
+					<button onClick={() => setNoteSize((x) => Math.min(48, x + 2))} title={t("pvBigger")} aria-label={t("pvBigger")}><span className="glyph">가</span><Ico d="M4 8h8M8 4v8" /></button>
+				</div>
+			</div>
+		);
+	}
 	return (
 		<div className="show" role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
 			onClick={() => go(1)} onContextMenu={(e) => { e.preventDefault(); go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
-			{ended
-				? <div className="show-end">{t("showEnd")}</div>
-				: <div className="show-sheet" style={{ width: w, height: h, left: (box.w - w) / 2, top: (box.h - h) / 2, ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}>
-					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
-					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
-						<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
-							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
-						</div>
-					))}
-					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
-					<div className="show-cover" />
-				</div>}
+			{sheet}
 			<span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>
 		</div>
 	);
+}
+
+/** 발표자 보기의 시계 — 경과 시간(쇼를 연 때부터 · 멈춘 동안 빼고) · 지금 시각. 발표자 보기일 때만 1초마다 다시 그린다 */
+function useClock(on: boolean) {
+	const [, tick] = useState(0);
+	const st = useRef({ start: Date.now(), pausedAt: 0, paused: false });
+	useEffect(() => {
+		if (!on) return;
+		const id = setInterval(() => tick((x) => x + 1), 1000);
+		return () => clearInterval(id);
+	}, [on]);
+	const c = st.current;
+	const ms = (c.paused ? c.pausedAt : Date.now()) - c.start;
+	const two = (v: number) => String(v).padStart(2, "0");
+	const sec = Math.floor(ms / 1000);
+	const d = new Date();
+	return {
+		text: `${two(Math.floor(sec / 3600))}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`,
+		now: `${two(d.getHours())}:${two(d.getMinutes())}`,
+		paused: c.paused,
+		toggle: () => {
+			if (c.paused) { c.start += Date.now() - c.pausedAt; c.paused = false; }
+			else { c.pausedAt = Date.now(); c.paused = true; }
+			tick((x) => x + 1);
+		},
+		reset: () => { c.start = Date.now(); c.pausedAt = c.start; tick((x) => x + 1); },
+	};
 }

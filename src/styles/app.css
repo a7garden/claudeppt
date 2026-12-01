@@ -282,6 +282,29 @@ input, textarea, select { font: inherit; color: inherit; }
 .show-cover { position: absolute; inset: 0; }
 .show-end { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #bbb; font-size: 14px; }
 .show-no { position: absolute; right: 14px; bottom: 10px; color: rgba(255, 255, 255, 0.35); font-size: 12px; }
+/* 발표자 보기 — PowerPoint 처럼 어두운 판에 지금 쪽 · 다음 쪽 · 메모 */
+.show.presenter { background: #1f1f1f; color: #e8e8e8; cursor: default; }
+.presenter .show-sheet { box-shadow: 0 0 0 1px #3a3a3a; cursor: pointer; }
+.presenter .show-end { position: absolute; left: 16px; top: 64px; text-align: left; }
+.pv-head, .pv-foot { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.pv-head { top: 0; border-bottom: 1px solid #333; }
+.pv-foot { bottom: 0; border-top: 1px solid #333; }
+.pv-head button, .pv-foot button { height: 30px; min-width: 30px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; color: #ddd; border-radius: var(--r-ctl); }
+.pv-head button:hover, .pv-foot button:hover { background: #333; }
+.pv-head svg, .pv-foot svg { stroke: currentColor; fill: none; stroke-width: 1.5; }
+.pv-time { font-size: 18px; }
+.pv-now { margin-left: 14px; color: #aaa; }
+.pv-no { margin-left: auto; color: #aaa; }
+.pv-head .pv-end { margin-left: 8px; border: 1px solid #555; }
+.pv-foot .sep { width: 1px; height: 18px; background: #444; }
+.pv-foot .glyph { font-weight: 600; }
+.pv-side { position: absolute; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.pv-lbl { font-size: 12px; color: #aaa; }
+.pv-next { flex: none; overflow: hidden; background: #000; box-shadow: 0 0 0 1px #3a3a3a; }
+.pv-next iframe { display: block; border: 0; background: #fff; }
+.pv-none { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 12px; font-size: 13px; color: #888; text-align: center; }
+.pv-notes { flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; line-height: 1.5; padding-right: 6px; }
+.pv-notes .dim { color: #777; }
 .stage-banner { height: 0; overflow: visible; z-index: 3; }
 .canvas { position: relative; min-height: 0; overflow: hidden; }
 .sheet { position: absolute; transform-origin: 0 0; box-shadow: 0 1px 0 var(--hair), var(--shadow); }

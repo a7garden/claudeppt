@@ -161,9 +161,10 @@ function barKey(raw: string): boolean {
 	return true;
 }
 
-/** F5 처음부터 · Shift+F5 지금 쪽부터 슬라이드 쇼 (PowerPoint 와 같다). 웹뷰의 새로 고침 대신 */
-function showKey(here: boolean) {
-	startShow(here ? undefined : 0);
+/** F5 처음부터 · Shift+F5 지금 쪽부터 슬라이드 쇼 · Alt+F5 지금 쪽부터 발표자 보기 (PowerPoint 와 같다). 웹뷰의 새로 고침 대신 */
+function showKey(here: boolean, presenter?: boolean) {
+	if (presenter) startShow(undefined, true);
+	else startShow(here ? undefined : 0);
 }
 
 /** Esc — 비교를 닫고, 지난 판을 보는 중이면 지금으로 돌아오고, 아니면 고르기 도구로. 앱 화면에서 누른 것도 슬라이드 창이 넘겨준 것도 */
@@ -266,7 +267,7 @@ export default function Workspace() {
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const tgt = e.target as Element;
-			if (e.key === "F5") { showKey(e.shiftKey); e.preventDefault(); return; }
+			if (e.key === "F5") { showKey(e.shiftKey, e.altKey); e.preventDefault(); return; }
 			if (e.ctrlKey && !e.altKey && barKey(e.key)) { e.preventDefault(); return; }
 			if (tgt.closest?.("input, textarea, [contenteditable]") || e.ctrlKey || e.altKey || e.metaKey) return;
 			if (!toolKey(e.key) && !navKey(e.key)) {

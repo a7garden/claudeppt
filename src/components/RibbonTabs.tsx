@@ -9,7 +9,7 @@
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 나타내기 효과(없음 · 나타내기 · 밝기 변화 · 날아오기 · 닦아내기 · 확대/축소 · 떠오르기) · 효과 옵션(방향)
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
-//   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기
+//   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
 //   ViewTab         기본 · 이어 보기 · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
@@ -293,6 +293,8 @@ export function AnimationsTab({ t, info, send, win }: Ctx) {
 /** 슬라이드 쇼 */
 export function ShowTab({ t }: Ctx) {
 	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
+	const usePresenter = useView((s) => s.usePresenter);
+	const setUsePresenter = useView((s) => s.setUsePresenter);
 	return (
 		<>
 			<Grp label={t("rbStartShow")}>
@@ -301,6 +303,12 @@ export function ShowTab({ t }: Ctx) {
 			</Grp>
 			<Grp label={t("rbSetUp")}>
 				<Big icon={<Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />} label={t("skipSlide")} pressed={skip} onClick={() => st().toggleSkip(st().current)} />
+			</Grp>
+			{/* PowerPoint 「모니터」 묶음 — 보는 사람 화면을 다른 모니터에 따로 띄우는 것은 아직 없다. 발표자 보기는 한 화면에 연다 */}
+			<Grp label={t("rbMonitors")}>
+				<Col>
+					<label className="rb-check" title={t("rbUsePresenterHint")}><input type="checkbox" checked={usePresenter} onChange={(e) => setUsePresenter(e.target.checked)} />{t("rbUsePresenter")}</label>
+				</Col>
 			</Grp>
 		</>
 	);
