@@ -1,7 +1,12 @@
-// 사용자 제목 줄 — 끌어서 창 옮기기 · 두 번 눌러 최대화. 왼쪽에 처음 · 덱 이름과 그 메뉴(이름 바꾸기 · 페이지 설정 · 폴더) · 줄과 변경 번호(누르면 변경 기록 그래프),
-// 오른쪽에 공유 · 점검 · 내보내기 · 설정 · 창 단추.
+// 사용자 제목 줄 — 끌어서 창 옮기기 · 두 번 눌러 최대화(Tauri 의 끌기 영역이 맡는다). Windows 데스크톱 앱(PowerPoint) 꼴의 세 칸:
+//   왼쪽   앱 표시 · 빠른 실행(처음 화면 · 실행 취소 · 다시 실행)
+//   가운데 덱 이름과 그 메뉴(이름 바꾸기 · 페이지 설정 · 폴더) · 줄과 변경 번호(누르면 변경 기록 그래프)
+//   오른쪽 덱 일(공유 · 점검 · 내보내기) | 앱 일(새 판 · 설정) | 창 단추
 // 2026.11.18 : 가운데의 보기 · 핀 · 편집 모드를 걷었다 — 무대 도구 띠(고르기 · 펜 · 화살표 · 범위) 하나로 합쳤다.
 //              무대 아래 판 줄기(눈금 띠)도 걷고 판 번호를 누르면 여는 판 목록으로 옮겼다 — 눈금이 거의 안 보이면서 자리만 먹었다.
+// 2026.12.01 : 「홈 / 덱 이름 · 번호 · 되돌리기」가 왼쪽에 한 줄로 붙어 웹 페이지의 길 표시처럼 읽혔다. 문서 이름은 Office 처럼 가운데로,
+//              편집 명령은 왼쪽 빠른 실행으로 나눴다. 덱 일과 앱 일 사이에는 가는 세로줄을 두어 설정이 덱 단추의 하나로 읽히지 않게 했다.
+//              덱 일을 PowerPoint 처럼 리본 탭 줄 오른쪽에 두지 않은 까닭: 리본은 가운데 열에만 있어 가장 좁은 창(1080)에서 548px 이고 탭만으로 찬다
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -69,53 +74,61 @@ export default function TitleBar({ onSettings, settingsOpen }: { onSettings: () 
 	const titleRef = useRef<HTMLInputElement>(null);
 
 	return (
-		<header className="titlebar" data-tauri-drag-region onDoubleClick={(e) => { if (e.target === e.currentTarget) win?.toggleMaximize(); }}>
+		// 2026.12.01 : 머리 자신에 걸었던 두 번 누르기(최대화)를 걷었다 — Tauri 끌기 영역이 이미 두 번 누르기로 최대화해, 빈 가운데를 두 번 누르면 두 번 바뀌어 제자리였다
+		<header className="titlebar" data-tauri-drag-region>
 			<div className="left" data-tauri-drag-region>
 				<Mark />
-				<div className="crumb">
-					{deck ? (
-						<>
-							{!remote && <><button className="crumb-home" onClick={async () => { if (await leaveOk("home")) close(); }}>{t("home")}</button><span className="dim">/</span></>}
-							<input
-								ref={titleRef}
-								className="title"
-								defaultValue={deck.title}
-								readOnly={remote}
-								key={deck.title}
-								size={Math.max(4, deck.title.length + 1)}
-								aria-label={t("name")}
-								onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { (e.target as HTMLInputElement).value = deck.title; (e.target as HTMLInputElement).blur(); } }}
-								onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== deck.title) saveDeck({ ...deck, title: v }); }}
-							/>
-							{!remote && <DeckMenu titleRef={titleRef} />}
-							{head && (
-								<span className="stampwrap">
-								<button className={"stamp" + (list ? " on" : "") + (line?.sian ? " sian" : "")} onClick={() => setList(!list)} title={t("versions")} aria-expanded={list}>
-									{/* 어느 줄인가 — 가지면 가지 이름. 줄기면 줄 이름은 감추고 변경 번호만 (대부분은 줄기만 쓴다) */}
-									{line?.sian && <i className="line">{line.name ?? line.sian}</i>}
-									<b>#{head.n}</b>
-									{/* 마지막 판(확정본) — 변경 기록과 같은 꼬리표. 그 뒤로 변경이 더 쌓였으면 몇 개인지 */}
-									{lastRel && <><i className="rtag">{verOf(lastRel.tag)}</i>{head.n - lastRel.n > 1 ? `+${head.n - lastRel.n - 1}` : ""}</>}
-									{holds > 0 && <i className="held-dot" title={t("heldTitle")}>{holds}</i>}
-									<span className="caret" aria-hidden>▾</span>
-								</button>
-								{/* 변경 번호 바로 아래로 편다 */}
-								{list && <History onClose={() => setList(false)} />}
-								</span>
-							)}
-							<UndoRedo />
-						</>
-					) : (
-						<span className="title" style={{ fontWeight: 600 }}>ClaudePPT</span>
-					)}
-				</div>
+				{deck ? (
+					<span className="qat">
+						{!remote && <button className="tb-btn icon" onClick={async () => { if (await leaveOk("home")) close(); }} title={t("rbFileHome")} aria-label={t("rbFileHome")}>
+							<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3v-3.5h2V13h3V6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+						</button>}
+						<UndoRedo />
+					</span>
+				) : (
+					<span className="app-name">ClaudePPT</span>
+				)}
 			</div>
-			{/* 가운데는 비워 창을 끄는 자리로 둔다 — 2026.11.30 : 「한 장씩 · 이어 보기」는 보기 전환이라 아래 상태줄(확대 · 슬라이드 쇼 옆)로 옮겼다 */}
-			<div className="center" data-tauri-drag-region />
+			<div className="center" data-tauri-drag-region>
+				{deck && (
+					<div className="crumb" data-tauri-drag-region>
+						<input
+							ref={titleRef}
+							className="title"
+							defaultValue={deck.title}
+							readOnly={remote}
+							key={deck.title}
+							size={Math.max(4, deck.title.length + 1)}
+							aria-label={t("name")}
+							onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { (e.target as HTMLInputElement).value = deck.title; (e.target as HTMLInputElement).blur(); } }}
+							onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== deck.title) saveDeck({ ...deck, title: v }); }}
+						/>
+						{!remote && <DeckMenu titleRef={titleRef} />}
+						{head && (
+							<span className="stampwrap">
+							<button className={"stamp" + (list ? " on" : "") + (line?.sian ? " sian" : "")} onClick={() => setList(!list)} title={t("versions")} aria-expanded={list}>
+								{/* 어느 줄인가 — 가지면 가지 이름. 줄기면 줄 이름은 감추고 변경 번호만 (대부분은 줄기만 쓴다) */}
+								{line?.sian && <i className="line">{line.name ?? line.sian}</i>}
+								<b>#{head.n}</b>
+								{/* 마지막 판(확정본) — 변경 기록과 같은 꼬리표. 그 뒤로 변경이 더 쌓였으면 몇 개인지 */}
+								{lastRel && <><i className="rtag">{verOf(lastRel.tag)}</i>{head.n - lastRel.n > 1 ? `+${head.n - lastRel.n - 1}` : ""}</>}
+								{holds > 0 && <i className="held-dot" title={t("heldTitle")}>{holds}</i>}
+								<span className="caret" aria-hidden>▾</span>
+							</button>
+							{/* 변경 번호 바로 아래로 편다 */}
+							{list && <History onClose={() => setList(false)} />}
+							</span>
+						)}
+					</div>
+				)}
+			</div>
 			<div className="right" data-tauri-drag-region>
+				{/* 덱 일 — 공유 칩은 공유 중이면 처음 화면에서도 · 협업 브라우저에서는 들어온 사람 목록으로 선다 */}
 				<CollabChip />
-				{!remote && <UpdateChip />}
 				{deck && !remote && <DeckActions />}
+				{/* 앱 일 — 덱이 열려 있을 때만 덱 일과 가른다 */}
+				{deck && !remote && <i className="tb-sep" aria-hidden />}
+				{!remote && <UpdateChip />}
 				{!remote && <button className={"tb-btn" + (settingsOpen ? " on" : "")} onClick={onSettings} title={t("settings") + " (Ctrl+,)"} aria-label={t("settings")} data-settings-toggle>
 					<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /><circle cx="10.5" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><circle cx="5.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
 				</button>}

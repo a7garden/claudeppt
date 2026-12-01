@@ -81,19 +81,26 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* ── 제목 줄 ── */
 /* 2026.11.25 : 오른쪽 칸은 단추 폭 아래로 줄지 않는다. 좁은 창에서 오른쪽 단추가 가운데 「한 쪽 · 이어 보기」를 덮었다. 모자란 폭은 왼쪽(덱 이름이 말줄임)이 감당한다 */
-.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; height: 38px; padding-left: 12px; border-bottom: 1px solid var(--hair); }
+/* 2026.12.01 : 왼쪽 빠른 실행 · 가운데 덱 이름 · 오른쪽 덱 일 | 앱 일 | 창 단추 (TitleBar.tsx 머리말). 가운데 칸도 줄 수 있게 해 긴 이름은 말줄임이 감당한다.
+   세 칸 모두 높이를 채운다 — 빈 칸이 0 높이면 그 자리를 누른 것이 머리 자신에 닿았다 */
+.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: stretch; height: 38px; padding-left: 12px; border-bottom: 1px solid var(--hair); }
 .titlebar .left, .titlebar .right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .titlebar .right { justify-content: flex-end; }
+.titlebar .app-name { font-weight: 600; white-space: nowrap; }
 .mark { width: 16px; height: 16px; flex: none; }
+/* 빠른 실행 — PowerPoint 제목 줄 왼쪽의 저장 · 실행 취소 · 다시 실행 자리 */
+.qat { display: inline-flex; align-items: center; gap: 2px; margin-left: -4px; }
+/* 덱 일과 앱 일 사이 */
+.tb-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--hair-2); flex: none; }
 /* 2026.11.24 : baseline → center. 글자(처음 · 이름)는 기준선, 아이콘 단추(되돌리기)는 상자 가운데에 서서 3px 어긋났다 */
 .crumb { display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; }
 .crumb > * { flex: none; }
-.crumb .crumb-home { color: var(--dim); }
-.crumb .crumb-home:hover { color: var(--text); }
-.crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
+.crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
 .crumb .title:focus { background: var(--raise-2); outline: none; }
 .stamp { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
-.titlebar .center { display: flex; justify-content: center; }
+.titlebar .center { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 0 12px; }
+.titlebar .center .crumb { gap: 4px; }
+.titlebar .center .crumb .title { flex: 0 1 auto; }
 .stamp b { color: var(--text); font-weight: 600; }
 .win { display: flex; height: 38px; }
 .win button { width: 46px; height: 38px; display: grid; place-items: center; color: var(--dim); }
@@ -104,9 +111,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .tb-btn.on { color: var(--text); }
 .tb-btn[disabled] { opacity: 0.4; pointer-events: none; }
 .tb-btn.icon { padding: 0 6px; }
-.undoredo { display: inline-flex; margin-left: -2px; }
+.undoredo { display: inline-flex; }
 
-/* 가운데 — 한 쪽 · 이어 보기 */
 .stamp { height: 26px; padding: 0 7px; border-radius: var(--r-ctl); display: inline-flex; gap: 4px; align-items: center; }
 .stamp:hover, .stamp.on { background: var(--raise-2); }
 .stamp .caret { font-size: 9px; color: var(--faint); }
@@ -115,7 +121,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .stampwrap { position: relative; }
 .stamp .line { font-style: normal; font-family: var(--ui); max-width: 14ch; overflow: hidden; text-overflow: ellipsis; color: var(--accent); }
 .stamp .held-dot { font-style: normal; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--err); color: #fff; font: 600 10px/16px var(--mono); }
-.pop.history { top: 32px; left: 0; right: auto; width: 560px; max-width: calc(100vw - 32px); max-height: 72vh; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+/* 2026.12.01 : 번호가 제목 줄 가운데로 와서 상자도 번호 밑 가운데로 편다 — 왼쪽 끝에 맞추면 좁은 창에서 오른쪽이 잘렸다 */
+.pop.history { top: 32px; left: 50%; right: auto; translate: -50% 0; width: 560px; max-width: calc(100vw - 32px); max-height: 72vh; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
 .hist-head { display: flex; gap: 6px; align-items: center; }
 .hist-head .seg { margin-right: auto; }
 .hist-head .seg button { padding: 2px 10px; font-size: 12px; }
@@ -786,9 +793,13 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 @keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 
 /* ── 설정 — 왼쪽 낱말 머리, 오른쪽 줄 ── */
-.settings { position: absolute; inset: 38px 0 0 auto; width: min(600px, 100%); background: var(--bg); border-left: 1px solid var(--hair); box-shadow: var(--shadow); display: grid; grid-template-columns: 130px 1fr; z-index: 20; animation: in 0.18s ease-out; }
+/* 2026.12.01 : 오른쪽 서랍 → 창 가운데 대화 상자 (PowerPoint 「옵션」 꼴). 서랍은 대화 칸을 덮고 무대와 이어져 웹 페이지의 곁판처럼 보였다.
+   제목 줄은 덮지 않는다 — 창 단추 · 끌기 · 설정 단추(누르면 닫힌다)가 그대로 듣는다. 바깥(어두운 막)을 누르면 닫힌다 */
+.settings-scrim { position: fixed; inset: 38px 0 0; z-index: 19; background: rgba(0, 0, 0, 0.35); animation: tr-fade 0.14s ease-out; }
+.settings { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(780px, calc(100vw - 48px)); height: min(680px, calc(100vh - 38px - 48px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-columns: 150px 1fr; overflow: hidden; animation: dlg-in 0.16s ease-out; }
+@keyframes dlg-in { from { transform: scale(0.98); opacity: 0; } }
 @keyframes in { from { transform: translateX(24px); opacity: 0; } }
-.settings nav { padding: 22px 0 22px 22px; display: flex; flex-direction: column; gap: 2px; }
+.settings nav { padding: 22px 10px 22px 12px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 2px; }
 .settings nav button { text-align: left; padding: 6px 10px; border-radius: 6px; color: var(--dim); }
 .settings nav button:hover { color: var(--text); }
 .settings nav button.on { color: var(--text); background: var(--raise); }
