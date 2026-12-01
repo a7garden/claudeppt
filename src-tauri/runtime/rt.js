@@ -17,6 +17,7 @@
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
 //   잉크                  리본 「그리기」 펜 · 형광펜 · 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
+//   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -337,6 +338,10 @@
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			// 자동 맞춤 — 그 상자의 data-fit 과 지금 줄인 비율
 			fit: b.getAttribute?.("data-fit") || null, fitScale: fitScale.get(b) ?? 1,
+			// 링크 — 도형 링크 · 마우스를 위로 가져갈 때 (동작 설정), 고른 글의 링크 주소(링크 창이 채워 연다). 대체 텍스트 · 장식용
+			link: b.getAttribute?.("data-link") || null, linkHover: b.getAttribute?.("data-link-hover") || null,
+			textLink: (() => { const a = (edit && getSelection().anchorNode?.parentElement?.closest?.("a[href]")) || (textAt(el, null) || el).querySelector?.("a[href]"); return a && root.contains(a) ? a.getAttribute("href") : null; })(),
+			alt: altOf(b), deco: b.hasAttribute?.("data-deco") || false,
 			anim: animInfo(b),
 			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
 			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0 } : null,
@@ -1489,9 +1494,11 @@
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
-		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim", "fit"].includes(cmd) && edit) edit.el.blur();
+		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim", "fit", "shapeLink", "alt"].includes(cmd) && edit) edit.el.blur();
 		if (cmd === "anim") return animCmd(v);
 		if (cmd === "pane") return paneCmd(v);
+		if (cmd === "shapeLink") return shapeLinkCmd(v);
+		if (cmd === "alt") return altCmd(v);
 		if (cmd === "fit") return fitCmd(v);
 		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
 		if (cmd === "selectAll") return selectAll();
@@ -2884,6 +2891,46 @@
 	/** 요소를 새로 고르면 첫 효과부터 */
 	const slotOf = (el) => { if (el !== animSlotFor) { animSlot = 0; animSlotFor = el; } return animSlot; };
 	/** 리본 · 애니메이션 창 명령 */
+	// ── 링크 · 대체 텍스트 ──
+	/** 대체 텍스트 — 그림은 alt, 그 밖은 aria-label */
+	const altOf = (el) => (el?.tagName === "IMG" ? el.getAttribute("alt") : el?.getAttribute?.("aria-label")) || "";
+	/** 링크로 받을 주소 — 웹 · 메일 · 이 문서의 슬라이드(#slide:id) · 첫째 · 마지막 · 다음 · 이전(#jump:…). 그 밖은 걷는다 */
+	const LINK_OK = /^(https?:\/\/|mailto:|#slide:[\w-]+$|#jump:(first|last|next|prev)$)/i;
+	/** 리본 「링크」(글이 없는 도형 · 그림) · 「동작」 — 고른 상자에 도형 링크를 단다. 값이 null · 빈 글이면 걷고, 주지 않은 쪽은 그대로 */
+	const shapeLinkCmd = (v) => {
+		if (!v || typeof v !== "object") return;
+		const targets = [...new Set(picks().map(shapeOf))].filter((x) => x && x !== root && x.isConnected);
+		if (!targets.length) return;
+		together(() => {
+			for (const el of targets) {
+				const attrs = {};
+				for (const [k, n] of [["click", "data-link"], ["hover", "data-link-hover"]]) {
+					if (!(k in v)) continue;
+					const val = v[k] && LINK_OK.test(v[k]) ? String(v[k]) : null;
+					if (val == null) el.removeAttribute(n); else el.setAttribute(n, val);
+					attrs[n] = val;
+				}
+				post({ t: "attr", path: pathOf(el), attrs });
+			}
+			later = sel || targets[0];
+		});
+	};
+	/** 대체 텍스트 · 장식용으로 표시 — 고른 상자에 */
+	const altCmd = (v) => {
+		if (!v || typeof v !== "object") return;
+		const targets = [...new Set(picks().map(shapeOf))].filter((x) => x && x !== root && x.isConnected);
+		if (!targets.length) return;
+		together(() => {
+			for (const el of targets) {
+				const n = el.tagName === "IMG" ? "alt" : "aria-label";
+				const text = String(v.alt || "").trim().slice(0, 2000) || null;
+				if (text == null) el.removeAttribute(n); else el.setAttribute(n, text);
+				if (v.deco) el.setAttribute("data-deco", ""); else el.removeAttribute("data-deco");
+				post({ t: "attr", path: pathOf(el), attrs: { [n]: text, "data-deco": v.deco ? "" : null } });
+			}
+			later = sel || targets[0];
+		});
+	};
 	const animCmd = (v) => {
 		if (!v || typeof v !== "object") return;
 		let targets, slot;
@@ -3361,6 +3408,17 @@
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
 			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 튼다
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
+		} else if (m.t === "linkAt") {
+			// 쇼 — 누른(마우스를 올린) 자리의 링크. 글 링크가 먼저, 다음은 그 자리를 품은 요소의 도형 링크 · 동작
+			const el = document.elementFromPoint(m.x, m.y);
+			const a = el?.closest?.("a[href]");
+			const href = m.hover ? el?.closest?.("[data-link-hover]")?.getAttribute("data-link-hover") : a && root.contains(a) ? a.getAttribute("href") : el?.closest?.("[data-link]")?.getAttribute("data-link");
+			const any = !!(a || el?.closest?.("[data-link], [data-link-hover]"));
+			post({ t: "linkAt", req: m.req, href: href || null, any });
+		} else if (m.t === "selectPath") {
+			// 점검 「대체 텍스트 쓰기」 — 그 요소를 고른다
+			const el = mode === "edit" && Array.isArray(m.path) ? atPath(m.path) : null;
+			if (el && el !== root) { select(el); picked = Date.now(); }
 		} else if (m.t === "morphInfo") {
 			post({ t: "morphed", req: m.req, ...morphInfo() });
 		} else if (m.t === "morphIn") {
@@ -3495,6 +3553,10 @@
 				// 문단 글 — Claude 검토가 읽는 글. own 은 굵게 · 색 바꾼 낱말(인라인 요소)을 빼고 이어 붙여 「야간 가 늘었다」처럼 끊겨,
 				// 그대로 넘기면 멀쩡한 띄어쓰기를 틀렸다고 짚는다. 글이나 인라인 글을 직접 품은 블록 요소에만 단다 (안쪽 블록의 글을 겹쳐 담지 않으려고)
 				// 2026.11.30 : innerText 는 안쪽 블록(제목 · 다른 문단)까지 담아 「야간 신고 3월 이후 두 배 늘었다」처럼 제목과 본문이 한 문장으로 붙고 제목 글이 두 번 갔다 — 안쪽 블록은 빼고 모은다
+				// 상자 넘침 — 높이를 정한 상자의 글이 상자 아래로 넘친다 (자동 맞춤을 켠 상자는 빼고). 점검 「글이 상자를 넘칩니다」
+				spill: !!el.style.height && el !== root && !el.hasAttribute("data-fit") && !!(el.innerText || "").trim() && el.scrollHeight - el.clientHeight > 2,
+				// 대체 텍스트가 없는 그림 · 차트 (장식용으로 표시한 것은 빼고)
+				noAlt: (el.tagName === "IMG" || el.hasAttribute("data-chart")) && !altOf(el) && !el.hasAttribute("data-deco"),
 				line: m.line && !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? lineOf(el).slice(0, 600) : "",
 				tbox: tb ? { x: Math.round(tb.l - S.left), y: Math.round(tb.t - S.top), w: Math.round(tb.r - tb.l), h: Math.round(tb.b - tb.t) } : null,
 				font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
@@ -3969,7 +4031,7 @@
 		};
 		// 묶음 — 도형마다 그것을 낳은 요소와 그 조상 요소의 번호(g)를 단다. 내보낼 때 같은 요소에서 나온 도형 둘 이상을
 		// PowerPoint 그룹으로 묶는다 (exportPptx.ts groupSlides). 카드 하나가 상자 · 제목 · 본문으로 흩어지면 옮길 때 하나씩 끌어야 했다
-		const groups = {}, animEls = [], gidOf = new Map(), marks = [];
+		const groups = {}, animEls = [], gidOf = new Map(), marks = [], links = [], alts = [];
 		let gid = 0;
 		/** 도형 하나를 (cx, cy) 를 축으로 deg 만큼 돌린다 — 가운데 자리를 옮기고 PowerPoint 회전 각을 더한다. 선은 두 끝을 옮긴다 */
 		const turnItem = (it, cx, cy, deg) => {
@@ -4000,6 +4062,10 @@
 				if (ch.hasAttribute("data-anim")) animEls.push({ el: ch, g: gid });
 				// 선택 창의 숨기기 · 이름 — 이 요소에서 나온 도형 · 그룹에 단다 (exportPptx.ts groupSlides marks)
 				if (ch.hasAttribute("data-hide") || ch.dataset?.name) marks.push({ g: gid, hide: ch.hasAttribute("data-hide"), name: ch.dataset?.name || "" });
+				// 도형 링크 · 동작 설정 — 그 요소에서 나온 도형마다 건다 (PowerPoint 는 그룹에 링크를 걸지 않는다)
+				if (ch.hasAttribute("data-link") || ch.hasAttribute("data-link-hover")) links.push({ g: gid, click: ch.getAttribute("data-link"), hover: ch.getAttribute("data-link-hover") });
+				// 대체 텍스트 — 그림은 alt, 그 밖은 aria-label. 장식용(data-deco)이면 PowerPoint 「장식용으로 표시」
+				{ const a = altOf(ch); if (a || ch.hasAttribute("data-deco")) alts.push({ g: gid, alt: a || "", deco: ch.hasAttribute("data-deco") }); }
 				const start = items.length;
 				await one(ch, me);
 				// 자동 맞춤 — 그 상자에서 나온 글에 줄인 비율 · 늘이기를 단다. zoom 아래에서 브라우저는 글자 크기 · 줄 높이를 줄이기 전 값으로 주고(kids),
@@ -4182,7 +4248,7 @@
 			const cs = css(el), r = R(el.getBoundingClientRect()), c = color(cs.color);
 			return { kind: el.className, text: el.textContent, ...r, size: parseFloat(cs.fontSize), color: c ? c.hex : "888888", alpha: c ? c.alpha : 1, font: fontOf(cs), align: el.className === "ft" ? "center" : el.className === "sn" ? "right" : "left" };
 		});
-		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf, marks };
+		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf, marks, links, alts };
 	}
 
 	// 자동 맞춤 — 처음 그릴 때 · 글꼴이 다 읽힌 뒤 (글꼴이 바뀌면 글 폭이 달라진다). 뽑기(extract)도 글꼴을 기다리므로 그보다 먼저 맞춰진다

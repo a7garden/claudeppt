@@ -322,6 +322,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .findbar button.link { color: var(--accent); }
 .findbar .meta { color: var(--dim); }
 .findbar .meta label { display: inline-flex; align-items: center; gap: 5px; }
+/* 링크 · 동작 설정 · 대체 텍스트 창 (LinkDialog.tsx) — 찾기 막대 자리에 조금 넓게 */
+.findbar.linkbox { width: 380px; }
+.findbar.linkbox .head b { font-size: 12.5px; color: var(--text); }
+.findbar .grow { flex: 1; }
+.findbar .tabs { gap: 2px; border-bottom: 1px solid var(--hair); padding-bottom: 4px; }
+.findbar .tabs button[aria-selected="true"] { color: var(--text); background: var(--hair-2); font-weight: 600; }
+.findbar .lnk-list { width: 100%; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); padding: 2px; }
+.findbar .alt-text { width: 100%; box-sizing: border-box; resize: vertical; font: 13px/1.5 inherit; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); padding: 6px 8px; }
+.findbar .alt-text:disabled { opacity: 0.5; }
+.findbar button.primary { color: #fff; background: var(--accent); outline: none; }
+.findbar button.primary:hover:not(:disabled) { color: #fff; background: var(--accent); filter: brightness(1.08); }
 .findbar .grow { flex: 1; }
 /* 발표자 메모 — 슬라이드 아래 칸 (PowerPoint 「메모」) */
 .notes-pane { border-top: 1px solid var(--hair); background: var(--raise); }
@@ -443,6 +454,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .ink-keep .acts { display: flex; justify-content: flex-end; gap: 8px; }
 .ink-keep .acts button { height: 30px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--hair); }
 .ink-keep .acts .send { background: var(--accent); color: #fff; }
+/* 링크 · 동작 위 — 손가락 커서 (rt.js linkAt 로 잰다) */
+.show-sheet.on-link .show-cover { cursor: pointer; }
 .show-end { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #bbb; font-size: 14px; }
 .show-no { position: absolute; right: 14px; bottom: 10px; color: rgba(255, 255, 255, 0.35); font-size: 12px; }
 /* 발표자 보기 — PowerPoint 처럼 어두운 판에 지금 쪽 · 다음 쪽 · 메모 */
@@ -1127,6 +1140,10 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-list section.cur::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--text); }
 .audit-list .slide-row, .audit-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
 .audit-list li { align-items: start; grid-template-columns: 22px minmax(0, 1fr); }
+/* 바로 고치기 단추 (자동 맞춤 켜기 · 대체 텍스트 쓰기) — 항목 줄 끝 */
+.audit-list li:has(> .fix-act) { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.audit-list .fix-act { align-self: center; height: 22px; padding: 0 8px; font-size: 11.5px; color: var(--accent); border-radius: var(--r-ctl); outline: 1px solid var(--hair); white-space: nowrap; }
+.audit-list .fix-act:hover { background: var(--hair-2); }
 .audit-list .slide-row > button { display: flex; gap: 10px; align-items: baseline; min-width: 0; text-align: left; padding: 3px 6px; border-radius: 6px; font-size: 13px; font-weight: 600; }
 .audit-list .slide-row > button:hover { background: var(--hair); }
 .audit-list .slide-row .n { font-size: 11px; color: var(--faint); padding: 0 2px 0 6px; font-variant-numeric: tabular-nums; }
