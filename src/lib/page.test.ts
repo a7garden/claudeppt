@@ -6,7 +6,7 @@ vi.mock("./frames", () => ({ ask: vi.fn(), offscreen: vi.fn() }));
 
 import { auditFixPrompt, type AuditReport, auditSlide, contrastOf, type Node } from "./audit";
 import { type Deck, repageCss, rethemeCss, templateBlock } from "./deck";
-import { houseStyle, pageMargins } from "./prompt";
+import { houseStyle, pageMargins, systemPrompt, WRITING_RULES } from "./prompt";
 import { mergeReview, quoteBoxes, REVIEW_GUIDE, reviewPrompt, slideText } from "./review";
 import { BASIC, DEFAULTS } from "./settings";
 
@@ -186,6 +186,15 @@ describe("Claude 검토 (review.ts)", () => {
 		expect(REVIEW_GUIDE).toContain("Both forms are allowed. Never call either one wrong.");
 		expect(REVIEW_GUIDE).toContain("2026. 11. 30.");
 		expect(REVIEW_GUIDE).not.toMatch(/[—―]/);
+	});
+
+	it("글 쓰는 법은 만들기와 점검이 같은 기준을 쓰고, 가져온 PPTX 덱에도 실린다", () => {
+		const s = { ...DEFAULTS, templates: [BASIC], template: BASIC.id };
+		expect(systemPrompt(s, deck({ source: { kind: "pptx" } as Deck["source"] }))).toContain(WRITING_RULES);
+		expect(WRITING_RULES).toContain("자료: 기관(연도)");
+		expect(REVIEW_GUIDE).toContain("자료: 기관(연도)");
+		expect(REVIEW_GUIDE).toContain("중복 투자 문제가 제기될 수 있다");
+		expect(WRITING_RULES).not.toMatch(/[—―]/);
 	});
 
 	it("짚은 글을 품은 가장 안쪽 요소의 글 자리에 상자를 둔다", () => {

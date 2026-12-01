@@ -62,6 +62,21 @@ A request may attach a sketch picture (.claudeppt/attach/sketch-*.png): a rough 
 # Replies
 Keep the reply to 1–3 short lines: what you changed, and a question only if something is truly ambiguous. The app already shows which files changed.`;
 
+/** 슬라이드 글 쓰는 법 — 템플릿과 무관하게 모든 덱(가져온 PPTX 포함)에 싣는다. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style · new 가 같은 글이다.
+ *  점검(review.ts REVIEW_GUIDE)이 같은 기준으로 짚는다 — 여기서 말하지 않은 것으로 짚으면 Claude 가 억울하다.
+ *  2026.11.30 : 사내 「문서작성 요령」(보고서 작성 규칙)에서 발표 자료에도 맞는 것만 뽑았다. 분야 전용 용어(측량 · 지적재조사)와 회사 · 기관 이름 예시는 뺐다 —
+ *               공개 앱이라 모든 사람의 덱에 실린다. 「데이터 → 자료」 같은 회사 선호는 표준 표기와 어긋나 넣지 않았다 */
+export const WRITING_RULES = `# Writing rules for slide text
+- Pick one sentence style per deck and keep it: noun or 「-함 · -임」 endings (개조식) or full sentences (서술식). Drop filler phrases in 개조식 lines; in full sentences make the subject and the predicate match.
+- Anything taken from another report, paper or organization (a figure, table, chart, quotation or picture) gets a source on the slide: a caption line at the bottom left under it, 「자료: 기관(연도), 문서명」, or in the sentence, 「OO(2025)에 따르면」. Never make up a document name or year: write only what the person gave (「자료: 싱가포르 공공사업청」) and ask for the rest in your reply. Your own numbers (a test the team ran, a figure you computed) get their own line (「자료: 자체 시험 운영(2025)」), not the source of other figures.
+- When tables and figures carry numbered captions, put a table caption above the table and a figure caption below the figure, centered; the source line goes bottom left. When text refers to one, name it (「표 2에서」), not 「다음 표에서」.
+- Do not write flat negative verdicts on the current situation, another organization or earlier work. Give the evidence and a measured form: 「중복 투자되고 있는 실정이다」 → 「중복 투자 문제가 제기될 수 있다」, 「많은 문제가 있다」 → 「개선이 필요하다는 견해도 있다」.
+- Korean spacing: particles attach to the word before; 「-하다 · -되다 · -시키다 · -지다」 attach; 「수 · 것 · 데 · 등 · 및」 are spaced (할 수 있다 · 하는 데 일주일이 걸렸다); 「-라고」 attaches. Write 수밖에 · 수없이 · 우리나라 · 하나씩 · 첫째 / 첫 번째 · 두 장.
+- Use 「및」 only between items of the same rank, and at most once in a sentence. Drop 「의」 where the meaning stays clear. Avoid 「-들」 on plurals that read fine without it. Prefer 「추정값 · 관측값 · 초기값」 over 「-치」.
+- Plain Korean over translationese and hard words: 「-에 있어서 · -을 통해 · -가 요구된다 · -을 가지다」 → 「-에서 · -하여 · -이 필요하다 · -을 열다」, 「제고 → 높임」, 「리스크 → 위험」. The check suggests these too.
+- Use an organization's official short name (국토부, not 국교부), or the full name on first use.
+- English text: lowercase common words (capitalize only proper nouns and a word standing alone as a label), abbreviations in capitals, active voice.`;
+
 /** 덱이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 덱(옛 덱)은 기본 템플릿 */
 export function deckTemplate(s: Settings, deck: Deck): Template | null {
 	if (deck.source?.kind === "pptx" && !deck.template) return null;
@@ -126,6 +141,7 @@ export function systemPrompt(s: Settings, deck: Deck) {
 	const lang = s.lang === "ko" ? "Korean" : "English";
 	return [
 		BASE_PROMPT,
+		WRITING_RULES,
 		houseStyle(s, deck),
 		imageRules(s, tpl),
 		// 바뀌지 않는 것만 — 시스템 프롬프트가 바뀌면 이어 온 대화 전체의 프롬프트 캐시가 깨진다. 제목 · 쪽 수 · 쪽 목록은 요청문에 (turnPrompt)
