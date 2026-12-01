@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ContextMenu, useDefaultMenu } from "./components/ContextMenu";
 import Crash from "./components/Crash";
 import DropZone from "./components/DropZone";
+import { ExtLayer } from "./components/Extensions";
 import Home from "./components/Home";
 import { PrintHost } from "./components/Print";
 import Settings, { type SettingsTab } from "./components/Settings";
@@ -58,6 +59,8 @@ export default function App() {
 	useEffect(() => { if (loaded && !remote) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [loaded]);
 	// 리본 「파일 › 옵션」
 	useEffect(() => onAppCmd("settings", () => { if (!remote) setSettings(true); }), []);
+	// 리본 「추가 기능 › 관리」
+	useEffect(() => onAppCmd("addins", () => { if (!remote) { setSettingsTab("addins"); setSettings(true); } }), []);
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			if (e.ctrlKey && e.key === "," && !remote) { e.preventDefault(); setSettings((v) => !v); }
@@ -92,6 +95,7 @@ export default function App() {
 			<Toasts />
 			<ContextMenu />
 			<DropZone />
+			<ExtLayer />
 		</div>
 	);
 }
@@ -123,6 +127,7 @@ function Toasts() {
 								<i style={j.n ? { width: `${(j.i / j.n) * 100}%` } : undefined} />
 							</div>
 							{j.note && <div className="detail" title={j.note}>{j.note}</div>}
+							{j.stop && <button className="dim job-stop" onClick={j.stop}>{t("stop")}</button>}
 						</div>
 					))}
 				</div>

@@ -15,6 +15,7 @@ A Windows desktop app for building presentations by talking to Claude, then expo
 - **편집 가능한 PPTX 로 낸다.** 글상자 · 도형 · 표는 PowerPoint 에서 편집할 수 있는 꼴로 나가고, PowerPoint 가 같게 그리지 못하는 효과만 그림으로 굳는다. 내보낸 뒤 PowerPoint 로 다시 그려 웹과 픽셀로 견주어 본다.
 - **가진 PPTX 를 가져온다.** 원본과 같은 모양으로 옮긴 뒤 이어서 편집한다.
 - **변경이 남는다.** 수정할 때마다 변경(#1 · #2 …)이 쌓이고, 어느 때와도 겹쳐 견주고 복원한다. 확정한 것만 「버전」(v1 · v2 …)으로 만들고 PPTX 를 남긴다.
+- **필요한 기능은 직접 붙인다.** 바라는 기능을 적으면 Claude 가 「추가 기능」을 만들어 리본에 단추로 세운다. 받은 추가 기능 파일(.cppx)을 설치하거나 내가 만든 것을 파일로 나눌 수도 있다.
 - **따로 해 보고 합친다.** 메인에 손대지 않고 「브랜치」를 만들어 해 보고, 마음에 들면 메인에 병합한다. 프레젠테이션째 떼어 간 「사본」의 변경도 브랜치로 받는다. 메인 · 브랜치 · 사람별 흐름은 그래프로 본다.
 
 ## 설치
@@ -109,6 +110,27 @@ claudeppt.exe help           # 명령 목록
   - 스킬 상태(설치 안 됨 · 최신 · 앱과 버전이 다름)와 「설치 · 다시 설치」 · 폴더 열기. 앱을 새 버전으로 올리거나 실행 파일이 옮겨지면 「앱과 버전이 다름」이 된다.
   - CLI 경로 복사 · 최근 바깥 명령 30개(시각 · 명령 · 프레젠테이션 · 걸린 시간 · 실패 까닭). `commit` · `restore` 처럼 앱 없이 한 일도 앱이 켜져 있으면 남는다.
 
+## 추가 기능
+
+ClaudePPT 에 없는 기능을 사용자가 직접 붙인다. 리본 「추가 기능」 탭에 추가 기능마다 묶음 하나, 명령마다 단추 하나가 선다. 만드는 법과 API 는 [docs/extensions.md](docs/extensions.md) 에 있다.
+
+| 하고 싶은 것 | 길 |
+| - | - |
+| 만들기 | 「추가 기능 › 만들기」에 이름과 바라는 기능을 적는다. 앱 안 Claude 가 그 추가 기능 폴더 하나만 읽고 써서 만들고, 요청하는 권한을 보여 준 뒤 허용하면 켠다. 고칠 때는 「설정 › 추가 기능 › Claude 로 고치기」 (같은 대화를 이어 간다) |
+| 설치 | `.cppx` 파일을 창에 끌어 놓거나 「추가 기능 › 가져오기」. 이름 · 만든 사람 · 요청하는 권한을 보여 주고, 허용해야 설치한다. 같은 id 가 있으면 업데이트로 바꿔 단다 |
+| 관리 | 「설정 › 추가 기능」: 켜기 · 끄기 · 파일로 내보내기 · 폴더 열기 · 제거 |
+| 되돌리기 | 명령 한 번이 고친 것은 변경 하나(「추가 기능 · <이름> · <명령>」)로 남는다. Ctrl+Z 는 한 걸음씩, 변경 기록은 통째로 되돌린다 |
+
+**격리.** 추가 기능의 코드(`main.js`)는 출처 없는 iframe 안의 작업자(Web Worker)에서 돈다. 앱 화면 · 앱 명령 · 파일에 닿지 못하고, 앱이 주는 `cppt` 함수로만 일한다.
+
+- 권한은 `deck.read`(읽기) · `deck.write`(편집) · `claude`(앱 안 Claude 에게 요청) · `network`(적은 https 출처에만 연결) 넷이다. 권한 없이도 알림 · 입력 창 · 사용자가 고른 파일 열기와 저장 · 제 저장 값은 쓴다.
+- 판이 올라 권한이 늘면 실행 전에 다시 묻는다. 허용하지 않은 권한의 함수는 거절된다.
+- 연결은 CSP 로 막는다: 허용한 출처 말고는 `fetch` · 그림 · 스크립트 어느 길로도 나가지 못한다. 이 PC 주소(`localhost` · `*.localhost`)는 출처로 받지 않는다.
+- 깔린 자리는 `%APPDATA%\com.seesun.claudeppt\extensions\<id>\`, 켜고 끈 것 · 허용한 권한은 같은 폴더의 `state.json` 이다.
+- 공유 프레젠테이션의 브라우저 팀원 화면에는 「추가 기능」 탭이 없다. 추가 기능은 덱 주인 PC 에 깔린다.
+
+예제: [examples/extensions/slide-numbers](examples/extensions/slide-numbers) (모든 슬라이드에 번호 넣기 · 지우기).
+
 ## Claude 격리
 
 이 앱의 Claude 는 사용자의 다른 Claude 설정에 영향을 받지 않는다. 인자는 `src-tauri/src/claude.rs` 에 고정돼 있어 화면에서 바꿀 수 없다.
@@ -118,6 +140,7 @@ claudeppt.exe help           # 명령 목록
 - `--system-prompt-file`: 기본 시스템 프롬프트 대신 이 앱의 프롬프트(`src/lib/prompt.ts`). 화면에서 바꾸지 않는다: 프레젠테이션의 스타일은 템플릿의 스타일 지침으로 더한다
 - `--tools Read,Edit,Write,Glob,Grep`: 셸 · 웹 없음. `--permission-prompts none`: 물을 일이 생기면 기다리지 않고 거절
 - 구독 로그인은 그대로 쓴다. 대화는 `--resume` 으로 프레젠테이션마다 하나를 이어 간다
+- 추가 기능 만들기도 같은 인자로 돈다. 작업 폴더만 그 추가 기능 폴더이고, 시스템 프롬프트는 `docs/extensions.md` 다
 
 ## 템플릿 · 그림 설정
 
@@ -343,4 +366,5 @@ cd src-tauri && cargo check
 | `src/lib/templates.ts` · `importPptx.ts` 의 템플릿 뽑기 | 템플릿 파일(.ctpl) 주고받기 · PPTX · POTX 마스터에서 템플릿 뽑기 |
 | `src/lib/audit.ts` · `checkView.ts` · `src/components/CheckMarks.tsx` | 점검: 서식 · 배치 · 표현 규칙에 걸린 곳 찾기 (런타임 `audit` 이 잰 서식으로) · 무대 위 표시 · 여백 안내선 |
 | `src-tauri/src/fonts.rs` · `src/lib/fonts.ts` | 글꼴 맞추기: 깔린 글꼴 이름 표 읽기 · 원본 이름 별칭(`theme.css` 의 앱 구획) · 없는 글꼴 받아 깔기 |
+| `src-tauri/src/extension.rs` · `src/lib/extensions.ts` · `extHost.ts` · `src/components/Extensions.tsx` | 추가 기능: `.cppx` 받기 · 검사 · 깔기 / manifest 검사 · 권한 · Claude 로 만들기 / 격리 실행과 `cppt` API / 리본 탭 · 설정 · 승인 창 |
 | `src/components/` | 제목 줄 · 홈 화면 · 작업 화면(슬라이드 목록 · 무대 · 리본 · 도구 모음) · 변경 기록 그래프(`History.tsx`) · 대화 · 설정 |
