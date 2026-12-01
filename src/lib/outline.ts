@@ -15,7 +15,7 @@
 export type LineKind = "title" | "body" | "text";
 export interface OLine { kind: LineKind; text: string; editable: boolean; level: number; idx: number }
 
-const BODY_PH = ["subtitle", "body", "left", "right"];
+const BODY_PH = ["subtitle", "leftHead", "body", "left", "rightHead", "right", "caption"];
 const BLOCK = "p, li, h1, h2, h3, h4, h5, h6, div, blockquote";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 

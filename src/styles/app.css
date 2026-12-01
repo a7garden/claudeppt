@@ -231,6 +231,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .read-bar button { height: 24px; min-width: 26px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: var(--r-ctl); color: var(--dim); }
 .read-bar button:hover { background: var(--hair); color: var(--text); }
 .read-bar svg { stroke: currentColor; fill: none; stroke-width: 1.5; }
+/* 디자인 › 변형 · 슬라이드 크기 (DesignTools.tsx) */
+.ribbon .va-tile { width: 62px; height: 60px; display: grid; place-items: center; gap: 2px; padding: 6px 4px 5px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.ribbon .va-tile b { font-size: 15px; }
+.ribbon .va-tile .bar { display: flex; gap: 2px; }
+.ribbon .va-tile .bar i { width: 10px; height: 4px; border-radius: 1px; }
+.ribbon .va-tile[aria-selected="true"] { outline: 2px solid var(--accent); }
+.sz-dlg { width: min(520px, calc(100vw - 32px)); }
+.sz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 12.5px; }
+.sz-row label { display: inline-flex; align-items: center; gap: 6px; }
+.sz-row .field { width: 74px; height: 28px; text-align: right; }
+.sz-dlg p { margin: 0; font-size: 12px; line-height: 1.5; }
 /* 글꼴 바꾸기 창 */
 .fr-dlg { width: min(420px, calc(100vw - 32px)); }
 .fr-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12.5px; }
@@ -1716,6 +1727,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 차트 데이터 편집 — 행은 항목, 열은 계열 (PowerPoint 의 엑셀 창 대신) */
 /* 표가 계열 수만큼 넓어진다 — 띄움 상자의 고정 너비(232px)를 풀어 준다 */
 .rb-menu:has(> .ch-data), .rb-menu:has(> .ch-ins) { width: auto; max-width: min(680px, calc(100vw - 16px)); }
+/* 레이아웃 판 — 세 칸(108px × 3)이 232px 메뉴에 들지 않아 셋째 칸이 판 밖으로 나왔다 (2026.12.01) */
+.rb-menu:has(.rb-layouts) { width: auto; }
 .ribbon .ch-ins .rb-tile { width: 80px; }
 .rb-dim input.font { width: 160px; text-align: left; font: 12.5px var(--font, inherit); }
 .ch-data { padding: 4px; min-width: 320px; }
