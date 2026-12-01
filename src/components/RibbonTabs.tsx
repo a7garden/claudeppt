@@ -70,7 +70,6 @@ export function DrawTab({ t }: Ctx) {
 export function DesignTab({ t, vars }: Ctx) {
 	const templates = useSettings((s) => s.s.templates);
 	const using = useDeck((s) => s.deck?.template);
-	const current = useDeck((s) => s.current);
 	// 테마 — 설정 「템플릿」의 「이 덱에 적용」과 같다: theme.css 의 색 · 글꼴 변수만 바꾸고 deck.json 에 템플릿을 남긴다(다음 요청부터 그 지침이 실린다)
 	const apply = async (id: string) => {
 		const { dir, deck, saveDeck, notify } = st();
@@ -84,7 +83,8 @@ export function DesignTab({ t, vars }: Ctx) {
 	};
 	// 배경 서식 — 쪽 뿌리(.slide)에 바탕 색을 쓴다. 쪽마다 되돌리기 한 걸음
 	const background = async (v: string, all: boolean) => {
-		const { deck, applyDirect } = st();
+		// 2026.12.01 : 지금 쪽은 누를 때 읽는다 — 구독하면 쪽을 넘길 때마다 이 탭이 다시 그려졌다 (검토 탭도 같다)
+		const { deck, applyDirect, current } = st();
 		if (!deck) return;
 		const ids = all ? deck.slides.filter((s) => !s.hidden).map((s) => s.id) : [deck.slides[current]?.id].filter(Boolean) as string[];
 		for (const id of ids) await applyDirect(id, [], { t: "patch", style: { background: v } });
@@ -223,17 +223,15 @@ export function ShowTab({ t }: Ctx) {
 
 /** 검토 — 맞춤법은 Claude 에게 맡긴다(한글 맞춤법 · 띄어쓰기). 점검 · 변경 기록은 제목 줄의 창을 연다 */
 export function ReviewTab({ t }: Ctx) {
-	const current = useDeck((s) => s.current);
-	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const versions = useDeck((s) => s.versions.length);
-	const spell = (all: boolean) => void st().send(all ? tNow("rbSpellAll") : `@${current + 1} ${tNow("rbSpellOne")}`);
+	const spell = (all: boolean) => void st().send(all ? tNow("rbSpellAll") : `@${st().current + 1} ${tNow("rbSpellOne")}`);
 	return (
 		<>
 			<Grp label={t("rbProofing")}>
 				<Big icon={<Icon d="M2.5 11L5 4l2.5 7M3.4 8.7h3.2M9 9.5l2 2 3.5-4.5" />} label={t("rbSpell")} title={t("rbSpellHint")}
 					menu={(e) => openMenu(e, [
-						{ label: t("rbSpellThis").replace("{n}", String(current + 1)), run: () => spell(false) },
-						{ label: t("rbSpellEvery").replace("{n}", String(n)), run: () => spell(true) },
+						{ label: t("rbSpellThis").replace("{n}", String(st().current + 1)), run: () => spell(false) },
+						{ label: t("rbSpellEvery").replace("{n}", String(st().deck?.slides.length || 0)), run: () => spell(true) },
 					])} />
 			</Grp>
 			<Grp label={t("rbAccess")}>
