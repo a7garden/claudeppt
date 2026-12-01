@@ -155,7 +155,8 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const drop = Array.isArray(nums) ? all.filter((_, i) => nums.includes(i + 1)) : all;
 		const st = useDeck.getState();
 		// 화면에 열린 덱은 앱이 핀을 쥐고 있다 — 파일만 고치면 다음 핀 변경 때 앱이 옛 목록으로 덮어쓴다
-		if (sameDir(st.dir, dir)) for (const p of drop) useDeck.getState().removePin(p.id);
+		// 되돌리기에 쌓지 않는다 — 사람이 지운 것이 아니라 CLI 가 고친 뒤 걷은 것이다
+		if (sameDir(st.dir, dir)) for (const p of drop) useDeck.getState().removePin(p.id, undefined, true);
 		else await api.writeText(dir, ".claudeppt/pins.json", JSON.stringify(every.filter((p) => !drop.includes(p)), null, 1));
 		return { removed: drop.length, left: all.length - drop.length };
 	},

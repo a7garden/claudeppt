@@ -554,17 +554,8 @@ function Stage() {
 			if (!h.none) askAbout(h.x, h.y, { tag: h.tag, text: h.text, path: h.path });
 		} catch {}
 	};
-	// 긋는 도구일 때 Ctrl+Z 는 이 쪽의 마지막 표시 지우기 (도구 고르기 키는 Workspace 에 있다)
-	useEffect(() => {
-		// 스케치 판은 제 Ctrl+Z(마지막 획 지우기)를 쓴다
-		if (mode !== "pin" || preview || tool === "sketch") return;
-		const k = (e: KeyboardEvent) => {
-			if ((e.target as Element).closest?.("input, textarea, [contenteditable]")) return;
-			if (e.ctrlKey && e.key.toLowerCase() === "z") { undoMark(); e.preventDefault(); }
-		};
-		addEventListener("keydown", k);
-		return () => removeEventListener("keydown", k);
-	}, [mode, preview, slide?.id, tool]);
+	// 2026.12.01 : 긋는 도구일 때 Ctrl+Z 를 「이 쪽의 마지막 표시 지우기」로 따로 받던 것을 걷었다 — 이제 앱의 되돌리기(App.tsx)가 핀 · 표시도 차례대로 되돌리고 Ctrl+Y 로 다시 한다.
+	//   도구 띠의 「마지막 표시 삭제」 단추는 남긴다 (지운 것도 되돌리기 한 걸음이다)
 	const undoMark = () => {
 		const st = useDeck.getState();
 		const last = st.pins.filter((p) => p.slide === slide?.id).sort((a, b) => b.at - a.at)[0];
@@ -963,6 +954,16 @@ function PinMark({ pin, n, scale, flip, open, onOpen, onClose }: { pin: Pin; n: 
 				<div className="pin-note" style={flip ? { left: "auto", right: 16 } : undefined}>
 					<textarea autoFocus value={text} placeholder={t("pinPlaceholder")} onChange={(e) => setText(e.target.value)} onBlur={commit}
 						onKeyDown={(e) => {
+							// 2026.12.01 : 칸에서 고친 것이 없으면(방금 꽂은 핀이면 빈 칸) Ctrl+Z · Ctrl+Y 는 앱의 되돌리기 — 핀을 꽂자마자 Ctrl+Z 로 걷는다.
+							//   전에는 커서가 이 칸에 있어 아무 일도 없었다. 적은 글이 있으면 칸의 되돌리기(글자)를 쓰고, 처음 글로 돌아오면 그다음부터 앱 되돌리기다
+							const z = e.key.toLowerCase();
+							if (e.ctrlKey && !e.altKey && (z === "z" || z === "y") && text === pin.text) {
+								e.preventDefault();
+								const d = useDeck.getState();
+								onClose();
+								void (z === "y" || e.shiftKey ? d.redo() : d.undo());
+								return;
+							}
 							if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); return; }
 							if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); onClose(); }
 							if (e.key === "Escape") { e.stopPropagation(); commit(); onClose(); }

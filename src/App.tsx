@@ -67,8 +67,8 @@ export default function App() {
 				const a = document.activeElement as HTMLElement | null;
 				if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) return;
 				const d = useDeck.getState();
-				// 긋는 도구일 때 Ctrl+Z 는 마지막 표시 지우기다 (Workspace Stage) — 파일 되돌리기와 겹쳐 돌지 않게
-				if (d.mode === "pin") return;
+				// 2026.12.01 : 표시 모드에서도 같은 되돌리기다 — 핀 · 표시가 되돌리기 걸음이 되어(store pinStep) 따로 「마지막 표시 지우기」로 갈라 둘 까닭이 없다.
+				//   스케치 판은 제 Ctrl+Z(마지막 획)를 먼저 받아 여기까지 오지 않는다
 				e.preventDefault();
 				if (z === "y" || e.shiftKey) d.redo(); else d.undo();
 			}

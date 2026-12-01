@@ -411,15 +411,16 @@ onIntent("pinAdd", async (from, a) => {
 });
 onIntent("pinUpdate", async (from, a) => {
 	const p = pinOf(a.id);
-	if (p && p.by === from.name) useDeck.getState().updatePin(p.id, String(a.text ?? "").slice(0, 2000));
+	// 고친 사람(from.name)의 되돌리기 걸음으로 — 덱 주인의 Ctrl+Z 가 팀원의 핀을 되돌리지 않게 (2026.12.01)
+	if (p && p.by === from.name) useDeck.getState().updatePin(p.id, String(a.text ?? "").slice(0, 2000), from.name);
 });
 onIntent("pinRemove", async (from, a) => {
 	const p = pinOf(a.id);
-	if (p && p.by === from.name) useDeck.getState().removePin(p.id);
+	if (p && p.by === from.name) useDeck.getState().removePin(p.id, from.name);
 });
-onIntent("pinResolve", async (_from, a) => {
+onIntent("pinResolve", async (from, a) => {
 	const p = pinOf(a.id);
-	if (p) useDeck.getState().resolvePin(p.id, !!a.done);
+	if (p) useDeck.getState().resolvePin(p.id, !!a.done, from.name || tNow("collabNoName"));
 });
 onIntent("pinSend", async (from, a) => {
 	const p = pinOf(a.id);

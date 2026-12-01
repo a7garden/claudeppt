@@ -174,12 +174,14 @@ interface S {
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
-	/** by · id — 협업 브라우저 팀원이 꽂은 핀 (그 사람 이름 · 브라우저가 정한 id) */
+	/** by · id — 협업 브라우저 팀원이 꽂은 핀 (그 사람 이름 · 브라우저가 정한 id).
+	 *  핀 꽂기 · 메모 고치기 · 지우기 · 해결은 by 의 되돌리기(Ctrl+Z) 한 걸음이 된다 (2026.12.01) */
 	addPin: (p: Omit<Pin, "id" | "at" | "by">, by?: string, id?: string) => string;
-	updatePin: (id: string, text: string) => void;
-	removePin: (id: string) => void;
+	updatePin: (id: string, text: string, by?: string) => void;
+	/** keep — 되돌리기에 쌓지 않는다 (CLI 가 고친 뒤 핀을 걷을 때: 사람이 한 일이 아니다) */
+	removePin: (id: string, by?: string, keep?: boolean) => void;
 	/** 의견 해결 · 다시 열기 */
-	resolvePin: (id: string, done: boolean) => void;
+	resolvePin: (id: string, done: boolean, by?: string) => void;
 	/** 쪽 담당을 정한다 — 덱 주인만 (공유 덱 창에서는 막힌다) */
 	setAssign: (slideId: string, names: string[]) => void;
 	/** 의견 하나를 그 쪽의 세션에 보낸다 — 「○○ 님 의견을 반영해 줘」. from 이 없으면 이 기기 사람이 보낸다 */
@@ -256,7 +258,10 @@ let directTimer: ReturnType<typeof setTimeout> | undefined;
 // 협업: 걸음마다 고친 사람(by)을 단다 — 되돌리기는 사람마다 제 것만 (팀원의 Ctrl+Z 가 다른 사람이 고친 것을 걷지 않게)
 // 협업: after 는 그 걸음 직후의 파일 글 — 되돌릴 때 파일이 아직 그 글이어야 되쓴다. 그 사이 다른 사람이 같은 쪽을 고쳤으면
 // 파일을 통째로 되쓰면 그 사람이 고친 것까지 사라진다 (2026.11.25 협업 시험에서 찾음) — 그때는 되돌리지 않고 알린다
-type Snap = { file: string; text: string; after: string | null; by: string };
+type FileSnap = { file: string; text: string; after: string | null; by: string };
+/** 핀 한 걸음 — 그 핀의 앞(was) · 뒤(now) 모습. null 은 없음(꽂기 앞 · 지우기 뒤). 파일이 아니라 앱이 쥔 핀 목록을 되돌린다 (2026.12.01) */
+type PinSnap = { pin: string; was: Pin | null; now: Pin | null; by: string; idx?: number };
+type Snap = FileSnap | PinSnap;
 /** 쪽 파일마다 마지막으로 손 편집 · 되돌리기가 쓴 글과 그 사람 — applyDirect 의 base 검사가 「자기가 방금 고친 것」을 가린다 */
 const lastOut = new Map<string, { text: string; by: string }>();
 let undoStack: Snap[] = [];
@@ -268,7 +273,23 @@ const syncHist = () => {
 	const names = new Set([...undoStack, ...redoStack].map((x) => x.by));
 	useDeck.setState({ hist: histOf(me()), histBy: Object.fromEntries([...names].map((n) => [n, histOf(n)])) });
 };
-const clearUndo = () => { undoStack = []; redoStack = []; syncHist(); };
+/** keepPins — 핀 걸음은 남긴다. 파일 걸음을 비우는 까닭(옛 글을 되쓰면 Claude 가 고친 것이 사라진다)이 핀에는 없다 (2026.12.01) */
+const clearUndo = (keepPins = false) => {
+	const keep = (x: Snap) => keepPins && "pin" in x;
+	undoStack = undoStack.filter(keep);
+	redoStack = redoStack.filter(keep);
+	syncHist();
+};
+/** 핀 걸음을 쌓는다 — 손 편집과 같은 줄에 서서, Ctrl+Z 가 핀 · 쪽 고치기를 한 일 차례대로 되돌린다.
+ *  2026.12.01 : 전에는 되돌리기가 파일만 알아, 핀을 꽂은 뒤 Ctrl+Z 를 누르면 핀은 남고 그 전의 쪽 고치기가 되돌려졌다.
+ *  표시 모드의 Ctrl+Z 만 따로 「이 쪽의 마지막 핀 지우기」였고, 핀 메모 칸에 커서가 있으면 그마저 닿지 않았다 */
+function pinStep(by: string, pin: string, was: Pin | null, now: Pin | null, idx?: number) {
+	if (JSON.stringify(was) === JSON.stringify(now)) return;
+	undoStack.push({ pin, was, now, by, idx });
+	if (undoStack.length > UNDO_MAX) undoStack.shift();
+	redoStack = redoStack.filter((x) => x.by !== by);
+	syncHist();
+}
 // 손 편집 · 되돌리기는 한 줄로 차례대로 돈다 — 방향키 이동을 쓰는 중에 Ctrl+Z 가 같은 파일을 읽고 쓰면 하나가 다른 것을 덮는다
 let queue: Promise<unknown> = Promise.resolve();
 // 턴의 변경을 덱 위에 얹는 일도 이 줄에 선다 — 얹는 사이에 손 편집이 같은 파일을 쓰면 하나가 다른 것을 덮는다
@@ -345,6 +366,24 @@ async function step(get: () => S, from: Snap[], to: Snap[], by: string) {
 	const k = from.map((x) => x.by).lastIndexOf(by);
 	if (k < 0) return;
 	const [snap] = from.splice(k, 1);
+	if ("pin" in snap) {
+		const cur = get().pins.find((p) => p.id === snap.pin) ?? null;
+		// 그 사이 핀이 바뀌었으면(Claude 에게 보냄 · 팀원이 고침) 이 걸음은 버리고 그 앞 걸음을 되돌린다 — 보낸 핀은 되살릴 것이 아니다
+		if (JSON.stringify(cur) !== JSON.stringify(snap.now)) return step(get, from, to, by);
+		const list = get().pins;
+		const at = list.findIndex((p) => p.id === snap.pin);
+		const rest = list.filter((p) => p.id !== snap.pin);
+		// 지운 핀은 제 자리(차례 idx)로 — 핀 번호가 차례라 뒤로 가면 번호가 바뀐다
+		const back = (w: Pin) => { const i = Math.min(snap.idx ?? rest.length, rest.length); return [...rest.slice(0, i), w, ...rest.slice(i)]; };
+		const pins = snap.was ? (at >= 0 ? list.map((p) => (p.id === snap.pin ? snap.was! : p)) : back(snap.was)) : rest;
+		useDeck.setState({ pins });
+		persistPins(dir, pins);
+		to.push({ pin: snap.pin, was: snap.now, now: snap.was, by, idx: at >= 0 ? at : snap.idx });
+		syncHist();
+		const i = deck.slides.findIndex((x) => x.id === (snap.was ?? snap.now)?.slide);
+		if (by === me() && i >= 0 && i !== get().current) get().setCurrent(i);
+		return;
+	}
 	const now = await api.readText(dir, snap.file).catch(() => null);
 	if (snap.after != null && now !== snap.after) {
 		syncHist();
@@ -662,7 +701,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 		get().notify(tNow("outsideBusy").replace("{cmd}", out.cmd), "err", { action: { label: tNow("sendAnyway"), run } });
 		return;
 	}
-	clearUndo();
+	clearUndo(true);
 	const s = useSettings.getState().s;
 	const order = (id: string) => deck.slides.findIndex((x) => x.id === id) + 1;
 	// 다른 사람이 남긴 의견이면 Claude 에게 누구의 의견인지 알린다
@@ -1135,22 +1174,30 @@ export const useDeck = create<S>()((set, get) => ({
 		const pins = [...get().pins, pin];
 		set({ pins });
 		persistPins(get().dir, pins);
+		pinStep(by, pin.id, null, pin);
 		return pin.id;
 	},
-	updatePin: (id, text) => {
+	updatePin: (id, text, by = me()) => {
+		const was = get().pins.find((p) => p.id === id) ?? null;
 		const pins = get().pins.map((p) => (p.id === id ? { ...p, text } : p));
 		set({ pins });
 		persistPins(get().dir, pins);
+		if (was) pinStep(by, id, was, pins.find((p) => p.id === id)!);
 	},
-	removePin: (id) => {
+	removePin: (id, by = me(), keep = false) => {
+		const idx = get().pins.findIndex((p) => p.id === id);
+		const was = get().pins[idx] ?? null;
 		const pins = get().pins.filter((p) => p.id !== id);
 		set({ pins });
 		persistPins(get().dir, pins);
+		if (was && !keep) pinStep(by, id, was, null, idx);
 	},
-	resolvePin: (id, done) => {
+	resolvePin: (id, done, by = me()) => {
+		const was = get().pins.find((p) => p.id === id) ?? null;
 		const pins = get().pins.map((p) => (p.id === id ? { ...p, done: done || undefined } : p));
 		set({ pins });
 		persistPins(get().dir, pins);
+		if (was) pinStep(by, id, was, pins.find((p) => p.id === id)!);
 	},
 	setAssign: (slideId, names) => {
 		const { dir } = get();
@@ -1343,7 +1390,7 @@ export const useDeck = create<S>()((set, get) => ({
 	restore: async (c) => {
 		const { dir } = get();
 		set({ busy: tNow("restore") });
-		clearUndo();
+		clearUndo(true);
 		try {
 			const head0 = get().versions[0]?.hash;
 			await api.restore(dir, c.hash, `변경 #${c.n} 복원`, me());
@@ -1476,7 +1523,7 @@ export const useDeck = create<S>()((set, get) => ({
 		const { dir, id, deck, vdiff } = get();
 		if (!deck || !vdiff) return;
 		if (get().running) return get().notify(tNow("working"), "err");
-		clearUndo();
+		clearUndo(true);
 		clearTimeout(directTimer);
 		try {
 			await api.commit(dir, tNow("direct"), me()).catch(() => null);
