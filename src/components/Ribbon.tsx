@@ -53,6 +53,7 @@ import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
+import { useZoomKind } from "./Zoom";
 import { sectionItems } from "./Sorter";
 import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
@@ -1071,6 +1072,9 @@ function InsertTab(c: Ctx) {
 				{/* 동작 설정 — 누르거나 마우스를 올리면 슬라이드 · 웹 페이지로 (2026.12.01). 쇼에서 따라가고 PPTX 에는 PowerPoint 동작으로 나간다 */}
 				<Big icon={<Icon d="M3 2.5l8 6-3.4.6 2 3.9-1.6.8-2-3.9L3.5 12z" />} label={t("rbAction")} title={t("rbActionHint")}
 					disabled={!info} onClick={() => { useFind.getState().show("action"); onDone(); }} />
+				{/* 확대/축소 (2026.12.01) — 다른 쪽 · 구역으로 확대해 들어가는 미리 보기. 쇼에서 들어갔다가 돌아온다 (Zoom.tsx) */}
+				<Big icon={<Icon><rect x="1.5" y="2.5" width="13" height="11" rx="1" /><rect x="3.5" y="4.5" width="4.5" height="3.5" rx=".5" /><path d="M8 8l4 3.5M10 11.5h2V9.5" /></Icon>} label={t("rbZoomIns")} title={t("rbZoomInsHint")}
+					menu={(e) => openMenu(e, ([["summary", "zoomSummary"], ["section", "zoomSection"], ["slide", "zoomSlide"]] as const).map(([k, l]) => ({ label: t(l), run: () => { useZoomKind.getState().set(k); useFind.getState().show("zoom"); onDone(); } })))} />
 			</Grp>
 			<Grp label={t("rbText")}>
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />

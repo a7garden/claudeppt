@@ -23,6 +23,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
 import { ask, tell } from "../lib/frames";
 import { linkIndex, parseLink } from "../lib/links";
+import { type ZoomKind, zoomUntil } from "../lib/zoom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { remote } from "../lib/transport";
 import type { AudienceMsg } from "./Audience";
@@ -34,6 +35,10 @@ import { trClass, useMorph } from "./TransitionFx";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
+/** 확대/축소 — 미리 보기 자리(쪽 px) · 갈래 · 돌아오기 (rt.js linkAt) */
+type Zoom = { kind: ZoomKind; ret: boolean; x: number; y: number; w: number; h: number };
+/** 확대해 들어가는 시간(초) — PowerPoint 기본 확대/축소 전환과 같은 1초보다 조금 짧게 */
+const ZOOM_SEC = 0.6;
 /** preview — 「전환 › 미리 보기」: 쇼를 창 안에서만 열어 지금 쪽의 전환을 한 번 보이고 저절로 닫는다 */
 /** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
 /** presenter — 지금 쇼가 발표자 보기다 · usePresenter — 「발표자 보기 사용」(F5 도 발표자 보기로 연다 · 이 PC 에 기억) */
@@ -210,8 +215,12 @@ export function SlideShow() {
 	// 쇼를 열 때도 첫 쪽의 전환을 검은 화면에서 그린다. from 은 밑에 깔 앞 쪽 (null 이면 검은 화면)
 	const [anim, setAnim] = useState<{ from: SlideRef | null } | null>(() =>
 		tr ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
+	// 확대/축소 (2026.12.01) — 미리 보기를 누르면 그 자리(쪽 px)에서 들어오는 쪽을 키워 그린다(zoomIn). 들어간 쪽 · 구역이 끝나면 돌아온다(zoomBack)
+	const [zoomIn, setZoomIn] = useState<{ x: number; y: number; w: number } | null>(null);
+	const zoomNext = useRef<{ x: number; y: number; w: number } | null>(null);
+	const zoomBack = useRef<{ to: number; from: number; until: number } | null>(null);
 	// 형태 변환 — 앞 쪽이 있을 때만. 두 쪽의 창이 떠서 맞춘 뒤(run) 그리기 시작하고, 그때부터 전환 시간을 잰다
-	const morphOn = !!anim && tr?.kind === "morph" && !!anim.from;
+	const morphOn = !!anim && tr?.kind === "morph" && !!anim.from && !zoomIn;
 	const morph = useMorph(morphOn, anim?.from?.id ?? null, slide?.id ?? "", tr?.dur ?? 2);
 	const last = useRef(current);
 	// 애니메이션 — 지금 쪽의 슬라이드 창 · 묶음 수 · 보인 묶음 수 · 들어온 방향 (1 앞으로 · -1 뒤로)
@@ -224,7 +233,20 @@ export function SlideShow() {
 		enter.current = current > before ? 1 : -1;
 		build.current = { win: null, n: 0, auto: false, shown: 0 };
 		setLeft(0);
-		setAnim(current > before && tr && deck ? { from: deck.slides[before] ?? null } : null);
+		// 들어갔던 쪽 · 구역 밖으로 (번호 · Home · End · 다른 링크) 가면 돌아오기를 그만둔다
+		const zb = zoomBack.current;
+		if (zb && current !== zb.to && (current < zb.from || current > zb.until)) zoomBack.current = null;
+		const z = zoomNext.current;
+		zoomNext.current = null;
+		if (z && deck) {
+			// 확대해 들어간 쪽은 처음부터 (애니메이션을 숨긴 채 열어 차례로) — 앞 쪽 번호가 더 커도 앞으로 들어온 것으로 본다
+			enter.current = 1;
+			setZoomIn(z);
+			setAnim({ from: deck.slides[before] ?? null });
+		} else {
+			setZoomIn(null);
+			setAnim(current > before && tr && deck ? { from: deck.slides[before] ?? null } : null);
+		}
 		sendSlide(current > before && tr && deck ? deck.slides[before] ?? null : null);
 	}, [current]);
 	// 보는 사람 화면 — 발표자 보기로 열었고 모니터가 둘 이상이면 다른 모니터에 띄운다. 그 창이 뜨면(audience-ready) 지금 상태를 다시 보낸다
@@ -288,7 +310,7 @@ export function SlideShow() {
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
 	useEffect(() => {
 		if (!anim || (morphOn && !morph.run)) return;
-		const id = setTimeout(() => { setAnim(null); if (preview) setShow(false); }, (tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
+		const id = setTimeout(() => { setAnim(null); setZoomIn(null); if (preview) setShow(false); }, (zoomIn ? ZOOM_SEC : tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
 		return () => clearTimeout(id);
 	}, [anim, morph.run]);
 	useEffect(() => {
@@ -306,6 +328,9 @@ export function SlideShow() {
 		const st = useDeck.getState();
 		if (ended) { if (d > 0) close(); else setEnded(false); return; }
 		if (stepAnim(d)) return;
+		// 확대해 들어간 쪽 · 구역을 다 보았다 — 미리 보기가 있던 쪽으로 돌아간다 (PowerPoint 「확대/축소로 돌아가기」)
+		const zb = zoomBack.current;
+		if (d > 0 && zb && st.current >= zb.until) { zoomBack.current = null; st.setCurrent(zb.to); return; }
 		const slides = st.deck?.slides || [];
 		let i = st.current + d;
 		while (i >= 0 && i < n && slides[i]?.skip) i += d;
@@ -382,7 +407,7 @@ export function SlideShow() {
 	const sheetRef = useRef<HTMLDivElement | null>(null);
 	const [onLink, setOnLink] = useState(false);
 	const hover = useRef({ at: 0, href: null as string | null });
-	const linkAt = async (cx: number, cy: number, over = false): Promise<{ href: string | null; any: boolean } | null> => {
+	const linkAt = async (cx: number, cy: number, over = false): Promise<{ href: string | null; any: boolean; zoom?: Zoom | null } | null> => {
 		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
 		if (!win || !el || !d || ended) return null;
 		// 쇼 확대(돋보기) 중이면 쪽이 커져 있다 — 확대 판 안 덮개의 그려진 크기로 잰다
@@ -390,20 +415,25 @@ export function SlideShow() {
 		if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return null;
 		try { return await ask(win, { t: "linkAt", x: (cx - r.left) / k, y: (cy - r.top) / k, hover: over }, 400); } catch { return null; }
 	};
-	const follow = (href: string) => {
+	const follow = (href: string, zoom?: Zoom | null) => {
 		const t = parseLink(href);
 		if (!t) return false;
 		if (t.kind === "url") { void openUrl(t.url).catch(() => { window.open(t.url, "_blank", "noopener"); }); return true; }
 		const st = useDeck.getState();
-		const i = linkIndex(t, st.current, st.deck?.slides || []);
+		const slides = st.deck?.slides || [];
+		const i = linkIndex(t, st.current, slides);
 		if (i < 0) return false;
+		if (zoom && i !== st.current) {
+			zoomNext.current = { x: zoom.x, y: zoom.y, w: zoom.w };
+			zoomBack.current = zoom.ret ? { to: st.current, from: i, until: zoomUntil(zoom.kind, i, slides, st.deck?.sections) } : null;
+		}
 		setEnded(false);
 		st.setCurrent(i);
 		return true;
 	};
 	const click = async (e: React.MouseEvent) => {
 		const at = await linkAt(e.clientX, e.clientY);
-		if (at?.href && follow(at.href)) return;
+		if (at?.href && follow(at.href, at.zoom)) return;
 		go(1);
 	};
 	const move = (e: React.MouseEvent) => {
@@ -432,7 +462,8 @@ export function SlideShow() {
 				<div className="show-zoom" style={zoomStyle}>
 					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
 					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
-						<div key={r.id} className={"show-layer" + (anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "")}>
+						<div key={r.id} className={"show-layer" + (zoomIn ? (r === slide ? " zoom-in" : "") : anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "")}
+							style={zoomIn && r === slide ? { "--zx": `${(zoomIn.x * w) / deck.size.w}px`, "--zy": `${(zoomIn.y * h) / deck.size.h}px`, "--zk": zoomIn.w / deck.size.w } as React.CSSProperties : undefined}>
 							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w}
 								onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} onView={preview ? (win) => morph.register(r.id, win) : undefined} />
 						</div>

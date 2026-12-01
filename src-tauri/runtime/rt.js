@@ -17,6 +17,7 @@
 //   잉크                  리본 「그리기」 펜 · 형광펜 · 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
+//                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -1279,6 +1280,7 @@
 		if (cmd === "pane") return paneCmd(v);
 		if (cmd === "shapeLink") return shapeLinkCmd(v);
 		if (cmd === "alt") return altCmd(v);
+		if (cmd === "zoomPut") return zoomPut(v);
 		if (cmd === "fit") return fitCmd(v);
 		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
 		if (cmd === "selectAll") return selectAll();
@@ -2694,6 +2696,25 @@
 			later = sel || targets[0];
 		});
 	};
+	/** 확대/축소 넣기 — 앱이 자리 · 그림까지 짠 HTML 들을 쪽에 붙이고 모두 고른다 (zoom.ts zoomHtml) */
+	const zoomPut = (v) => {
+		const list = Array.isArray(v?.html) ? v.html : [];
+		if (!list.length) return;
+		if (edit) edit.el.blur();
+		const made = [];
+		together(() => {
+			for (const h of list) {
+				const t = document.createElement("template");
+				t.innerHTML = String(h);
+				const el = t.content.firstElementChild;
+				if (!el || el.tagName !== "IMG" || !el.hasAttribute("data-zoom")) continue;
+				root.appendChild(el);
+				post({ t: "append", html: el.outerHTML });
+				made.push(el);
+			}
+		});
+		if (made.length) { select(made[0], made.slice(1)); keep(made[0], made.slice(1)); }
+	};
 	/** 대체 텍스트 · 장식용으로 표시 — 고른 상자에 */
 	const altCmd = (v) => {
 		if (!v || typeof v !== "object") return;
@@ -3186,7 +3207,14 @@
 			const a = el?.closest?.("a[href]");
 			const href = m.hover ? el?.closest?.("[data-link-hover]")?.getAttribute("data-link-hover") : a && root.contains(a) ? a.getAttribute("href") : el?.closest?.("[data-link]")?.getAttribute("data-link");
 			const any = !!(a || el?.closest?.("[data-link], [data-link-hover]"));
-			post({ t: "linkAt", req: m.req, href: href || null, any });
+			// 확대/축소 — 쇼가 그 미리 보기 자리에서 확대해 들어가고, 끝나면 돌아온다
+			const z = !m.hover && !a ? el?.closest?.("[data-zoom]") : null;
+			const S = root.getBoundingClientRect(), zr = z?.getBoundingClientRect();
+			const zoom = z && zr ? { kind: z.getAttribute("data-zoom") === "section" ? "section" : "slide", ret: z.getAttribute("data-zoom-return") !== "0", x: zr.left - S.left, y: zr.top - S.top, w: zr.width, h: zr.height } : null;
+			post({ t: "linkAt", req: m.req, href: href || null, any, zoom });
+		} else if (m.t === "zoomRefresh") {
+			// 확대/축소 미리 보기를 새로 구웠다 — 같은 주소라 그림을 다시 읽게 한다 (원본 HTML 은 그대로)
+			for (const img of root.querySelectorAll("img[data-zoom]")) if ((img.getAttribute("src") || "").split("?")[0] === m.src) img.src = m.src + "?t=" + Date.now();
 		} else if (m.t === "selectPath") {
 			// 점검 「대체 텍스트 쓰기」 — 그 요소를 고른다
 			const el = mode === "edit" && Array.isArray(m.path) ? atPath(m.path) : null;
