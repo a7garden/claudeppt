@@ -1234,8 +1234,10 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-tools.off { opacity: 0.4; pointer-events: none; }
 /* 2026.11.30 PowerPoint 배치 — 묶음은 세로로(도구 위 · 묶음 이름 아래), 묶음 사이는 가는 세로줄. 좁으면 묶음째 다음 줄로 간다
    (가로 스크롤로 하면 색 · 목록 판이 잘린다) */
-.ribbon.dock .rb-tools { align-items: stretch; gap: 0; min-height: 86px; padding: 3px 4px 0; }
-.ribbon.dock .rb-grp { flex-direction: column; align-items: stretch; padding: 0 7px; border-right: 1px solid var(--hair); }
+/* 2026.12.01 : 창이 좁으면 묶음이 아랫줄로 꺾여 리본이 두 배로 높아지고 무대를 가렸다 — 한 줄로 두고 옆으로 밀어 본다 (터치패드 · 휠 · 스크롤 막대).
+   메뉴는 이 칸에 잘리지 않게 창 기준 자리에 뜬다 (Ribbon.tsx Pop) */
+.ribbon.dock .rb-tools { align-items: stretch; gap: 0; min-height: 86px; padding: 3px 4px 0; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.ribbon.dock .rb-grp { flex: none; flex-direction: column; align-items: stretch; padding: 0 7px; border-right: 1px solid var(--hair); }
 .ribbon.dock .rb-gbody { flex: 1; display: flex; align-items: center; gap: 2px; }
 .ribbon.dock .rb-gbody.stack { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
 .ribbon.dock .rb-glabel { padding: 1px 0 3px; text-align: center; font-size: 11px; color: var(--faint); white-space: nowrap; }

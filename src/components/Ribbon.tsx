@@ -349,7 +349,13 @@ export function Ribbon({ win, info, placing, off }: { win: React.MutableRefObjec
 				</button>
 			</div>
 			{open && (
-				<div className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}>
+				<div className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}
+					onWheel={(e) => {
+						// 좁아서 옆으로 넘칠 때 세로 휠도 옆으로 민다 — 터치패드는 원래 옆으로 민다. 열린 메뉴 안(글꼴 목록)의 휠은 그 목록의 것이다
+						const el = e.currentTarget;
+						if ((e.target as Element).closest(".rb-menu") || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+						el.scrollLeft += e.deltaY;
+					}}>
 					{tab === "home" && <HomeTab {...c} />}
 					{tab === "insert" && <InsertTab {...c} />}
 					{tab === "draw" && <DrawTab {...c} />}
@@ -987,30 +993,52 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 }) {
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
+	// 2026.12.01 : 리본은 좁으면 옆으로 밀어 보는 칸(가로 스크롤)이라 단추 아래(absolute)에 두면 메뉴가 그 칸에 잘린다 — 창 기준 자리(fixed)에 띄운다.
+	//   미니 도구 모음은 쪽(.sheet, 배율 transform) 안이라 fixed 가 쪽 기준이 되므로 전처럼 단추 아래에 둔다
+	const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+	const toggle = () => {
+		if (open) return setOpen(false);
+		const r = ref.current!.getBoundingClientRect();
+		setAt(ref.current!.closest(".ribbon.dock") ? { left: r.left, top: r.bottom + 4 } : null);
+		setOpen(true);
+	};
+	// 창 오른쪽 끝을 넘으면 안으로 당긴다
+	useLayoutEffect(() => {
+		const m = menu.current;
+		if (!open || !at || !m) return;
+		const over = m.getBoundingClientRect().right - (innerWidth - 8);
+		if (over > 0) m.style.left = `${Math.max(8, at.left - over)}px`;
+	}, [open, at]);
 	useEffect(() => {
 		if (!open) return;
 		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
 		const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+		// 리본을 옆으로 밀거나 창 크기가 바뀌면 단추와 메뉴 자리가 어긋난다 — 닫는다
+		const away = () => setOpen(false);
+		const box = at ? ref.current?.closest(".rb-tools") : null;
 		addEventListener("mousedown", k);
 		addEventListener("keydown", esc);
-		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
+		addEventListener("resize", away);
+		box?.addEventListener("scroll", away);
+		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); removeEventListener("resize", away); box?.removeEventListener("scroll", away); };
 	}, [open]);
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	return (
 		<div className="rb-pop" ref={ref}>
 			{big != null ? (
-				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
+				<button className="rb-big" disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-label={label}>
 					{icon}<span>{big}<Caret /></span>
 				</button>
 			) : (
-				<button className={"rb-chip" + (wide ? " wide" : "") + (chip ? " " + chip : "")} disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={() => setOpen(!open)} title={label} aria-label={label}>
+				<button className={"rb-chip" + (wide ? " wide" : "") + (chip ? " " + chip : "")} disabled={disabled} aria-expanded={open} onMouseDown={hold} onClick={toggle} title={label} aria-label={label}>
 					{icon}
 					{wide}
 					<Caret />
 					{current !== undefined && <span className="rb-bar" style={{ background: current ? (current.startsWith("#") ? current : "#" + current) : "transparent" }} />}
 				</button>
 			)}
-			{open && <div className={"rb-menu" + (className ? " " + className : "")} role="dialog" aria-label={label}>{children(() => setOpen(false))}</div>}
+			{open && <div ref={menu} className={"rb-menu" + (className ? " " + className : "")} role="dialog" aria-label={label} style={at ? { position: "fixed", left: at.left, top: at.top } : undefined}>{children(() => setOpen(false))}</div>}
 		</div>
 	);
 }
