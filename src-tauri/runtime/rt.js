@@ -14,6 +14,7 @@
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
+//   잉크                  리본 「그리기」 펜 · 형광펜 · 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
@@ -118,6 +119,9 @@
 		[data-deck-edit][data-deck-cur=move] .slide *:hover { cursor: move }
 		[data-deck-place], [data-deck-place] * { cursor: crosshair !important }
 		[data-deck-paint], [data-deck-paint] * { cursor: copy !important }
+		[data-deck-ink=pen] .slide, [data-deck-ink=pen] .slide *, [data-deck-ink=highlighter] .slide, [data-deck-ink=highlighter] .slide * { cursor: crosshair !important }
+		[data-deck-ink=eraser] .slide, [data-deck-ink=eraser] .slide * { cursor: cell !important }
+		[data-deck-ink] .slide *:hover { outline: none !important }
 		#deck-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none }
 		#deck-ui .h { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box; background: #fff; border: 1.5px solid #e5482d; border-radius: 2px; pointer-events: auto }
 		#deck-ui .guide { position: absolute; background: #d6336c; display: none }
@@ -593,6 +597,21 @@
 		el.setAttribute("src", src);
 		el.setAttribute("alt", "");
 		el.setAttribute("style", `position:absolute;left:${P((S.width - w) / 2)};top:${P((S.height - h) / 2)};width:${P(w)};height:${P(h)}`);
+		root.appendChild(el);
+		keep(el);
+		post({ t: "append", html: el.outerHTML });
+		select(el);
+	};
+
+	/** 아이콘 — 앱이 준 svg(icons.ts iconSvg)를 쪽 가운데에 1인치로. 색은 테마 강조색 */
+	const putIcon = (html) => {
+		if (edit) edit.el.blur();
+		const t = document.createElement("template");
+		t.innerHTML = String(html || "");
+		const el = t.content.firstElementChild;
+		if (!el || el.tagName.toLowerCase() !== "svg" || !el.hasAttribute("data-icon")) return;
+		const S = root.getBoundingClientRect();
+		el.setAttribute("style", `position:absolute;left:${P((S.width - 96) / 2)};top:${P((S.height - 96) / 2)};width:96px;height:96px;color:var(--accent, #2f6fde)`);
 		root.appendChild(el);
 		keep(el);
 		post({ t: "append", html: el.outerHTML });
@@ -1239,6 +1258,7 @@
 	const command = (cmd, v, m) => {
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
 		if (cmd === "image") return void putImage(v);
+		if (cmd === "icon") return putIcon(v);
 		if (cmd === "paste") return paste(v, m.dx || 0);
 		if (cmd === "pasteReq") return post({ t: "pasteReq" });
 		if (cmd === "table") return putTable(v);
@@ -1324,7 +1344,8 @@
 		// 줄 간격 — 글자 크기의 배수로 쓴다 (단위 없는 line-height). 내보낼 때는 그린 줄 높이(px)를 잰다
 		else if (cmd === "lineHeight") setStyle(el, { "line-height": String(v) });
 		else if (cmd === "valign") setStyle(b, { "align-items": v });
-		else if (cmd === "fill") setStyle(b, { background: v });
+		// 아이콘은 선 그림이라 채우기 색이 곧 아이콘 색이다 (currentColor)
+		else if (cmd === "fill") setStyle(b, b.matches?.("svg[data-icon]") ? { color: v === "transparent" ? "" : v } : { background: v });
 		else if (cmd === "line") setLine(b, v);
 		else if (cmd === "arrange") arrange(v, el);
 		else if (cmd === "alignTo") alignTo(v);
@@ -1445,9 +1466,172 @@
 		});
 	};
 
+	// ── 잉크 ── 리본 「그리기」의 펜 · 형광펜 · 지우개 · 올가미 (앱 ink.ts). 「Claude 의견 표시」(쪽 위에 겹친 표시)와 달리 쪽에 남는다
+	//   펜 · 형광펜   그은 점들을 앱에 넘긴다(inkStroke). 앱이 다듬거나 도형으로 알아본 것을 돌려주면(inkPut) 쪽에 넣는다
+	//   지우개       누르고 지나간 잉크 획을 통째로 지운다 (PowerPoint 획 지우개). 놓을 때 한 번에 쓴다
+	//   올가미       그은 고리 안에 가운데가 든 개체를 고른다. 고른 것을 누르면 보통처럼 끌어 옮긴다
+	// 2026.12.01 : 획마다 원본에 쓰면 쪽이 다시 읽혀(핫 리로드) 다음 획을 긋는 도중 창이 바뀐다 — 쉬는 틈(1.2초)에 모아서 쓴다
+	const SVGNS = "http://www.w3.org/2000/svg";
+	let ink = { tool: null, pen: null, hl: false }, stroke = null, inkSeq = 0, inkPending = [], inkTimer = 0;
+	const inkWait = new Map();
+	const inkLayer = document.createElementNS(SVGNS, "svg");
+	inkLayer.setAttribute("style", "position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none");
+	ui.appendChild(inkLayer);
+	const setInk = (v) => {
+		ink = { tool: v?.tool || null, pen: v?.pen || null, hl: !!v?.hl };
+		document.documentElement.setAttribute("data-deck-ink", ink.tool || "");
+		if (!ink.tool) { document.documentElement.removeAttribute("data-deck-ink"); flushInk(true); return; }
+		if (edit) edit.el.blur();
+		if (place) setPlace(null);
+		if (ink.tool !== "lasso") select(null);
+	};
+	const livePath = (pen, hl, dash) => {
+		const p = document.createElementNS(SVGNS, "path");
+		p.setAttribute("fill", "none");
+		p.setAttribute("stroke", pen?.color || "#000");
+		p.setAttribute("stroke-width", String(pen?.width || 2));
+		p.setAttribute("stroke-linecap", "round");
+		p.setAttribute("stroke-linejoin", "round");
+		if (hl) p.setAttribute("stroke-opacity", "0.5");
+		if (dash) { p.setAttribute("stroke", "#e5482d"); p.setAttribute("stroke-width", "1.5"); p.setAttribute("stroke-dasharray", "5 4"); }
+		inkLayer.appendChild(p);
+		return p;
+	};
+	/** 쪽 좌표 점들 → 화면(창) 좌표 꺾은선 — 긋는 동안 보이는 것 */
+	const liveD = (pts) => { const S = root.getBoundingClientRect(); return pts.map(([x, y], i) => `${i ? "L" : "M"}${x + S.left} ${y + S.top}`).join(" "); };
+	/** 잉크 요소 — 쪽에 그대로 남는 svg. 크기를 바꾸면 경로가 늘고 줄며 선 두께는 그대로다 (non-scaling-stroke) */
+	const inkEl = (v) => {
+		const t = document.createElement("template");
+		const p = v.pen || {};
+		t.innerHTML = `<svg data-ink="${v.hl ? "highlighter" : "pen"}" xmlns="${SVGNS}" viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="none" fill="none" style="position:absolute;left:${P(v.x)};top:${P(v.y)};width:${P(v.w)};height:${P(v.h)};overflow:visible"><path d="${v.d}" stroke="${p.color || "#000"}" stroke-width="${p.width || 2}"${v.hl ? ' stroke-opacity="0.5"' : ""} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+		return t.content.firstElementChild;
+	};
+	/** 알아본 도형 — 쪽의 보통 도형으로. 펜 색 · 두께를 윤곽선으로 두고 채우기는 비운다 (PowerPoint 「잉크를 도형으로」와 같다) */
+	const inkShape = (s, pen) => {
+		const c = pen?.color || "#000", w = Math.max(1, pen?.width || 2);
+		const el = makeEl(s.kind === "rect" ? "rect" : s.kind, s.r);
+		if (el.hasAttribute("data-arrow")) {
+			el.style.color = c;
+			el.style.borderTopWidth = P(w);
+			const head = el.querySelector(":scope > i");
+			if (head) head.setAttribute("style", arrowHead(w));
+		} else if (s.kind === "line") {
+			el.style.borderTopColor = el.style.borderLeftColor = c;
+			if (el.style.borderTopWidth) el.style.borderTopWidth = P(w); else el.style.borderLeftWidth = P(w);
+		} else {
+			el.style.background = "transparent";
+			el.style.border = `${P(w)} solid ${c}`;
+			el.style.color = c;
+		}
+		return el;
+	};
+	/** 모아 둔 획을 원본에 쓴다 — 긋는 중이면 다음 쉬는 틈으로 미룬다 (now 면 바로) */
+	const flushInk = (now) => {
+		clearTimeout(inkTimer);
+		if (!inkPending.length) return;
+		if (stroke && !now) { inkTimer = setTimeout(flushInk, 1200); return; }
+		const list = inkPending.filter((el) => el.isConnected);
+		inkPending = [];
+		if (list.length) together(() => { for (const el of list) post({ t: "append", html: clean(el).outerHTML }); });
+	};
+	const inkLater = () => { clearTimeout(inkTimer); inkTimer = setTimeout(flushInk, 1200); };
+	/** 앱이 다듬은 획 · 알아본 도형을 넣는다 */
+	const inkPut = (m) => {
+		const live = inkWait.get(m.id);
+		inkWait.delete(m.id);
+		live?.remove();
+		const el = m.shape ? inkShape(m.shape, m.pen) : m.ink ? inkEl({ ...m.ink, pen: m.pen, hl: m.hl }) : null;
+		if (!el) return;
+		root.appendChild(el);
+		inkPending.push(el);
+		inkLater();
+	};
+	/** 지우개 — 누른 자리를 지나는 잉크 획. 획 두께가 얇아도 잡히게 6px 넓혀 잰다 */
+	const inkAt = (x, y) => {
+		for (const svg of [...root.querySelectorAll("svg[data-ink]")].reverse()) {
+			if (svg.style.display === "none") continue;
+			const path = svg.querySelector("path"), ctm = path?.getScreenCTM();
+			if (!ctm) continue;
+			const pt = new DOMPoint(x, y).matrixTransform(ctm.inverse());
+			const w0 = path.getAttribute("stroke-width");
+			path.setAttribute("stroke-width", String((parseFloat(w0) || 2) + 12));
+			path.removeAttribute("vector-effect");
+			const hit = path.isPointInStroke(pt);
+			path.setAttribute("stroke-width", w0);
+			path.setAttribute("vector-effect", "non-scaling-stroke");
+			if (hit) return svg;
+		}
+		return null;
+	};
+	const inPoly = (poly, x, y) => {
+		let c = false;
+		for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+			const [xi, yi] = poly[i], [xj, yj] = poly[j];
+			if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+		}
+		return c;
+	};
+	/** 누르기 — 잉크 도구가 맡았으면 true */
+	const inkDown = (e) => {
+		if (!ink.tool || e.button !== 0) return false;
+		if (ink.tool === "lasso") {
+			// 올가미로 고른 것을 다시 누르면 보통처럼 끈다
+			if (sel && picks().some((x) => x === e.target || x.contains(e.target))) return false;
+			select(null);
+			stroke = { lasso: true, pts: [slideXY(e)], live: livePath(null, false, true) };
+		} else if (ink.tool === "eraser") {
+			stroke = { erase: new Set() };
+			inkMove(e);
+		} else {
+			stroke = { pts: [slideXY(e)], live: livePath(ink.pen, ink.hl) };
+			stroke.live.setAttribute("d", liveD(stroke.pts));
+		}
+		e.preventDefault();
+		return true;
+	};
+	const inkMove = (e) => {
+		if (!stroke) return false;
+		if (stroke.erase) {
+			const hit = inkAt(e.clientX, e.clientY);
+			if (hit && !stroke.erase.has(hit)) { stroke.erase.add(hit); hit.style.display = "none"; }
+			return true;
+		}
+		for (const ev of e.getCoalescedEvents?.() || [e]) stroke.pts.push(slideXY(ev));
+		stroke.live.setAttribute("d", liveD(stroke.pts) + (stroke.lasso ? " Z" : ""));
+		return true;
+	};
+	const inkUp = () => {
+		if (!stroke) return false;
+		const s = stroke;
+		stroke = null;
+		if (s.erase) {
+			// 아직 원본에 쓰지 않은 획은 모아 둔 것에서만 빼고, 쓴 획은 지운다
+			const done = [...s.erase], waiting = new Set(inkPending);
+			inkPending = inkPending.filter((el) => !s.erase.has(el));
+			const written = done.filter((el) => el.isConnected && !waiting.has(el));
+			for (const el of done) if (waiting.has(el)) el.remove();
+			if (written.length) { flushInk(true); together(() => { for (const el of written) { post({ t: "remove", path: pathOf(el) }); el.remove(); } }); }
+			return true;
+		}
+		s.live.remove();
+		if (s.lasso) {
+			const kids = [...root.children].filter((el) => !["SCRIPT", "STYLE"].includes(el.tagName) && visible(el));
+			const got = kids.filter((el) => { const r = el.getBoundingClientRect(), S = root.getBoundingClientRect(); return inPoly(s.pts, r.left + r.width / 2 - S.left, r.top + r.height / 2 - S.top); });
+			if (got.length) { select(got[0], got.slice(1)); picked = Date.now(); }
+			return true;
+		}
+		const id = ++inkSeq;
+		const keepLive = livePath(ink.pen, ink.hl);
+		keepLive.setAttribute("d", liveD(s.pts));
+		inkWait.set(id, keepLive);
+		post({ t: "inkStroke", id, pts: s.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) });
+		return true;
+	};
+
 	addEventListener("pointerdown", (e) => {
 		if (mode !== "edit") return;
 		flushNudge();
+		if (inkDown(e)) return;
 		if (place) {
 			if (e.button !== 0) return setPlace(null);
 			[place.x0, place.y0] = slideXY(e);
@@ -1556,6 +1740,7 @@
 		}
 	}, true);
 	addEventListener("pointermove", (e) => {
+		if (inkMove(e)) return;
 		if (place && place.x0 != null) {
 			const r = placeRect(e), S = root.getBoundingClientRect();
 			Object.assign(ghost.style, { display: "", left: S.left + r.x + "px", top: S.top + r.y + "px", width: Math.max(2, r.w) + "px", height: Math.max(2, r.h) + "px" });
@@ -1659,6 +1844,7 @@
 		placeHandles();
 	});
 	addEventListener("pointerup", (e) => {
+		if (inkUp()) return;
 		if (place && place.x0 != null) return finishPlace(e);
 		if (size) {
 			if (size.props.size) {
@@ -2863,6 +3049,7 @@
 			setTimeout(placeHandles, 300);
 		} else if (m.t === "mode") {
 			mode = m.mode;
+			if (m.ink) setInk(mode === "edit" ? m.ink : null);
 			if (typeof m.badges === "boolean") { badges = m.badges; drawBadges(); }
 			document.documentElement.toggleAttribute("data-deck-edit", mode === "edit");
 			if (mode !== "edit") { if (place) setPlace(null); select(null); }
@@ -2926,6 +3113,10 @@
 		} else if (m.t === "snap") {
 			const nums = (a) => (Array.isArray(a) ? a.filter((v) => typeof v === "number" && isFinite(v)) : []);
 			snapCfg = { grid: Math.max(0, +m.grid || 0), guides: { x: nums(m.guides?.x), y: nums(m.guides?.y) } };
+		} else if (m.t === "ink") {
+			if (mode === "edit") setInk(m.ink);
+		} else if (m.t === "inkPut") {
+			if (mode === "edit") inkPut(m);
 		} else if (m.t === "badges") {
 			badges = !!m.on;
 			drawBadges();
@@ -3459,6 +3650,24 @@
 	}
 
 	/** bake: false 면 요소를 굽지 않고 자리만 — exact 내보내기는 쪽 그림 한 장 위 투명 글이라 구운 것을 버린다 (2026.11.30) */
+	/** svg 하나 → PNG 데이터 주소. 4배로 그려 PowerPoint 에서 키워도 흐리지 않게 */
+	const svgPng = async (el, r, alpha = 1) => {
+		const c = el.cloneNode(true), col = css(el).color, k = 4;
+		c.removeAttribute("style");
+		c.setAttribute("width", String(r.w));
+		c.setAttribute("height", String(r.h));
+		for (const x of [c, ...c.querySelectorAll("*")]) for (const a of ["stroke", "fill"]) if (x.getAttribute(a) === "currentColor") x.setAttribute(a, col);
+		const img = new Image();
+		img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(c));
+		await img.decode();
+		const cv = document.createElement("canvas");
+		cv.width = Math.max(1, Math.round(r.w * k));
+		cv.height = Math.max(1, Math.round(r.h * k));
+		const g = cv.getContext("2d");
+		g.globalAlpha = alpha;
+		g.drawImage(img, 0, 0, cv.width, cv.height);
+		return cv.toDataURL("image/png");
+	};
 	/** 내보내기 재기 — 숨긴 개체(data-hide)도 재야 PPTX 에 숨긴 도형으로 남는다. 재는 동안만 숨기기를 푼다 */
 	async function extract(opts = {}) {
 		document.documentElement.setAttribute("data-deck-showall", "");
@@ -3570,6 +3779,21 @@
 				// 제어 문자는 뺀다 — PPTX XML 에 들어가면 PowerPoint 가 파일을 열지 못한다
 				items.push({ type: "eq", ...r, src: (ch.getAttribute("data-eq") || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""), size: parseFloat(s.fontSize) || 32, color: c ? c.hex : "000000", align: s.textAlign === "center" ? "center" : s.textAlign === "right" || s.textAlign === "end" ? "right" : "left" });
 				return;
+			}
+			// 아이콘 — 선 그림 svg 를 바로 PNG 로 (4배). 통째로 굽기(bake)는 svg 를 foreignObject 에 싸서 그리는데 이 svg 에서 「decode failed」로 빠졌다 (2026.12.01).
+			// currentColor 는 그림으로 옮기면 풀리지 않으므로 지금 색으로 바꿔 쓴다
+			if (ch.matches?.("svg[data-icon]")) {
+				if (opts.bake === false) return;
+				try { items.push({ type: "image", ...r, data: await svgPng(ch, r, op), alt: ch.getAttribute("aria-label") || ch.getAttribute("data-icon") || "", baked: "whole", tag: "svg" }); } catch (e) { fails.push(`icon ${String(e)}`); }
+				return;
+			}
+			// 잉크 — PowerPoint 자유형 선으로 (exportPptx.ts · ink.ts inkPoints). 그림으로 굽지 않아 PowerPoint 에서 점을 고칠 수 있다
+			if (ch.hasAttribute("data-ink") && ch.tagName.toLowerCase() === "svg") {
+				const path = ch.querySelector("path"), vb = ch.viewBox?.baseVal, c = color(path?.getAttribute("stroke") || "");
+				if (path && vb && vb.width && vb.height && c) {
+					items.push({ type: "ink", ...r, d: path.getAttribute("d") || "", sx: r.w / vb.width, sy: r.h / vb.height, color: c.hex, width: parseFloat(path.getAttribute("stroke-width")) || 2, alpha: (parseFloat(path.getAttribute("stroke-opacity") ?? "1") || 1) * op });
+					return;
+				}
 			}
 			// 차트 — 값 그대로 PowerPoint 차트로 (exportPptx.ts chartPptx). 읽을 수 없는 값이면 아래로 내려가 그림으로 굽는다
 			if (ch.hasAttribute("data-chart")) {
