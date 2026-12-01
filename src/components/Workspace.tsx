@@ -37,7 +37,8 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 	return <div className="slide-locked" style={{ width, height }}><span>{t("slideLocked")}</span></div>;
 }
 
-export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string }) {
+/** onPlay — 슬라이드 쇼의 쪽: 애니메이션 요소를 처음부터 숨겨 열고(anim=start) 읽히면 창을 넘긴다. 모드는 보기 그대로 */
+export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
 	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 덱 주인 앱은 그대로
@@ -49,7 +50,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash }: {
 	// 읽힌 창 — 떼어 낼 때는 iframe.contentWindow 가 이미 null 이라 그것으로는 frames 에서 지우지 못하고 쌓였다
 	const winRef = useRef<Window | null>(null);
 	const s = width / w;
-	const src = deckUrl(id, file, revHash) + `?v=${rev}`;
+	const src = deckUrl(id, file, revHash) + `?v=${rev}` + (onPlay ? "&anim=start" : "");
 	// 모드가 바뀌면 다시 알린다 — store 의 도구 고르기는 모든 창에 덱 모드를 그대로 보내므로, 권한으로 좁힌 모드를 그 뒤에 덮어 쓴다
 	// 덱 모드가 바뀐 뒤에도 다시 덮는다 — 좁힌 모드가 그대로여도 store 가 방금 모든 창에 덱 모드를 보냈다
 	useEffect(() => { if (onWin && winRef.current) winRef.current.postMessage({ __deck: 1, t: "mode", mode }, "*"); }, [mode, deckMode]);
@@ -80,8 +81,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash }: {
 				if (!win) return;
 				winRef.current = win;
 				frames.add(win);
-				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view" }, "*");
+				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
+				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges }, "*");
 				onWin?.(win);
+				onPlay?.(win);
 			}}
 		/>
 	);
@@ -669,7 +672,7 @@ function Stage() {
 let clip: { html: string; slide: string; n: number } | null = null;
 
 /** 슬라이드 창이 보낸 손 편집 한 가지 (rt.js 의 edit · patch · remove · append · after · order) */
-type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number };
+type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number; attrs?: Record<string, string | null> };
 /** 편집 메시지 → 원본에 쓸 op. 편집이 아니면 null */
 function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
 	const path = m.path ?? null;
@@ -679,6 +682,7 @@ function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
 	if (m.t === "append") return { path: [], op: { t: "append", html: String(m.html ?? "") } };
 	if (m.t === "after") return { path, op: { t: "after", html: String(m.html ?? "") } };
 	if (m.t === "order") return { path, op: { t: "order", to: Number(m.to) } };
+	if (m.t === "attr") return { path, op: { t: "attr", attrs: m.attrs ?? {} } };
 	return null;
 }
 

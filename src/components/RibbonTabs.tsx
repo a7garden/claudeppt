@@ -1,28 +1,32 @@
 // 리본의 덱 · 보기 탭 — 파일 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기 (PowerPoint 탭 차례).
 // 고른 요소의 서식을 다루는 탭(홈 · 삽입 · 도형 서식 · 표)과 단추 · 묶음 부품은 Ribbon.tsx 에 있다.
-// 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다.
+// 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다. 애니메이션 탭만 다르다(아래).
 //
 // 목차
 //   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
 //   DrawTab         그리기 — 선택 · 펜 · 화살표 · 사각형 · 스케치. 지금은 Claude 에게 가리키는 의견 표시다(쪽에 남는 잉크가 아니다)
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
+//   AnimationsTab   미리 보기 · 나타내기 효과(없음 · 나타내기 · 밝기 변화 · 날아오기 · 닦아내기 · 확대/축소 · 떠오르기) · 효과 옵션(방향)
+//                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기
 //   ReviewTab       맞춤법(Claude) · 점검 · 비교 · 변경 기록
 //   ViewTab         기본 · 이어 보기 · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
+import { useEffect } from "react";
 import { create } from "zustand";
 import { api, join } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
-import { rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
+import { ANIM_DIRS, ANIMS, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
+import { tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
-import { Big, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
+import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
 import { previewTransition, startShow, useView } from "./Show";
 
 const st = () => useDeck.getState();
@@ -200,6 +204,85 @@ export function TransitionsTab({ t }: Ctx) {
 						<span className="unit">{t("rbSec")}</span>
 					</span>
 				</Line>
+			</Grp>
+		</>
+	);
+}
+
+// 애니메이션 그림 (16×16) — PowerPoint 처럼 나타내기 효과는 별 모양에 들어오는 길을 더한다
+const STAR = "M8 3l1.4 3 3.2.3-2.4 2.1.7 3.1L8 9.9l-2.9 1.6.7-3.1-2.4-2.1 3.2-.3z";
+const AN_ICON: Record<AnimKind | "none", React.ReactNode> = {
+	none: <><path d={STAR} /><path d="M3 13L13 3" /></>,
+	appear: <path d={STAR} />,
+	fade: <path d={STAR} strokeDasharray="1.4 1.1" />,
+	fly: <><path d={STAR} transform="translate(0 -1.5)" /><path d="M8 15v-2.5M5.5 15v-1.5M10.5 15v-1.5" /></>,
+	wipe: <><path d={STAR} /><path d="M2 14h12" /><path d="M2 12.5h12" strokeDasharray="1 1" /></>,
+	zoom: <><path d="M8 5.6l.8 1.6 1.7.2-1.3 1.1.4 1.7L8 9.4l-1.6.8.4-1.7-1.3-1.1 1.7-.2z" /><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" /></>,
+	float: <><path d={STAR} transform="translate(0 -1.5)" /><path d="M13.5 14V9.5M12 11l1.5-1.5L15 11" /></>,
+};
+
+/** 애니메이션 — 고른 개체(여럿이면 모두)의 나타내기 효과 · 방향 · 타이밍 · 차례. 효과는 쪽 HTML 의 data-anim 속성에 쓴다(rt.js animCmd).
+ *  탭이 열려 있는 동안 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
+export function AnimationsTab({ t, info, send, win }: Ctx) {
+	const setBadges = useView((s) => s.setBadges);
+	useEffect(() => { setBadges(true); return () => setBadges(false); }, []);
+	const a = info?.anim ?? null;
+	const dirs = a ? ANIM_DIRS[a.kind] : undefined;
+	const secs = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+	const num = (text: string, put: (v: number) => void) => {
+		const v = parseFloat(text.replace(",", "."));
+		if (v >= 0 && v <= 60) put(v);
+	};
+	const pick = t("rbAnimPick");
+	return (
+		<>
+			<Grp label={t("rbPreview")}>
+				<Big icon={<Icon><path d={STAR} /><path d="M10.5 10.5l3 2-3 2z" /></Icon>} label={t("rbPreview")} title={t("rbAnimPreviewHint")}
+					onClick={() => tell(win.current, { t: "animPreview" })} />
+			</Grp>
+			<Grp label={t("rbAnimGrp")}>
+				<span className="rb-tiles" role="listbox" aria-label={t("rbAnimGrp")}>
+					{([null, ...ANIMS] as (AnimKind | null)[]).map((k) => (
+						<button key={k ?? "none"} role="option" aria-selected={(a?.kind ?? null) === k} className="rb-tile" disabled={!info}
+							onClick={() => send("anim", { kind: k })} title={info ? t(k ? (`an_${k}` as Key) : "rbTrNone") : pick}>
+							<Icon>{AN_ICON[k ?? "none"]}</Icon>
+							<span>{t(k ? (`an_${k}` as Key) : "rbTrNone")}</span>
+						</button>
+					))}
+				</span>
+			</Grp>
+			<Grp label={t("rbEffectOpts")}>
+				<Big icon={<Icon d="M8 13V3M4.5 6.5L8 3l3.5 3.5M3 13h10" />} label={t("rbEffectOpts")} disabled={!dirs}
+					menu={(e) => openMenu(e, (dirs ?? []).map((d) => ({ label: t(`dir_${d}` as Key), checked: a?.dir === d, run: () => send("anim", { dir: d }) })))} />
+			</Grp>
+			<Grp label={t("rbTiming")} stack>
+				<Line>
+					<span className="rb-dim">
+						<span>{t("rbAnimStart")}</span>
+						<button className="wide rb-drop" disabled={!a} aria-haspopup="menu" title={t("rbAnimStart")}
+							onClick={(e) => openMenu(e, (["click", "with", "after"] as AnimStart[]).map((s) => ({ label: t(`st_${s}` as Key), checked: a?.start === s, run: () => send("anim", { start: s }) })))}>
+							<span>{a ? t(`st_${a.start}` as Key) : ""}</span><Caret />
+						</button>
+					</span>
+					<label className="rb-dim" title={t("rbAnimDur")}>
+						<span>{t("rbAnimDur")}</span>
+						<Field value={a && a.kind !== "appear" ? secs(a.dur) : ""} commit={(x) => num(x, (v) => v > 0 && send("anim", { dur: v }))} label={t("rbAnimDur")} disabled={!a || a.kind === "appear"} mono />
+						<span className="unit">{t("rbSec")}</span>
+					</label>
+				</Line>
+				<Line>
+					<label className="rb-dim" title={t("rbDelay")}>
+						<span>{t("rbDelay")}</span>
+						<Field value={a ? secs(a.delay) : ""} commit={(x) => num(x, (v) => send("anim", { delay: v }))} label={t("rbDelay")} disabled={!a} mono />
+						<span className="unit">{t("rbSec")}</span>
+					</label>
+				</Line>
+			</Grp>
+			<Grp label={t("rbReorder")}>
+				<Col>
+					<button className="wide" disabled={!a} onClick={() => send("anim", { move: -1 })} title={t("rbMoveEarlier")}><Icon d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" />{t("rbMoveEarlier")}</button>
+					<button className="wide" disabled={!a} onClick={() => send("anim", { move: 1 })} title={t("rbMoveLater")}><Icon d="M8 3.5v9M4.5 9L8 12.5 11.5 9" />{t("rbMoveLater")}</button>
+				</Col>
 			</Grp>
 		</>
 	);

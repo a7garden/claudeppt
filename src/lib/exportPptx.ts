@@ -1,9 +1,10 @@
 // 웹 슬라이드 → PPTX. 쪽마다 화면 밖 iframe 에 1:1 로 그려 런타임(rt.js extract)이 잰 좌표로 PowerPoint 도형을 만든다.
 // 상자 → 도형 · 글자 묶음 → 글상자 · 표 → 표 · 그림/SVG → 그림. 96px = 1in.
 // 한 요소(카드 · 행 · 목록 칸)에서 나온 도형은 다 만든 뒤 PowerPoint 그룹으로 묶는다 (groupSlides).
+// 애니메이션(data-anim)은 그 요소에서 나온 도형 · 그룹에 PowerPoint 나타내기 효과(<p:timing>)로 붙인다 (animTiming).
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
-import type { Deck, Transition } from "./deck";
+import { type Anim, animOf, animSort, animSteps, type Deck, type Transition } from "./deck";
 import { installedNames } from "./fonts";
 import { ask, offscreen } from "./frames";
 
@@ -97,8 +98,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	pptx.defineLayout({ name: "DECK", width: IN(deck.size.w), height: IN(deck.size.h) });
 	pptx.layout = "DECK";
 	pptx.title = deck.title;
-	// 쪽마다 만든 도형의 묶음 사슬 · 묶음 이름 — exact 는 그림 한 장 위 투명 글이라 묶지 않는다(null)
-	const plan: ({ chains: number[][]; names: Record<number, string> } | null)[] = [];
+	// 쪽마다 만든 도형의 묶음 사슬 · 묶음 이름 · 애니메이션 — exact 는 그림 한 장 위 투명 글이라 묶지도 움직이지도 않는다(null)
+	const plan: (Plan | null)[] = [];
 	const locked: Locked[][] = [];
 
 	for (let i = 0; i < deck.slides.length; i++) {
@@ -141,7 +142,11 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		if (data.background) slide.background = { color: data.background.hex };
 		if (ref.notes) slide.addNotes(ref.notes);
 		const chains: number[][] = [];
-		plan.push({ chains, names: data.groups || {} });
+		// 애니메이션 — rt.js 가 data-anim 요소의 번호(g)와 속성을 문서 차례로 준다
+		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string> }[])
+			.map((a) => ({ g: a.g, anim: animOf((k) => a.attrs[k]) }))
+			.filter((a): a is { g: number; anim: Anim } => !!a.anim);
+		plan.push({ chains, names: data.groups || {}, anims });
 		for (const it of data.items) {
 			// 아래 다섯 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table"].includes(it.type)) chains.push(it.g || []);
@@ -240,6 +245,94 @@ export function putTransition(xml: string, tr: Transition | undefined) {
 	return end < 0 ? xml : clean.slice(0, end) + t + clean.slice(end);
 }
 
+// ── 애니메이션 ──────────────────────────────────────────────────────────
+// pptxgenjs 는 애니메이션도 쓰지 못한다. PowerPoint 가 나타내기 효과를 쓸 때와 같은 나무를 만든다 (LibreOffice 의 PPTX 내보내기 sd/source/filter/eppt/pptx-animations.cxx 와 견주었다):
+//   tmRoot › mainSeq › 클릭 묶음 par(delay=indefinite) › 시간 묶음 par(delay=앞 묶음이 끝나는 때) › 효과 par(presetID · nodeType)
+// 효과 번호는 PowerPoint 효과 갤러리의 번호다 (LibreOffice oox/source/ppt/commontimenodecontext.cxx 대응표):
+//   나타내기 1 · 날아오기 2 · 밝기 변화 10 · 닦아내기 22 · 떠오르기 42 · 확대/축소 53
+// bldLst 는 쓰지 않는다 — 없으면 PowerPoint 가 「한 개체로」 움직인다 (LibreOffice 도 쓰지 않는다).
+// 전환은 이 뒤(tidyZip)에 </p:clrMapOvr> 바로 뒤로 들어가 스키마 차례(transition · timing)가 맞는다
+
+const PRESET: Record<Anim["kind"], number> = { appear: 1, fly: 2, fade: 10, wipe: 22, float: 42, zoom: 53 };
+/** 방향 → PowerPoint presetSubtype (위 1 · 오른쪽 2 · 아래 4 · 왼쪽 8) */
+const SUBTYPE: Record<Anim["dir"], number> = { top: 1, right: 2, bottom: 4, left: 8 };
+/** 닦아내기 방향 → 필터. 「아래에서」는 아래에서 위로(up) 드러난다 */
+const WIPE: Record<Anim["dir"], string> = { bottom: "up", top: "down", left: "right", right: "left" };
+
+/** 효과 하나의 행동들 — set(보이기) · animEffect(필터) · anim(자리 · 크기). n() 은 cTn 번호를 하나씩 준다 */
+function behaviors(a: Anim, spid: number, n: () => number) {
+	const ms = Math.max(1, Math.round(a.dur * 1000));
+	const tgt = `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
+	const set = `<p:set><p:cBhvr><p:cTn id="${n()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>`;
+	const filter = (f: string) => `<p:animEffect transition="in" filter="${f}"><p:cBhvr><p:cTn id="${n()}" dur="${ms}"/>${tgt}</p:cBhvr></p:animEffect>`;
+	const move = (attr: string, from: string, to: string, extra = "") =>
+		`<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${n()}" dur="${ms}" fill="hold"${extra}/>${tgt}<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr>` +
+		`<p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="${to}"/></p:val></p:tav></p:tavLst></p:anim>`;
+	switch (a.kind) {
+		case "appear": return set;
+		case "fade": return set + filter("fade");
+		case "wipe": return set + filter(`wipe(${WIPE[a.dir]})`);
+		case "fly": {
+			// 쪽 밖(0 · 1 은 쪽 끝)에서 제자리로 — PowerPoint 가 쓰는 식 그대로
+			const x = a.dir === "left" ? "0-#ppt_w/2" : a.dir === "right" ? "1+#ppt_w/2" : "#ppt_x";
+			const y = a.dir === "top" ? "0-#ppt_h/2" : a.dir === "bottom" ? "1+#ppt_h/2" : "#ppt_y";
+			return set + move("ppt_x", x, "#ppt_x") + move("ppt_y", y, "#ppt_y");
+		}
+		case "zoom": return set + move("ppt_w", "0", "#ppt_w") + move("ppt_h", "0", "#ppt_h") + filter("fade");
+		// 떠오르기 — 쪽 높이 10% 아래에서 밝아지며 올라온다. 끝으로 갈수록 느려진다(decel)
+		case "float": return set + filter("fade") + move("ppt_x", "#ppt_x", "#ppt_x") + move("ppt_y", "#ppt_y+.1", "#ppt_y", ` decel="100000"`);
+	}
+}
+
+/** 차례대로 놓인 효과들 → <p:timing>. spid 는 슬라이드 XML 의 도형 · 그룹 번호 */
+export function animTiming(effects: { spid: number; anim: Anim }[]) {
+	if (!effects.length) return "";
+	let id = 2;
+	const n = () => ++id;
+	const { auto, steps } = animSteps(effects);
+	const clicks = steps.map((step, si) => {
+		// 시간 묶음 — 묶음의 첫 효과와 「다음에」가 새 시간 묶음을 연다. 「함께」는 앞 효과의 시간 묶음에 든다
+		const pars: { at: number; list: { e: (typeof effects)[number] }[] }[] = [];
+		step.forEach(({ item, at }, k) => {
+			if (!k || item.anim.start === "after") pars.push({ at: at - item.anim.delay, list: [] });
+			pars[pars.length - 1].list.push({ e: item });
+		});
+		const outer = n();
+		const inner = pars.map((p, pi) => {
+			const pid = n();
+			const effs = p.list.map(({ e }, k) => {
+				const a = e.anim;
+				// 저절로 도는 첫 묶음은 그 첫 효과도 클릭이 아니다
+				const type = a.start === "after" ? "afterEffect" : a.start === "with" || (si === 0 && auto && !pi && !k) ? "withEffect" : "clickEffect";
+				const sub = a.kind === "fly" || a.kind === "wipe" ? SUBTYPE[a.dir] : a.kind === "zoom" ? 16 : 0;
+				return `<p:par><p:cTn id="${n()}" presetID="${PRESET[a.kind]}" presetClass="entr" presetSubtype="${sub}" fill="hold" grpId="0" nodeType="${type}">` +
+					`<p:stCondLst><p:cond delay="${Math.round(a.delay * 1000)}"/></p:stCondLst><p:childTnLst>${behaviors(a, e.spid, n)}</p:childTnLst></p:cTn></p:par>`;
+			}).join("");
+			return `<p:par><p:cTn id="${pid}" fill="hold"><p:stCondLst><p:cond delay="${Math.round(p.at * 1000)}"/></p:stCondLst><p:childTnLst>${effs}</p:childTnLst></p:cTn></p:par>`;
+		}).join("");
+		// 저절로 도는 첫 묶음은 주 순서(id 2)가 시작할 때 같이 시작한다
+		const begin = si === 0 && auto ? `<p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>` : "";
+		return `<p:par><p:cTn id="${outer}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${begin}</p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
+	}).join("");
+	const slide = `<p:tgtEl><p:sldTgt/></p:tgtEl>`;
+	return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>` +
+		`<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>` +
+		`<p:prevCondLst><p:cond evt="onPrev" delay="0">${slide}</p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0">${slide}</p:cond></p:nextCondLst></p:seq>` +
+		`</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+}
+
+/** 슬라이드 XML 에 <p:timing> 을 넣는다 — 스키마 차례는 cSld · clrMapOvr · transition · timing. 이미 있으면 바꾼다 */
+export function putTiming(xml: string, timing: string) {
+	if (!timing) return xml;
+	const clean = xml.replace(/<p:timing[\s>][\s\S]*?<\/p:timing>|<p:timing\/>/, "");
+	for (const after of ["</p:transition>", "</p:clrMapOvr>"]) {
+		const at = clean.indexOf(after);
+		if (at >= 0) return clean.slice(0, at + after.length) + timing + clean.slice(at + after.length);
+	}
+	const end = clean.lastIndexOf("</p:sld>");
+	return end < 0 ? xml : clean.slice(0, end) + timing + clean.slice(end);
+}
+
 // ── 그룹 묶기 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그룹을 만들지 못한다. 다 쓴 PPTX 의 슬라이드 XML 에서 도형을 <p:grpSp> 로 감싼다.
 // 묶음 기준: 같은 요소에서 나온 도형이 둘 이상이면 그 요소가 그룹이 된다. 단
@@ -284,8 +377,8 @@ function boundsOf(el: Element) {
 	return { x, y, r: x + +ext.getAttribute("cx")!, b: y + +ext.getAttribute("cy")! };
 }
 
-/** 다 쓴 PPTX 손보기 — 도형 묶기 · 같은 그림 합치기. 바꾼 것이 없으면 그대로 돌려준다 */
-async function tidyZip(data: Uint8Array, plan: ({ chains: number[][]; names: Record<number, string> } | null)[], trans: (Transition | undefined)[]): Promise<Uint8Array> {
+/** 다 쓴 PPTX 손보기 — 도형 묶기 · 애니메이션 · 같은 그림 합치기 · 전환. 바꾼 것이 없으면 그대로 돌려준다 */
+async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[]): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(data);
 	const grouped = await groupSlides(zip, plan).catch((e) => { console.warn("group", e); return false; });
 	const merged = await dedupeMedia(zip);
@@ -332,14 +425,18 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 	return true;
 }
 
-async function groupSlides(zip: JSZip, plan: ({ chains: number[][]; names: Record<number, string> } | null)[]): Promise<boolean> {
-	if (!plan.some((p) => p && p.chains.some((c) => c.length))) return false;
+/** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
+interface Plan { chains: number[][]; names: Record<number, string>; anims: { g: number; anim: Anim }[] }
+
+async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
-		if (!tree.some((n) => typeof n === "object")) continue;
+		const grouping = tree.some((n) => typeof n === "object");
+		if (!grouping && !p.anims.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -351,6 +448,9 @@ async function groupSlides(zip: JSZip, plan: ({ chains: number[][]; names: Recor
 		if (shapes.length !== p.chains.length) { console.warn(`group: ${i + 1}쪽 도형 ${shapes.length} ≠ ${p.chains.length}`); continue; }
 		let nextId = Math.max(0, ...[...doc.getElementsByTagNameNS(NS_P, "cNvPr")].map((e) => +e.getAttribute("id")! || 0)) + 1;
 		const mk = (name: string, ns = NS_P) => doc.createElementNS(ns, (ns === NS_P ? "p:" : "a:") + name);
+		// 만든 그룹마다 그 안의 도형 순번 — 애니메이션을 단 요소가 어느 그룹이 되었는지 찾는다
+		const made = new Map<string, Element>();
+		const leaves = (n: GNode | number): number[] => (typeof n === "number" ? [n] : n.kids.flatMap(leaves));
 		const build = (n: GNode | number): Element => {
 			if (typeof n === "number") return shapes[n];
 			const kids = n.kids.map(build);
@@ -368,15 +468,29 @@ async function groupSlides(zip: JSZip, plan: ({ chains: number[][]; names: Recor
 			xf.append(pt("off", "x", "y", x, y), pt("ext", "cx", "cy", cx, cy), pt("chOff", "x", "y", x, y), pt("chExt", "cx", "cy", cx, cy));
 			pr.append(xf);
 			g.append(nv, pr, ...kids);
+			made.set(leaves(n).join(","), g);
 			return g;
 		};
 		// 겹침 순서를 지키려고 묶음은 그 첫 도형 자리에 넣는다 — 도형은 줄지어 있으므로 사이에 다른 도형이 끼지 않는다
 		// extLst 는 spTree 맨 끝이어야 한다 — 그 앞에 넣는다
 		const tail = kid(tbl, "extLst") || null;
-		for (const n of tree) tbl.insertBefore(build(n), tail);
+		if (grouping) for (const n of tree) tbl.insertBefore(build(n), tail);
 		// 도형 번호를 처음부터 다시 매긴다 — pptxgenjs 는 표(graphicFrame) 번호를 도형 번호와 겹쳐 쓴다 (2026.11.23 실측 · 58쪽 중 7쪽)
 		[...doc.getElementsByTagNameNS(NS_P, "cNvPr")].forEach((e, k) => e.setAttribute("id", String(k + 1)));
-		zip.file(path, new XMLSerializer().serializeToString(doc));
+		// 도형 · 그룹의 번호는 그 안 첫 cNvPr (그룹은 nvGrpSpPr 이 맨 앞이라 제 번호가 먼저 나온다)
+		const idOf = (el: Element) => +el.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("id")!;
+		// 효과를 단 요소 → 그 요소에서 나온 도형들. 하나면 그 도형, 그룹이 되었으면 그 그룹,
+		// 묶이지 않았으면(쪽 전체를 감싼 요소) 도형마다 같은 효과를 함께 건다
+		const effects = animSort(p.anims).flatMap(({ g, anim }) => {
+			const mine = p.chains.flatMap((c, k) => (c.includes(g) ? [k] : []));
+			if (!mine.length) return [];
+			const one = mine.length === 1 ? shapes[mine[0]] : made.get(mine.join(","));
+			const ids = one ? [idOf(one)] : mine.map((k) => idOf(shapes[k]));
+			return ids.map((spid, k) => ({ spid, anim: k ? { ...anim, start: "with" as const } : anim }));
+		});
+		let xml = new XMLSerializer().serializeToString(doc);
+		if (effects.length) xml = putTiming(xml, animTiming(effects));
+		zip.file(path, xml);
 		changed = true;
 	}
 	return changed;

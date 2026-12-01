@@ -32,12 +32,14 @@
 //   도구는 무대 맨 위 리본 한 자리에 고정하고, 상태는 펼침 · 접힘 둘만 둔다(숨김 없음 · 여닫는 단추가 갈라지지 않는다).
 //   접기 · 펴기는 PowerPoint 와 같다 — 탭 두 번 누르기 · Ctrl+F1 · 탭 줄 오른쪽 끝 단추. 고른 요소 곁에는 PowerPoint 의 미니 도구 모음만 남긴다
 // 2026.11.30 : PowerPoint 를 대신하는 것이 목표다(사용자 결정) — 탭 · 묶음 · 큰 단추 자리를 PowerPoint 와 같게 두고, 묶음 이름을 아래에 쓴다.
-//   탭은 기능이 들어올 때 세운다(애니메이션 · 녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
+//   탭은 기능이 들어올 때 세운다(녹음/녹화는 아직). 무엇이 남았는지는 design/파워포인트 이식/리본 이식 계획.md
+// 2026.12.01 : 「애니메이션」 탭을 세웠다 — 나타내기 효과 여섯 · 효과 옵션(방향) · 타이밍 · 차례 (RibbonTabs AnimationsTab)
 import { open } from "@tauri-apps/plugin-dialog";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
+import type { Anim } from "../lib/deck";
 import { fontIndex } from "../lib/fonts";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
@@ -45,7 +47,7 @@ import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { useFind } from "./Find";
-import { DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
+import { AnimationsTab, DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
 	tag: string;
@@ -112,13 +114,15 @@ export interface SelInfo {
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
+	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
+	anim: (Anim & { no: number }) | null;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "show" | "review" | "view" | "shape" | "table";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "table";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
-const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
+const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "shape", "table"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "table"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -188,7 +192,7 @@ export const hold = (e: React.MouseEvent) => e.preventDefault();
 export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }) => (
 	<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{d ? <path d={d} /> : children}</svg>
 );
-const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
+export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
 /** 마지막으로 읽은 테마 변수 — 덱 id · 테마 파일 · css 가 바뀐 때(cssRev)가 같으면 다시 읽지 않는다 */
 let varsMemo: { key: string; vars: Record<string, string> } | null = null;
@@ -373,6 +377,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "draw" && <DrawTab {...c} />}
 					{tab === "design" && <DesignTab {...c} />}
 					{tab === "transitions" && <TransitionsTab {...c} />}
+					{tab === "animations" && <AnimationsTab {...c} />}
 					{tab === "show" && <ShowTab {...c} />}
 					{tab === "review" && <ReviewTab {...c} />}
 					{tab === "view" && <ViewTab {...c} />}

@@ -31,6 +31,65 @@ export interface Transition { kind: TransitionKind; dur: number; after?: number 
 export const TRANSITIONS: TransitionKind[] = ["fade", "push", "wipe", "split", "cover", "zoom"];
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
 export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, zoom: 0.5 };
+
+/** 애니메이션 나타내기 효과 (PowerPoint 「애니메이션」 탭) — 쪽 HTML 의 요소 속성에 적는다. deck.json 이 아니라 요소에 두는 까닭은
+ *  Claude 가 쪽을 고쳐 요소를 옮기거나 지워도 효과가 그 요소를 따라가야 해서다 (자식 번호 길 · id 로 가리키면 고칠 때마다 어긋난다).
+ *    data-anim="fade"          효과 (appear · fade · fly · wipe · zoom · float)
+ *    data-anim-order="2"       쪽 안 차례 (1 부터). 없으면 차례 있는 것 뒤에 문서 차례로
+ *    data-anim-start="with"    시작 — 없으면 클릭할 때 · with 이전 효과와 함께 · after 이전 효과 다음에
+ *    data-anim-dur="0.5"       재생 시간(초) — 없으면 효과 기본값
+ *    data-anim-delay="0.25"    지연(초) — 없으면 0
+ *    data-anim-dir="left"      날아오기 · 닦아내기의 방향 (bottom · top · left · right) — 없으면 아래에서 (PowerPoint 기본)
+ *  슬라이드 쇼가 rt.js 로 그리고, PPTX 에는 PowerPoint 효과(<p:timing>)로 나간다 (exportPptx.ts animTiming) */
+export type AnimKind = "appear" | "fade" | "fly" | "wipe" | "zoom" | "float";
+export type AnimStart = "click" | "with" | "after";
+export type AnimDir = "bottom" | "top" | "left" | "right";
+export interface Anim { kind: AnimKind; start: AnimStart; dur: number; delay: number; dir: AnimDir; order: number | null }
+export const ANIMS: AnimKind[] = ["appear", "fade", "fly", "wipe", "zoom", "float"];
+/** PowerPoint 가 효과마다 처음 주는 재생 시간(초) — 나타내기는 시간이 없다 */
+export const ANIM_DUR: Record<AnimKind, number> = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1 };
+/** 방향을 고를 수 있는 효과 */
+export const ANIM_DIRS: Partial<Record<AnimKind, AnimDir[]>> = { fly: ["bottom", "left", "right", "top"], wipe: ["bottom", "left", "right", "top"] };
+
+/** 요소 속성 → 효과. 효과가 없거나 모르는 이름이면 null. get 은 속성 읽기 (DOM · 뽑기 결과 어디서나 쓰게) */
+export function animOf(get: (name: string) => string | null | undefined): Anim | null {
+	const kind = get("data-anim") as AnimKind;
+	if (!ANIMS.includes(kind)) return null;
+	const num = (v: string | null | undefined, d: number) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) && n >= 0 ? n : d; };
+	const start = get("data-anim-start");
+	const dir = get("data-anim-dir") as AnimDir;
+	const order = parseInt(get("data-anim-order") ?? "", 10);
+	return {
+		kind, start: start === "with" || start === "after" ? start : "click",
+		dur: kind === "appear" ? 0 : num(get("data-anim-dur"), ANIM_DUR[kind]), delay: num(get("data-anim-delay"), 0),
+		dir: ANIM_DIRS[kind]?.includes(dir) ? dir : "bottom", order: Number.isFinite(order) ? order : null,
+	};
+}
+
+/** 효과 차례 — order 있는 것 먼저(작은 순), 같으면 · 없으면 문서 차례. 들어온 목록은 문서 차례여야 한다 */
+export function animSort<T extends { anim: Anim }>(list: T[]): T[] {
+	return list.map((x, i) => ({ x, i })).sort((a, b) => (a.x.anim.order ?? Infinity) - (b.x.anim.order ?? Infinity) || a.i - b.i).map((v) => v.x);
+}
+
+/** 쇼에서 한 번 누를 때 함께 나오는 묶음 — 클릭할 때가 새 묶음을 연다. 첫 효과가 클릭이 아니면 첫 묶음은 쪽이 뜨자마자 저절로 돈다(auto).
+ *  at 은 묶음 시작에서 이 효과가 시작하는 때(초): 함께는 앞 효과와 같이, 다음에는 앞 효과가 끝난 뒤, 거기에 지연을 더한다.
+ *  PowerPoint 와 같게 「다음에」는 바로 앞 효과가 아니라 지금까지 돈 것 중 가장 늦게 끝나는 때를 기다린다 */
+export function animSteps<T extends { anim: Anim }>(sorted: T[]): { auto: boolean; steps: { item: T; at: number }[][] } {
+	const steps: { item: T; at: number }[][] = [];
+	let prev = 0, end = 0;
+	for (const item of sorted) {
+		const a = item.anim;
+		let base: number;
+		if (a.start === "click" || !steps.length) { steps.push([]); prev = 0; end = 0; base = 0; }
+		else base = a.start === "with" ? prev : end;
+		const at = base + a.delay;
+		steps[steps.length - 1].push({ item, at });
+		prev = base;
+		// 「함께」의 기준은 지연을 뺀 앞 효과의 시작이다 — PowerPoint 도 지연은 그 효과에만 붙인다
+		end = Math.max(end, at + a.dur);
+	}
+	return { auto: !!sorted.length && sorted[0].anim.start !== "click", steps };
+}
 export interface Deck {
 	format: string;
 	title: string;

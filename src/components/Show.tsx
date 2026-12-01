@@ -8,18 +8,27 @@
 //   SlideShow     창을 가득 채워 한 쪽씩. → · Space · Enter · 누르기 다음, ← · Backspace 이전, Home · End, Esc 끝. 쪽 번호를 치고 Enter 로 그 쪽
 //                 슬라이드 창은 보기 모드로 띄우고 위를 투명한 판으로 덮는다 — 포커스가 슬라이드 창으로 가면 키가 쇼에 오지 않는다
 //                 화면 전환(deck.json transition)은 앞 쪽 위에 들어오는 쪽을 CSS 애니메이션으로 그린다 · 「다음 시간 후」면 저절로 넘긴다
+//                 애니메이션(쪽 HTML 의 data-anim)은 넘기기 전에 한 번 누를 때마다 다음 묶음을 재생한다 — 뒤로 가면 한 묶음씩 거둔다.
+//                 앞으로 들어온 쪽은 효과 요소를 숨긴 채 열고(저절로 도는 첫 묶음은 전환이 끝나면 재생), 뒤로 들어온 쪽은 다 보인 채로 연다
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
+import { ask, tell } from "../lib/frames";
 import { useDeck } from "../lib/store";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
 /** preview — 「전환 › 미리 보기」: 쇼를 창 안에서만 열어 지금 쪽의 전환을 한 번 보이고 저절로 닫는다 */
-export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean) => void }>()((set, get) => ({
+/** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
+export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
 	zoom: null,
+	badges: false,
+	setBadges: (badges) => {
+		set({ badges });
+		for (const w of useDeck.getState().frames) w.postMessage({ __deck: 1, t: "badges", on: badges }, "*");
+	},
 	notes: (() => { try { return localStorage.getItem(NOTES_KEY) === "1"; } catch { return false; } })(),
 	show: false,
 	preview: false,
@@ -165,12 +174,38 @@ export function SlideShow() {
 	const [anim, setAnim] = useState<{ from: SlideRef | null } | null>(() =>
 		tr ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
 	const last = useRef(current);
+	// 애니메이션 — 지금 쪽의 슬라이드 창 · 묶음 수 · 보인 묶음 수 · 들어온 방향 (1 앞으로 · -1 뒤로)
+	const build = useRef<{ win: Window | null; n: number; auto: boolean; shown: number }>({ win: null, n: 0, auto: false, shown: 0 });
+	const enter = useRef<1 | -1>(1);
 	useEffect(() => {
 		const before = last.current;
 		last.current = current;
 		if (before === current) return;
+		enter.current = current > before ? 1 : -1;
+		build.current = { win: null, n: 0, auto: false, shown: 0 };
 		setAnim(current > before && tr && deck ? { from: deck.slides[before] ?? null } : null);
 	}, [current]);
+	/** 쇼의 쪽 창이 읽혔다 — 지금 쪽이면 들어온 방향대로 처음 · 끝 모습으로. 밑에 깐 앞 쪽(새로 띄운 것)은 다 보인다 */
+	const onPlay = async (win: Window, id: string) => {
+		const st = useDeck.getState();
+		const here = st.deck?.slides[st.current];
+		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
+		const fwd = enter.current > 0;
+		try {
+			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd ? 0 : 9999, play: false }, 3000);
+			build.current = { win, n: r.n, auto: r.auto, shown: r.shown };
+			// 저절로 도는 첫 묶음 — 전환이 끝난 뒤에 (PowerPoint 와 같다)
+			if (fwd && r.auto) setTimeout(() => { if (build.current.win === win && build.current.shown === 0) stepAnim(1); }, (here.transition?.dur ?? 0) * 1000);
+		} catch {}
+	};
+	/** 한 묶음 앞으로(재생) · 뒤로(거두기). 할 묶음이 없으면 false — 그때 쪽을 넘긴다. 저절로 도는 첫 묶음 앞으로는 거두지 않는다 */
+	const stepAnim = (d: number) => {
+		const b = build.current;
+		if (!b.win) return false;
+		if (d > 0 && b.shown < b.n) { b.shown++; tell(b.win, { t: "anim", shown: b.shown, play: true }); return true; }
+		if (d < 0 && b.shown > (b.auto ? 1 : 0)) { b.shown--; tell(b.win, { t: "anim", shown: b.shown, play: false }); return true; }
+		return false;
+	};
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
 	useEffect(() => {
 		if (!anim) return;
@@ -191,6 +226,7 @@ export function SlideShow() {
 	const go = (d: number) => {
 		const st = useDeck.getState();
 		if (ended) { if (d > 0) close(); else setEnded(false); return; }
+		if (stepAnim(d)) return;
 		const slides = st.deck?.slides || [];
 		let i = st.current + d;
 		while (i >= 0 && i < n && slides[i]?.skip) i += d;
@@ -242,7 +278,7 @@ export function SlideShow() {
 					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
 					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
 						<div key={r.id} className={"show-layer" + (anim && tr ? (r === slide ? ` tr-${tr.kind}` : ` tr-${tr.kind}-out`) : "")}>
-							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} />
+							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w} onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} />
 						</div>
 					))}
 					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}

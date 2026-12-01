@@ -8,6 +8,7 @@
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
+//   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
 //   css                 CSS 만 다시 읽기       ready {w,h}
@@ -21,13 +22,16 @@
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
 //                                              menu {x, y, path, tag, text}  우클릭 — 앱이 그 자리에 메뉴를 연다
 //   cmd {cmd, v}        서식 띠 명령           sel {info}                고른 것의 서식 (없으면 null)
+//   anim {req,shown,play}  쇼: 앞 shown 묶음만 보이기 · play 면 마지막 묶음을 재생     animed {req, n, auto}
+//   animPreview         편집 화면에서 쪽의 효과를 차례로 한 번                     attr {path, attrs}    애니메이션 속성을 바꿨다
+//   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
 //                                              copy {html} · pasteReq    복사 · 붙여 넣기 (앱이 복사한 요소를 들고 있다)
 (() => {
 	const root = document.querySelector(".slide") || document.body;
 	// 여러 요소를 한 번에 고치는 동안(together) 편집 메시지를 모았다가 batch 하나로 보낸다 — 파일 한 번 쓰기 · 되돌리기 한 칸 (2026.11.27)
-	const EDITS = new Set(["edit", "patch", "remove", "append", "after", "order"]);
+	const EDITS = new Set(["edit", "patch", "remove", "append", "after", "order", "attr"]);
 	// 2026.11.30 : 묶음 안의 서식 바꾸기 · 되쓰기는 손잡이 놓기 · 서식 알림(sel) · 고른 것 남기기(keep)를 끝에서 한 번만 한다(later).
 	//              전에는 요소마다 해서, n 개를 맞춤 · 옮기면 레이아웃을 2n 번 다시 재고 앱이 무대 · 서식 띠를 n 번 다시 그렸다
 	let batch = null, later = null;
@@ -110,6 +114,9 @@
 		#deck-ui .ghost { position: absolute; box-sizing: border-box; border: 1.5px dashed #e5482d; background: rgba(229,72,45,.06) }
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
+		[data-deck-anim-hide] { visibility: hidden !important }
+		#deck-ui .ab { position: absolute; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; background: #fff; border: 1px solid #8a8a8a; color: #333; font: 600 10px/13px system-ui, sans-serif; text-align: center; border-radius: 2px }
+		#deck-ui .ab.on { background: #e5482d; border-color: #e5482d; color: #fff }
 		#deck-ui .spin:active { cursor: grabbing }`;
 	document.head.appendChild(style);
 	// 손잡이 · 그리는 틀은 .slide 밖(<html> 바로 밑)에 둔다 — 쪽 안에 두면 자식 번호 길이 원본과 어긋나고 굽기 · 뽑기에 섞인다
@@ -237,7 +244,7 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); }
 		return c;
 	};
 
@@ -259,6 +266,8 @@
 			text: !!edit || !!textAt(el, null), ranged: ranged() || !!lastRange,
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
+			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
+			anim: (() => { const a = animOf(b); if (!a) return null; return { ...a, no: animNumbers().get(b) ?? 0 }; })(),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
 			count: edit ? 1 : picks().length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			x: Math.round(br.x), y: Math.round(br.y), rot: rotOf(b), flipH: flipOf(b, "x"), flipV: flipOf(b, "y"),
@@ -271,6 +280,7 @@
 		} });
 	};
 	const placeHandles = () => {
+		drawBadges();
 		for (const h of handles) h.style.display = "none";
 		spin.style.display = "none";
 		// 여러 개를 골랐으면 손잡이 없이 테두리만 — 크기는 하나씩, 자리는 함께 끌어 옮긴다
@@ -1125,7 +1135,8 @@
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
-		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute"].includes(cmd) && edit) edit.el.blur();
+		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim"].includes(cmd) && edit) edit.el.blur();
+		if (cmd === "anim") return animCmd(v);
 		if (cmd === "selectAll") return selectAll();
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
@@ -1795,6 +1806,172 @@
 			e.preventDefault();
 	}
 
+	// ── 애니메이션 ── 나타내기 효과 (PowerPoint 「애니메이션」 탭). 속성 · 차례 규칙은 앱의 deck.ts animOf · animSort · animSteps 와 같다 — 한쪽을 고치면 다른 쪽도
+	//   속성    data-anim(효과) · -order(차례) · -start(click · with · after) · -dur · -delay(초) · -dir(bottom · top · left · right)
+	//   명령    anim {kind} 효과 넣기 · 바꾸기(null 이면 없애기) · {start} {dur} {delay} {dir} 타이밍 · {move: -1|1} 차례 앞 · 뒤로. 고른 것 모두에
+	//           차례는 늘 1 부터 빈틈없이 다시 매긴다 — Claude 가 읽는 HTML 에서 차례가 곧 보이는 번호다
+	//   쇼      쪽을 anim=start 로 열면 효과 요소를 처음부터 숨긴다(깜빡임 없이). anim {shown, play} 로 묶음을 하나씩 드러낸다. 브라우저 Web Animations 로 그린다
+	const ANIM_DUR = { appear: 0, fade: 0.5, fly: 0.5, wipe: 0.5, zoom: 0.5, float: 1 };
+	const ANIM_ATTRS = ["data-anim", "data-anim-order", "data-anim-start", "data-anim-dur", "data-anim-delay", "data-anim-dir"];
+	const HIDE = "data-deck-anim-hide";
+	let badges = false, animRun = [];
+	const animOf = (el) => {
+		const kind = el?.getAttribute?.("data-anim");
+		if (!kind || !(kind in ANIM_DUR)) return null;
+		const num = (n, d) => { const v = parseFloat(el.getAttribute(n)); return v >= 0 ? v : d; };
+		const st = el.getAttribute("data-anim-start"), dir = el.getAttribute("data-anim-dir"), o = parseInt(el.getAttribute("data-anim-order"), 10);
+		return {
+			kind, start: st === "with" || st === "after" ? st : "click",
+			dur: kind === "appear" ? 0 : num("data-anim-dur", ANIM_DUR[kind]), delay: num("data-anim-delay", 0),
+			dir: (kind === "fly" || kind === "wipe") && ["top", "left", "right"].includes(dir) ? dir : "bottom", order: Number.isFinite(o) ? o : null,
+		};
+	};
+	/** 쪽의 효과 — 차례대로 */
+	const animList = () => [...root.querySelectorAll("[data-anim]")].map((el, i) => ({ el, anim: animOf(el), i })).filter((x) => x.anim)
+		.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
+	/** 한 번 누를 때 함께 나오는 묶음 · 묶음 안에서 시작하는 때(초) — deck.ts animSteps 와 같다 */
+	const animSteps = (list) => {
+		const steps = [];
+		let prev = 0, end = 0;
+		for (const item of list) {
+			const a = item.anim;
+			let base;
+			if (a.start === "click" || !steps.length) { steps.push([]); prev = end = base = 0; }
+			else base = a.start === "with" ? prev : end;
+			const at = base + a.delay;
+			steps[steps.length - 1].push({ item, at });
+			prev = base;
+			end = Math.max(end, at + a.dur);
+		}
+		return { auto: !!list.length && list[0].anim.start !== "click", steps };
+	};
+	/** 요소 → 편집 화면 번호. PowerPoint 처럼 클릭 묶음 번호이고, 쪽이 뜨자마자 도는 첫 묶음은 0 */
+	const animNumbers = () => {
+		const { auto, steps } = animSteps(animList()), m = new Map();
+		steps.forEach((st, i) => { for (const { item } of st) m.set(item.el, auto ? i : i + 1); });
+		return m;
+	};
+	/** 리본 명령 — 고른 것(여럿이면 모두)의 상자에 */
+	const animCmd = (v) => {
+		if (!v || typeof v !== "object") return;
+		const targets = [...new Set(picks().map(shapeOf))].filter((x) => x && x !== root && x.isConnected);
+		if (!targets.length) return;
+		const touched = new Map();
+		const put = (el, n, val) => {
+			const now = val == null ? null : String(val);
+			if (el.getAttribute(n) === now) return;
+			if (now == null) el.removeAttribute(n); else el.setAttribute(n, now);
+			touched.set(el, { ...(touched.get(el) || {}), [n]: now });
+		};
+		const sec = (x) => Math.round(Math.max(0, Math.min(60, +x || 0)) * 100) / 100;
+		let order = null;
+		if ("kind" in v) {
+			let k = 0;
+			for (const el of targets) {
+				const had = animOf(el);
+				if (!v.kind || !(v.kind in ANIM_DUR)) { for (const n of ANIM_ATTRS) put(el, n, null); continue; }
+				put(el, "data-anim", v.kind);
+				// 새로 넣은 효과는 맨 뒤 차례로 (고른 차례대로). 효과를 바꾸면 그 효과의 기본 재생 시간 · 방향으로 돌아간다 (PowerPoint 와 같다)
+				if (!had) put(el, "data-anim-order", 100000 + k++);
+				else if (had.kind !== v.kind) { put(el, "data-anim-dur", null); if (v.kind !== "fly" && v.kind !== "wipe") put(el, "data-anim-dir", null); }
+			}
+		} else if ("move" in v) {
+			// 고른 것을 한 칸씩 — 붙어 있는 둘을 옮길 때 앞의 것이 뒤의 것을 뛰어넘지 않게 옮기는 쪽 끝부터
+			order = animList();
+			const idx = order.map((x, i) => (targets.includes(x.el) ? i : -1)).filter((i) => i >= 0);
+			for (const i of v.move < 0 ? idx : idx.reverse()) {
+				const j = i + (v.move < 0 ? -1 : 1);
+				if (j < 0 || j >= order.length || targets.includes(order[j].el)) continue;
+				[order[i], order[j]] = [order[j], order[i]];
+			}
+		} else {
+			for (const el of targets) {
+				const a = animOf(el);
+				if (!a) continue;
+				// 기본값은 적지 않는다 — HTML 이 짧고 Claude 가 읽기 쉽다
+				if ("start" in v) put(el, "data-anim-start", v.start === "with" || v.start === "after" ? v.start : null);
+				if ("dur" in v && a.kind !== "appear") { const d = sec(v.dur); put(el, "data-anim-dur", d > 0 && d !== ANIM_DUR[a.kind] ? d : null); }
+				if ("delay" in v) { const d = sec(v.delay); put(el, "data-anim-delay", d || null); }
+				if ("dir" in v && (a.kind === "fly" || a.kind === "wipe")) put(el, "data-anim-dir", ["top", "left", "right"].includes(v.dir) ? v.dir : null);
+			}
+		}
+		(order || animList()).forEach((x, i) => put(x.el, "data-anim-order", i + 1));
+		if (!touched.size) return;
+		together(() => {
+			for (const [el, attrs] of touched) post({ t: "attr", path: pathOf(el), attrs });
+			later = sel || targets[0];
+		});
+	};
+	/** 편집 화면의 차례 번호 — 효과가 있는 요소 왼쪽 위 바깥에. 고른 것의 번호는 칠한다 */
+	const drawBadges = () => {
+		for (const b of ui.querySelectorAll(".ab")) b.remove();
+		if (!badges || mode !== "edit") return;
+		const nums = animNumbers(), at = new Map(), mine = new Set(picks().map(shapeOf));
+		for (const [el, no] of nums) {
+			if (!el.isConnected || !visible(el)) continue;
+			const r = el.getBoundingClientRect();
+			// 같은 자리에 번호가 여럿이면(겹친 요소) 옆으로 잇는다
+			const key = Math.round(r.left) + "," + Math.round(r.top), k = at.get(key) || 0;
+			at.set(key, k + 1);
+			const b = document.createElement("div");
+			b.className = "ab" + (mine.has(el) ? " on" : "");
+			b.textContent = String(no);
+			b.style.left = Math.max(0, r.left - 17 - k * 17) + "px";
+			b.style.top = Math.max(0, r.top) + "px";
+			ui.appendChild(b);
+		}
+	};
+	/** 효과 하나 그리기 — at 초 뒤에 시작. 시작 전에는 첫 모습(안 보임)으로 머문다(fill backwards) */
+	const animate = (el, a, at) => {
+		const o = { duration: Math.max(1, a.dur * 1000), delay: at * 1000, fill: "backwards", easing: "ease-out" };
+		const S = root.getBoundingClientRect(), r = el.getBoundingClientRect(), op = css(el).opacity;
+		switch (a.kind) {
+			case "appear": return [el.animate([{ visibility: "hidden" }, { visibility: "hidden" }], { duration: Math.max(1, at * 1000) })];
+			case "fade": return [el.animate([{ opacity: 0 }, { opacity: op }], o)];
+			case "fly": {
+				// 쪽 밖에서 — translate 속성은 요소의 transform(돌리기)과 따로 얹힌다
+				const dx = a.dir === "left" ? S.left - r.right : a.dir === "right" ? S.right - r.left : 0;
+				const dy = a.dir === "top" ? S.top - r.bottom : a.dir === "bottom" ? S.bottom - r.top : 0;
+				return [el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], o)];
+			}
+			case "wipe": {
+				// 모양 도형은 clip-path 로 그린 것이라 덮어쓰면 모양이 풀린다 — 밝기 변화로 대신한다
+				if (css(el).clipPath !== "none") return [el.animate([{ opacity: 0 }, { opacity: op }], o)];
+				const from = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" }[a.dir];
+				return [el.animate([{ clipPath: from }, { clipPath: "inset(0 0 0 0)" }], { ...o, easing: "linear" })];
+			}
+			case "zoom": return [el.animate([{ scale: "0", opacity: 0 }, { scale: "1", opacity: op }], o)];
+			case "float": return [el.animate([{ opacity: 0, translate: `0 ${S.height * 0.1}px` }, { opacity: op, translate: "0 0" }], { ...o, easing: "cubic-bezier(0, 0, .2, 1)" })];
+		}
+		return [];
+	};
+	/** 쇼 — 앞 shown 묶음만 보이고 그 뒤는 숨긴다. play 면 마지막 보인 묶음(shown-1)을 재생. 돌던 효과는 끝 모습으로 마친다 */
+	const showAnims = (shown, play) => {
+		for (const x of animRun) try { x.finish(); } catch {}
+		animRun = [];
+		const { auto, steps } = animSteps(animList());
+		shown = Math.max(0, Math.min(shown, steps.length));
+		steps.forEach((st, i) => {
+			for (const { item, at } of st) {
+				if (i < shown) item.el.removeAttribute(HIDE); else item.el.setAttribute(HIDE, "");
+				if (play && i === shown - 1) animRun.push(...animate(item.el, item.anim, at));
+			}
+		});
+		return { n: steps.length, auto, shown };
+	};
+	/** 편집 화면 「미리 보기」 — 묶음을 차례로 한 번 돌리고 제 모습으로 */
+	const previewAnims = async () => {
+		const n = showAnims(0, false).n;
+		for (let i = 1; i <= n; i++) {
+			showAnims(i, true);
+			await Promise.all(animRun.map((x) => x.finished.catch(() => {})));
+			await new Promise((f) => setTimeout(f, 250));
+		}
+		for (const el of root.querySelectorAll("[" + HIDE + "]")) el.removeAttribute(HIDE);
+	};
+	// 쇼가 연 쪽 — 그리기 전에 숨긴다 (메시지를 기다리면 다 보였다가 사라진다)
+	if (/[?&]anim=start\b/.test(location.search)) for (const el of root.querySelectorAll("[data-anim]")) if (animOf(el)) el.setAttribute(HIDE, "");
+
 	addEventListener("message", async (e) => {
 		const m = e.data;
 		if (!m || !m.__deck) return;
@@ -1803,6 +1980,7 @@
 			setTimeout(placeHandles, 300);
 		} else if (m.t === "mode") {
 			mode = m.mode;
+			if (typeof m.badges === "boolean") badges = m.badges;
 			document.documentElement.toggleAttribute("data-deck-edit", mode === "edit");
 			if (mode !== "edit") { if (place) setPlace(null); select(null); }
 			else {
@@ -1832,6 +2010,13 @@
 			} catch {}
 		} else if (m.t === "cmd") {
 			if (mode === "edit") command(m.cmd, m.v, m);
+		} else if (m.t === "anim") {
+			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
+		} else if (m.t === "animPreview") {
+			if (mode === "edit" && !edit) void previewAnims();
+		} else if (m.t === "badges") {
+			badges = !!m.on;
+			drawBadges();
 		} else if (m.t === "hit") {
 			const el = document.elementFromPoint(m.x, m.y) || root;
 			post({ t: "hit", req: m.req, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el), cls: el.className && typeof el.className === "string" ? el.className : "" });
@@ -2320,7 +2505,7 @@
 		};
 		// 묶음 — 도형마다 그것을 낳은 요소와 그 조상 요소의 번호(g)를 단다. 내보낼 때 같은 요소에서 나온 도형 둘 이상을
 		// PowerPoint 그룹으로 묶는다 (exportPptx.ts groupSlides). 카드 하나가 상자 · 제목 · 본문으로 흩어지면 옮길 때 하나씩 끌어야 했다
-		const groups = {};
+		const groups = {}, anims = [];
 		let gid = 0;
 		/** 도형 하나를 (cx, cy) 를 축으로 deg 만큼 돌린다 — 가운데 자리를 옮기고 PowerPoint 회전 각을 더한다. 선은 두 끝을 옮긴다 */
 		const turnItem = (it, cx, cy, deg) => {
@@ -2346,6 +2531,8 @@
 				// 그룹 이름 — PowerPoint 「선택 창」에서 알아보게 이름표 · 첫 줄 글 · class 순으로 고른다 (div 만으로는 어느 묶음인지 모른다)
 				const line = (ch.innerText || "").trim().split(/\r?\n/)[0].trim();
 				groups[gid] = ch.dataset?.name || ch.getAttribute("aria-label") || ch.id || (line && (line.length > 24 ? line.slice(0, 24) + "…" : line)) || (typeof ch.className === "string" && ch.className.trim().split(/\s+/)[0]) || ch.tagName.toLowerCase();
+				// 애니메이션 — 이 요소에서 나온 도형 · 그룹에 효과를 건다 (exportPptx.ts groupSlides)
+				if (ch.hasAttribute("data-anim")) anims.push({ g: gid, attrs: Object.fromEntries(ANIM_ATTRS.map((n) => [n, ch.getAttribute(n)]).filter(([, v]) => v != null)) });
 				const start = items.length;
 				await one(ch, me);
 				// 자손이 먼저 자기 번호를 달았으므로 아직 비어 있는 것이 이 요소가 낳은 도형이다
@@ -2462,7 +2649,7 @@
 			await visit(ch, me);
 		};
 		await visit(root, []);
-		return { w: S.width, h: S.height, background: bg, items, fails, groups };
+		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims };
 	}
 
 	// 시험 도구(tools/cdp.mjs)가 슬라이드 안에서 굽기 · 뽑기를 바로 부를 수 있게
