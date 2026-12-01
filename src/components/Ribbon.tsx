@@ -149,6 +149,8 @@ export interface SelInfo {
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
+	/** 점 편집 중 (rt.js pts) */
+	pointEdit?: boolean;
 }
 
 type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "chart" | "playback";
@@ -1220,6 +1222,15 @@ function ShapeTab(c: Ctx) {
 	const transparency = info ? 100 - info.opacity : 0;
 	return (
 		<>
+			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
+			<Grp label={t("rbInsertShapes")}>
+				<Big icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>} label={t("rbEditShape")}
+					disabled={none || !info?.abs || !!info?.rot || (info?.count ?? 0) > 1}
+					menu={(e) => openMenu(e, [{ label: t("rbEditPoints"), checked: !!info?.pointEdit, run: () => send("points") }])} />
+				<Big icon={<Icon><circle cx="6" cy="7" r="3.8" /><circle cx="10" cy="9" r="3.8" /></Icon>} label={t("rbMergeShapes")}
+					title={(info?.count ?? 0) < 2 ? t("rbMergeHint") : t("rbMergeShapes")} disabled={(info?.count ?? 0) < 2}
+					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
+			</Grp>
 			<Grp label={t("rbShapeStyle")}>
 				<FillPop {...c} />
 				<OutlinePop {...c} />

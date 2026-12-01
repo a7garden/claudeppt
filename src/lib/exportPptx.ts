@@ -200,7 +200,9 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
 				const geom = it.geom && GEOMS.has(it.geom) ? (it.geom as any) : null;
-				const shape = geom ?? (isRound ? pptx.ShapeType.ellipse : it.radius > 0.5 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect);
+				// 사용자 지정 도형(도형 병합 · 점 편집) — PowerPoint 자유형(custGeom). 고리마다 처음 점에서 새로 시작하고 닫는다 (2026.12.01)
+				const free = it.geom === "custom" && Array.isArray(it.path) && it.path.length ? it.path as [number, number][][] : null;
+				const shape = free ? ("custGeom" as any) : geom ?? (isRound ? pptx.ShapeType.ellipse : it.radius > 0.5 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect);
 				// 선은 PowerPoint 가 도형 테두리 가운데에 긋는다 — CSS border(안쪽)와 같은 자리가 되게 도형을 선 두께 반만큼 줄인다.
 				// 2026.11.24 : 줄이지 않아 테두리 있는 상자가 PPTX 에서 선 두께만큼 커졌다
 				const g = it.line ? it.line.w / 2 : 0;
@@ -209,7 +211,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					// 그라데이션 · 그림 채우기는 첫 색으로 자리만 잡고 다 쓴 뒤 바꾼다 (putFill)
 					fill: it.fill && !it.bg ? { color: it.fill.hex, transparency: Math.round((1 - it.fill.alpha) * 100) } : it.bg ? { color: it.bg.grad?.stops[0].hex || "FFFFFF" } : { type: "none" },
 					line: it.line ? { color: it.line.hex, width: PT(it.line.w), dashType: dashOf(it.line.dash), transparency: Math.round((1 - it.line.alpha) * 100) } : { type: "none" },
-					rectRadius: !geom && !isRound && it.radius > 0.5 ? IN(Math.max(0, Math.min(it.radius, Math.min(it.w, it.h) / 2) - g)) : undefined,
+					rectRadius: !free && !geom && !isRound && it.radius > 0.5 ? IN(Math.max(0, Math.min(it.radius, Math.min(it.w, it.h) / 2) - g)) : undefined,
+					points: free ? free.flatMap((r) => [...r.map(([px, py], k) => ({ x: IN(px * it.w), y: IN(py * it.h), ...(k === 0 ? { moveTo: true } : {}) })), { close: true as const }]) : undefined,
 					rotate: it.rot || undefined,
 					// 바깥 그림자 — 거리 · 방향은 x · y 어긋남에서, 흐림은 CSS blur 그대로 (가져오기가 blurRad 를 그대로 blur 로 썼다)
 					shadow: it.shadow ? {
