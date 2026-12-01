@@ -35,6 +35,7 @@ import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
 import { useEq } from "./Equation";
+import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
@@ -315,6 +316,8 @@ export default function Workspace() {
 	return (
 		<main className="work" style={{ gridTemplateColumns: `${railW}px minmax(0, 1fr) ${sideW}px` }}>
 			{show && <SlideShow />}
+			{/* 쇼를 마친 뒤 잉크를 남길지 — 쇼가 닫혀도 떠 있어야 해서 쇼 밖에 둔다 */}
+			<InkKeep />
 			<Rail />
 			<Stage />
 			<Talk />
