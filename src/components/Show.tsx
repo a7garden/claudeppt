@@ -14,10 +14,12 @@
 //                 모니터가 둘 이상이면 다른 모니터에 보는 사람 화면을 띄워(audience.rs · Audience.tsx) 쪽 · 애니메이션 · 전환 · 끝 화면을 사건으로 맞춘다.
 //                 하나면 발표자 보기만 연다 — 한 화면에서 연습하거나, 화면 공유로 지금 쪽만 내보낼 때 (2026.12.01)
 //                 쇼 중 도구(ShowTools.tsx) — 펜 · 형광펜 · 지우개 · 레이저 · 확대 · 검은/흰 화면 · 모든 슬라이드 보기 · 단추 줄. 키는 ink.ts showKeyAction (2026.12.01)
+//                 슬라이드 쇼 설정(deck.show · showSetup.ts) — 쪽 차례(범위 · 쇼 재구성 · 숨긴 슬라이드) · 반복 · 애니메이션 없이 · 시간 사용 ·
+//                 대화형 자동 진행(키오스크: 누르기 · 키로 넘기지 않는다) · 창에서 보기(전체 화면 없이). 예행 연습이면 쪽마다 시간을 잰다 (ShowSetup.tsx)
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import type { SlideRef } from "../lib/deck";
+import { drawsTransition, type SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
@@ -27,6 +29,8 @@ import type { AudienceMsg } from "./Audience";
 import { useDeck } from "../lib/store";
 import { setViewMode, useSorter } from "./Sorter";
 import { showKeyAction, type Stroke } from "../lib/ink";
+import { showOrder } from "../lib/showSetup";
+import { RehearseBar, useShowSetup } from "./ShowSetup";
 import { clearInk, InkLayer, ShowGrid, ShowScreen, ShowToolbar, useShowTools } from "./ShowTools";
 import { SlideFrame } from "./Workspace";
 
@@ -37,8 +41,11 @@ const NOTES_KEY = "claudeppt.notes";
 const PRESENTER_KEY = "claudeppt.presenter";
 /** 보는 사람 화면을 띄울 모니터 — auto(발표자 보기가 없는 모니터) · primary(주 모니터) · 모니터 순번. 이 PC 에 기억 */
 const MONITOR_KEY = "claudeppt.monitor";
-export const useView = create<{ zoom: number | null; notes: boolean; show: boolean; preview: boolean; presenter: boolean; usePresenter: boolean; monitor: string; setMonitor: (m: string) => void; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
+export const useView = create<{ custom: string | null; rehearse: boolean; zoom: number | null; notes: boolean; show: boolean; preview: boolean; presenter: boolean; usePresenter: boolean; monitor: string; setMonitor: (m: string) => void; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
 	zoom: null,
+	// 지금 쇼가 도는 쇼 재구성 이름 (없으면 설정의 범위) · 예행 연습 중
+	custom: null,
+	rehearse: false,
 	presenter: false,
 	monitor: (() => { try { return localStorage.getItem(MONITOR_KEY) || "auto"; } catch { return "auto"; } })(),
 	setMonitor: (monitor) => {
@@ -79,17 +86,21 @@ export function zoomStep(dir: 1 | -1, fit: number) {
 }
 
 /** 슬라이드 쇼를 연다 — from 이 없으면 지금 쪽부터. presenter 를 주지 않으면 「발표자 보기 사용」을 따른다 */
-export function startShow(from?: number, presenter = useView.getState().usePresenter) {
+export function startShow(from?: number, presenter = useView.getState().usePresenter, opts: { custom?: string | null; rehearse?: boolean } = {}) {
 	const st = useDeck.getState();
 	if (!st.deck?.slides.length) return;
-	// 처음부터면 숨기지 않은 첫 쪽부터
-	if (from != null) { let i = from; while (i < st.deck.slides.length - 1 && st.deck.slides[i]?.skip) i++; st.setCurrent(i); }
-	useView.getState().setShow(true, false, presenter);
+	// 쇼가 도는 쪽 — 쇼 재구성 · 설정의 범위 · 숨긴 슬라이드 (showSetup.ts). 처음부터면 그 첫 쪽, 지금 쪽이 그 안에 없어도 첫 쪽
+	const custom = opts.custom ?? null;
+	const order = showOrder(st.deck, custom);
+	if (from != null || !order.includes(st.current)) st.setCurrent(order[0] ?? 0);
+	useView.setState({ custom, rehearse: !!opts.rehearse });
+	// 예행 연습은 보통 쇼로 연다 (PowerPoint 와 같다 — 녹화 띠가 왼쪽 위에 선다)
+	useView.getState().setShow(true, false, presenter && !opts.rehearse);
 	// 슬라이드 창에 포커스가 남으면 쇼의 키가 무대 슬라이드로 가 고른 것이 옮겨진다 — 앱으로 가져온다
 	(document.activeElement as HTMLElement | null)?.blur?.();
 	window.focus();
-	// 창 전체 화면 — 웹뷰가 받지 않으면 앱 창 안을 채우는 것으로 그친다
-	document.documentElement.requestFullscreen?.().catch(() => {});
+	// 창 전체 화면 — 웹뷰가 받지 않으면 앱 창 안을 채우는 것으로 그친다. 「웹 형식 창에서」는 앱 창 안에서만
+	if (st.deck.show?.type !== "window") document.documentElement.requestFullscreen?.().catch(() => {});
 }
 
 /** 전환 미리 보기 — 지금 쪽의 전환을 앞 쪽(첫 쪽이면 검은 화면)에서 한 번 보인다. 전체 화면은 켜지 않는다 */
@@ -192,6 +203,12 @@ export function SlideShow() {
 	const setShow = useView((s) => s.setShow);
 	const preview = useView((s) => s.preview);
 	const presenter = useView((s) => s.presenter);
+	const custom = useView((s) => s.custom);
+	const rehearse = useView((s) => s.rehearse);
+	// 슬라이드 쇼 설정 — 키오스크는 반복 · 시간 사용이 늘 켜지고 누르기로 넘기지 않는다
+	const setup = deck?.show || {};
+	const kiosk = setup.type === "kiosk";
+	const noAnim = !!setup.noAnimation;
 	const [box, setBox] = useState({ w: innerWidth, h: innerHeight });
 	// 발표자 보기 — 이 쪽에 남은 클릭(애니메이션 묶음) 수 · 메모 글자 크기 · 경과 시간(멈춘 동안은 세지 않는다)
 	const [left, setLeft] = useState(0);
@@ -206,20 +223,33 @@ export function SlideShow() {
 	// 화면 전환 — 앞으로 넘길 때 들어오는 쪽의 전환을 그린다(PowerPoint 와 같이 뒤로 갈 때는 바로 바꾼다).
 	// 쇼를 열 때도 첫 쪽의 전환을 검은 화면에서 그린다. from 은 밑에 깔 앞 쪽 (null 이면 검은 화면)
 	const [anim, setAnim] = useState<{ from: SlideRef | null } | null>(() =>
-		tr ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
+		drawsTransition(tr) ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
 	const last = useRef(current);
 	// 애니메이션 — 지금 쪽의 슬라이드 창 · 묶음 수 · 보인 묶음 수 · 들어온 방향 (1 앞으로 · -1 뒤로)
 	const build = useRef<{ win: Window | null; n: number; auto: boolean; shown: number }>({ win: null, n: 0, auto: false, shown: 0 });
 	const enter = useRef<1 | -1>(1);
+	// 예행 연습 — 쪽마다 머문 시간(초). at 은 지금 쪽에 들어온 때, paused 는 멈춘 때 (멈춘 동안은 세지 않는다)
+	const reh = useRef({ times: {} as Record<string, number>, at: Date.now(), paused: 0, total: 0 });
+	const [rehPaused, setRehPaused] = useState(false);
+	const rehNow = () => (reh.current.paused || Date.now()) - reh.current.at;
+	const rehLeave = (id: string | undefined) => {
+		if (!id) return;
+		const ms = rehNow();
+		reh.current.times[id] = (reh.current.times[id] || 0) + ms / 1000;
+		reh.current.total += ms / 1000;
+		reh.current.at = Date.now();
+		if (reh.current.paused) reh.current.paused = Date.now();
+	};
 	useEffect(() => {
 		const before = last.current;
 		last.current = current;
 		if (before === current) return;
+		if (rehearse) rehLeave(deck?.slides[before]?.id);
 		enter.current = current > before ? 1 : -1;
 		build.current = { win: null, n: 0, auto: false, shown: 0 };
 		setLeft(0);
-		setAnim(current > before && tr && deck ? { from: deck.slides[before] ?? null } : null);
-		sendSlide(current > before && tr && deck ? deck.slides[before] ?? null : null);
+		setAnim(current > before && drawsTransition(tr) && deck ? { from: deck.slides[before] ?? null } : null);
+		sendSlide(current > before && drawsTransition(tr) && deck ? deck.slides[before] ?? null : null);
 	}, [current]);
 	// 보는 사람 화면 — 발표자 보기로 열었고 모니터가 둘 이상이면 다른 모니터에 띄운다. 그 창이 뜨면(audience-ready) 지금 상태를 다시 보낸다
 	const aud = useRef(false);
@@ -262,10 +292,12 @@ export function SlideShow() {
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
 		const fwd = enter.current > 0;
 		try {
-			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd ? 0 : 9999, play: false, enter: fwd }, 3000);
+			// 애니메이션 없이 보기 — 처음부터 다 보이고 묶음이 없다 (쇼 설정)
+			const r = await ask<{ n: number; auto: boolean; shown: number }>(win, { t: "anim", shown: fwd && !noAnim ? 0 : 9999, play: false, enter: fwd }, 3000);
+			if (noAnim) { r.n = r.shown = 0; r.auto = false; }
 			build.current = { win, n: r.n, auto: r.auto, shown: r.shown };
 			setLeft(r.n - r.shown);
-			toAud({ t: "anim", shown: r.shown, play: false });
+			toAud({ t: "anim", shown: noAnim ? 9999 : r.shown, play: false });
 			// 저절로 도는 첫 묶음 — 전환이 끝난 뒤에 (PowerPoint 와 같다)
 			if (fwd && r.auto) setTimeout(() => { if (build.current.win === win && build.current.shown === 0) stepAnim(1); }, (here.transition?.dur ?? 0) * 1000);
 		} catch {}
@@ -294,16 +326,22 @@ export function SlideShow() {
 		setShow(false);
 		if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 	};
-	// PowerPoint 처럼 마지막 쪽 다음은 검은 「끝」 화면, 그다음에 닫는다. 숨긴 슬라이드는 건너뛴다
+	// PowerPoint 처럼 마지막 쪽 다음은 검은 「끝」 화면, 그다음에 닫는다. 도는 쪽은 쇼 차례(showOrder — 숨긴 슬라이드 · 범위 · 쇼 재구성)를 따른다.
+	// 「Esc 키를 누를 때까지 계속 실행」 · 키오스크면 끝 다음에 첫 쪽으로
 	const go = (d: number) => {
 		const st = useDeck.getState();
 		if (ended) { if (d > 0) close(); else setEnded(false); return; }
 		if (stepAnim(d)) return;
-		const slides = st.deck?.slides || [];
-		let i = st.current + d;
-		while (i >= 0 && i < n && slides[i]?.skip) i += d;
-		if (i >= n) return setEnded(true);
-		if (i >= 0) st.setCurrent(i);
+		if (!st.deck) return;
+		const order = showOrder(st.deck, useView.getState().custom);
+		const pos = order.indexOf(st.current);
+		const next = pos >= 0 ? order[pos + d] : d > 0 ? order.find((i) => i > st.current) : [...order].reverse().find((i) => i < st.current);
+		if (next != null) return st.setCurrent(next);
+		if (d > 0) {
+			const s = st.deck.show;
+			if (s?.loop || s?.type === "kiosk") return st.setCurrent(order[0] ?? 0);
+			setEnded(true);
+		}
 	};
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
@@ -312,6 +350,8 @@ export function SlideShow() {
 			const done = () => { e.preventDefault(); e.stopImmediatePropagation(); };
 			// 모든 슬라이드 보기가 열려 있으면 그 창의 키만 — Esc · G 로 닫는다
 			if (tl.grid) { if (["Escape", "g", "G", "-"].includes(e.key)) tl.set({ grid: false }); return done(); }
+			// 대화형 자동 진행(키오스크) — 키로 넘기지 않는다. Esc 만 쇼를 끝낸다 (PowerPoint 와 같다)
+			if (kiosk && e.key !== "Escape") return done();
 			const act = preview ? null : showKeyAction(e);
 			if (act) {
 				if (act.a === "tool") tl.set({ tool: act.tool, laser: null, zoom: null });
@@ -345,7 +385,18 @@ export function SlideShow() {
 	useEffect(() => {
 		if (preview) return;
 		useShowTools.getState().start(useDeck.getState().deck?.show?.penColor);
-		return () => useShowTools.getState().finish();
+		reh.current = { times: {}, at: Date.now(), paused: 0, total: 0 };
+		return () => {
+			useShowTools.getState().finish();
+			// 예행 연습을 마쳤다 — 지금 쪽의 시간까지 넣고 새 시간을 저장할지 묻는다 (RehearseKeep)
+			if (useView.getState().rehearse) {
+				const st = useDeck.getState();
+				rehLeave(st.deck?.slides[st.current]?.id);
+				useShowSetup.getState().set({ rehearseAsk: { total: reh.current.total, times: { ...reh.current.times } } });
+				useView.setState({ rehearse: false });
+			}
+			useView.setState({ custom: null });
+		};
 	}, []);
 	// 쇼 도구 상태 — 보는 사람 화면에 지금 쪽의 잉크 · 화면 · 확대를 보낸다
 	const tl = useShowTools();
@@ -360,7 +411,7 @@ export function SlideShow() {
 	}, []);
 	// 다음 시간 후 — 전환이 끝나고 그 초가 지나면 넘긴다. 누르면 먼저 넘어간다
 	useEffect(() => {
-		if (ended || preview || tr?.after == null) return;
+		if (ended || preview || tr?.after == null || rehearse || (setup.manual && !kiosk)) return;
 		const id = setTimeout(() => go(1), (tr.dur + tr.after) * 1000);
 		return () => clearTimeout(id);
 	}, [current, ended]);
@@ -398,9 +449,8 @@ export function SlideShow() {
 	const pick = (i: number) => { setEnded(false); useDeck.getState().setCurrent(i); };
 	if (presenter) {
 		// 다음에 나올 쪽 — 숨긴 슬라이드는 건너뛴다. 이 쪽에 클릭(애니메이션)이 남았으면 이름표가 그 수를 알린다 — 빈 칸보다 다음 쪽이 낫다
-		let ni = current + 1;
-		while (ni < n && deck.slides[ni]?.skip) ni++;
-		const next = deck.slides[ni];
+		const order = showOrder(deck, custom);
+		const next = deck.slides[order[order.indexOf(current) + 1] ?? (setup.loop ? order[0] : -1)];
 		const sideX = area.x + area.w + PAD, sideW = box.w - sideX - PAD;
 		const nw = Math.max(0, Math.min(sideW, (area.h * 0.42 * deck.size.w) / deck.size.h));
 		return (
@@ -439,12 +489,22 @@ export function SlideShow() {
 	}
 	return (
 		<div className={"show" + (tl.tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
-			onClick={() => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow") go(1); }}
-			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen) go(-1); }}
-			onWheel={(e) => wheel(e.deltaY)}>
+			onClick={() => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow" && !kiosk) go(1); }}
+			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen && !kiosk) go(-1); }}
+			onWheel={(e) => { if (!kiosk) wheel(e.deltaY); }}>
+			{rehearse && !preview && (
+				<RehearseBar slideAt={() => rehNow() / 1000} totalAt={() => reh.current.total + rehNow() / 1000} paused={rehPaused}
+					onNext={() => go(1)}
+					onRepeat={() => { reh.current.at = Date.now(); if (reh.current.paused) reh.current.paused = Date.now(); }}
+					onPause={() => {
+						const r = reh.current;
+						if (r.paused) { r.at += Date.now() - r.paused; r.paused = 0; setRehPaused(false); }
+						else { r.paused = Date.now(); setRehPaused(true); }
+					}} />
+			)}
 			{sheet}
 			<span className="show-no mono" aria-live="polite">{ended ? "" : `${current + 1} / ${n}`}</span>
-			{!preview && <ShowToolbar go={go} close={close} faint />}
+			{!preview && !kiosk && <ShowToolbar go={go} close={close} faint />}
 			<ShowScreen />
 			<ShowGrid onPick={pick} />
 		</div>

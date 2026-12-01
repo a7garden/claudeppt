@@ -34,6 +34,7 @@ import { InkGroups } from "./InkTools";
 import { useInk } from "../lib/slideInk";
 import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
+import { useShowSetup } from "./ShowSetup";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
 import { previewTransition, startShow, useView } from "./Show";
 
@@ -164,7 +165,8 @@ export function TransitionsTab({ t }: Ctx) {
 	const tr = cur?.transition;
 	const put = (next: Transition | null) => (cur ? st().setTransition([cur.id], next) : Promise.resolve());
 	const pick = (k: TransitionKind | null) => {
-		if (!k) return void put(null);
+		// 「없음」 — 「다음 시간 후」가 있으면 효과만 빼고 시간은 둔다 (PowerPoint 와 같다)
+		if (!k) return void put(tr?.after != null ? { kind: "none", dur: 0, after: tr.after } : null);
 		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...(tr?.after != null ? { after: tr.after } : {}) }).then(previewTransition);
 	};
 	const secs = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
@@ -184,12 +186,12 @@ export function TransitionsTab({ t }: Ctx) {
 	return (
 		<>
 			<Grp label={t("rbPreview")}>
-				<Big icon={<Icon><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M7 6l3 2-3 2z" /></Icon>} label={t("rbPreview")} disabled={!tr} onClick={previewTransition} />
+				<Big icon={<Icon><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M7 6l3 2-3 2z" /></Icon>} label={t("rbPreview")} disabled={!tr || tr.kind === "none"} onClick={previewTransition} />
 			</Grp>
 			<Grp label={t("rbTrTo")}>
 				<span className="rb-tiles" role="listbox" aria-label={t("rbTrTo")}>
 					{([null, ...TRANSITIONS] as (TransitionKind | null)[]).map((k) => (
-						<button key={k ?? "none"} role="option" aria-selected={(tr?.kind ?? null) === k} className="rb-tile" onClick={() => pick(k)} title={t(k ? (`tr_${k}` as Key) : "rbTrNone")}>
+						<button key={k ?? "none"} role="option" aria-selected={(tr && tr.kind !== "none" ? tr.kind : null) === k} className="rb-tile" onClick={() => pick(k)} title={t(k ? (`tr_${k}` as Key) : "rbTrNone")}>
 							<Icon>{TR_ICON[k ?? "none"]}</Icon>
 							<span>{t(k ? (`tr_${k}` as Key) : "rbTrNone")}</span>
 						</button>
@@ -200,7 +202,7 @@ export function TransitionsTab({ t }: Ctx) {
 				<Line>
 					<label className="rb-dim" title={t("rbDuration")}>
 						<span>{t("rbDuration")}</span>
-						<Field value={tr ? secs(tr.dur) : ""} commit={dur} label={t("rbDuration")} disabled={!tr} mono />
+						<Field value={tr && tr.kind !== "none" ? secs(tr.dur) : ""} commit={dur} label={t("rbDuration")} disabled={!tr || tr.kind === "none"} mono />
 						<span className="unit">{t("rbSec")}</span>
 					</label>
 					<button className="wide" onClick={applyAll} title={t("rbApplyAllHint")}>
@@ -210,9 +212,14 @@ export function TransitionsTab({ t }: Ctx) {
 				<Line>
 					{/* 누르기로 넘기기는 늘 된다 — PowerPoint 처럼 끌 수 있게 하면 「다음 시간 후」도 없는 쪽에서 쇼가 멈춘다 */}
 					<label className="rb-check" title={t("rbOnClick")}><input type="checkbox" checked readOnly disabled />{t("rbOnClick")}</label>
-					<label className="rb-check" title={tr ? t("rbAfter") : t("rbAfterHint")}>
-						<input type="checkbox" checked={tr?.after != null} disabled={!tr}
-							onChange={(e) => { if (tr) { const { after: _, ...rest } = tr; void put(e.target.checked ? { ...rest, after: 0 } : rest); } }} />
+					{/* 다음 시간 후 — 전환 효과가 없어도 둘 수 있다 (효과 「없음」 · 시간만). 끄면 시간만 둔 쪽은 전환이 없어진다 */}
+					<label className="rb-check" title={t("rbAfter")}>
+						<input type="checkbox" checked={tr?.after != null}
+							onChange={(e) => {
+								const base: Transition = tr ?? { kind: "none", dur: 0 };
+								const { after: _, ...rest } = base;
+								void put(e.target.checked ? { ...rest, after: 0 } : rest.kind === "none" ? null : rest);
+							}} />
 						{t("rbAfter")}
 					</label>
 					<span className="rb-dim">
@@ -380,6 +387,9 @@ export function PlaybackTab({ t, info, send }: Ctx) {
 /** 슬라이드 쇼 */
 export function ShowTab({ t }: Ctx) {
 	const skip = useDeck((s) => !!s.deck?.slides[s.current]?.skip);
+	const customShows = useDeck((s) => s.deck?.customShows);
+	const manual = useDeck((s) => !!s.deck?.show?.manual);
+	const dlg = (d: "setup" | "custom") => useShowSetup.getState().set({ dialog: d });
 	const usePresenter = useView((s) => s.usePresenter);
 	const setUsePresenter = useView((s) => s.setUsePresenter);
 	const monitor = useView((s) => s.monitor);
@@ -401,9 +411,26 @@ export function ShowTab({ t }: Ctx) {
 			<Grp label={t("rbStartShow")}>
 				<Big icon={<Icon><rect x="2" y="3" width="12" height="9" rx="1" /><path d="M7 5.5l3 2-3 2zM8 12v2M5.5 14h5" /></Icon>} label={t("rbFromStart")} title={`${t("rbFromStart")} (F5)`} onClick={() => startShow(0)} />
 				<Big icon={<Icon><rect x="2" y="3" width="12" height="9" rx="1" /><path d="M7 5.5l3 2-3 2zM4 5v5" /></Icon>} label={t("rbFromHere")} title={`${t("rbFromHere")} (Shift+F5)`} onClick={() => startShow()} />
+				{/* 슬라이드 쇼 재구성 — 목록에서 그 쇼를 열고, 맨 아래 「쇼 재구성…」이 창을 연다 */}
+				<Big icon={<Icon><rect x="1.5" y="3" width="6" height="5" rx=".5" /><rect x="8.5" y="3" width="6" height="5" rx=".5" /><rect x="5" y="9.5" width="6" height="4.5" rx=".5" /></Icon>} label={t("rbCustomShow")}
+					menu={(e) => openMenu(e, [
+						...(customShows || []).map((c) => ({ label: c.name, run: () => startShow(0, undefined, { custom: c.name }) })),
+						...(customShows?.length ? ["-" as const] : []),
+						{ label: t("rbCustomShowEdit"), run: () => dlg("custom") },
+					])} />
 			</Grp>
 			<Grp label={t("rbSetUp")}>
+				<Big icon={<Icon><rect x="2" y="3" width="12" height="8.5" rx="1" /><path d="M5 14h6M8 11.5V14M10.5 6.5l1.5 1.5M6 7.2l1.6 1.6 3-3" /></Icon>} label={t("rbShowSetup")} onClick={() => dlg("setup")} />
 				<Big icon={<Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />} label={t("skipSlide")} pressed={skip} onClick={() => st().toggleSkip(st().current)} />
+				<Big icon={<Icon><circle cx="8" cy="8.5" r="5" /><path d="M8 5.5v3l2 1.3M6.5 2h3" /></Icon>} label={t("rbRehearse")} title={t("rbRehearseHint")} onClick={() => startShow(0, false, { rehearse: true })} />
+				<Col>
+					{/* 시간 사용 — 「슬라이드 쇼 설정 › 화면 전환」의 「설정된 시간 사용」과 같은 값 */}
+					<label className="rb-check"><input type="checkbox" checked={!manual} onChange={(e) => void st().editDeck((d) => {
+						const show = { ...(d.show || {}), manual: e.target.checked ? undefined : true };
+						if (show.manual === undefined) delete show.manual;
+						return { ...d, show };
+					})} />{t("rbUseTimings")}</label>
+				</Col>
 			</Grp>
 			{/* PowerPoint 「모니터」 묶음 — 발표자 보기를 켜고 모니터가 둘 이상이면 고른 모니터에 보는 사람 화면을 띄운다 (audience.rs) */}
 			<Grp label={t("rbMonitors")}>

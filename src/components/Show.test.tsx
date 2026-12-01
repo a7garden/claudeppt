@@ -144,3 +144,44 @@ describe("쇼 중 도구", () => {
 		useShowTools.getState().set({ keepAsk: null });
 	});
 });
+
+describe("슬라이드 쇼 설정", () => {
+	const key = (k: string) => act(() => { dispatchEvent(new KeyboardEvent("keydown", { key: k })); });
+	const open = async (show: object) => {
+		const saved = useDeck.getState().deck as any;
+		useDeck.setState({ deck: { ...saved, show } as any });
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		startShow(0, false);
+		await act(async () => root.render(<SlideShow />));
+		return { host, done: () => { act(() => root.unmount()); useDeck.setState({ deck: saved }); useView.getState().setShow(false); } };
+	};
+	it("반복 — 마지막 쪽 다음은 첫 쪽", async () => {
+		const s = await open({ loop: true });
+		await key("End");
+		await key("ArrowRight");
+		expect(useDeck.getState().current).toBe(0);
+		expect(s.host.querySelector(".show-end")).toBeNull();
+		s.done();
+	});
+	it("범위 — 2~3 쪽만 돌고 끝 화면", async () => {
+		const s = await open({ range: { from: 2, to: 3 } });
+		expect(useDeck.getState().current).toBe(1);
+		await key("ArrowRight");
+		expect(useDeck.getState().current).toBe(2);
+		await key("ArrowRight");
+		expect(s.host.querySelector(".show-end")).not.toBeNull();
+		s.done();
+	});
+	it("키오스크 — 키 · 누르기로 넘기지 않고 Esc 로만 끝난다", async () => {
+		const s = await open({ type: "kiosk" });
+		await key("ArrowRight");
+		await act(async () => (s.host.querySelector(".show") as HTMLElement).click());
+		expect(useDeck.getState().current).toBe(0);
+		expect(s.host.querySelector(".show-tools")).toBeNull();
+		await key("Escape");
+		expect(useView.getState().show).toBe(false);
+		s.done();
+	});
+});

@@ -36,6 +36,7 @@ import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
 import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
+import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
@@ -322,6 +323,8 @@ export default function Workspace() {
 			{show && <SlideShow />}
 			{/* 쇼를 마친 뒤 잉크를 남길지 — 쇼가 닫혀도 떠 있어야 해서 쇼 밖에 둔다 */}
 			<InkKeep />
+			{/* 슬라이드 쇼 설정 · 쇼 재구성 창 · 예행 연습 시간 저장 묻기 (ShowSetup.tsx) */}
+			<ShowSetupHost />
 			<Rail />
 			<Stage />
 			<Talk />

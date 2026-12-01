@@ -394,6 +394,45 @@ input, textarea, select { font: inherit; color: inherit; }
 .ink-keep .acts { display: flex; justify-content: flex-end; gap: 8px; }
 .ink-keep .acts button { height: 30px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--hair); }
 .ink-keep .acts .send { background: var(--accent); color: #fff; }
+/* 슬라이드 쇼 설정 · 쇼 재구성 창 · 예행 연습 녹화 띠 (ShowSetup.tsx) — PowerPoint 의 같은 창 배치 (2026.12.01) */
+.ss-back { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; background: rgba(0, 0, 0, 0.35); }
+.ss-dlg { width: min(640px, 94vw); max-height: 90vh; overflow: auto; padding: 18px 20px 14px; border-radius: var(--r-float); background: var(--raise-2); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); font-size: 13px; }
+.ss-dlg.cs { width: min(820px, 96vw); }
+.ss-dlg h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.ss-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.ss-dlg fieldset { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--hair); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ss-dlg legend { padding: 0 4px; font-size: 12px; color: var(--dim); }
+.ss-opt { display: flex; align-items: center; gap: 6px; }
+.ss-opt input[type="number"] { width: 56px; height: 24px; padding: 0 4px; border: 1px solid var(--hair); border-radius: var(--r-ctl); background: var(--bg); color: var(--text); }
+.ss-opt select, .ss-opt input:not([type]) { height: 26px; min-width: 0; flex: 1; padding: 0 6px; border: 1px solid var(--hair); border-radius: var(--r-ctl); background: var(--bg); color: var(--text); }
+.ss-opt input[type="color"] { width: 36px; height: 22px; padding: 0; border: 1px solid var(--hair); background: none; margin-left: auto; }
+.ss-opt input:disabled, .ss-opt select:disabled { opacity: 0.45; }
+.ss-note { margin: 2px 0 0; font-size: 12px; color: var(--faint); }
+.ss-acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.ss-acts .grow { flex: 1; }
+.ss-acts button, .cs-btns button, .cs-mid button { height: 30px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--hair); color: var(--text); }
+.ss-acts button:disabled, .cs-btns button:disabled, .cs-mid button:disabled { opacity: 0.45; }
+.ss-acts .send { background: var(--accent); color: #fff; }
+.cs-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; min-height: 320px; }
+.cs-shows { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cs-shows ul, .cs-list { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--hair); border-radius: 8px; overflow: auto; flex: 1; min-height: 120px; max-height: 340px; background: var(--bg); }
+.cs-shows li, .cs-list li { padding: 4px 8px; border-radius: 6px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-shows li[aria-selected="true"], .cs-list li[aria-selected="true"] { background: var(--hair-2); color: var(--text); }
+.cs-list li label { display: flex; gap: 6px; align-items: center; }
+.cs-btns { display: flex; flex-direction: column; gap: 6px; }
+.cs-btns.row { flex-direction: row; flex-wrap: nowrap; margin-top: 6px; }
+.cs-btns.row button { flex: 1; min-width: 0; padding: 0 6px; }
+.cs-edit { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cs-two { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; flex: 1; }
+.cs-two > div { display: flex; flex-direction: column; min-width: 0; }
+.cs-lbl { font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.cs-mid { display: flex; align-items: center; }
+.rehearse { position: absolute; left: 14px; top: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px; background: rgba(240, 240, 240, 0.95); color: #222; font-size: 13px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
+.rehearse button { min-width: 26px; height: 26px; border-radius: 6px; color: #222; }
+.rehearse button:hover { background: rgba(0, 0, 0, 0.08); }
+.rehearse button[aria-pressed="true"] { background: rgba(0, 0, 0, 0.12); }
+.rehearse .mono { min-width: 58px; text-align: center; padding: 2px 6px; border-radius: 4px; background: #fff; outline: 1px solid #ccc; }
+.rehearse .mono.dim { background: transparent; outline: none; color: #555; }
 .show-end { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #bbb; font-size: 14px; }
 .show-no { position: absolute; right: 14px; bottom: 10px; color: rgba(255, 255, 255, 0.35); font-size: 12px; }
 /* 발표자 보기 — PowerPoint 처럼 어두운 판에 지금 쪽 · 다음 쪽 · 메모 */

@@ -8,7 +8,7 @@
 // 앱 명령은 부르지 않는다 — 이 창에는 권한이 없다 (capabilities/audience.json)
 import { emit, listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import type { SlideRef } from "../lib/deck";
+import { drawsTransition, type SlideRef } from "../lib/deck";
 import type { Stroke } from "../lib/ink";
 import { tell } from "../lib/frames";
 import { useDeck } from "../lib/store";
@@ -40,7 +40,7 @@ export default function Audience() {
 				shown.current = m.dir > 0 ? 0 : 9999;
 				setEnded(false);
 				setSt(m);
-				setTr(!!(m.from && m.slide.transition));
+				setTr(!!(m.from && drawsTransition(m.slide.transition)));
 			} else if (m.t === "anim") {
 				shown.current = m.shown;
 				tell(win.current, { t: "anim", shown: m.shown, play: m.play });

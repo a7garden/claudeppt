@@ -30,11 +30,14 @@ export interface SlideRef { id: string; file: string; title?: string; notes?: st
 
 /** 화면 전환 — 이름은 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 방향은 PowerPoint 기본(오른쪽에서) 하나만 쓴다.
  *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다 */
-export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "zoom";
+// 2026.12.01 : "none" 을 더했다 — 효과 없이 「다음 시간 후」만 둔 쪽 (PowerPoint 도 그렇게 쓴다 · 예행 연습이 시간을 적는다). 갤러리(TRANSITIONS)에는 없다
+export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "zoom" | "none";
 export interface Transition { kind: TransitionKind; dur: number; after?: number }
 export const TRANSITIONS: TransitionKind[] = ["fade", "push", "wipe", "split", "cover", "zoom"];
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
-export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, zoom: 0.5 };
+export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, zoom: 0.5, none: 0 };
+/** 그릴 전환이 있는가 — 「없음」(시간만 둔 쪽)은 그리지 않는다 */
+export const drawsTransition = (tr: Transition | undefined): tr is Transition => !!tr && tr.kind !== "none";
 
 /** 애니메이션 (PowerPoint 「애니메이션」 탭) — 쪽 HTML 의 요소 속성에 적는다. deck.json 이 아니라 요소에 두는 까닭은
  *  Claude 가 쪽을 고쳐 요소를 옮기거나 지워도 효과가 그 요소를 따라가야 해서다 (자식 번호 길 · id 로 가리키면 고칠 때마다 어긋난다).
@@ -145,8 +148,24 @@ export function animSteps<T extends { anim: Anim }>(sorted: T[]): { auto: boolea
 	}
 	return { auto: !!sorted.length && sorted[0].anim.start !== "click", steps };
 }
-/** 슬라이드 쇼 설정 — 쇼 중 펜 색 · 레이저 포인터 색 (#rrggbb). 없으면 PowerPoint 기본(빨강) */
-export interface ShowSettings { penColor?: string; laserColor?: string }
+/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」 창) — 없는 값은 PowerPoint 기본값이다 (showSetup.ts)
+ *  type        보기 형식: speaker 발표자가 진행(전체 화면) · window 웹 형식 창에서(앱 창 안) · kiosk 대화형 자동 진행(전체 화면 · 반복 · 누르기로 넘기지 않는다)
+ *  loop        Esc 키를 누를 때까지 계속 실행 · noNarration 내레이션 없이 보기 · noAnimation 애니메이션 없이 보기
+ *  range       슬라이드 범위 — {from, to} (1 부터) 또는 {custom: 쇼 재구성 이름}. 없으면 모두
+ *  manual      화면 전환을 수동으로 — 「다음 시간 후」를 쓰지 않는다
+ *  penColor · laserColor   쇼 중 펜 · 레이저 포인터 색 (#rrggbb) */
+export interface ShowSettings {
+	type?: "speaker" | "window" | "kiosk";
+	loop?: boolean;
+	noNarration?: boolean;
+	noAnimation?: boolean;
+	range?: { from: number; to: number } | { custom: string };
+	manual?: boolean;
+	penColor?: string;
+	laserColor?: string;
+}
+/** 쇼 재구성 (PowerPoint 「슬라이드 쇼 재구성」) — 이름과 쪽 id 차례 */
+export interface CustomShow { name: string; slides: string[] }
 export interface Deck {
 	format: string;
 	title: string;
@@ -166,6 +185,8 @@ export interface Deck {
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
 	show?: ShowSettings;
+	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
+	customShows?: CustomShow[];
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;

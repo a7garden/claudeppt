@@ -9,6 +9,7 @@ import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
 import { chartPptx } from "./chart";
 import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, type Transition } from "./deck";
+import { putCustShows, putShowPr } from "./showSetup";
 import { installedNames } from "./fonts";
 import { inkPoints } from "./slideInk";
 import { parse, toOMML } from "./math";
@@ -299,7 +300,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	progress(deck.slides.length, deck.slides.length);
 	const raw = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
 	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다
-	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides).catch((e) => { console.warn("tidy", e); return raw; });
+	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck).catch((e) => { console.warn("tidy", e); return raw; });
 	return { data: out, missingFonts: [...fonts.missing], locked };
 }
 
@@ -336,6 +337,8 @@ export function transitionXml(tr: Transition | undefined) {
 	if (!tr) return "";
 	const spd = tr.dur <= 0.5 ? "fast" : tr.dur <= 0.9 ? "med" : "slow";
 	const adv = tr.after != null ? ` advTm="${Math.round(tr.after * 1000)}"` : "";
+	// 효과 없이 시간만 둔 쪽 (전환 「없음」 · 예행 연습) — PowerPoint 도 효과 요소 없이 이렇게 쓴다
+	if (tr.kind === "none") return adv ? `<p:transition${adv}/>` : "";
 	return `<p:transition spd="${spd}"${adv}><p:${tr.kind}/></p:transition>`;
 }
 
@@ -680,7 +683,7 @@ function boundsOf(el: Element) {
 }
 
 /** 다 쓴 PPTX 손보기 — 도형 묶기 · 애니메이션 · 같은 그림 합치기 · 전환. 바꾼 것이 없으면 그대로 돌려준다 */
-async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[], fields: Fld[][] = [], secs: Range[] = [], guides?: { x: number[]; y: number[] }): Promise<Uint8Array> {
+async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[], fields: Fld[][] = [], secs: Range[] = [], guides?: { x: number[]; y: number[] }, deck?: Deck): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(data);
 	const grouped = await groupSlides(zip, plan).catch((e) => { console.warn("group", e); return false; });
 	// 수식 — 묶기 · 애니메이션 뒤에 (그 둘은 도형 번호를 매기고 XML 을 다시 쓴다. 수식 칸은 같은 번호를 그대로 지닌다)
@@ -723,6 +726,15 @@ async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transiti
 	if (gx) {
 		const f = zip.file("ppt/presentation.xml");
 		if (f) { zip.file("ppt/presentation.xml", putGuides(await f.async("string"), gx)); presChanged = true; }
+	}
+	// 슬라이드 쇼 설정 · 쇼 재구성 (showSetup.ts) — 설정은 presProps.xml 의 showPr, 쇼 재구성은 presentation.xml 의 custShowLst
+	if (deck?.show) {
+		const f = zip.file("ppt/presProps.xml");
+		if (f) { zip.file("ppt/presProps.xml", putShowPr(await f.async("string"), deck)); presChanged = true; }
+	}
+	if (deck?.customShows?.length) {
+		const f = zip.file("ppt/presentation.xml");
+		if (f) { zip.file("ppt/presentation.xml", putCustShows(await f.async("string"), deck)); presChanged = true; }
 	}
 	if (!grouped && !merged && !moved && !fielded && !presChanged && !eqDone.some(Boolean)) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
