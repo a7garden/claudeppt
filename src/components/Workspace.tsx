@@ -566,6 +566,16 @@ function Stage() {
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
+		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
+		if (now && m.t === "mergeGeo") {
+			const from = src;
+			void import("../lib/merge").then(({ mergeShapes, toPiece }) => {
+				const out = Array.isArray(m.shapes) ? mergeShapes(m.op, m.shapes) : [];
+				if (!out.length) return useDeck.getState().notify(t("mergeEmpty"));
+				tell(from, { t: "cmd", cmd: "mergeApply", v: { paths: m.paths, pieces: out.map(toPiece) } });
+			});
+			return;
+		}
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
 		if (preview) return;
