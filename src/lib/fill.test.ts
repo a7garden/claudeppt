@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// 도형 채우기 — CSS 그라데이션 각 · 그라데이션 XML · 꽉 채우기 자르기 · 그림 채우기 XML (exportPptx)
+// 도형 채우기 · 도형 효과 — CSS 그라데이션 각 · 그라데이션 XML · 꽉 채우기 자르기 · 그림 채우기 XML · 네온 · 부드러운 가장자리 · 반사 (exportPptx)
 // 도형 XML 에 넣는 일(putFill · addFillMedia)은 XML 이름공간을 찾아야 해서 여기서 재지 못한다 — 브라우저 시험 판에서 PowerPoint 로 본다
 import { describe, expect, it } from "vitest";
-import { blipXml, coverRect, gradXml, linAng } from "./exportPptx";
+import { blipXml, coverRect, fxXml, gradXml, linAng } from "./exportPptx";
 
 describe("그라데이션", () => {
 	it("CSS 각 → DrawingML 각 (CSS 0 = 위로 · 90 = 오른쪽으로, DrawingML 0 = 오른쪽으로 · 90 = 아래로)", () => {
@@ -34,5 +34,19 @@ describe("그림 채우기", () => {
 		const cover = blipXml("rId9", "cover", 0.6, { l: 25000, t: 0, r: 25000, b: 0 });
 		expect(cover).toContain(`<a:blip r:embed="rId9"><a:alphaModFix amt="60000"/></a:blip>`);
 		expect(cover).toContain(`<a:srcRect l="25000" t="0" r="25000" b="0"/><a:stretch><a:fillRect/></a:stretch>`);
+	});
+});
+
+describe("도형 효과", () => {
+	it("네온 · 부드러운 가장자리는 px → EMU, 색 · 투명도 그대로", () => {
+		const x = fxXml({ glow: { r: 10, hex: "FFC000", alpha: 0.6 }, soft: 5, reflect: null });
+		expect(x.glow).toBe(`<a:glow rad="95250"><a:srgbClr val="FFC000"><a:alpha val="60000"/></a:srgbClr></a:glow>`);
+		expect(x.soft).toBe(`<a:softEdge rad="47625"/>`);
+		expect(x.reflection).toBe("");
+	});
+	it("반사 세 가지 — 근접 · 4pt 오프셋 절반 · 전체", () => {
+		expect(fxXml({ glow: null, soft: 0, reflect: "tight" }).reflection).toContain(`endPos="35000" dist="0"`);
+		expect(fxXml({ glow: null, soft: 0, reflect: "half" }).reflection).toContain(`endPos="55000" dist="50800"`);
+		expect(fxXml({ glow: null, soft: 0, reflect: "full" }).reflection).toContain(`endPos="90000" dist="0"`);
 	});
 });
