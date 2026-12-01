@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deckUrl } from "../lib/api";
 import { type Deck } from "../lib/deck";
+import { hfOf } from "../lib/headerFooter";
+import { HeaderFooterDialog } from "./HeaderFooter";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
@@ -27,6 +29,7 @@ import { CheckBar, CheckMarks, PageGuides } from "./CheckMarks";
 import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
+import { AnimPane, useAnimPane } from "./AnimPane";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { FindBar, useFind } from "./Find";
 import { useSync } from "./Trust";
@@ -54,6 +57,15 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	// 모드가 바뀌면 다시 알린다 — store 의 도구 고르기는 모든 창에 덱 모드를 그대로 보내므로, 권한으로 좁힌 모드를 그 뒤에 덮어 쓴다
 	// 덱 모드가 바뀐 뒤에도 다시 덮는다 — 좁힌 모드가 그대로여도 store 가 방금 모든 창에 덱 모드를 보냈다
 	useEffect(() => { if (onWin && winRef.current) winRef.current.postMessage({ __deck: 1, t: "mode", mode }, "*"); }, [mode, deckMode]);
+	// 머리글/바닥글 — 이 쪽 차례로 정한 날짜 · 번호 · 바닥글 글. 글이 바뀔 때만 다시 보낸다 (headerFooter.ts hfOf).
+	// 글 한 줄로 구독한다 — 객체로 받으면 덱이 바뀔 때마다 모든 쪽 창이 다시 그려진다
+	const hf = useDeck((s) => {
+		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === file) : -1;
+		const v = d && i >= 0 ? hfOf(d, i) : null;
+		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
+	});
+	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
+	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
 	useEffect(() => {
 		const f = ref.current;
 		return () => {
@@ -83,6 +95,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				frames.add(win);
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
 				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges }, "*");
+				win.postMessage(hfMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
 			}}
@@ -463,6 +476,7 @@ function Stage() {
 	const selKey = useRef("");
 	const [placing, setPlacing] = useState<string | null>(null);
 	const notesOpen = useView((s) => s.notes);
+	const animPane = useAnimPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 
 	useLayoutEffect(() => {
@@ -508,6 +522,8 @@ function Stage() {
 			return setSelInfo(m.info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
+		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
+		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 고치는 중 띠의 잘라내기 · 복사: 고른 글자를 클립보드에 쓴다. 단추를 누른 직후라 사용자 활성이 남아 있어 쓸 수 있다
 		if (now && m.t === "clip") return void navigator.clipboard.writeText(String(m.text ?? "")).catch(() => useDeck.getState().notify(t("rbClipFail"), "err"));
 		if (preview) return;
@@ -634,6 +650,7 @@ function Stage() {
 					</div>
 				)}
 			</div>
+			<div className="stage-row">
 			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
 				onWheel={flow ? undefined : (e) => { if (e.ctrlKey) zoomStep(e.deltaY < 0 ? 1 : -1, fit); else if (!scrolls.current) wheel(e.deltaY); }}>
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
@@ -657,11 +674,15 @@ function Stage() {
 					</div>
 				)}
 			</div>
+			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
+			{animPane && !preview && !flow && !compare && <AnimPane win={win} />}
+			</div>
 			{!preview && box.w > 0 && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
 			{!preview && !flow && <FindBar win={win} />}
+			<HeaderFooterDialog />
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
 			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
 			</div>

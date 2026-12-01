@@ -17,7 +17,7 @@
 //                 · 편집(찾기 · 바꾸기 · 선택)
 //                 글꼴 · 크기 · 간격 · 대소문자 · 색 · 강조 색은 글자를 골라 두었으면 그 글자에만 (rt.js textStyle)
 //     FontList    찾기 칸이 붙은 글꼴 목록
-//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 날짜 및 시간 · 기호
+//     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
 //     TableTab    행 · 열 넣기와 지우기 · 표 지우기 · 칸 채우기
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
@@ -42,6 +42,7 @@ import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
 import type { Anim } from "../lib/deck";
 import { fontIndex } from "../lib/fonts";
+import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
@@ -116,7 +117,7 @@ export interface SelInfo {
 	flipH: boolean;
 	flipV: boolean;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
-	anim: (Anim & { no: number }) | null;
+	anim: (Anim & { no: number; slot: number; count: number }) | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
 	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; cropping: boolean; ratio: number } | null;
 }
@@ -847,7 +848,12 @@ function InsertTab(c: Ctx) {
 			</Grp>
 			<Grp label={t("rbText")}>
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />
+				{/* 머리글/바닥글 · 슬라이드 번호 — 같은 창을 연다 (PowerPoint 와 같다). 값은 덱에 두고 쪽 위에 따로 그린다 (headerFooter.ts) */}
+				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4 11.5h3M9.5 11.5h2.5" /></Icon>} label={t("rbHeaderFooter")} onClick={() => { onDone(); appCmd("headerFooter"); }} />
 				<Col>
+					<button className="wide" onClick={() => { onDone(); appCmd("headerFooter"); }} title={t("rbSlideNum")}>
+						<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M9.5 9.5h2v2M10.5 9.5v2" /></Icon>{t("rbSlideNum")}
+					</button>
 					{/* 날짜 및 시간 — 글이 들어갈 자리(고치는 글 · 글 상자)에 오늘 날짜를 글로 넣는다. 한글 꼴은 Intl 이 준다 (2026. 11. 30. · 2026년 11월 30일 …) */}
 					<button className="wide" disabled={!info?.text} title={info?.text ? t("rbDate") : `${t("rbDate")} · ${t("rbSymbolHint")}`}
 						onClick={(e) => openMenu(e, dateFormats(lang).map((s) => ({ label: s, run: () => send("symbol", s) })))}>
