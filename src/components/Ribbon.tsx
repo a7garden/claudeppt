@@ -55,7 +55,11 @@ import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { sectionItems } from "./Sorter";
 import { ChartInsert, ChartTab } from "./ChartTab";
-import { AnimationsTab, DesignTab, DrawTab, FileTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
+import { AddinsTab } from "./Extensions";
+import { remote } from "../lib/transport";
+import { IconPop } from "./InkTools";
+import { useSelPane } from "./SelPane";
+import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 
 export interface SelInfo {
 	tag: string;
@@ -111,6 +115,10 @@ export interface SelInfo {
 	/** 모양 도형 이름 (data-shape) · 화살표 */
 	geom: string | null;
 	arrow: boolean;
+	/** 화살표 · 선의 두 끝 촉 (rt.js headsOf) — 화살표가 아니면 null */
+	heads: { begin: string; end: string; size: string } | null;
+	/** 바탕이 그라데이션 · 그림 · 질감이면 그 갈래 */
+	fillKind: "gradient" | "picture" | "texture" | null;
 	/** 함께 고른 수 (Shift · Ctrl 누르기 · 범위 끌기 · Ctrl+A). 서식 띠에 보이는 값은 첫째 것 */
 	count: number;
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
@@ -122,10 +130,18 @@ export interface SelInfo {
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
+	/** 고른 것이 비디오 · 오디오면 그 재생 설정 (rt.js mediaOf) — 「재생」 탭이 선다 */
+	media: { kind: "video" | "audio"; start: "click" | "auto"; loop: boolean; vol: number; hide: boolean } | null;
 	/** 고른 것이 수식이면 그 식 원문 (data-eq) — 「삽입 › 수식」이 새로 넣지 않고 그 식을 고친다 */
 	eq: string | null;
 	/** 애니메이션 효과 (data-anim) — no 는 편집 화면의 차례 번호 (클릭 묶음 번호 · 저절로 도는 첫 묶음은 0) */
 	anim: (Anim & { no: number; slot: number; count: number }) | null;
+	/** 링크 — 도형 링크 · 마우스를 위로 가져갈 때(동작 설정) · 고른 글의 링크 주소. 대체 텍스트 · 장식용 (2026.12.01) */
+	link?: string | null;
+	linkHover?: string | null;
+	textLink?: string | null;
+	alt?: string;
+	deco?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
@@ -133,13 +149,16 @@ export interface SelInfo {
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
+	/** 점 편집 중 (rt.js pts) */
+	pointEdit?: boolean;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table" | "chart";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "chart" | "playback";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
-const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"]];
+/** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
+const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "chart", "playback"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -339,7 +358,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : [])];
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTable"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
 	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
 	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
 	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
@@ -376,7 +395,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "chart" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -400,10 +419,12 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "show" && <ShowTab {...c} />}
 					{tab === "review" && <ReviewTab {...c} />}
 					{tab === "view" && <ViewTab {...c} />}
+					{tab === "addins" && <AddinsTab t={t} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "picture" && <PictureTab {...c} />}
 					{tab === "table" && <TableTab {...c} />}
 					{tab === "chart" && <ChartTab {...c} />}
+					{tab === "playback" && <PlaybackTab {...c} />}
 				</div>
 			)}
 			<EqEditor win={win} />
@@ -647,7 +668,7 @@ function HomeTab(c: Ctx) {
 					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("replace")} title={`${t("rbReplace")} (Ctrl+H)`}>
 						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}
 					</button>
-					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }])}>
+					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }, { label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) }])}>
 						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />
 					</button>
 				</Col>
@@ -691,14 +712,15 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 							</>
 						)}
 					</Pop>
-					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-pressed={skip} onClick={hide} title={`${t("skipSlide")} · ${current + 1}`}><Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />{t("skipSlide")}</button>
 					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
 				</Col>
 			)}
-			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다 */}
+			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다.
+			    2026.12.01 : 「슬라이드 복제」 를 이 열로 옮겼다 — 앞 열이 네 줄이라 홈 탭만 리본이 한 줄 더 높아 탭을 바꿀 때마다 슬라이드가 위아래로 뛰었다. 리본 한 열은 세 줄까지다 */}
 			{full && (
 				<Col>
+					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-haspopup="menu" onClick={(e) => openMenu(e, sectionItems(t, st().current))} title={t("rbSection")}>
 						<Icon><rect x="1.5" y="2.5" width="13" height="3" rx=".5" /><path d="M3 8.5h10M3 11h10M3 13.5h6" /></Icon>{t("rbSection")}<Caret />
 					</button>
@@ -748,13 +770,120 @@ function ShapeGallery({ t, insert, placing }: Ctx) {
 	);
 }
 
-/** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다 */
+/** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다. 색 · 그라데이션 · 그림 · 질감 (PowerPoint 「도형 채우기」 목록과 같은 차례) */
 function FillPop({ t, info, send, vars }: Ctx) {
+	// 그라데이션의 바탕 색 — 지금 채우기 색, 없으면 테마 강조 색
+	const base = info?.fill ? "#" + info.fill : cssHex(vars["--accent"] || "#4472C4");
+	const disabled = !info;
 	return (
-		<ColorPop label={t("rbFill")} current={info?.fill} disabled={!info} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
+		<ColorPop label={t("rbFill")} current={info?.fill} disabled={disabled} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}
+			extra={(close) => (
+				<>
+					<h4>{t("rbGradient")}</h4>
+					{([["light", "rbGradLight"], ["dark", "rbGradDark"]] as const).map(([tone, k]) => (
+						<div key={tone} className="rb-row rb-grads" role="group" aria-label={t(k)}>
+							{GRADS.map(([dir, name]) => {
+								const v = gradCss(base, tone, dir);
+								return <button key={dir} style={{ background: v }} onMouseDown={hold} onClick={() => { send("fill", v); close(); }} title={`${t(k)} · ${t(name)}`} aria-label={`${t(k)} · ${t(name)}`} />;
+							})}
+						</div>
+					))}
+					<h4>{t("rbTexture")}</h4>
+					<div className="rb-row rb-grads" role="group" aria-label={t("rbTexture")}>
+						{TEXTURES.map(([key, name]) => (
+							<button key={key} style={{ backgroundImage: `url(${textureUrl(key)})` }} onMouseDown={hold} onClick={() => { void putTexture(key, send); close(); }} title={t(name)} aria-label={t(name)} />
+						))}
+					</div>
+					<div className="rb-row">
+						<button className="wide" onMouseDown={hold} onClick={() => { close(); void pickFillPicture(t("rbPicFill"), send); }} title={t("rbPicFillHint")}>
+							<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 10.5l3-3 2.5 2.5 2-2 3.5 3.5" /></Icon>{t("rbPicFill")}…
+						</button>
+					</div>
+				</>
+			)}>
 			<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
 		</ColorPop>
 	);
+}
+
+// ── 그라데이션 · 질감 · 그림 채우기 (2026.12.01) ──
+// 값은 CSS background 하나다 — rt.js 가 그대로 그리고, 내보낼 때 PowerPoint 그라데이션 · 그림 채우기가 된다 (rt.js bgOf · exportPptx putFill).
+// 그라데이션 갤러리는 PowerPoint 와 같게 지금 색의 밝은 변형 · 어두운 변형 × 방향 다섯
+
+/** CSS 색 → #RRGGBB (테마 변수 값 · 이름 색 모두) */
+function cssHex(c: string) {
+	const x = document.createElement("canvas").getContext("2d")!;
+	x.fillStyle = "#000";
+	x.fillStyle = c.trim();
+	return String(x.fillStyle).startsWith("#") ? String(x.fillStyle) : "#4472C4";
+}
+/** 두 색을 k 만큼 섞는다 (0 이면 a, 1 이면 b) */
+function mix(a: string, b: string, k: number) {
+	const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+	const [x, y] = [p(a), p(b)];
+	return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("");
+}
+const GRADS: [string, Key][] = [["180deg", "rbGradDown"], ["90deg", "rbGradRight"], ["0deg", "rbGradUp"], ["270deg", "rbGradLeft"], ["radial", "rbGradRadial"]];
+/** 밝은 변형은 옅은 색 → 바탕 색, 어두운 변형은 바탕 색 → 짙은 색 */
+export function gradCss(base: string, tone: "light" | "dark", dir: string) {
+	const [a, b] = tone === "light" ? [mix(base, "#ffffff", 0.6), base] : [base, mix(base, "#000000", 0.45)];
+	return dir === "radial" ? `radial-gradient(circle, ${a} 0%, ${b} 100%)` : `linear-gradient(${dir}, ${a} 0%, ${b} 100%)`;
+}
+
+// 질감 — 그림 파일 없이 앱이 64px 바둑판 그림을 그려 assets/ 에 둔다. 쪽은 오프라인이라 웹 그림을 쓰지 않는다
+const TEXTURES: [string, Key][] = [["canvas", "tex_canvas"], ["paper", "tex_paper"], ["linen", "tex_linen"], ["dots", "tex_dots"], ["stripes", "tex_stripes"], ["oak", "tex_oak"]];
+const texMemo = new Map<string, string>();
+/** 질감 그림 (64px PNG 데이터 주소) — 무늬마다 같은 씨앗의 잡음이라 늘 같은 그림이 나온다 */
+function textureUrl(key: string) {
+	const hit = texMemo.get(key);
+	if (hit) return hit;
+	const c = document.createElement("canvas");
+	c.width = c.height = 64;
+	const g = c.getContext("2d")!;
+	let seed = 7;
+	const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+	const bg = { canvas: "#e9e4d8", paper: "#f3efe6", linen: "#eee9df", dots: "#ffffff", stripes: "#ffffff", oak: "#c79a63" }[key] || "#fff";
+	g.fillStyle = bg;
+	g.fillRect(0, 0, 64, 64);
+	if (key === "canvas" || key === "linen") {
+		g.strokeStyle = key === "canvas" ? "rgba(120,100,70,.18)" : "rgba(120,110,90,.14)";
+		for (let i = 0; i < 64; i += key === "canvas" ? 4 : 3) { g.beginPath(); g.moveTo(i + 0.5, 0); g.lineTo(i + 0.5, 64); g.moveTo(0, i + 0.5); g.lineTo(64, i + 0.5); g.stroke(); }
+	}
+	if (key === "paper" || key === "canvas" || key === "linen") {
+		for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(90,70,40,${(rnd() * 0.08).toFixed(3)})`; g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 1, 1); }
+	}
+	if (key === "dots") { g.fillStyle = "#b9c3d1"; for (let y = 0; y < 64; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < 64; x += 8) { g.beginPath(); g.arc(x + 2, y + 2, 1.6, 0, Math.PI * 2); g.fill(); } }
+	if (key === "stripes") { g.strokeStyle = "#d9dee6"; g.lineWidth = 4; for (let i = -64; i < 128; i += 16) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 64, 0); g.stroke(); } }
+	if (key === "oak") {
+		for (let y = 0; y < 64; y++) {
+			const k = Math.sin(y * 0.55 + Math.sin(y * 0.13) * 2) * 0.5 + 0.5;
+			g.fillStyle = `rgba(110,70,30,${(0.08 + k * 0.18).toFixed(3)})`;
+			g.fillRect(0, y, 64, 1);
+		}
+	}
+	const url = c.toDataURL("image/png");
+	texMemo.set(key, url);
+	return url;
+}
+/** 질감을 assets/ 에 두고 그것으로 채운다 — 바둑판(repeat)이라 내보낼 때 PowerPoint 질감(tile)이 된다 */
+async function putTexture(key: string, send: Ctx["send"]) {
+	const st = useDeck.getState();
+	const rel = `assets/texture-${key}.png`;
+	try {
+		const b = atob(textureUrl(key).split(",")[1]);
+		await api.writeBytes(st.dir, rel, Uint8Array.from(b, (ch) => ch.charCodeAt(0)));
+	} catch (e) { return st.notify(String(e), "err"); }
+	send("fill", `url("../${rel}") repeat`);
+}
+/** 그림 채우기 — 고른 그림을 assets/ 에 복사하고 상자에 꽉 차게 (가운데를 두고 넘치는 쪽을 자른다) */
+async function pickFillPicture(title: string, send: Ctx["send"]) {
+	const st = useDeck.getState();
+	const picked = await open({ multiple: false, title, filters: [{ name: title, extensions: [...IMAGE_EXT] }] });
+	if (!picked || Array.isArray(picked)) return;
+	const name = (picked.split(/[\\/]/).pop() || "image").replace(/[\\/:*?"<>|#%\s]+/g, "_");
+	const rel = `assets/${Date.now().toString(36)}-${name}`;
+	try { await api.absCopyIn(picked, st.dir, rel); } catch (e) { return st.notify(String(e), "err"); }
+	send("fill", `url("../${rel.split("/").map(encodeURIComponent).join("/")}") center / cover no-repeat`);
 }
 
 /** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
@@ -779,10 +908,51 @@ function OutlinePop({ t, info, send, vars }: Ctx) {
 							</button>
 						))}
 					</div>
+					{/* 화살표 · 선 — PowerPoint 「도형 윤곽선 › 화살표」의 시작 · 끝 유형과 크기 (2026.12.01) */}
+					{info?.heads && (
+						<>
+							<h4>{t("rbArrows")}</h4>
+							{(["begin", "end"] as const).map((side) => (
+								<div key={side} className="rb-row rb-heads" role="group" aria-label={t(side === "begin" ? "rbArrowBegin" : "rbArrowEnd")}>
+									<span className="rb-hlbl">{t(side === "begin" ? "rbArrowBegin" : "rbArrowEnd")}</span>
+									{HEAD_KINDS.map(([k, name]) => (
+										<button key={k} aria-pressed={info.heads![side] === k} onMouseDown={hold} onClick={() => send("line", { [side]: k })} title={t(name)} aria-label={t(name)}>
+											<HeadIcon side={side} kind={k} />
+										</button>
+									))}
+								</div>
+							))}
+							<div className="rb-row rb-heads" role="group" aria-label={t("rbArrowSize")}>
+								<span className="rb-hlbl">{t("rbArrowSize")}</span>
+								{([["sm", "rbSmall"], ["med", "rbMedium"], ["lg", "rbLarge"]] as const).map(([v, k]) => (
+									<button key={v} className="wide" aria-pressed={info.heads!.size === v} onMouseDown={hold} onClick={() => send("line", { size: v })}>{t(k)}</button>
+								))}
+							</div>
+						</>
+					)}
 				</>
 			}>
 			<Icon><rect x="3" y="3" width="10" height="10" rx="1" strokeDasharray="2 1.6" /></Icon>
 		</ColorPop>
+	);
+}
+
+// 화살촉 종류 — 이름은 PowerPoint 한국어판 「화살표 유형」
+const HEAD_KINDS: [string, Key][] = [["none", "hd_none"], ["triangle", "hd_triangle"], ["arrow", "hd_arrow"], ["stealth", "hd_stealth"], ["diamond", "hd_diamond"], ["oval", "hd_oval"]];
+/** 화살촉 그림 — 선 한 줄과 그 끝(begin 은 왼쪽, end 는 오른쪽)의 촉 */
+function HeadIcon({ side, kind }: { side: "begin" | "end"; kind: string }) {
+	const flip = side === "begin" ? "translate(28 0) scale(-1 1)" : undefined;
+	const head: Record<string, React.ReactNode> = {
+		triangle: <path d="M19 2.5L26 6l-7 3.5z" fill="currentColor" />,
+		arrow: <path d="M19.5 2.5L26 6l-6.5 3.5" fill="none" />,
+		stealth: <path d="M19 2.5L26 6l-7 3.5 2-3.5z" fill="currentColor" />,
+		diamond: <path d="M23 2.5L26.5 6 23 9.5 19.5 6z" fill="currentColor" />,
+		oval: <circle cx="23" cy="6" r="3" fill="currentColor" />,
+	};
+	return (
+		<svg width="28" height="12" viewBox="0 0 28 12" aria-hidden>
+			<g transform={flip}><path d={`M2 6H${kind === "none" ? 26 : kind === "oval" || kind === "diamond" ? 21 : 22}`} />{head[kind]}</g>
+		</svg>
 	);
 }
 
@@ -816,7 +986,7 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const many = (info?.count ?? 0) > 1;
 	return (
 		<>
-			<button disabled={!info?.abs && !info?.groupable && !info?.grouped} title={t("rbArrange")} aria-label={t("rbArrange")}
+			<button title={t("rbArrange")} aria-label={t("rbArrange")}
 				onClick={(e) => openMenu(e, [
 					{ label: t("rbFront"), run: () => send("arrange", "front"), disabled: !info?.abs },
 					{ label: t("rbForward"), run: () => send("arrange", "forward"), disabled: !info?.abs },
@@ -825,6 +995,8 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 					"-",
 					{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => send("group"), disabled: !info?.groupable },
 					{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => send("ungroup"), disabled: !info?.grouped },
+					"-",
+					{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
 				])}>
 				<Icon><rect x="2" y="2" width="8" height="8" rx="1" /><path d="M12 6h2v8H6v-2" /></Icon><Caret />
 			</button>
@@ -893,10 +1065,14 @@ function InsertTab(c: Ctx) {
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
+				<IconPop t={t} win={win} onDone={onDone} />
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
-					disabled={!info?.text} onClick={() => { useFind.getState().show("link"); onDone(); }} />
+					disabled={!info} onClick={() => { useFind.getState().show("link"); onDone(); }} />
+				{/* 동작 설정 — 누르거나 마우스를 올리면 슬라이드 · 웹 페이지로 (2026.12.01). 쇼에서 따라가고 PPTX 에는 PowerPoint 동작으로 나간다 */}
+				<Big icon={<Icon d="M3 2.5l8 6-3.4.6 2 3.9-1.6.8-2-3.9L3.5 12z" />} label={t("rbAction")} title={t("rbActionHint")}
+					disabled={!info} onClick={() => { useFind.getState().show("action"); onDone(); }} />
 			</Grp>
 			<Grp label={t("rbText")}>
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />
@@ -929,8 +1105,66 @@ function InsertTab(c: Ctx) {
 					)}
 				</Pop>
 			</Grp>
+			{/* 미디어 — 이 PC 의 파일만 (PowerPoint 「이 디바이스」). 온라인 비디오는 쪽이 오프라인이라 넣지 않는다 */}
+			<Grp label={t("rbMedia")}>
+				<Big icon={<Icon><rect x="1.5" y="3.5" width="10" height="9" rx="1" /><path d="M11.5 6.5l3-2v7l-3-2" /></Icon>} label={t("rbVideo")} title={t("rbVideoHint")}
+					onClick={() => { c.onDone(); void insertMedia(win, "video", t); }} />
+				<Big icon={<Icon d="M2.5 6h3l4-3v10l-4-3h-3zM11.5 5.5a3.5 3.5 0 0 1 0 5M13 3.5a6 6 0 0 1 0 9" />} label={t("rbAudio")} title={t("rbAudioHint")}
+					onClick={() => { c.onDone(); void insertMedia(win, "audio", t); }} />
+			</Grp>
 		</>
 	);
+}
+
+/** 넣을 수 있는 비디오 · 오디오 — 웹뷰(WebView2)가 재생하는 꼴. mov 는 H.264 면 재생되지만 아니면 못 한다 */
+const VIDEO_EXT = ["mp4", "m4v", "webm", "mov"];
+const AUDIO_EXT = ["mp3", "m4a", "aac", "wav", "ogg"];
+
+/** 비디오 · 오디오 넣기 — 고른 파일을 assets/ 에 복사하고, 비디오면 첫 장면을 그림으로 떠 둔다(쪽 · PowerPoint 표지).
+ *  첫 장면을 뜨지 못하면(이 웹뷰가 못 여는 꼴) 넣기 전에 알린다 — 쪽에 넣어도 재생되지 않는다 */
+async function insertMedia(win: React.MutableRefObject<Window | null>, kind: "video" | "audio", t: Ctx["t"]) {
+	const st = useDeck.getState();
+	const title = kind === "video" ? t("rbVideo") : t("rbAudio");
+	const picked = await open({ multiple: false, title, filters: [{ name: title, extensions: kind === "video" ? VIDEO_EXT : AUDIO_EXT }] });
+	if (!picked || Array.isArray(picked)) return;
+	const name = (picked.split(/[\\/]/).pop() || kind).replace(/[\\/:*?"<>|#%\s]+/g, "_");
+	const rel = `assets/${Date.now().toString(36)}-${name}`;
+	try {
+		await api.absCopyIn(picked, st.dir, rel);
+	} catch (e) {
+		return st.notify(String(e), "err");
+	}
+	const src = "../" + rel.split("/").map(encodeURIComponent).join("/");
+	if (kind === "audio") return tell(win.current, { t: "cmd", cmd: "media", v: { kind, src } });
+	try {
+		const { jpeg, w, h } = await posterOf(deckUrl(st.id, rel));
+		await api.writeBytes(st.dir, rel + ".poster.jpg", jpeg);
+		tell(win.current, { t: "cmd", cmd: "media", v: { kind, src, poster: src + ".poster.jpg", w, h } });
+	} catch {
+		st.notify(t("rbVideoCannot").replace("{name}", name), "err");
+	}
+}
+
+/** 비디오의 첫 장면 — 0.5초(짧으면 1/10) 자리를 JPEG 로. 덱 주소는 다른 출처라 crossOrigin 으로 연다 (deck:// 이 ACAO * 를 단다) */
+function posterOf(url: string): Promise<{ jpeg: Uint8Array; w: number; h: number }> {
+	return new Promise((ok, no) => {
+		const v = document.createElement("video");
+		v.crossOrigin = "anonymous";
+		v.muted = true;
+		v.preload = "auto";
+		const timer = setTimeout(() => no(new Error("timeout")), 15000);
+		v.onerror = () => { clearTimeout(timer); no(new Error("video")); };
+		v.onloadedmetadata = () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 10); };
+		v.onseeked = () => {
+			clearTimeout(timer);
+			const c = document.createElement("canvas");
+			c.width = v.videoWidth || 1280;
+			c.height = v.videoHeight || 720;
+			c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
+			c.toBlob(async (b) => (b ? ok({ jpeg: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height }) : no(new Error("jpeg"))), "image/jpeg", 0.88);
+		};
+		v.src = url;
+	});
 }
 
 /** 날짜 및 시간의 꼴 — PowerPoint 「날짜 및 시간」 목록처럼 오늘을 여러 꼴로. 한국어면 2026. 11. 30. · 2026년 11월 30일 · 2026년 11월 30일 월요일 · 11월 30일 (월) · 오후 6:40 */
@@ -988,6 +1222,15 @@ function ShapeTab(c: Ctx) {
 	const transparency = info ? 100 - info.opacity : 0;
 	return (
 		<>
+			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
+			<Grp label={t("rbInsertShapes")}>
+				<Big icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>} label={t("rbEditShape")}
+					disabled={none || !info?.abs || !!info?.rot || (info?.count ?? 0) > 1}
+					menu={(e) => openMenu(e, [{ label: t("rbEditPoints"), checked: !!info?.pointEdit, run: () => send("points") }])} />
+				<Big icon={<Icon><circle cx="6" cy="7" r="3.8" /><circle cx="10" cy="9" r="3.8" /></Icon>} label={t("rbMergeShapes")}
+					title={(info?.count ?? 0) < 2 ? t("rbMergeHint") : t("rbMergeShapes")} disabled={(info?.count ?? 0) < 2}
+					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
+			</Grp>
 			<Grp label={t("rbShapeStyle")}>
 				<FillPop {...c} />
 				<OutlinePop {...c} />
@@ -1210,9 +1453,12 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 }
 
 /** 색 고르기: 단추 아래 띠가 지금 색이다. 칸을 누르면 바로 입히고 닫는다 */
+/** 색 판 아래에 덧붙이는 칸 — 고르면 판을 닫아야 하는 칸(그라데이션 · 질감)은 close 를 받는다 */
+type Extra = React.ReactNode | ((close: () => void) => React.ReactNode);
+
 export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, extra, children }: {
 	label: string; current?: string | null; disabled: boolean; vars: Record<string, string>; std?: string[]; noTheme?: boolean;
-	onPick: (c: string) => void; onNone?: () => void; extra?: React.ReactNode; children: React.ReactNode;
+	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; children: React.ReactNode;
 }) {
 	const t = useT();
 	// 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다
@@ -1227,7 +1473,7 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 
 function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
 	current?: string | null; vars: Record<string, string>; std: string[]; theme: [string, string][];
-	onPick: (c: string) => void; onNone?: () => void; extra?: React.ReactNode; close: () => void;
+	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; close: () => void;
 }) {
 	const t = useT();
 	const more = useRef<HTMLInputElement>(null);
@@ -1259,7 +1505,7 @@ function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }:
 					<button key={c} style={{ background: c }} aria-pressed={current === c.slice(1)} onMouseDown={hold} onClick={() => pick(c)} title={c} aria-label={c} />
 				))}
 			</div>
-			{extra}
+			{typeof extra === "function" ? extra(close) : extra}
 			<div className="rb-row rb-foot">
 				{onNone && <button onMouseDown={hold} onClick={() => { onNone(); close(); }}>{t("rbNone")}</button>}
 				<label className="rb-more">{t("rbMore")}<input ref={more} type="color" defaultValue={current ? "#" + current : "#000000"} /></label>

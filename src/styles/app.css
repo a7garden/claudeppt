@@ -81,19 +81,26 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* ── 제목 줄 ── */
 /* 2026.11.25 : 오른쪽 칸은 단추 폭 아래로 줄지 않는다. 좁은 창에서 오른쪽 단추가 가운데 「한 쪽 · 이어 보기」를 덮었다. 모자란 폭은 왼쪽(덱 이름이 말줄임)이 감당한다 */
-.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; height: 38px; padding-left: 12px; border-bottom: 1px solid var(--hair); }
+/* 2026.12.01 : 왼쪽 빠른 실행 · 가운데 덱 이름 · 오른쪽 덱 일 | 앱 일 | 창 단추 (TitleBar.tsx 머리말). 가운데 칸도 줄 수 있게 해 긴 이름은 말줄임이 감당한다.
+   세 칸 모두 높이를 채운다 — 빈 칸이 0 높이면 그 자리를 누른 것이 머리 자신에 닿았다 */
+.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: stretch; height: 38px; padding-left: 12px; border-bottom: 1px solid var(--hair); }
 .titlebar .left, .titlebar .right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .titlebar .right { justify-content: flex-end; }
+.titlebar .app-name { font-weight: 600; white-space: nowrap; }
 .mark { width: 16px; height: 16px; flex: none; }
+/* 빠른 실행 — PowerPoint 제목 줄 왼쪽의 저장 · 실행 취소 · 다시 실행 자리 */
+.qat { display: inline-flex; align-items: center; gap: 2px; margin-left: -4px; }
+/* 덱 일과 앱 일 사이 */
+.tb-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--hair-2); flex: none; }
 /* 2026.11.24 : baseline → center. 글자(처음 · 이름)는 기준선, 아이콘 단추(되돌리기)는 상자 가운데에 서서 3px 어긋났다 */
 .crumb { display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; }
 .crumb > * { flex: none; }
-.crumb .crumb-home { color: var(--dim); }
-.crumb .crumb-home:hover { color: var(--text); }
-.crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
+.crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
 .crumb .title:focus { background: var(--raise-2); outline: none; }
 .stamp { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
-.titlebar .center { display: flex; justify-content: center; }
+.titlebar .center { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 0 12px; }
+.titlebar .center .crumb { gap: 4px; }
+.titlebar .center .crumb .title { flex: 0 1 auto; }
 .stamp b { color: var(--text); font-weight: 600; }
 .win { display: flex; height: 38px; }
 .win button { width: 46px; height: 38px; display: grid; place-items: center; color: var(--dim); }
@@ -104,9 +111,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .tb-btn.on { color: var(--text); }
 .tb-btn[disabled] { opacity: 0.4; pointer-events: none; }
 .tb-btn.icon { padding: 0 6px; }
-.undoredo { display: inline-flex; margin-left: -2px; }
+.undoredo { display: inline-flex; }
 
-/* 가운데 — 한 쪽 · 이어 보기 */
 .stamp { height: 26px; padding: 0 7px; border-radius: var(--r-ctl); display: inline-flex; gap: 4px; align-items: center; }
 .stamp:hover, .stamp.on { background: var(--raise-2); }
 .stamp .caret { font-size: 9px; color: var(--faint); }
@@ -115,7 +121,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .stampwrap { position: relative; }
 .stamp .line { font-style: normal; font-family: var(--ui); max-width: 14ch; overflow: hidden; text-overflow: ellipsis; color: var(--accent); }
 .stamp .held-dot { font-style: normal; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--err); color: #fff; font: 600 10px/16px var(--mono); }
-.pop.history { top: 32px; left: 0; right: auto; width: 560px; max-width: calc(100vw - 32px); max-height: 72vh; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+/* 2026.12.01 : 번호가 제목 줄 가운데로 와서 상자도 번호 밑 가운데로 편다 — 왼쪽 끝에 맞추면 좁은 창에서 오른쪽이 잘렸다 */
+.pop.history { top: 32px; left: 50%; right: auto; translate: -50% 0; width: 560px; max-width: calc(100vw - 32px); max-height: 72vh; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
 .hist-head { display: flex; gap: 6px; align-items: center; }
 .hist-head .seg { margin-right: auto; }
 .hist-head .seg button { padding: 2px 10px; font-size: 12px; }
@@ -277,9 +284,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 
 /* 무대 — 슬라이드가 화면을 갖는다 */
-.stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--well); }
+/* 2026.12.01 : 열 너비를 minmax(0, 1fr) 로 못 박는다 — 정하지 않으면 열이 안의 리본 최소 너비(탭 · 묶음을 한 줄로 늘어놓은 폭, 약 1160px)만큼 늘어,
+   좁은 창에서 리본 · 슬라이드가 대화 칸을 덮고 화면 전체가 옆으로 밀렸다. 칸 안에 가두면 리본은 옆으로 밀어 보고(#67) 슬라이드는 칸에 맞춰 준다 */
+.stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--well); }
 /* 무대 = 서식 띠(접으면 빈 칸) + 슬라이드 자리. 띠를 펴면 슬라이드 자리만 줄어든다 — 도구 띠 · 판 알림은 슬라이드 자리 기준으로 놓인다 */
-.stage-main { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; min-width: 0; min-height: 0; }
+.stage-main { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
 /* 상태 띠 — PowerPoint 아래쪽 표시줄: 쪽 번호 · 메모 · 슬라이드 쇼 · 확대/축소 */
 .stage-status { display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px; font-size: 12px; color: var(--dim); border-top: 1px solid var(--hair); background: var(--raise); }
 .stage-status .grow { flex: 1; }
@@ -292,6 +301,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .stage-status button[aria-pressed="true"] { color: var(--text); }
 .stage-status button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .stage-status .pct { min-width: 46px; justify-content: center; }
+/* 2026.12.01 : 좁은 무대에서 「한 장씩」 · 「슬라이드 1 / 2」 가 두 줄로 꺾였다 — 글은 꺾지 않고 조작 안내만 줄인다.
+   더 좁으면 메모 · 슬라이드 쇼 단추는 그림만 (이름은 마우스를 올리면 보인다) */
+.stage-status { container-type: inline-size; overflow: hidden; }
+.stage-status > *, .stage-status button { flex-shrink: 0; white-space: nowrap; }
+.stage-status .st-hint { flex-shrink: 1; }
+@container (max-width: 620px) { .stage-status button > span { display: none; } .stage-status .st-hint { display: none; } }
 /* 한 장씩 · 이어 보기 — 상태줄 안이라 상자 없이 글자 두 개, 고른 쪽만 진하게 · 밑줄 */
 .stage-status .view-seg { display: inline-flex; gap: 2px; }
 /* 2026.11.30 : 밑줄을 실제로 단다 — 굵기만으로는 어둡게 판에서 두 글자의 차이가 작아 고른 쪽이 안 보였다 */
@@ -307,6 +322,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .findbar button.link { color: var(--accent); }
 .findbar .meta { color: var(--dim); }
 .findbar .meta label { display: inline-flex; align-items: center; gap: 5px; }
+/* 링크 · 동작 설정 · 대체 텍스트 창 (LinkDialog.tsx) — 찾기 막대 자리에 조금 넓게 */
+.findbar.linkbox { width: 380px; }
+.findbar.linkbox .head b { font-size: 12.5px; color: var(--text); }
+.findbar .grow { flex: 1; }
+.findbar .tabs { gap: 2px; border-bottom: 1px solid var(--hair); padding-bottom: 4px; }
+.findbar .tabs button[aria-selected="true"] { color: var(--text); background: var(--hair-2); font-weight: 600; }
+.findbar .lnk-list { width: 100%; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); padding: 2px; }
+.findbar .alt-text { width: 100%; box-sizing: border-box; resize: vertical; font: 13px/1.5 inherit; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); padding: 6px 8px; }
+.findbar .alt-text:disabled { opacity: 0.5; }
+.findbar button.primary { color: #fff; background: var(--accent); outline: none; }
+.findbar button.primary:hover:not(:disabled) { color: #fff; background: var(--accent); filter: brightness(1.08); }
 .findbar .grow { flex: 1; }
 /* 발표자 메모 — 슬라이드 아래 칸 (PowerPoint 「메모」) */
 .notes-pane { border-top: 1px solid var(--hair); background: var(--raise); }
@@ -317,22 +343,119 @@ input, textarea, select { font: inherit; color: inherit; }
 .show:hover { cursor: default; }
 .show-sheet { position: absolute; overflow: hidden; }
 .show-sheet iframe { display: block; border: 0; background: #fff; }
-/* 화면 전환 — 이름은 PowerPoint 전환 이름. 방향은 PowerPoint 기본(오른쪽에서)이라 PPTX 로 나간 것과 같게 움직인다 (exportPptx transitionXml) */
+/* 화면 전환 — 이름은 PowerPoint 전환 이름, 방향(d-*)은 PPTX dir 값이라 PPTX 로 나간 것과 같게 움직인다 (exportPptx transitionXml · TransitionFx trClass).
+   들어오는 쪽은 tr-<이름>, 나가는 쪽은 tr-<이름>-out. 나가는 쪽이 움직여야 하는 것(벗기기 · 나누기 안쪽)은 나가는 쪽을 위에 둔다(.top) */
 .show-layer { position: absolute; inset: 0; }
+.show-layer.top { z-index: 2; }
 .show-layer[class*="tr-"] { animation-duration: var(--tr, 0.7s); animation-fill-mode: both; animation-timing-function: ease-in-out; }
-.show-layer.tr-fade { animation-name: tr-fade; animation-timing-function: linear; }
+.show-layer.tr-fade, .show-layer.tr-morph-fade { animation-name: tr-fade; animation-timing-function: linear; }
 .show-layer.tr-push, .show-layer.tr-cover { animation-name: tr-from-right; }
-.show-layer.tr-push-out { animation-name: tr-to-left; }
+.show-layer.tr-push.d-r, .show-layer.tr-cover.d-r { animation-name: tr-from-left; }
+.show-layer.tr-push.d-u, .show-layer.tr-cover.d-u { animation-name: tr-from-bottom; }
+.show-layer.tr-push.d-d, .show-layer.tr-cover.d-d { animation-name: tr-from-top; }
+.show-layer.tr-push-out, .show-layer.tr-uncover-out { animation-name: tr-to-left; }
+.show-layer.tr-push-out.d-r, .show-layer.tr-uncover-out.d-r { animation-name: tr-to-right; }
+.show-layer.tr-push-out.d-u, .show-layer.tr-uncover-out.d-u { animation-name: tr-to-top; }
+.show-layer.tr-push-out.d-d, .show-layer.tr-uncover-out.d-d { animation-name: tr-to-bottom; }
 .show-layer.tr-wipe { animation-name: tr-wipe; }
+.show-layer.tr-wipe.d-r { animation-name: tr-wipe-r; }
+.show-layer.tr-wipe.d-u { animation-name: tr-wipe-u; }
+.show-layer.tr-wipe.d-d { animation-name: tr-wipe-d; }
 .show-layer.tr-split { animation-name: tr-split; }
+.show-layer.tr-split.d-vert-out { animation-name: tr-split-v; }
+/* 나누기 안쪽 — 새 쪽이 바깥에서 가운데로 모인다: 앞 쪽을 위에 두고 가운데로 좁힌다 */
+.show-layer.tr-split.d-horz-in, .show-layer.tr-split.d-vert-in { animation-name: none; }
+.show-layer.tr-split-out.d-horz-in { animation-name: tr-split-in; }
+.show-layer.tr-split-out.d-vert-in { animation-name: tr-split-in-v; }
 .show-layer.tr-zoom { animation-name: tr-zoom; animation-timing-function: ease-out; }
+.show-layer.tr-cut { animation: none; }
+.show-layer.tr-circle { animation-name: tr-circle; }
+.show-layer.tr-wheel { animation-name: tr-wheel; animation-timing-function: linear; }
+.show-layer.tr-blinds { animation-name: tr-blinds; }
+.show-layer.tr-blinds.d-vert { animation-name: tr-blinds-v; }
 @keyframes tr-fade { from { opacity: 0; } }
 @keyframes tr-from-right { from { transform: translateX(100%); } }
+@keyframes tr-from-left { from { transform: translateX(-100%); } }
+@keyframes tr-from-bottom { from { transform: translateY(100%); } }
+@keyframes tr-from-top { from { transform: translateY(-100%); } }
 @keyframes tr-to-left { to { transform: translateX(-100%); } }
+@keyframes tr-to-right { to { transform: translateX(100%); } }
+@keyframes tr-to-top { to { transform: translateY(-100%); } }
+@keyframes tr-to-bottom { to { transform: translateY(100%); } }
 @keyframes tr-wipe { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-r { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-u { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+@keyframes tr-wipe-d { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 @keyframes tr-split { from { clip-path: inset(50% 0 50% 0); } to { clip-path: inset(0); } }
+@keyframes tr-split-v { from { clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0); } }
+@keyframes tr-split-in { from { clip-path: inset(0); } to { clip-path: inset(50% 0 50% 0); } }
+@keyframes tr-split-in-v { from { clip-path: inset(0); } to { clip-path: inset(0 50% 0 50%); } }
 @keyframes tr-zoom { from { transform: scale(0.3); opacity: 0; } }
+@keyframes tr-circle { from { clip-path: circle(0% at 50% 50%); } to { clip-path: circle(75% at 50% 50%); } }
+/* 바퀴 · 블라인드 — 마스크의 각도 · 띠 폭을 등록한 사용자 속성으로 움직인다 (등록하지 않으면 사이 값이 없이 끝값으로 뛴다) */
+@property --tr-a { syntax: "<angle>"; inherits: false; initial-value: 360deg; }
+@property --tr-p { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+.show-layer.tr-wheel { -webkit-mask-image: conic-gradient(#000 var(--tr-a), transparent 0); mask-image: conic-gradient(#000 var(--tr-a), transparent 0); }
+.show-layer.tr-blinds { -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); mask-image: repeating-linear-gradient(to bottom, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); }
+.show-layer.tr-blinds.d-vert { -webkit-mask-image: repeating-linear-gradient(to right, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); mask-image: repeating-linear-gradient(to right, #000 0 calc(var(--tr-p) / 6), transparent 0 16.6667%); }
+@keyframes tr-wheel { from { --tr-a: 0deg; } to { --tr-a: 360deg; } }
+@keyframes tr-blinds { from { --tr-p: 0%; } to { --tr-p: 100%; } }
+@keyframes tr-blinds-v { from { --tr-p: 0%; } to { --tr-p: 100%; } }
+/* 형태 변환 — 들어오는 쪽은 두 쪽을 견주어 맞출 때까지 숨기고(wait), 맞춘 뒤 나가는 쪽을 위에 두고 바탕 없이 흐려지게 한다.
+   맞은 개체는 들어오는 쪽 안에서 앞 쪽의 자리 · 크기 · 색에서 제자리로 움직인다 (rt.js morphIn) */
+.show-layer.morph-wait { visibility: hidden; }
+.show-layer.tr-morph-out { z-index: 2; animation-name: tr-fade-out; animation-timing-function: ease-in-out; }
+.show-layer.tr-morph-out iframe { background: transparent !important; }
+@keyframes tr-fade-out { to { opacity: 0; } }
 .show-cover { position: absolute; inset: 0; }
+/* 쇼 중 도구 (ShowTools.tsx) — 확대 판 · 잉크 판 · 흐린 단추 줄 · 검은/흰 화면 · 모든 슬라이드 보기 · 잉크 유지 묻기 (2026.12.01) */
+.show-zoom { position: absolute; inset: 0; transition: transform 0.25s ease-out; }
+.show-ink { position: absolute; inset: 0; pointer-events: none; }
+.show-ink.on { pointer-events: auto; touch-action: none; }
+.show-ink.tool-pen, .show-ink.tool-hl { cursor: crosshair; }
+.show-ink.tool-eraser { cursor: cell; }
+.show-ink.tool-laser { cursor: none; }
+.show-ink.tool-zoom { cursor: zoom-in; }
+.show-ink-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.show-laser { filter: drop-shadow(0 0 5px currentColor) drop-shadow(0 0 2px #fff); }
+.show-tools { display: flex; align-items: center; gap: 2px; }
+.show-tools.faint { position: absolute; left: 18px; bottom: 16px; z-index: 3; opacity: 0.12; transition: opacity 0.2s; }
+.show-tools.faint:hover, .show-tools.faint:focus-within, .show.tooling .show-tools.faint { opacity: 0.9; }
+.show-tools button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: #eee; background: rgba(40, 40, 40, 0.75); }
+.show-tools button:hover { background: rgba(70, 70, 70, 0.9); }
+.show-tools button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.show-tools svg { stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pv-foot .show-tools button { border-radius: var(--r-ctl); background: transparent; }
+.pv-foot .show-tools button:hover { background: #333; }
+.st-wrap { position: relative; display: inline-flex; }
+.st-menu { position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 230px; padding: 4px; display: flex; flex-direction: column; border-radius: var(--r-float); background: #2b2b2b; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); outline: 1px solid #444; z-index: 5; }
+.show-tools .st-menu > button { position: relative; width: auto; height: 30px; border-radius: 6px; display: flex; justify-content: space-between; gap: 16px; padding: 0 10px 0 26px; background: transparent; color: #e8e8e8; font-size: 13px; place-items: unset; align-items: center; }
+.show-tools .st-menu > button:hover { background: #3a3a3a; }
+.st-menu > button[aria-checked="true"] { color: #fff; font-weight: 600; }
+.st-menu > button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 9px; }
+.st-menu kbd { font: 11px var(--mono); color: #999; }
+.st-colors { display: flex; gap: 6px; padding: 6px 10px; }
+.show-tools .st-colors button { width: 18px; height: 18px; padding: 0; border-radius: 50%; outline: 1px solid #666; }
+.show-tools .st-colors button[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
+.show-screen { position: absolute; inset: 0; z-index: 4; }
+.show-screen.black { background: #000; }
+.show-screen.white { background: #fff; }
+.show-grid { position: absolute; inset: 0; z-index: 6; overflow: auto; background: #1b1b1b; padding: 32px; }
+.sg-list { display: flex; flex-wrap: wrap; gap: 24px 20px; justify-content: center; }
+.sg-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; color: #ccc; font-size: 12px; }
+.sg-thumb { position: relative; overflow: hidden; background: #fff; outline: 1px solid #444; }
+.sg-thumb iframe { display: block; border: 0; }
+.sg-cover { position: absolute; inset: 0; }
+.sg-item:hover .sg-thumb { outline: 2px solid #aaa; }
+.sg-item.on .sg-thumb { outline: 3px solid var(--accent); }
+.sg-item.skip .sg-thumb { opacity: 0.45; }
+.ink-keep { position: fixed; left: 50%; top: 30%; transform: translateX(-50%); z-index: 70; width: min(380px, 90vw); padding: 18px 18px 14px; border-radius: var(--r-float); background: var(--raise-2); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); }
+.ink-keep p { margin: 0 0 14px; font-size: 14px; }
+.ink-keep .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.ink-keep .acts button { height: 30px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--hair); }
+.ink-keep .acts .send { background: var(--accent); color: #fff; }
+/* 링크 · 동작 위 — 손가락 커서 (rt.js linkAt 로 잰다) */
+.show-sheet.on-link .show-cover { cursor: pointer; }
 .show-end { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #bbb; font-size: 14px; }
 .show-no { position: absolute; right: 14px; bottom: 10px; color: rgba(255, 255, 255, 0.35); font-size: 12px; }
 /* 발표자 보기 — PowerPoint 처럼 어두운 판에 지금 쪽 · 다음 쪽 · 메모 */
@@ -386,6 +509,19 @@ input, textarea, select { font: inherit; color: inherit; }
 .ap-list .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 .ap-list .del { visibility: hidden; display: inline-flex; padding: 2px; color: var(--dim); border-radius: var(--r-ctl); }
 .ap-list li:hover .del { visibility: visible; }
+/* 선택 창 (SelPane) — 애니메이션 창과 같은 틀. 숨긴 개체는 흐리게, 붙인 이름은 진하게 */
+.sp-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--hair); }
+.sp-bar i { flex: 1; }
+.sp-bar button { display: inline-flex; align-items: center; height: 24px; padding: 0 7px; color: var(--dim); border-radius: var(--r-ctl); font-size: 12px; }
+.sp-bar button:hover:not([disabled]) { color: var(--text); background: var(--hair); }
+.sp-bar button[disabled] { opacity: 0.4; }
+.sp-list li { grid-template-columns: minmax(0, 1fr) 22px; }
+.sp-list li.off .lbl { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--hair-2); }
+.sp-list .lbl.named { color: var(--text); }
+.sp-list .eye { display: inline-flex; padding: 2px; color: var(--faint); border-radius: var(--r-ctl); visibility: hidden; }
+.sp-list li:hover .eye, .sp-list .eye.shut { visibility: visible; }
+.sp-list .eye:hover { color: var(--text); background: var(--hair-2); }
+.sp-name { width: 100%; height: 22px; padding: 0 5px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: var(--r-ctl); }
 .ap-list .del:hover { color: var(--text); background: var(--hair-2); }
 /* 애니메이션 갤러리의 갈래 단추 (나타내기 · 강조 · 끝내기) — 고른 갈래만 칠한다 */
 .rb-cls { display: flex; flex-direction: column; gap: 2px; margin-right: 4px; }
@@ -417,18 +553,38 @@ input, textarea, select { font: inherit; color: inherit; }
 .pinmark .dot span { transform: rotate(45deg); color: var(--accent-ink); font: 600 11px var(--mono); }
 .pinmark.draft .dot { background: transparent; outline: 2px solid var(--accent); }
 .pinmark.draft .dot span { color: var(--accent); }
-.pin-note { position: absolute; left: 16px; top: -14px; width: 260px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); padding: 8px; display: grid; gap: 6px; }
-.pin-note textarea { resize: none; border: 0; background: transparent; outline: none; min-height: 52px; line-height: 1.45; user-select: text; }
-/* 줄은 말풍선 너비를 넘지 않고(min-width: 0), 가리킨 글만 말줄임으로 줄어든다 — 단추는 줄어들지 않는다.
-   2026.11.26 : 긴 글(카드 하나의 글 전체)을 가리키면 「지우기」가 말풍선 밖으로 밀려 「지우」 반쪽만 보였다 */
-.pin-note .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--faint); font-size: 11px; min-width: 0; }
-.pin-note .row .at { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pin-note .row button { flex: none; white-space: nowrap; color: var(--dim); }
+/* 핀 메모 — 머리(번호 · 가리킨 것 · 닫기) · 글 · 단추 줄. 2026.12.01 : 한 덩어리 칸에서 세 줄로 나눴다 (Workspace.tsx PinMark) */
+.pin-note { position: absolute; left: 18px; top: -14px; width: 284px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; animation: pn-in 0.12s ease-out; }
+@keyframes pn-in { from { opacity: 0; transform: translateY(-3px); } }
+/* 머리 — 무엇에 다는 의견인지. 가리킨 글만 말줄임으로 줄고 번호 · 닫기는 줄지 않는다.
+   2026.11.26 : 긴 글(카드 하나의 글 전체)을 가리키면 단추가 말풍선 밖으로 밀렸다 — min-width: 0 */
+.pn-head { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 5px 6px 8px; border-bottom: 1px solid var(--hair); font-size: 11.5px; color: var(--dim); }
+.pn-n { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 10px/18px var(--mono); text-align: center; }
+.pinmark.other .pn-n { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.pn-by { flex: none; color: var(--text); font-weight: 600; }
+.pn-at { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pn-at i { font-style: normal; color: var(--accent); margin-right: 4px; }
+.pn-x { flex: none; width: 22px; height: 22px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--faint); }
+.pn-x:hover { color: var(--text); background: var(--hair); }
+.pn-x svg, .pn-del svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pin-note textarea { resize: none; border: 0; background: transparent; outline: none; min-height: 68px; padding: 9px 10px 4px; font-size: 13px; line-height: 1.5; user-select: text; }
+.pin-note textarea::placeholder { color: var(--faint); }
+.pin-note .txt { margin: 0; padding: 9px 10px 6px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+/* 단추 줄 — 왼쪽 끝에 지우기(그림), 오른쪽에 모아 두기 · 바로 수정. 단축키는 단추 안에 작게 */
+.pn-act { display: flex; align-items: center; gap: 4px; padding: 5px 6px 6px; }
+.pn-act .grow { flex: 1; }
+.pn-act button { flex: none; height: 26px; padding: 0 9px; border-radius: var(--r-ctl); display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.pn-act button:hover:not([disabled]) { color: var(--text); background: var(--hair); }
+.pn-act .pn-del { width: 26px; padding: 0; justify-content: center; color: var(--faint); }
+.pn-act .pn-del:hover { color: var(--err); }
+.pn-act .go, .pn-act .go:hover:not([disabled]) { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.pn-act .go:hover:not([disabled]) { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.pn-act .go[disabled] { opacity: 0.4; cursor: default; }
+.pn-act kbd { font: 10px var(--mono); opacity: 0.65; }
+/* 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대에서 한 번 크게 숨 쉰다 */
+.pinmark.hot .dot { animation: pin-hot 0.9s ease-in-out infinite; z-index: 1; }
+@keyframes pin-hot { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 30%, transparent), 0 2px 8px rgba(0, 0, 0, 0.35); } }
 .ribbon .rb-ask { width: auto; gap: 4px; padding: 0 8px; font-size: 12px; }
-.pin-note .row button:hover { color: var(--text); }
-/* 바로 고치기 — 말풍선에서 하나만 채운 단추. 글자색은 .send 그대로(줄의 흐린 글자색을 덮는다) */
-.pin-note .row .send, .pin-note .row .send:hover { color: var(--bg); height: 24px; padding: 0 8px; }
-.pin-note .row .send[disabled] { opacity: 0.4; }
 
 /* 판 비교 렌즈 — 아래가 지금(무대 iframe), 위가 고른 판. 가름선 왼쪽이 고른 판이다.
    이름표는 슬라이드 안 아래 모서리에 — 위 여백은 도구 띠 · 비교 단추가 쓴다 */
@@ -566,15 +722,25 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 
 /* 핀 한 줄 — 번호 · 쪽 · 의견 · 지우기 */
 .tray { margin: 0 0 8px; max-height: 34vh; overflow-y: auto; scrollbar-width: thin; }
-.tray-pin { display: grid; grid-template-columns: 18px auto minmax(0, 1fr) 20px; gap: 6px; align-items: start; padding: 5px 0; }
+/* 2026.12.01 : 두 줄 — 위는 어디(번호 · 쪽 · 가리킨 글), 아래는 의견 칸. 번호는 무대 핀과 같다 (Talk.tsx Composer) */
+.tray-head { display: flex; align-items: baseline; gap: 8px; padding: 0 2px 4px; font-size: 11.5px; color: var(--faint); }
+.tray-head b { font-weight: 600; color: var(--dim); }
+.tray-pin { display: grid; grid-template-columns: 18px minmax(0, 1fr) 22px; column-gap: 8px; row-gap: 1px; align-items: center; padding: 6px 2px 6px 0; }
 .tray-pin + .tray-pin { border-top: 1px solid var(--hair); }
-.tray-pin .n { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 10px/18px var(--mono); text-align: center; }
-.tray-pin .where { font-size: 11.5px; color: var(--faint); padding-top: 2px; white-space: nowrap; min-width: 30px; text-align: left; }
-.tray-pin .where:hover { color: var(--text); }
-.tray-pin input { border: 0; background: transparent; outline: none; padding: 0; min-width: 0; user-select: text; text-overflow: ellipsis; }
+.tray-pin:hover { background: color-mix(in srgb, var(--hair) 45%, transparent); }
+.tray-pin .n { grid-row: 1; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 10px/18px var(--mono); text-align: center; }
+.tray-pin .where { grid-row: 1; display: flex; align-items: baseline; gap: 6px; min-width: 0; height: 20px; padding: 0; font-size: 11.5px; color: var(--faint); text-align: left; }
+.tray-pin .where .sl { flex: none; }
+.tray-pin .where i { flex: none; font-style: normal; color: var(--accent); }
+.tray-pin .where .tg { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tray-pin .where:hover .sl { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.tray-pin input { grid-column: 2 / 4; grid-row: 2; height: 24px; border: 0; background: transparent; outline: none; padding: 0; min-width: 0; font-size: 13px; color: var(--text); user-select: text; text-overflow: ellipsis; }
 .tray-pin input::placeholder { color: var(--faint); }
-.tray-pin .x { color: var(--faint); font-size: 14px; line-height: 18px; }
-.tray-pin .x:hover { color: var(--text); }
+.tray-pin .x { grid-row: 1; width: 22px; height: 20px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--faint); opacity: 0; }
+.tray-pin:hover .x, .tray-pin .x:focus-visible { opacity: 1; }
+@media (hover: none) { .tray-pin .x { opacity: 1; } }
+.tray-pin .x svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.tray-pin .x:hover { color: var(--text); background: var(--hair); }
 .box { background: var(--raise); border-radius: var(--r-float); padding: 10px 8px 8px 12px; outline: 1px solid var(--hair); }
 .box:focus-within { outline-color: var(--hair-2); }
 .box textarea { display: block; width: 100%; resize: none; border: 0; background: transparent; outline: none; min-height: 40px; max-height: 220px; padding: 0 4px 0 0; line-height: 1.5; user-select: text; }
@@ -786,9 +952,13 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 @keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 
 /* ── 설정 — 왼쪽 낱말 머리, 오른쪽 줄 ── */
-.settings { position: absolute; inset: 38px 0 0 auto; width: min(600px, 100%); background: var(--bg); border-left: 1px solid var(--hair); box-shadow: var(--shadow); display: grid; grid-template-columns: 130px 1fr; z-index: 20; animation: in 0.18s ease-out; }
+/* 2026.12.01 : 오른쪽 서랍 → 창 가운데 대화 상자 (PowerPoint 「옵션」 꼴). 서랍은 대화 칸을 덮고 무대와 이어져 웹 페이지의 곁판처럼 보였다.
+   제목 줄은 덮지 않는다 — 창 단추 · 끌기 · 설정 단추(누르면 닫힌다)가 그대로 듣는다. 바깥(어두운 막)을 누르면 닫힌다 */
+.settings-scrim { position: fixed; inset: 38px 0 0; z-index: 19; background: rgba(0, 0, 0, 0.35); animation: tr-fade 0.14s ease-out; }
+.settings { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(780px, calc(100vw - 48px)); height: min(680px, calc(100vh - 38px - 48px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-columns: 150px 1fr; overflow: hidden; animation: dlg-in 0.16s ease-out; }
+@keyframes dlg-in { from { transform: scale(0.98); opacity: 0; } }
 @keyframes in { from { transform: translateX(24px); opacity: 0; } }
-.settings nav { padding: 22px 0 22px 22px; display: flex; flex-direction: column; gap: 2px; }
+.settings nav { padding: 22px 10px 22px 12px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 2px; }
 .settings nav button { text-align: left; padding: 6px 10px; border-radius: 6px; color: var(--dim); }
 .settings nav button:hover { color: var(--text); }
 .settings nav button.on { color: var(--text); background: var(--raise); }
@@ -970,6 +1140,10 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-list section.cur::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--text); }
 .audit-list .slide-row, .audit-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
 .audit-list li { align-items: start; grid-template-columns: 22px minmax(0, 1fr); }
+/* 바로 고치기 단추 (자동 맞춤 켜기 · 대체 텍스트 쓰기) — 항목 줄 끝 */
+.audit-list li:has(> .fix-act) { grid-template-columns: 22px minmax(0, 1fr) auto; }
+.audit-list .fix-act { align-self: center; height: 22px; padding: 0 8px; font-size: 11.5px; color: var(--accent); border-radius: var(--r-ctl); outline: 1px solid var(--hair); white-space: nowrap; }
+.audit-list .fix-act:hover { background: var(--hair-2); }
 .audit-list .slide-row > button { display: flex; gap: 10px; align-items: baseline; min-width: 0; text-align: left; padding: 3px 6px; border-radius: 6px; font-size: 13px; font-weight: 600; }
 .audit-list .slide-row > button:hover { background: var(--hair); }
 .audit-list .slide-row .n { font-size: 11px; color: var(--faint); padding: 0 2px 0 6px; font-variant-numeric: tabular-nums; }
@@ -1166,6 +1340,16 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .stagetools button.wide { width: auto; padding: 0 9px 0 7px; display: flex; gap: 5px; font-size: 12px; }
 .stagetools i { width: 1px; margin: 4px 3px; background: var(--hair); }
 .stagetools { align-items: center; }
+/* 2026.12.01 : 손잡이 · 접기 — 손잡이는 늘 왼쪽 끝, 접기 꺾쇠는 오른쪽 끝. 접으면 지금 도구 하나와 꺾쇠만 남는다 */
+.stagetools .grip { width: 14px; height: 32px; display: grid; place-items: center; margin-right: 1px; border-radius: var(--r-ctl); color: var(--faint); cursor: grab; touch-action: none; }
+.stagetools .grip svg { fill: currentColor; stroke: none; }
+.stagetools .grip:hover, .stagetools .grip:focus-visible { color: var(--text); background: var(--hair); }
+/* 끄는 동안 animation 을 바꾸지 않는다 — none 에서 돌아오면 등장 애니메이션(in, 오른쪽 24px 에서)이 다시 돌아 손잡이가 손에서 빠졌다 */
+.stagetools.dragging { cursor: grabbing; box-shadow: var(--shadow); }
+.stagetools.dragging .grip { cursor: grabbing; color: var(--text); }
+.stagetools button.fold { width: 20px; color: var(--faint); }
+.stagetools button.fold:hover { color: var(--text); }
+.stagetools.folded button[aria-pressed="true"] { cursor: pointer; }
 /* 스케치 판 — 쪽 위에 덮는다. 「쪽 위에」는 쪽을 옅게 덮어 잉크가 먼저 읽히고, 「빈 종이」는 쪽을 가린다 (Sketch.tsx) */
 .sketch { position: absolute; inset: 0; z-index: 2; background: rgba(255, 255, 255, 0.35); }
 .sketch.paper { background: #fff; background-image: radial-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px); background-size: 24px 24px; }
@@ -1344,7 +1528,9 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    (가로 스크롤로 하면 색 · 목록 판이 잘린다) */
 /* 2026.12.01 : 창이 좁으면 묶음이 아랫줄로 꺾여 리본이 두 배로 높아지고 무대를 가렸다 — 한 줄로 두고 옆으로 밀어 본다 (터치패드 · 휠 · 스크롤 막대).
    메뉴는 이 칸에 잘리지 않게 창 기준 자리에 뜬다 (Ribbon.tsx Pop) */
-.ribbon.dock .rb-tools { align-items: stretch; gap: 0; min-height: 86px; padding: 3px 4px 0; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+/* 2026.12.01 : 높이를 못 박는다 — 탭마다 도구 줄 수가 달라 홈 155 · 보기 130 · 나머지 120px 로 리본이 늘고 줄어, 탭을 누를 때마다 슬라이드가 위아래로 뛰었다.
+   가장 높은 묶음(세 줄 쌓기 · 큰 단추)에 맞춘 한 높이로 둔다 — 한 열은 세 줄까지 (Ribbon.tsx SlidesGrp) */
+.ribbon.dock .rb-tools { align-items: stretch; gap: 0; height: 100px; padding: 3px 4px 0; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .ribbon.dock .rb-grp { flex: none; flex-direction: column; align-items: stretch; padding: 0 7px; border-right: 1px solid var(--hair); }
 .ribbon.dock .rb-gbody { flex: 1; display: flex; align-items: center; gap: 2px; }
 .ribbon.dock .rb-gbody.stack { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
@@ -1433,6 +1619,26 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-dim input { width: 52px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 .rb-dim input:disabled { opacity: 0.4; }
 .rb-dim .unit { color: var(--faint); }
+/* 그리기 — 쥔 펜 · 형광펜은 눌린 단추처럼 (Pop 분할 단추는 aria-pressed 를 받지 않는다) */
+.rb-ink.on .rb-big { background: var(--hair-2); border-radius: var(--r-ctl); }
+.rb-menu.rb-ink-menu { padding: 8px 10px 10px; width: 200px; }
+.rb-ink-menu h4 { margin: 4px 0 6px; font-size: 11px; font-weight: 600; color: var(--faint); }
+.rb-ink-colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.rb-ink-colors button { width: 24px; height: 24px; min-width: 0; padding: 0; justify-self: center; border-radius: 50%; border: 1px solid var(--hair); }
+.rb-ink-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.rb-ink-widths { display: flex; flex-direction: column; gap: 2px; }
+.rb-ink-widths button { height: 26px; display: flex; align-items: center; padding: 0 8px; border-radius: var(--r-ctl); }
+.rb-ink-widths button[aria-pressed="true"] { background: var(--hair-2); }
+.rb-ink-widths i { flex: 1; border-radius: 8px; }
+/* 아이콘 고르기 */
+.rb-menu.rb-icons-menu { width: auto; padding: 0; }
+.rb-icons { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 340px; height: 380px; padding: 10px; gap: 8px; }
+.rb-icons-list { overflow-y: auto; scrollbar-width: thin; }
+.rb-icons h4 { margin: 8px 0 4px; font-size: 11px; font-weight: 600; color: var(--faint); }
+.rb-icons-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.rb-icons-grid button { height: 36px; display: grid; place-items: center; border-radius: var(--r-ctl); color: var(--text); }
+.rb-icons-grid button:hover { background: var(--hair-2); }
+.rb-icons-credit { margin: 0; font-size: 10.5px; color: var(--faint); }
 /* 슬라이드 마스터 — 무대를 덮는 판: 왼쪽 값 · 오른쪽 레이아웃 미리 보기 (SlideMaster.tsx) */
 .master { position: fixed; inset: 38px 0 0 0; z-index: 55; background: var(--bg); display: grid; grid-template-rows: auto 1fr; }
 .ms-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--hair); }
@@ -1525,6 +1731,16 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-sw button { height: 24px; min-width: 0; padding: 0; border-radius: 5px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
 .ribbon .rb-sw button:hover { outline: 2px solid var(--text); }
 .ribbon .rb-sw button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+/* 그라데이션 · 질감 칸 — 색 칸과 같은 6칸 격자 (2026.12.01). .rb-row(flex) 보다 앞서게 둘을 함께 적는다 */
+.rb-row.rb-grads { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 6px; }
+.ribbon .rb-grads button { height: 24px; min-width: 0; padding: 0; border-radius: 5px; outline: 1px solid var(--hair-2); outline-offset: -1px; background-size: auto; }
+.ribbon .rb-grads button:hover { outline: 2px solid var(--text); }
+/* 화살표 모양 — 이름표 + 촉 그림 단추 여섯이 한 줄 */
+.rb-row.rb-heads { flex-wrap: nowrap; gap: 2px; margin-bottom: 2px; }
+.rb-hlbl { width: 26px; flex: none; font-size: 11.5px; color: var(--dim); }
+.ribbon .rb-heads button { min-width: 30px; height: 24px; padding: 0 1px; }
+.ribbon .rb-heads button.wide { min-width: 0; padding: 0 8px; }
+.ribbon .rb-heads svg { width: 28px; height: 12px; stroke: currentColor; stroke-width: 1.4; }
 .rb-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .rb-foot { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--hair); }
 .ribbon .rb-w { width: 30px; padding: 0 5px; }
@@ -1536,8 +1752,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 
 /* 의견 — 다른 사람의 핀(읽기 전용)과 대화 머리 「의견 n」 목록 (Collab.tsx CommentsButton) */
 .pinmark.other .dot { background: var(--raise-2); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }
-.pin-note .by { font-size: 11px; color: var(--dim); }
-.pin-note .txt { margin: 2px 0 6px; font-size: 12.5px; white-space: pre-wrap; }
 .talk-comments { font-size: 12px; color: var(--dim); padding: 2px 6px; border-radius: 6px; }
 .talk-comments.has { color: var(--text); }
 .talk-comments:hover { background: var(--hair); }
@@ -1593,3 +1807,44 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .eq-box .acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 /* 보는 사람 화면 (Audience.tsx) — 다른 모니터에 지금 쪽만. 마우스는 숨긴다 */
 .show.audience { cursor: none; }
+/* 추가 기능 (Extensions.tsx): 승인 · 입력 · 만들기 창은 머리글/바닥글 창과 같은 꼴, 설정 갈래는 목록 한 줄에 한 추가 기능 */
+.job .job-stop { pointer-events: auto; margin-top: 8px; height: 24px; padding: 0 10px; font-size: 12px; }
+.xd-back { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(0, 0, 0, 0.28); }
+.xd { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); padding: 16px 18px 14px; display: grid; gap: 10px; font-size: 13px; animation: in 0.14s ease-out; }
+.xd.wide { width: min(620px, calc(100vw - 32px)); }
+.xd h3 { margin: 0; font-size: 14px; }
+.xd p { margin: 0; line-height: 1.5; }
+.xd .dim { color: var(--dim); font-size: 12px; }
+.xd .err { color: var(--err); }
+.xd-who b { font-size: 14px; }
+.xd-who .mono { color: var(--dim); font-size: 12px; margin-left: 4px; }
+.xd-note { white-space: pre-wrap; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--bg); max-height: 160px; overflow: auto; }
+.xd-sec { font-size: 12px; color: var(--dim); font-weight: 600; }
+.xd-perms { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.xd-new { margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 11px; background: var(--accent); color: #fff; }
+.xd-skip { font-size: 12px; color: var(--dim); }
+.xd-skip ul { margin: 4px 0 0; padding-left: 18px; }
+.xd-msg { white-space: pre-wrap; }
+.xd-field { display: grid; gap: 4px; }
+.xd-field > span { font-size: 12px; color: var(--dim); }
+.xd-field textarea { resize: vertical; font: inherit; }
+.xd-check { display: flex; align-items: center; gap: 7px; }
+.xd-work { display: grid; gap: 6px; }
+.xd-work ol { margin: 0; padding: 6px 10px 6px 28px; max-height: 140px; overflow: auto; font-size: 11.5px; color: var(--dim); background: var(--bg); border-radius: var(--r-ctl); }
+.xd-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+.xd-acts button { height: 30px; padding: 0 14px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); }
+.xd-acts button[disabled] { opacity: 0.4; }
+.ext-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.ext-empty { color: var(--dim); font-size: 13px; }
+.ext-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ext-item { padding: 10px 12px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); display: grid; gap: 6px; font-size: 13px; }
+.ext-item.off { opacity: 0.7; }
+.ext-item p { margin: 0; line-height: 1.45; }
+.ext-item .err { color: var(--err); }
+.ext-head { display: flex; align-items: baseline; gap: 8px; }
+.ext-head .mono, .ext-head .dim { color: var(--dim); font-size: 12px; }
+.ext-on { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.ext-meta { display: grid; gap: 2px; font-size: 12px; color: var(--dim); }
+.ext-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.ext-row .ghost, .ext-acts .ghost { height: 26px; padding: 0 10px; font-size: 12px; }
+.ext-row .ghost.dim, .ext-acts .ghost.dim { color: var(--dim); }

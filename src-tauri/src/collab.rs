@@ -1058,7 +1058,8 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 			return StatusCode::NOT_FOUND.into_response();
 		}
 	}
-	let r = crate::serve(&h.app, &rest);
+	// 비디오 · 오디오의 조각 요청(Range)도 넘긴다 — 공유 덱 창에서도 건너뛰기가 된다
+	let r = crate::serve(&h.app, &rest, headers.get(header::RANGE).and_then(|v| v.to_str().ok()));
 	if r.status() != StatusCode::OK {
 		return r.map(Body::from);
 	}
@@ -1092,7 +1093,7 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 }
 
 async fn deck_rt(Ax(h): Ax<Arc<Hub>>) -> Response {
-	let mut r = crate::serve(&h.app, "/__rt.js").map(Body::from);
+	let mut r = crate::serve(&h.app, "/__rt.js", None).map(Body::from);
 	r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
 	cached(r, false)
 }

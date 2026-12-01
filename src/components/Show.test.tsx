@@ -19,6 +19,7 @@ vi.mock("../lib/i18n", () => ({ useT: () => (k: string) => k }));
 
 import { useDeck } from "../lib/store";
 import { SlideShow, startShow, useView, zoomStep } from "./Show";
+import { useShowTools } from "./ShowTools";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -130,5 +131,42 @@ describe("발표자 보기", () => {
 		startShow(0);
 		expect(useView.getState().presenter).toBe(false);
 		useView.getState().setShow(false);
+	});
+});
+
+describe("쇼 중 도구", () => {
+	const key = (k: string, ctrl = false) => act(() => { dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: ctrl })); });
+	it("펜이면 누르기로 넘기지 않고 Esc 는 펜부터 내려놓는다 · B 검은 화면 · G 모든 슬라이드 · 잉크가 남으면 마칠 때 묻는다", async () => {
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		useDeck.getState().setCurrent(0);
+		startShow(0, false);
+		await act(async () => root.render(<SlideShow />));
+		await key("p", true);
+		expect(useShowTools.getState().tool).toBe("pen");
+		await act(async () => (host.querySelector(".show") as HTMLElement).click());
+		expect(useDeck.getState().current).toBe(0);
+		await key("Escape");
+		expect(useShowTools.getState().tool).toBe("arrow");
+		expect(useView.getState().show).toBe(true);
+		await key("b");
+		expect(host.querySelector(".show-screen.black")).not.toBeNull();
+		// 다른 키 — 쪽으로 돌아오고 그 키를 마저 한다
+		await key("ArrowRight");
+		expect(host.querySelector(".show-screen")).toBeNull();
+		expect(useDeck.getState().current).toBe(1);
+		await key("g");
+		const items = host.querySelectorAll(".sg-item");
+		expect(items.length).toBe(3);
+		await act(async () => (items[2] as HTMLElement).click());
+		expect(useDeck.getState().current).toBe(2);
+		expect(host.querySelector(".show-grid")).toBeNull();
+		act(() => useShowTools.getState().setInk("c", [{ tool: "pen", color: "#e81123", w: 3, pts: [[10, 10], [50, 50]] }]));
+		await key("Escape");
+		expect(useView.getState().show).toBe(false);
+		act(() => root.unmount());
+		expect(Object.keys(useShowTools.getState().keepAsk || {})).toEqual(["c"]);
+		useShowTools.getState().set({ keepAsk: null });
 	});
 });
