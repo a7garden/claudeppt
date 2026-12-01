@@ -1,0 +1,104 @@
+// 확대/축소 넣기 창 · 미리 보기 다시 굽기 — PowerPoint 「삽입 › 링크 › 확대/축소」 (2026.12.01)
+//
+// 목차
+//   useZoomKind    고른 갈래 (요약 · 구역 · 슬라이드) — 리본 메뉴가 정하고 창이 읽는다
+//   ZoomDialog     슬라이드 · 구역을 골라 넣는다. 고른 쪽마다 미리 보기를 굽고(zoom.ts makeThumb)
+//                  슬라이드 · 구역 확대/축소는 지금 쪽에(rt.js zoomPut), 요약 확대/축소는 새 요약 쪽으로(store addZoomSummary)
+//   useZoomThumbs  쪽이 바뀌면 그 쪽을 가리키는 미리 보기를 다시 굽고 열린 쪽 창들에 새로 읽게 한다
+import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
+import { api } from "../lib/api";
+import { tell } from "../lib/frames";
+import { tNow, useT } from "../lib/i18n";
+import { ranges } from "../lib/sections";
+import { useDeck } from "../lib/store";
+import { remote } from "../lib/transport";
+import { makeThumb, zoomGrid, zoomHtml, zoomRel, zoomSrc } from "../lib/zoom";
+import { useFind } from "./Find";
+
+export type ZoomPick = "summary" | "section" | "slide";
+export const useZoomKind = create<{ kind: ZoomPick; set: (k: ZoomPick) => void }>()((set) => ({ kind: "slide", set: (kind) => set({ kind }) }));
+
+export function ZoomDialog({ win }: { win: React.MutableRefObject<Window | null> }) {
+	const t = useT();
+	const close = useFind((s) => s.close);
+	const kind = useZoomKind((s) => s.kind);
+	const deck = useDeck((s) => s.deck);
+	const current = useDeck((s) => s.current);
+	const [picked, setPicked] = useState<Set<string>>(new Set());
+	const [busy, setBusy] = useState(false);
+	if (!deck) return null;
+	const secs = ranges(deck.slides, deck.sections);
+	// 고를 것 — 구역은 구역마다(값은 첫 쪽 id), 그 밖은 쪽마다. 슬라이드 확대/축소는 지금 쪽을 뺀다
+	const items = kind === "section"
+		? secs.map((r) => ({ id: r.start, label: r.name, sub: r.to - r.from > 1 ? `${r.from + 1}–${r.to}` : `${r.to}` }))
+		: deck.slides.map((s, i) => ({ id: s.id, label: `${i + 1}. ${s.title || t("untitled")}`, sub: "" })).filter((_, i) => kind !== "slide" || i !== current);
+	const title = kind === "summary" ? t("zoomSummary") : kind === "section" ? t("zoomSection") : t("zoomSlide");
+	const flip = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+	const insert = async () => {
+		const st = useDeck.getState();
+		if (!st.deck) return;
+		// 고른 차례가 아니라 쪽 차례로 — 요약 쪽의 미리 보기도 쪽 차례로 놓인다
+		const order = new Map(st.deck.slides.map((s, i) => [s.id, i]));
+		const ids = [...picked].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+		if (!ids.length) return;
+		setBusy(true);
+		try {
+			for (const id of ids) await makeThumb(st.dir, st.id, st.deck, id);
+			if (kind === "summary") await st.addZoomSummary(ids);
+			else {
+				const rects = zoomGrid(ids.length, st.deck.size.w, st.deck.size.h);
+				const name = (id: string) => (kind === "section" ? secs.find((r) => r.start === id)?.name : st.deck!.slides.find((s) => s.id === id)?.title) || "";
+				tell(win.current, { t: "cmd", cmd: "zoomPut", v: { html: ids.map((id, k) => zoomHtml(kind === "section" ? "section" : "slide", id, name(id), rects[k])) } });
+			}
+			close();
+		} catch (e) {
+			st.notify(String(e), "err");
+		} finally { setBusy(false); }
+	};
+	return (
+		<div className="findbar linkbox" role="dialog" aria-label={title} onKeyDown={(e) => { if (e.key === "Escape") close(); e.stopPropagation(); }}>
+			<div className="row head"><b>{title}</b><span className="grow" /><button onClick={close} title={`${t("close")} (Esc)`} aria-label={t("close")}>×</button></div>
+			<div className="row meta"><span>{kind === "section" ? t("zoomPickSections") : kind === "summary" ? t("zoomSummaryHint") : t("zoomPickSlides")}</span></div>
+			{kind === "section" && !secs.length
+				? <div className="row meta"><span className="dim">{t("zoomNoSections")}</span></div>
+				: (
+					<ul className="zoom-pick">
+						{items.map((x) => (
+							<li key={x.id}><label><input type="checkbox" checked={picked.has(x.id)} onChange={() => flip(x.id)} /><span>{x.label}</span>{x.sub && <span className="dim mono">{x.sub}</span>}</label></li>
+						))}
+					</ul>
+				)}
+			<div className="row">
+				<span className="dim">{busy ? tNow("zoomMaking") : ""}</span>
+				<span className="grow" />
+				<button className="wide" onClick={close}>{t("cancel")}</button>
+				<button className="wide primary" disabled={!picked.size || busy} onClick={() => void insert()}>{t("zoomInsert")}</button>
+			</div>
+		</div>
+	);
+}
+
+/** 쪽 파일이 바뀌면(rev) 그 쪽의 확대/축소 미리 보기가 있을 때만 다시 굽는다 — 잠잠해진 뒤 한 번 (Claude 가 연달아 고친다) */
+export function useZoomThumbs() {
+	const rev = useDeck((s) => s.rev);
+	const prev = useRef<Record<string, number>>(rev);
+	const pending = useRef(new Set<string>());
+	useEffect(() => {
+		const p = prev.current;
+		prev.current = rev;
+		for (const k of Object.keys(rev)) if (p[k] !== undefined && p[k] !== rev[k]) pending.current.add(k);
+		if (!pending.current.size || remote) return;
+		const h = setTimeout(async () => {
+			const st = useDeck.getState();
+			const ids = [...pending.current];
+			pending.current.clear();
+			if (!st.deck) return;
+			for (const id of ids) {
+				if (!(await api.exists(st.dir, zoomRel(id)).catch(() => false))) continue;
+				if (await makeThumb(st.dir, st.id, st.deck, id).catch(() => false)) for (const w of st.frames) tell(w, { t: "zoomRefresh", src: zoomSrc(id) });
+			}
+		}, 1500);
+		return () => clearTimeout(h);
+	}, [rev]);
+}
