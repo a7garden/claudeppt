@@ -21,7 +21,8 @@ import { UsageChip } from "./Usage";
 import { copyText, openMenu } from "./ContextMenu";
 import { SLIDE_MIME, SlideFrame } from "./Workspace";
 import { useSettings } from "../lib/settings";
-import { bindKey, inPool, isMine, me, sessionBy, type Turn, useDeck } from "../lib/store";
+import { bindKey, inPool, isMine, me, sessionBy, type Turn, useDeck, usePinHot } from "../lib/store";
+import { MARK_GLYPH } from "../lib/markup";
 import { noteDraft } from "../lib/updater";
 import { appWindow, remote } from "../lib/transport";
 import { useCollab, useMine, usePool, useRole } from "../lib/collab";
@@ -402,9 +403,6 @@ function Mentioned({ text, turn }: { text: string; turn?: Turn }) {
 	return <>{out}</>;
 }
 
-/** 요청칸 위 쌓인 표시의 종류 — 글자 한 자로 (핀은 비워 둔다) */
-const GLYPH = { pen: "〰", arrow: "→", box: "▭" } as const;
-
 // 2026.11.30 : 대화 머리의 의견 · 사용량 칸과 요청칸은 턴을 보지 않는다. Claude 글이 흐르는 동안 turns 가 30ms 마다 바뀌어
 //              Talk 가 다시 그려질 때 이것들까지(요청칸 · 핀 줄 · 범위 줄) 함께 그려지지 않게 memo 로 끊는다
 const Comments = memo(CommentsButton);
@@ -599,17 +597,31 @@ function Composer() {
 						onBlur={(e) => saveName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveName(e.currentTarget.value); }} />
 				</div>
 			)}
+			{/* 핀 목록 — 2026.12.01 : 한 줄에 쪽 · 가리킨 글 · 의견을 붙여 쓰던 것을 두 줄(어디 · 무엇)로 나눴다.
+			    번호는 무대 핀과 같은 덱 전체 차례다 — 전에는 내 핀끼리 1 부터 세어, 남의 핀이 섞이면 무대의 ③ 이 목록의 ② 였다.
+			    가리킨 글은 머리 줄에 두고 입력칸 안내문으로 쓰지 않는다 — 적은 의견처럼 읽혔다. 줄에 마우스를 올리면 무대의 그 핀이 반짝인다 */}
 			{pins.length > 0 && (
-				<div className="tray" aria-label={t("pins")}>
-					{pins.map((p, i) => (
-						<div className="tray-pin" key={p.id}>
-							<span className="n">{i + 1}</span>
-							<button className="where" onClick={() => setCurrent(slideNo(p.slide) - 1)}>{t("slideNo").replace("{n}", String(slideNo(p.slide)))}{p.shape ? ` ${GLYPH[p.shape.kind]}` : ""}</button>
-							<input data-pin={p.id} title={p.target?.text || undefined} defaultValue={p.text} key={p.text} placeholder={p.target?.text || t("pinPlaceholder")} aria-label={`${t("pin")} ${i + 1}`} onBlur={(e) => { if (e.target.value !== p.text) update(p.id, e.target.value); }}
-								onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); if (e.ctrlKey) go(); } }} />
-							<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")}>×</button>
-						</div>
-					))}
+				<div className="tray" aria-label={t("pins")} onMouseLeave={() => usePinHot.setState({ id: null })}>
+					<div className="tray-head"><b>{t("pins")} {pins.length}</b><span>{t("pinTrayHead")}</span></div>
+					{pins.map((p) => {
+						const n = allPins.indexOf(p) + 1;
+						const no = slideNo(p.slide);
+						return (
+							<div className="tray-pin" key={p.id} onMouseEnter={() => usePinHot.setState({ id: p.id })}>
+								<span className="n">{n}</span>
+								<button className="where" onClick={() => setCurrent(no - 1)} title={t("slideNo").replace("{n}", String(no))}>
+									<span className="sl">{t("slideNo").replace("{n}", String(no))}</span>
+									{p.shape && <i>{MARK_GLYPH[p.shape.kind]}</i>}
+									{p.target?.text && <span className="tg">{p.target.text}</span>}
+								</button>
+								<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")} title={t("delete")}>
+									<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+								</button>
+								<input data-pin={p.id} defaultValue={p.text} key={p.text} placeholder={(p.target?.text || p.shape) ? t("pinTrayEmpty") : t("pinPlaceholder")} aria-label={`${t("pin")} ${n}`} onBlur={(e) => { if (e.target.value !== p.text) update(p.id, e.target.value); }}
+									onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); if (e.ctrlKey) go(); } }} />
+							</div>
+						);
+					})}
 				</div>
 			)}
 			<div className={"box" + (dropping ? " dropping" : "")} data-drop={t("dropMention")}

@@ -1,0 +1,95 @@
+// 선택 창 — PowerPoint 「홈 › 정렬 › 선택 창」 (2026.12.01). 무대 오른쪽에 붙어 지금 쪽의 개체를 맨 위부터 늘어놓는다.
+// 목록은 슬라이드 창(rt.js postObjs)이 편집 모드에서 바뀔 때마다 알려 준다. 애니메이션 창(AnimPane)과 같은 자리 · 꼴이다.
+//
+// 목차
+//   useSelPane   창 열림(이 PC 에 기억) · 지금 쪽의 개체 목록
+//   SelPane      줄마다 이름 · 눈(숨기기). 누르면 고르기(Ctrl · Shift 는 더하기) · 두 번 누르면 이름 바꾸기 ·
+//                끌어 놓으면 그 줄 위로 겹침 순서를 옮긴다(절대 위치 상자끼리) · 머리의 모두 표시 · 모두 숨기기 · 앞으로 · 뒤로
+import { useState } from "react";
+import { create } from "zustand";
+import { tell } from "../lib/frames";
+import { type Key, useT } from "../lib/i18n";
+
+/** name 은 붙인 이름 · 글이 있으면 그 글, 없으면 종류 + 번호 (rt.js objName) */
+export interface ObjRow { path: number[]; name: string | { kind: string; i: number }; named: boolean; hidden: boolean; on: boolean; abs: boolean; depth: number; group: boolean }
+
+const OPEN_KEY = "claudeppt.selPane";
+export const useSelPane = create<{ open: boolean; list: ObjRow[]; setOpen: (v: boolean) => void }>()((set) => ({
+	open: (() => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } })(),
+	list: [],
+	setOpen: (open) => {
+		set({ open });
+		try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch {}
+	},
+}));
+
+const Ico = ({ d }: { d: string }) => <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d={d} /></svg>;
+const EYE = "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z";
+const EYE_OFF = "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8M3 13L13 3";
+
+export function SelPane({ win }: { win: React.MutableRefObject<Window | null> }) {
+	const t = useT();
+	const list = useSelPane((s) => s.list);
+	const setOpen = useSelPane((s) => s.setOpen);
+	const [drag, setDrag] = useState<number | null>(null);
+	const [over, setOver] = useState<number | null>(null);
+	const [naming, setNaming] = useState<number | null>(null);
+	const send = (v: unknown) => tell(win.current, { t: "cmd", cmd: "pane", v });
+	const nameOf = (r: ObjRow) => (typeof r.name === "string" ? r.name : `${t(`obj_${r.name.kind}` as Key)} ${r.name.i}`);
+	const sameLevel = (a: ObjRow, b: ObjRow) => a.depth === b.depth && a.path.slice(0, -1).join() === b.path.slice(0, -1).join();
+	const drop = (to: number) => {
+		if (drag != null && drag !== to && sameLevel(list[drag], list[to])) send({ move: { path: list[drag].path, over: list[to].path } });
+		setDrag(null);
+		setOver(null);
+	};
+	const anyOn = list.some((r) => r.on);
+	return (
+		<aside className="anim-pane sel-pane" aria-label={t("rbSelPane")}>
+			<div className="ap-head">
+				<b>{t("rbSelPane")}</b>
+				<button className="x" onClick={() => setOpen(false)} title={t("close")} aria-label={t("close")}><Ico d="M4 4l8 8M12 4l-8 8" /></button>
+			</div>
+			<div className="sp-bar">
+				<button onClick={() => send({ hideAll: false })} disabled={!list.some((r) => r.hidden)}>{t("spShowAll")}</button>
+				<button onClick={() => send({ hideAll: true })} disabled={!list.some((r) => !r.hidden)}>{t("spHideAll")}</button>
+				<i />
+				{/* 앞으로 · 뒤로 — 고른 개체를 한 칸 (홈 › 정렬 과 같은 명령) */}
+				<button onClick={() => tell(win.current, { t: "cmd", cmd: "arrange", v: "forward" })} disabled={!anyOn} title={t("rbForward")} aria-label={t("rbForward")}><Ico d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" /></button>
+				<button onClick={() => tell(win.current, { t: "cmd", cmd: "arrange", v: "backward" })} disabled={!anyOn} title={t("rbBackward")} aria-label={t("rbBackward")}><Ico d="M8 3.5v9M4.5 9L8 12.5 11.5 9" /></button>
+			</div>
+			{!list.length && <p className="ap-empty">{t("spEmpty")}</p>}
+			<ol className="ap-list sp-list" onDragOver={(e) => e.preventDefault()}>
+				{list.map((r, i) => (
+					<li key={r.path.join(".")} className={(r.on ? "on" : "") + (r.hidden ? " off" : "") + (over === i ? " over" : "")} style={{ paddingLeft: 10 + r.depth * 14 }}
+						draggable={r.abs && naming !== i}
+						onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = "move"; }}
+						onDragOver={(e) => { e.preventDefault(); if (drag != null && sameLevel(list[drag], r)) setOver(i); }}
+						onDrop={(e) => { e.preventDefault(); drop(i); }}
+						onDragEnd={() => { setDrag(null); setOver(null); }}
+						onClick={(e) => tell(win.current, { t: "panePick", path: r.path, add: e.ctrlKey || e.shiftKey })}
+						onDoubleClick={() => setNaming(i)} title={nameOf(r)}>
+						{naming === i
+							? <input className="sp-name" autoFocus defaultValue={nameOf(r)} aria-label={t("spRename")}
+								onClick={(e) => e.stopPropagation()}
+								onKeyDown={(e) => {
+									if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+									if (e.key === "Escape") { (e.target as HTMLInputElement).dataset.cancel = "1"; (e.target as HTMLInputElement).blur(); }
+									e.stopPropagation();
+								}}
+								onBlur={(e) => {
+									const v = e.target.value.trim();
+									// 지우거나 처음 보인 이름 그대로면 붙인 이름을 걷는다 — 글 · 종류로 다시 보인다
+									if (!e.target.dataset.cancel && v !== nameOf(r)) send({ name: { path: r.path, name: v } });
+									setNaming(null);
+								}} />
+							: <span className={"lbl" + (r.named ? " named" : "")}>{nameOf(r)}</span>}
+						<button className={"eye" + (r.hidden ? " shut" : "")} onClick={(e) => { e.stopPropagation(); send({ hide: { path: r.path, on: !r.hidden } }); }}
+							title={r.hidden ? t("spShow") : t("spHide")} aria-label={r.hidden ? t("spShow") : t("spHide")} aria-pressed={r.hidden}>
+							<Ico d={r.hidden ? EYE_OFF : EYE} />
+						</button>
+					</li>
+				))}
+			</ol>
+		</aside>
+	);
+}

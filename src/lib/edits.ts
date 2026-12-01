@@ -52,8 +52,8 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 /** 리본 「애니메이션」이 쓰는 속성 (deck.ts Anim) */
 export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|more))?$/.test(k);
 /** attr 연산이 쓸 수 있는 속성 — 애니메이션 · 미디어 재생 설정 · 차트 값 · 자동 맞춤(2026.12.01) */
-// 2026.12.01 : 표 스타일 이름 · 켠 옵션 (표 디자인 탭 — tableStyle.ts)
-export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|vol|hide))?$/.test(k) || k === "data-chart" || k === "data-fit" || k === "data-tbl-style" || k === "data-tbl-opts";
+// 2026.12.01 : 선택 창의 숨기기(data-hide) · 이름(data-name), 표 스타일 이름 · 켠 옵션(data-tbl-style · data-tbl-opts — 표 디자인 탭 · tableStyle.ts)을 더했다
+export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|vol|hide))?$/.test(k) || k === "data-chart" || k === "data-fit" || k === "data-hide" || k === "data-name" || k === "data-tbl-style" || k === "data-tbl-opts";
 
 export async function applyOp(dir: string, file: string, p: number[] | null, op: Op) {
 	const out = applyOpText(await api.readText(dir, file), p, op);
