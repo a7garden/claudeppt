@@ -299,6 +299,9 @@
 			text: !!edit || !!textAt(el, null), ranged: ranged() || !!lastRange,
 			tag: el.tagName.toLowerCase(), editing: !!edit, box: canMove(b), abs: movable(b), flex: bs.display.includes("flex"), image: b.tagName === "IMG",
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
+			heads: b.hasAttribute?.("data-arrow") ? headsOf(b) : null,
+			// 바탕 채우기 — 그라데이션 · 그림 · 질감이면 그 갈래 (채우기 판이 눌린 칸을 보인다)
+			fillKind: /gradient\(/.test(bs.backgroundImage) ? "gradient" : /url\(/.test(bs.backgroundImage) ? (bs.backgroundRepeat.startsWith("repeat") ? "texture" : "picture") : null,
 			eq: el.closest?.("[data-eq]")?.getAttribute("data-eq") ?? null,
 			media: mediaOf(el.closest?.("[data-media]")),
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
@@ -502,8 +505,43 @@
 	const reshape = (el) => { const k = el.getAttribute?.("data-shape"); return GEOM[k] ? { "clip-path": clipOf(k, el.offsetWidth, el.offsetHeight) } : {}; };
 	// 화살표 — 가로 선 하나에 촉(<i>)을 달고 돌려서 방향을 낸다. 선 · 촉 색은 color 하나(currentColor)라 윤곽선 색을 바꾸면 함께 바뀐다
 	// 비스듬한 선도 같은 꼴로 촉 없이 그린다 (data-arrow="none") — 테두리 선은 가로 · 세로로만 그을 수 있다
-	const arrowHtml = (at, len, deg, t = 2, head = true) => `<div data-arrow="${head ? "end" : "none"}" style="${at}width:${P(len)};height:0;color:var(--ink, #222);border-top:${t}px solid currentColor${deg ? `;transform:rotate(${Math.round(deg * 10) / 10}deg)` : ""}">${head ? `<i style="${arrowHead(t)}"></i>` : ""}</div>`;
-	const arrowHead = (t) => `position:absolute;right:-1px;top:${P(-(t / 2) - 3 - t * 2)};width:0;height:0;border-left:${P(6 + t * 4)} solid currentColor;border-top:${P(3 + t * 2)} solid transparent;border-bottom:${P(3 + t * 2)} solid transparent`;
+	const arrowHtml = (at, len, deg, t = 2, head = true) => `<div data-arrow="${head ? "end" : "none"}" style="${at}width:${P(len)};height:0;color:var(--ink, #222);border-top:${t}px solid currentColor${deg ? `;transform:rotate(${Math.round(deg * 10) / 10}deg)` : ""}">${head ? headHtml("end", "triangle", "med", t) : ""}</div>`;
+	// 화살촉 (도형 윤곽선 › 화살표 모양) — 촉은 화살표 안 <i data-h="begin|end" data-k="종류" data-s="크기"> 하나씩이다. 속성을 촉에 두는 까닭:
+	// 촉을 바꾸면 화살표의 안쪽 HTML 만 되쓰면 된다(rewrite) — 화살표 요소 자체의 속성을 바꾸는 편집 길을 새로 열지 않는다.
+	// 이름 없는 <i> 는 예전 화살표의 끝 삼각형이다 (2026.12.01 전에 만든 쪽). 내보낼 때 종류 · 크기가 PowerPoint 선 끝 모양(headEnd · tailEnd)이 된다
+	const HEADS = ["none", "triangle", "stealth", "diamond", "oval", "arrow"];
+	const HEAD_K = { sm: 0.7, med: 1, lg: 1.4 };
+	/** 촉 하나의 모양 — 선 두께 t, 선 가운데에 맞춘다. 끝(end)은 오른쪽을, 시작(begin)은 왼쪽을 향한다 */
+	const headCss = (side, kind, size, t) => {
+		const k = HEAD_K[size] || 1, L = (6 + t * 4) * k, H = (3 + t * 2) * k;
+		const end = side === "end", edge = end ? "right" : "left";
+		const at = (w, h, off) => `position:absolute;${edge}:${P(off)};top:${P(-(t / 2) - h / 2)};width:${P(w)};height:${P(h)}`;
+		const poly = (pts) => `;background:currentColor;clip-path:polygon(${(end ? pts : pts.map(([x, y]) => [100 - x, y])).map(([x, y]) => `${x}% ${y}%`).join(",")})`;
+		if (kind === "stealth") return at(L, H * 2, -1) + poly([[0, 0], [100, 50], [0, 100], [35, 50]]);
+		if (kind === "diamond") return at(L, H * 2, -L / 2) + poly([[50, 0], [100, 50], [50, 100], [0, 50]]);
+		if (kind === "oval") return at(H * 2, H * 2, -H) + ";background:currentColor;border-radius:50%";
+		if (kind === "arrow") return at(L, H * 2, -1) + poly([[0, 0], [100, 50], [0, 100], [0, 100 - 100 * t / (H * 2)], [100 - 100 * t / L, 50], [0, 100 * t / (H * 2)]]);
+		// 삼각형 — 예전 촉과 같은 테두리 삼각형 (크기 보통이면 모양이 바뀌지 않는다)
+		return `position:absolute;${edge}:-1px;top:${P(-(t / 2) - H)};width:0;height:0;border-${end ? "left" : "right"}:${P(L)} solid currentColor;border-top:${P(H)} solid transparent;border-bottom:${P(H)} solid transparent`;
+	};
+	const headHtml = (side, kind, size, t) => `<i data-h="${side}" data-k="${kind}" data-s="${size}" style="${headCss(side, kind, size, t)}"></i>`;
+	/** 화살표 · 선의 두 끝 — 촉 <i> 에서 읽는다. 크기는 두 끝이 같이 쓴다 (PowerPoint 는 끝마다 따로지만 갤러리는 같게 준다) */
+	const headsOf = (el) => {
+		const out = { begin: "none", end: "none", size: "med" };
+		for (const i of el.querySelectorAll(":scope > i")) {
+			const side = i.getAttribute("data-h") || "end", kind = i.getAttribute("data-k") || "triangle";
+			if (side !== "begin" && side !== "end") continue;
+			out[side] = HEADS.includes(kind) ? kind : "triangle";
+			if (i.getAttribute("data-s") in HEAD_K) out.size = i.getAttribute("data-s");
+		}
+		return out;
+	};
+	/** 촉을 다시 단다 — 종류 · 크기 · 선 두께가 바뀌었을 때 */
+	const putHeads = (el, h) => {
+		for (const i of el.querySelectorAll(":scope > i")) i.remove();
+		const t = parseFloat(el.style.borderTopWidth || css(el).borderTopWidth) || 2;
+		for (const side of ["begin", "end"]) if (h[side] && h[side] !== "none") el.insertAdjacentHTML("beforeend", headHtml(side, h[side], h.size || "med", t));
+	};
 	const makeEl = (kind, r) => {
 		const at = `position:absolute;left:${P(r.x)};top:${P(r.y)};`;
 		const t = document.createElement("template");
@@ -696,7 +734,9 @@
 		if (el.hasAttribute("data-arrow")) {
 			if (v.color) setStyle(el, { color: v.color });
 			if (v.dash) setStyle(el, { "border-top-style": v.dash });
-			if (v.width) together(() => { const head = el.querySelector(":scope > i"); setStyle(el, { "border-top-width": P(v.width) }); if (head) { head.setAttribute("style", arrowHead(v.width)); rewrite(el); } });
+			if (v.width) together(() => { const h = headsOf(el); setStyle(el, { "border-top-width": P(v.width) }); if (el.querySelector(":scope > i")) { putHeads(el, h); rewrite(el); } });
+			// 화살표 모양 — 시작 · 끝 종류, 크기
+			if (v.begin || v.end || v.size) { const h = { ...headsOf(el), ...(v.begin ? { begin: v.begin } : {}), ...(v.end ? { end: v.end } : {}), ...(v.size ? { size: v.size } : {}) }; putHeads(el, h); rewrite(el); }
 			return;
 		}
 		if (v.none) return setStyle(el, { border: "none" });
@@ -3198,9 +3238,74 @@
 		if (!c || n.length < 2 || (n[3] || 0) !== 0) return null;
 		return { x: n[0], y: n[1], blur: n[2] || 0, ...c };
 	};
+	/** 괄호 밖 쉼표로 가른다 — rgb(1, 2, 3) 안의 쉼표는 가르지 않는다 */
+	const splitTop = (v) => {
+		const out = [];
+		let d = 0, at = 0;
+		for (let i = 0; i < v.length; i++) {
+			if (v[i] === "(") d++;
+			else if (v[i] === ")") d--;
+			else if (v[i] === "," && !d) { out.push(v.slice(at, i).trim()); at = i + 1; }
+		}
+		out.push(v.slice(at).trim());
+		return out.filter(Boolean);
+	};
+	/** 그라데이션 칸이 색 자리(색 + 자리%)인가 — 아니면 방향 · 모양 머리다. color() 는 모르는 말도 검정으로 읽어 쓰지 못한다 */
+	const isStop = (p) => CSS.supports("color", p.replace(/\s+-?[\d.]+%$/, ""));
+	const TO = { "to top": 0, "to top right": 45, "to right top": 45, "to right": 90, "to bottom right": 135, "to right bottom": 135, "to bottom": 180, "to bottom left": 225, "to left bottom": 225, "to left": 270, "to top left": 315, "to left top": 315 };
+	/** 바탕 그림(background-image) → PowerPoint 채우기 (2026.12.01 「도형 채우기 › 그라데이션 · 그림 · 질감」).
+	 *  선형 · 방사형 그라데이션 하나, 그림 하나(바둑판 · 꽉 채우기 · 늘이기)만 옮긴다. 여럿을 겹쳤거나 모르는 꼴이면 null — 전처럼 굽는다 */
+	const bgOf = (s) => {
+		const v = (s.backgroundImage || "").trim();
+		if (!v || v === "none" || splitTop(v).length !== 1) return null;
+		const g = /^(linear|radial)-gradient\((.*)\)$/.exec(v);
+		if (g) {
+			const parts = splitTop(g[2]);
+			let angle = 180;
+			if (g[1] === "linear") {
+				const a = /^(-?[\d.]+)deg$/.exec(parts[0]);
+				if (a) { angle = ((+a[1] % 360) + 360) % 360; parts.shift(); }
+				else if (parts[0] in TO) angle = TO[parts.shift()];
+				else if (!isStop(parts[0])) return null;
+			} else if (!isStop(parts[0])) {
+				// 방사형은 가운데에서 퍼지는 것만 — 다른 자리(at 30% 20%)는 PowerPoint 채우기로 같게 못 그린다
+				if (!/^(circle|ellipse)?\s*((closest|farthest)-(side|corner))?\s*(at (center|50% 50%))?$/.test(parts[0])) return null;
+				parts.shift();
+			}
+			const stops = parts.map((p) => {
+				const m = /^(.*?)(?:\s+(-?[\d.]+)%)?$/.exec(p);
+				const c = color(m[1].trim());
+				return { pos: m[2] == null ? null : +m[2] / 100, hex: c ? c.hex : "FFFFFF", alpha: c ? c.alpha : 0, bad: /px|em|calc/.test(p) };
+			});
+			if (stops.length < 2 || stops.some((x) => x.bad)) return null;
+			// 자리를 적지 않은 색은 앞뒤 사이에 고르게 (CSS 와 같다)
+			if (stops[0].pos == null) stops[0].pos = 0;
+			if (stops[stops.length - 1].pos == null) stops[stops.length - 1].pos = 1;
+			for (let i = 1; i < stops.length; i++) {
+				if (stops[i].pos != null) continue;
+				let j = i; while (stops[j].pos == null) j++;
+				for (let k = i; k < j; k++) stops[k].pos = stops[i - 1].pos + ((stops[j].pos - stops[i - 1].pos) * (k - i + 1)) / (j - i + 1);
+			}
+			return { grad: { radial: g[1] === "radial", angle, stops: stops.map(({ pos, hex, alpha }) => ({ pos: Math.max(0, Math.min(1, pos)), hex, alpha })) } };
+		}
+		const u = /^url\("?(.*?)"?\)$/.exec(v);
+		if (!u) return null;
+		const rep = s.backgroundRepeat, size = s.backgroundSize;
+		const mode = rep.startsWith("repeat") && size === "auto" ? "tile" : size === "cover" ? "cover" : size === "100% 100%" ? "stretch" : null;
+		return mode ? { pic: { url: u[1], mode } } : null;
+	};
+	/** 그림 채우기의 바이트 · 크기 — 내보낼 때만 읽는다 */
+	const picFill = async (url) => {
+		const b = await (await fetch(url)).blob();
+		const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+		const im = new Image();
+		im.src = data;
+		await im.decode();
+		return { data, iw: im.naturalWidth, ih: im.naturalHeight };
+	};
 	/** 그 요소의 바탕 · 테두리만 구우면 되는가 — PowerPoint 도형으로 같은 모양이 안 나온다 */
 	const needsShallow = (el, s) => {
-		if (s.backgroundImage !== "none" || (s.boxShadow !== "none" && !simpleShadow(s)) || (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0)) return true;
+		if ((s.backgroundImage !== "none" && !bgOf(s)) || (s.boxShadow !== "none" && !simpleShadow(s)) || (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0)) return true;
 		if (pseudoOn(el, "::before") || pseudoOn(el, "::after")) return true;
 		const rad = [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius];
 		if (new Set(rad).size > 1 || rad[0].trim().includes(" ")) return true;
@@ -3408,7 +3513,7 @@
 			// 화살표 — 끝에 촉이 달린 PowerPoint 선 하나 (촉 <i> 는 따로 넘기지 않는다)
 			if (ch.hasAttribute("data-arrow")) {
 				const c = color(s.color) || color(s.borderTopColor), w = parseFloat(s.borderTopWidth) || 2;
-				if (c) items.push({ type: "line", x1: r.x, y1: r.y + w / 2, x2: r.x + r.w, y2: r.y + w / 2, color: c.hex, w, dash: s.borderTopStyle, arrow: ch.getAttribute("data-arrow") });
+				if (c) items.push({ type: "line", x1: r.x, y1: r.y + w / 2, x2: r.x + r.w, y2: r.y + w / 2, color: c.hex, w, dash: s.borderTopStyle, arrow: ch.getAttribute("data-arrow"), heads: headsOf(ch) });
 				return;
 			}
 			// 그림 — 서식을 PowerPoint 그림 서식으로 옮길 수 있으면 원본 그림 그대로 (PowerPoint 에서 다시 자르고 고친다)
@@ -3431,9 +3536,13 @@
 			const bw = parseFloat(s.borderTopWidth) || 0, bc = color(s.borderTopColor);
 			const sides = ["Top", "Right", "Bottom", "Left"].map((k) => (parseFloat(s["border" + k + "Width"]) || 0) > 0 && s["border" + k + "Style"] !== "none");
 			const full = sides.every(Boolean);
-			if (!shallow && (fill || (full && bc && bw))) {
+			// 바탕 그라데이션 · 그림 — PowerPoint 채우기로 (exportPptx putFill). 그림은 여기서 바이트를 읽어 넘긴다
+			let bg = shallow ? null : bgOf(s);
+			if (bg?.grad) bg = { grad: { ...bg.grad, stops: bg.grad.stops.map((x) => ({ ...x, alpha: x.alpha * op })) } };
+			if (bg?.pic) { try { bg = { pic: { ...bg.pic, ...(await picFill(bg.pic.url)), alpha: op } }; } catch (e) { fails.push(`fill ${String(e)}`); bg = null; } }
+			if (!shallow && (fill || bg || (full && bc && bw))) {
 				const geom = GEOM[ch.getAttribute("data-shape")] ? ch.getAttribute("data-shape") : undefined;
-				items.push({ type: "box", ...r, geom, fill: fill ? { ...fill, alpha: fill.alpha * op } : null, line: !geom && full && bc && bw ? { ...bc, w: bw, dash: s.borderTopStyle } : null, radius: parseFloat(s.borderTopLeftRadius) || 0, round: s.borderTopLeftRadius.includes("%") && parseFloat(s.borderTopLeftRadius) >= 50, shadow: simpleShadow(s) });
+				items.push({ type: "box", ...r, geom, bg, fill: fill ? { ...fill, alpha: fill.alpha * op } : null, line: !geom && full && bc && bw ? { ...bc, w: bw, dash: s.borderTopStyle } : null, radius: parseFloat(s.borderTopLeftRadius) || 0, round: s.borderTopLeftRadius.includes("%") && parseFloat(s.borderTopLeftRadius) >= 50, shadow: simpleShadow(s) });
 			}
 			// 한 변만 그은 선 (구분선 · 밑줄 강조)
 			if (!shallow && !full) {

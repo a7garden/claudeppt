@@ -183,7 +183,9 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		const eqs: Plan["eqs"] = [];
 		// 비디오 · 오디오 — 이름표로 PowerPoint 미디어 도형을 찾아 재생 설정(시작 · 반복 · 볼륨 · 숨기기)을 타이밍에 붙인다
 		const medias: Plan["medias"] = [];
-		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias });
+		// 그라데이션 · 그림 채우기 · 화살촉 크기 — pptxgenjs 가 못 쓰는 것을 다 쓴 뒤 도형 순번으로 찾아 넣는다 (putFill · putHeadSize)
+		const fills: Plan["fills"] = [], heads: Plan["heads"] = [];
+		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table", "chart", "eq", "media"].includes(it.type)) chains.push(it.g || []);
@@ -197,7 +199,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				const g = it.line ? it.line.w / 2 : 0;
 				slide.addShape(shape, {
 					x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(0, it.w - g * 2)), h: IN(Math.max(0, it.h - g * 2)),
-					fill: it.fill ? { color: it.fill.hex, transparency: Math.round((1 - it.fill.alpha) * 100) } : { type: "none" },
+					// 그라데이션 · 그림 채우기는 첫 색으로 자리만 잡고 다 쓴 뒤 바꾼다 (putFill)
+					fill: it.fill && !it.bg ? { color: it.fill.hex, transparency: Math.round((1 - it.fill.alpha) * 100) } : it.bg ? { color: it.bg.grad?.stops[0].hex || "FFFFFF" } : { type: "none" },
 					line: it.line ? { color: it.line.hex, width: PT(it.line.w), dashType: dashOf(it.line.dash), transparency: Math.round((1 - it.line.alpha) * 100) } : { type: "none" },
 					rectRadius: !geom && !isRound && it.radius > 0.5 ? IN(Math.max(0, Math.min(it.radius, Math.min(it.w, it.h) / 2) - g)) : undefined,
 					rotate: it.rot || undefined,
@@ -207,13 +210,17 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 						offset: PT(Math.hypot(it.shadow.x, it.shadow.y)), angle: Math.round(((Math.atan2(it.shadow.y, it.shadow.x) * 180) / Math.PI + 360) % 360),
 					} : undefined,
 				} as any);
+				if (it.bg) fills.push({ i: chains.length - 1, bg: it.bg, w: it.w, h: it.h });
 			} else if (it.type === "line") {
 				// 선은 상자의 왼쪽 위 → 오른쪽 아래로 그어진다. 다른 방향(돌린 선 · 화살표)은 뒤집어 처음 · 끝을 맞춘다 — 화살촉이 끝에 서야 한다
+				// 촉 종류는 rt.js headsOf 가 읽은 것 — 예전 뽑기 결과(heads 없음)는 data-arrow 값으로 (end · both 는 삼각형)
+				const hd = it.heads || { begin: it.arrow === "both" ? "triangle" : "none", end: it.arrow === "end" || it.arrow === "both" ? "triangle" : "none", size: "med" };
 				slide.addShape(pptx.ShapeType.line, {
 					x: IN(Math.min(it.x1, it.x2)), y: IN(Math.min(it.y1, it.y2)), w: IN(Math.abs(it.x2 - it.x1)), h: IN(Math.abs(it.y2 - it.y1)),
 					flipH: it.x2 < it.x1 - 0.01 || undefined, flipV: it.y2 < it.y1 - 0.01 || undefined,
-					line: { color: it.color, width: PT(it.w), dashType: dashOf(it.dash), endArrowType: it.arrow === "end" || it.arrow === "both" ? "triangle" : undefined, beginArrowType: it.arrow === "both" ? "triangle" : undefined },
+					line: { color: it.color, width: PT(it.w), dashType: dashOf(it.dash), endArrowType: hd.end !== "none" ? hd.end : undefined, beginArrowType: hd.begin !== "none" ? hd.begin : undefined },
 				} as any);
+				if (hd.size && hd.size !== "med" && (hd.begin !== "none" || hd.end !== "none")) heads.push({ i: chains.length - 1, size: hd.size });
 			} else if (it.type === "image") {
 				// 서식을 단 그림 — 테두리는 PowerPoint 가 그림 가장자리 가운데에 긋는다. 상자처럼 선 두께 반만큼 줄여 같은 자리에 둔다
 				const g = it.pic?.line ? it.pic.line.w / 2 : 0;
@@ -490,6 +497,78 @@ function putAutofit(sp: Element, xml: string) {
 	pr.insertBefore(sp.ownerDocument.importNode(e, true), before);
 }
 
+// ── 도형 채우기 · 화살촉 ──────────────────────────────────────────────
+// pptxgenjs 는 도형 채우기를 단색으로만 쓰고 화살촉 크기를 쓰지 못한다. 다 쓴 슬라이드 XML 에서 도형 순번으로 찾아 PowerPoint 꼴로 바꾼다 (2026.12.01).
+//   그라데이션 → <a:gradFill> (선형 lin · 방사형 path circle) · 그림 · 질감 → <a:blipFill> (질감은 tile, 꽉 채우기는 srcRect 로 자른다)
+//   화살촉 크기 → <a:headEnd> · <a:tailEnd> 의 w · len (sm · med · lg)
+
+/** rt.js bgOf 가 읽은 바탕 — 그라데이션(각은 CSS 각: 0 = 위로, 시계 방향) 또는 그림(데이터 주소 · 원본 크기) */
+export interface BgFill {
+	grad?: { radial: boolean; angle: number; stops: { pos: number; hex: string; alpha: number }[] };
+	pic?: { data: string; mode: "tile" | "cover" | "stretch"; iw: number; ih: number; alpha: number };
+}
+const NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/** CSS 그라데이션 각 → DrawingML lin ang. CSS 는 0 이 위로 · 90 이 오른쪽으로, DrawingML 은 0 이 오른쪽으로 · 90 이 아래로(1/60000 도) */
+export const linAng = (cssDeg: number) => Math.round(((((cssDeg - 90) % 360) + 360) % 360) * 60000);
+
+export function gradXml(g: NonNullable<BgFill["grad"]>) {
+	const gs = g.stops.map((s) => `<a:gs pos="${Math.round(s.pos * 100000)}"><a:srgbClr val="${s.hex}">${s.alpha < 1 ? `<a:alpha val="${Math.round(s.alpha * 100000)}"/>` : ""}</a:srgbClr></a:gs>`).join("");
+	const shade = g.radial ? `<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>` : `<a:lin ang="${linAng(g.angle)}" scaled="0"/>`;
+	return `<a:gradFill flip="none" rotWithShape="1"><a:gsLst>${gs}</a:gsLst>${shade}<a:tileRect/></a:gradFill>`;
+}
+
+/** 꽉 채우기(cover) — 가운데를 두고 상자 비율에 맞게 원본을 잘라 낼 몫 (1/1000 %) */
+export function coverRect(iw: number, ih: number, bw: number, bh: number) {
+	const k = Math.max(bw / iw, bh / ih);
+	const x = Math.max(0, Math.round(((iw - bw / k) / 2 / iw) * 100000)), y = Math.max(0, Math.round(((ih - bh / k) / 2 / ih) * 100000));
+	return { l: x, t: y, r: x, b: y };
+}
+
+export function blipXml(rId: string, mode: "tile" | "cover" | "stretch", alpha: number, rect: { l: number; t: number; r: number; b: number } | null) {
+	const blip = `<a:blip r:embed="${rId}">${alpha < 1 ? `<a:alphaModFix amt="${Math.round(alpha * 100000)}"/>` : ""}</a:blip>`;
+	// 질감 — 그림 1px = 쪽 1px (둘 다 96dpi) 로 바둑판처럼 깐다
+	if (mode === "tile") return `<a:blipFill dpi="0" rotWithShape="1">${blip}<a:srcRect/><a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/></a:blipFill>`;
+	const sr = rect ? `<a:srcRect l="${rect.l}" t="${rect.t}" r="${rect.r}" b="${rect.b}"/>` : "<a:srcRect/>";
+	return `<a:blipFill dpi="0" rotWithShape="1">${blip}${sr}<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+}
+
+/** 도형의 채우기를 바꾼다 — spPr 안 채우기 자리(모양 뒤 · 윤곽선 앞) */
+function putFill(sp: Element, xml: string) {
+	const pr = kid(sp, "spPr");
+	if (!pr) return;
+	for (const c of [...pr.children]) if (["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].includes(c.localName)) c.remove();
+	const [e] = [...new DOMParser().parseFromString(`<w xmlns:a="${NS_A}" xmlns:r="${NS_R}">${xml}</w>`, "application/xml").documentElement.children];
+	const before = [...pr.children].find((c) => ["ln", "effectLst", "effectDag", "scene3d", "sp3d", "extLst"].includes(c.localName)) || null;
+	pr.insertBefore(sp.ownerDocument.importNode(e, true), before);
+}
+
+/** 채우기 그림을 PPTX 에 넣고 그 쪽에서 가리킬 관계 번호를 돌려준다. 같은 그림은 나중에 dedupeMedia 가 하나로 합친다 */
+let fillSeq = 0;
+async function addFillMedia(zip: JSZip, slideNo: number, dataUrl: string): Promise<string> {
+	const m = /^data:image\/(png|jpe?g|gif);base64,(.*)$/.exec(dataUrl);
+	if (!m) throw new Error("fill image");
+	const ext = m[1] === "jpeg" ? "jpg" : m[1];
+	const n = ++fillSeq;
+	zip.file(`ppt/media/fill${slideNo}-${n}.${ext}`, m[2], { base64: true });
+	const relPath = `ppt/slides/_rels/slide${slideNo}.xml.rels`;
+	const rels = (await zip.file(relPath)?.async("string")) || `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+	const id = `rIdFill${n}`;
+	zip.file(relPath, rels.replace("</Relationships>", `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/fill${slideNo}-${n}.${ext}"/></Relationships>`));
+	// 그 확장자의 내용 형식이 없으면 PowerPoint 가 파일을 고쳐야 한다고 묻는다
+	const ct = await zip.file("[Content_Types].xml")!.async("string");
+	const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+	if (!new RegExp(`Extension="${ext}"`, "i").test(ct)) zip.file("[Content_Types].xml", ct.replace("<Default ", `<Default Extension="${ext}" ContentType="${mime}"/><Default `));
+	return id;
+}
+
+/** 화살촉 크기 — 선의 ln 안 headEnd · tailEnd 에 w · len */
+function putHeadSize(sp: Element, size: string) {
+	const ln = kid(sp, "spPr") && kid(kid(sp, "spPr")!, "ln");
+	if (!ln) return;
+	for (const c of [...ln.children]) if (c.localName === "headEnd" || c.localName === "tailEnd") { c.setAttribute("w", size); c.setAttribute("len", size); }
+}
+
 // ── 그림 서식 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그림에 자르기 · 밝기 · 테두리를 달지 못한다. 다 쓴 슬라이드 XML 의 <p:pic> 에 PowerPoint 가 쓰는 꼴 그대로 넣는다:
 //   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비), blip 뒤에 srcRect(자르기)
@@ -673,7 +752,7 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
 /** marks — 선택 창의 숨기기 · 이름을 단 요소 (rt.js extract) */
-interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[] }
+interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[] }
 /** 미디어 하나 — 도형 이름 · 재생 설정 · 길이(ms) */
 interface Med { name: string; kind: "video" | "audio"; start: "click" | "auto"; loop: boolean; vol: number; hide: boolean; dur: number }
 /** 타이밍에 쓸 미디어 — 도형 번호가 붙은 것 */
@@ -730,14 +809,14 @@ export function putEquations(xml: string, eqs: Eq[]) {
 }
 
 async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.marks.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.marks.length || p.fills.length || p.heads.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length && !p.fills.length && !p.heads.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -778,6 +857,13 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[]): Promise<boolean> 
 		if (grouping) for (const n of tree) tbl.insertBefore(build(n), tail);
 		for (const pc of p.pics) if (shapes[pc.i]?.localName === "pic") stylePic(shapes[pc.i], picParts(pc.fmt, pc.w, pc.h));
 		for (const f of p.fits) if (shapes[f.i]) putAutofit(shapes[f.i], fitXml(f.mode, f.scale));
+		for (const f of p.fills) {
+			if (shapes[f.i]?.localName !== "sp") continue;
+			const g = f.bg.grad, pc = f.bg.pic;
+			if (g) putFill(shapes[f.i], gradXml(g));
+			else if (pc) putFill(shapes[f.i], blipXml(await addFillMedia(zip, i + 1, pc.data), pc.mode, pc.alpha, pc.mode === "cover" ? coverRect(pc.iw, pc.ih, f.w, f.h) : null));
+		}
+		for (const h of p.heads) if (shapes[h.i]) putHeadSize(shapes[h.i], h.size);
 		// 도형 번호를 처음부터 다시 매긴다 — pptxgenjs 는 표(graphicFrame) 번호를 도형 번호와 겹쳐 쓴다 (2026.11.23 실측 · 58쪽 중 7쪽)
 		[...doc.getElementsByTagNameNS(NS_P, "cNvPr")].forEach((e, k) => e.setAttribute("id", String(k + 1)));
 		// 도형 · 그룹의 번호는 그 안 첫 cNvPr (그룹은 nvGrpSpPr 이 맨 앞이라 제 번호가 먼저 나온다)
