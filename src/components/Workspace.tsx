@@ -41,8 +41,10 @@ import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoo
 import { StageGuides, useSnapSync } from "./Rulers";
 import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
 import { FontReplaceDialog } from "./FontReplace";
+import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
+import { useZoomThumbs } from "./Zoom";
 import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
 import { liveFiles } from "../lib/trail";
@@ -299,6 +301,8 @@ export default function Workspace() {
 	const line = useDeck((s) => s.line);
 	const deckDir = useDeck((s) => s.dir);
 	useSync(remote || line?.sian ? null : deckDir);
+	// 확대/축소 미리 보기 — 가리키는 쪽이 바뀌면 다시 굽는다 (Zoom.tsx)
+	useZoomThumbs();
 	const setCurrent = useDeck((s) => s.setCurrent);
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
@@ -334,6 +338,7 @@ export default function Workspace() {
 			<InkKeep />
 			{outline ? <Outline /> : <Rail />}
 			<FontReplaceDialog />
+			<SlideSizeDialog />
 			<Stage />
 			<Talk />
 			{/* 무대는 360px 아래로 줄이지 않는다 — 옆 영역을 넓혀도 슬라이드가 보여야 한다 */}

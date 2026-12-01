@@ -1,16 +1,18 @@
 // 슬라이드 레이아웃 — PowerPoint 「홈 › 슬라이드 › 새 슬라이드 · 레이아웃」의 쪽 틀 (2026.12.01).
 //
 // 목차
-//   LAYOUTS        틀 여섯: 제목 슬라이드 · 제목 및 내용 · 콘텐츠 2개 · 구역 머리글 · 제목만 · 빈 화면. 자리는 쪽 크기의 % (그림 · HTML 이 같은 수를 쓴다)
+//   LAYOUTS        틀 아홉: 제목 슬라이드 · 제목 및 내용 · 콘텐츠 2개 · 구역 머리글 · 제목만 · 빈 화면 · 비교 · 캡션 있는 콘텐츠 · 캡션 있는 그림.
+//                  자리는 쪽 크기의 % (그림 · HTML 이 같은 수를 쓴다). 2026.12.01 : 비교 · 캡션 있는 콘텐츠 · 캡션 있는 그림을 더했다 (PowerPoint Office 테마의 자리)
 //   layoutHtml     틀 → 쪽 HTML(<section class="slide" data-layout>). 개체 틀은 비어 있는 data-ph 요소다
-//   relayout       지금 쪽을 다른 틀로 — 개체 틀(data-ph)의 내용을 이름이 맞는 새 개체 틀로 옮긴다. 옮길 곳이 없는 내용이 있으면 null (Claude 에게 맡긴다)
+//   relayout       지금 쪽을 다른 틀로 — 개체 틀(data-ph)의 내용을 이름이 맞는 새 개체 틀로 옮긴다. 옮길 곳이 없는 내용이 있으면 null (Claude 에게 맡긴다).
+//                  같은 틀로 부르면 「다시 설정」이다: 개체 틀의 자리 · 크기 · 서식을 틀대로 되돌리고 내용 · 개체 틀 밖 요소는 그대로 둔다
 //
 // 개체 틀은 빈 요소다 — 비워 두면 쇼 · PPTX 에 아무것도 나가지 않는다. 「제목을 입력하세요」 같은 안내 글은 편집 화면에서만 rt.js 가 ::before 로 보인다.
 // 글자 크기 · 색 · 글꼴은 테마 클래스(.t-display · .t-title · .t-subtitle · .t-body)와 변수만 쓴다 — 템플릿을 바꾸면 따라 바뀐다.
 // 템플릿이 layouts 에 같은 id 로 HTML 을 주면 그것을 쓴다 (회사 양식의 표지처럼 틀이 정해진 경우)
 
-export type LayoutId = "title" | "titleContent" | "twoContent" | "section" | "titleOnly" | "blank";
-export type PhName = "title" | "subtitle" | "body" | "left" | "right";
+export type LayoutId = "title" | "titleContent" | "twoContent" | "section" | "titleOnly" | "blank" | "comparison" | "captionContent" | "captionPicture";
+export type PhName = "title" | "subtitle" | "body" | "left" | "right" | "leftHead" | "rightHead" | "caption" | "picture";
 /** 개체 틀 하나 — 자리(쪽 %) · 글자 위계 클래스 · 세로 맞춤 */
 export interface Ph { name: PhName; x: number; y: number; w: number; h: number; cls: string; v?: "top" | "middle" | "bottom"; muted?: boolean }
 export interface Layout { id: LayoutId; phs: Ph[] }
@@ -23,11 +25,18 @@ export const LAYOUTS: Layout[] = [
 	{ id: "section", phs: [{ name: "title", x: 8, y: 34, w: 84, h: 22, cls: "t-display", v: "bottom" }, { name: "subtitle", x: 8, y: 59, w: 84, h: 12, cls: "t-body", muted: true }] },
 	{ id: "titleOnly", phs: [TITLE] },
 	{ id: "blank", phs: [] },
+	// 비교 — 두 칸 위에 칸 머리 (PowerPoint 「비교」)
+	{ id: "comparison", phs: [{ ...TITLE, y: 5 },
+		{ name: "leftHead", x: 6, y: 22, w: 43, h: 8, cls: "t-subtitle", v: "bottom" }, { name: "left", x: 6, y: 31, w: 43, h: 61, cls: "t-body" },
+		{ name: "rightHead", x: 51, y: 22, w: 43, h: 8, cls: "t-subtitle", v: "bottom" }, { name: "right", x: 51, y: 31, w: 43, h: 61, cls: "t-body" }] },
+	// 캡션 있는 콘텐츠 · 그림 — 왼쪽 좁은 칸에 제목 · 설명, 오른쪽 넓은 칸에 내용 · 그림
+	{ id: "captionContent", phs: [{ name: "title", x: 6, y: 7, w: 33, h: 18, cls: "t-subtitle", v: "bottom" }, { name: "body", x: 42, y: 7, w: 52, h: 82, cls: "t-body" }, { name: "caption", x: 6, y: 27, w: 33, h: 62, cls: "t-caption" }] },
+	{ id: "captionPicture", phs: [{ name: "title", x: 6, y: 7, w: 33, h: 18, cls: "t-subtitle", v: "bottom" }, { name: "picture", x: 42, y: 7, w: 52, h: 82, cls: "t-body" }, { name: "caption", x: 6, y: 27, w: 33, h: 62, cls: "t-caption" }] },
 ];
 export const layoutOf = (id: string | undefined) => LAYOUTS.find((l) => l.id === id);
 
 /** 개체 틀의 안내 글 키 (i18n) — PowerPoint 와 같은 말 */
-export const PH_PROMPT: Record<PhName, string> = { title: "phTitle", subtitle: "phSubtitle", body: "phBody", left: "phBody", right: "phBody" };
+export const PH_PROMPT: Record<PhName, string> = { title: "phTitle", subtitle: "phSubtitle", body: "phBody", left: "phBody", right: "phBody", leftHead: "phBody", rightHead: "phBody", caption: "phBody", picture: "phPicture" };
 
 /** 개체 틀 하나의 HTML — 비어 있는 요소. 내용(inner)을 주면 채운다 */
 function phHtml(p: Ph, prompt: string, inner = "") {
@@ -46,7 +55,10 @@ export function layoutHtml(id: LayoutId, prompt: (n: PhName) => string, tpl?: Pa
 }
 
 /** 옛 개체 틀 → 새 개체 틀 이름. 같은 이름이 없으면 비슷한 자리로 (본문 ↔ 왼쪽, 부제목 → 본문) */
-const MOVE: Record<PhName, PhName[]> = { title: ["title"], subtitle: ["subtitle", "body", "left"], body: ["body", "left"], left: ["left", "body"], right: ["right", "body"] };
+const MOVE: Record<PhName, PhName[]> = {
+	title: ["title"], subtitle: ["subtitle", "caption", "body", "left"], body: ["body", "left", "picture"], left: ["left", "body"], right: ["right", "body", "picture"],
+	leftHead: ["leftHead", "subtitle", "body", "left"], rightHead: ["rightHead", "body", "right"], caption: ["caption", "subtitle", "body", "left"], picture: ["picture", "body", "right"],
+};
 
 /**
  * 지금 쪽의 HTML 을 다른 틀로 — PowerPoint 처럼 개체 틀의 내용을 같은 갈래의 새 개체 틀로 옮기고, 개체 틀이 아닌 요소(그림 · 도형 …)는 그대로 둔다.
