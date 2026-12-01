@@ -22,6 +22,7 @@ import { type Key, tNow, useT } from "../lib/i18n";
 import { isVersionQuery, mentionCandidates, mentionTokens, typingMention, versionCandidates, versionTokens } from "../lib/mention";
 import { CommentsButton } from "./Collab";
 import { Trail } from "./Trail";
+import { Markdown } from "./Markdown";
 import { UsageChip } from "./Usage";
 import { copyText, openMenu } from "./ContextMenu";
 import { SLIDE_MIME, SlideFrame } from "./Workspace";
@@ -356,7 +357,7 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 			)}
 			{/* 작업 과정 — 생각 · 읽고 고친 슬라이드 · 지금 하는 일 (Trail.tsx). 이 칸이 생기기 전의 턴은 그리지 않는다 */}
 			<Trail turn={turn} />
-			{(turn.reply || (live && !turn.trail)) && <div className="reply">{turn.reply}</div>}
+			{(turn.reply || (live && !turn.trail)) && <div className="reply"><Markdown text={turn.reply} caret={live} /></div>}
 			{turn.error && <div className="err">{turn.error}</div>}
 			{turn.held && <HeldBox held={turn.held} />}
 			{/* 끝줄 — 이 턴이 남긴 판(지금 판은 채움) · 고친 쪽. 도는 중이면 뛰는 점과 지금 하는 일 */}
