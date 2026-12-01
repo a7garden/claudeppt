@@ -114,6 +114,10 @@ export interface SelInfo {
 	/** 모양 도형 이름 (data-shape) · 화살표 */
 	geom: string | null;
 	arrow: boolean;
+	/** 화살표 · 선의 두 끝 촉 (rt.js headsOf) — 화살표가 아니면 null */
+	heads: { begin: string; end: string; size: string } | null;
+	/** 바탕이 그라데이션 · 그림 · 질감이면 그 갈래 */
+	fillKind: "gradient" | "picture" | "texture" | null;
 	/** 함께 고른 수 (Shift · Ctrl 누르기 · 범위 끌기 · Ctrl+A). 서식 띠에 보이는 값은 첫째 것 */
 	count: number;
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
@@ -758,13 +762,120 @@ function ShapeGallery({ t, insert, placing }: Ctx) {
 	);
 }
 
-/** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다 */
+/** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다. 색 · 그라데이션 · 그림 · 질감 (PowerPoint 「도형 채우기」 목록과 같은 차례) */
 function FillPop({ t, info, send, vars }: Ctx) {
+	// 그라데이션의 바탕 색 — 지금 채우기 색, 없으면 테마 강조 색
+	const base = info?.fill ? "#" + info.fill : cssHex(vars["--accent"] || "#4472C4");
+	const disabled = !info;
 	return (
-		<ColorPop label={t("rbFill")} current={info?.fill} disabled={!info} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
+		<ColorPop label={t("rbFill")} current={info?.fill} disabled={disabled} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}
+			extra={(close) => (
+				<>
+					<h4>{t("rbGradient")}</h4>
+					{([["light", "rbGradLight"], ["dark", "rbGradDark"]] as const).map(([tone, k]) => (
+						<div key={tone} className="rb-row rb-grads" role="group" aria-label={t(k)}>
+							{GRADS.map(([dir, name]) => {
+								const v = gradCss(base, tone, dir);
+								return <button key={dir} style={{ background: v }} onMouseDown={hold} onClick={() => { send("fill", v); close(); }} title={`${t(k)} · ${t(name)}`} aria-label={`${t(k)} · ${t(name)}`} />;
+							})}
+						</div>
+					))}
+					<h4>{t("rbTexture")}</h4>
+					<div className="rb-row rb-grads" role="group" aria-label={t("rbTexture")}>
+						{TEXTURES.map(([key, name]) => (
+							<button key={key} style={{ backgroundImage: `url(${textureUrl(key)})` }} onMouseDown={hold} onClick={() => { void putTexture(key, send); close(); }} title={t(name)} aria-label={t(name)} />
+						))}
+					</div>
+					<div className="rb-row">
+						<button className="wide" onMouseDown={hold} onClick={() => { close(); void pickFillPicture(t("rbPicFill"), send); }} title={t("rbPicFillHint")}>
+							<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 10.5l3-3 2.5 2.5 2-2 3.5 3.5" /></Icon>{t("rbPicFill")}…
+						</button>
+					</div>
+				</>
+			)}>
 			<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
 		</ColorPop>
 	);
+}
+
+// ── 그라데이션 · 질감 · 그림 채우기 (2026.12.01) ──
+// 값은 CSS background 하나다 — rt.js 가 그대로 그리고, 내보낼 때 PowerPoint 그라데이션 · 그림 채우기가 된다 (rt.js bgOf · exportPptx putFill).
+// 그라데이션 갤러리는 PowerPoint 와 같게 지금 색의 밝은 변형 · 어두운 변형 × 방향 다섯
+
+/** CSS 색 → #RRGGBB (테마 변수 값 · 이름 색 모두) */
+function cssHex(c: string) {
+	const x = document.createElement("canvas").getContext("2d")!;
+	x.fillStyle = "#000";
+	x.fillStyle = c.trim();
+	return String(x.fillStyle).startsWith("#") ? String(x.fillStyle) : "#4472C4";
+}
+/** 두 색을 k 만큼 섞는다 (0 이면 a, 1 이면 b) */
+function mix(a: string, b: string, k: number) {
+	const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+	const [x, y] = [p(a), p(b)];
+	return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("");
+}
+const GRADS: [string, Key][] = [["180deg", "rbGradDown"], ["90deg", "rbGradRight"], ["0deg", "rbGradUp"], ["270deg", "rbGradLeft"], ["radial", "rbGradRadial"]];
+/** 밝은 변형은 옅은 색 → 바탕 색, 어두운 변형은 바탕 색 → 짙은 색 */
+export function gradCss(base: string, tone: "light" | "dark", dir: string) {
+	const [a, b] = tone === "light" ? [mix(base, "#ffffff", 0.6), base] : [base, mix(base, "#000000", 0.45)];
+	return dir === "radial" ? `radial-gradient(circle, ${a} 0%, ${b} 100%)` : `linear-gradient(${dir}, ${a} 0%, ${b} 100%)`;
+}
+
+// 질감 — 그림 파일 없이 앱이 64px 바둑판 그림을 그려 assets/ 에 둔다. 쪽은 오프라인이라 웹 그림을 쓰지 않는다
+const TEXTURES: [string, Key][] = [["canvas", "tex_canvas"], ["paper", "tex_paper"], ["linen", "tex_linen"], ["dots", "tex_dots"], ["stripes", "tex_stripes"], ["oak", "tex_oak"]];
+const texMemo = new Map<string, string>();
+/** 질감 그림 (64px PNG 데이터 주소) — 무늬마다 같은 씨앗의 잡음이라 늘 같은 그림이 나온다 */
+function textureUrl(key: string) {
+	const hit = texMemo.get(key);
+	if (hit) return hit;
+	const c = document.createElement("canvas");
+	c.width = c.height = 64;
+	const g = c.getContext("2d")!;
+	let seed = 7;
+	const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+	const bg = { canvas: "#e9e4d8", paper: "#f3efe6", linen: "#eee9df", dots: "#ffffff", stripes: "#ffffff", oak: "#c79a63" }[key] || "#fff";
+	g.fillStyle = bg;
+	g.fillRect(0, 0, 64, 64);
+	if (key === "canvas" || key === "linen") {
+		g.strokeStyle = key === "canvas" ? "rgba(120,100,70,.18)" : "rgba(120,110,90,.14)";
+		for (let i = 0; i < 64; i += key === "canvas" ? 4 : 3) { g.beginPath(); g.moveTo(i + 0.5, 0); g.lineTo(i + 0.5, 64); g.moveTo(0, i + 0.5); g.lineTo(64, i + 0.5); g.stroke(); }
+	}
+	if (key === "paper" || key === "canvas" || key === "linen") {
+		for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(90,70,40,${(rnd() * 0.08).toFixed(3)})`; g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 1, 1); }
+	}
+	if (key === "dots") { g.fillStyle = "#b9c3d1"; for (let y = 0; y < 64; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < 64; x += 8) { g.beginPath(); g.arc(x + 2, y + 2, 1.6, 0, Math.PI * 2); g.fill(); } }
+	if (key === "stripes") { g.strokeStyle = "#d9dee6"; g.lineWidth = 4; for (let i = -64; i < 128; i += 16) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 64, 0); g.stroke(); } }
+	if (key === "oak") {
+		for (let y = 0; y < 64; y++) {
+			const k = Math.sin(y * 0.55 + Math.sin(y * 0.13) * 2) * 0.5 + 0.5;
+			g.fillStyle = `rgba(110,70,30,${(0.08 + k * 0.18).toFixed(3)})`;
+			g.fillRect(0, y, 64, 1);
+		}
+	}
+	const url = c.toDataURL("image/png");
+	texMemo.set(key, url);
+	return url;
+}
+/** 질감을 assets/ 에 두고 그것으로 채운다 — 바둑판(repeat)이라 내보낼 때 PowerPoint 질감(tile)이 된다 */
+async function putTexture(key: string, send: Ctx["send"]) {
+	const st = useDeck.getState();
+	const rel = `assets/texture-${key}.png`;
+	try {
+		const b = atob(textureUrl(key).split(",")[1]);
+		await api.writeBytes(st.dir, rel, Uint8Array.from(b, (ch) => ch.charCodeAt(0)));
+	} catch (e) { return st.notify(String(e), "err"); }
+	send("fill", `url("../${rel}") repeat`);
+}
+/** 그림 채우기 — 고른 그림을 assets/ 에 복사하고 상자에 꽉 차게 (가운데를 두고 넘치는 쪽을 자른다) */
+async function pickFillPicture(title: string, send: Ctx["send"]) {
+	const st = useDeck.getState();
+	const picked = await open({ multiple: false, title, filters: [{ name: title, extensions: [...IMAGE_EXT] }] });
+	if (!picked || Array.isArray(picked)) return;
+	const name = (picked.split(/[\\/]/).pop() || "image").replace(/[\\/:*?"<>|#%\s]+/g, "_");
+	const rel = `assets/${Date.now().toString(36)}-${name}`;
+	try { await api.absCopyIn(picked, st.dir, rel); } catch (e) { return st.notify(String(e), "err"); }
+	send("fill", `url("../${rel.split("/").map(encodeURIComponent).join("/")}") center / cover no-repeat`);
 }
 
 /** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
@@ -789,10 +900,51 @@ function OutlinePop({ t, info, send, vars }: Ctx) {
 							</button>
 						))}
 					</div>
+					{/* 화살표 · 선 — PowerPoint 「도형 윤곽선 › 화살표」의 시작 · 끝 유형과 크기 (2026.12.01) */}
+					{info?.heads && (
+						<>
+							<h4>{t("rbArrows")}</h4>
+							{(["begin", "end"] as const).map((side) => (
+								<div key={side} className="rb-row rb-heads" role="group" aria-label={t(side === "begin" ? "rbArrowBegin" : "rbArrowEnd")}>
+									<span className="rb-hlbl">{t(side === "begin" ? "rbArrowBegin" : "rbArrowEnd")}</span>
+									{HEAD_KINDS.map(([k, name]) => (
+										<button key={k} aria-pressed={info.heads![side] === k} onMouseDown={hold} onClick={() => send("line", { [side]: k })} title={t(name)} aria-label={t(name)}>
+											<HeadIcon side={side} kind={k} />
+										</button>
+									))}
+								</div>
+							))}
+							<div className="rb-row rb-heads" role="group" aria-label={t("rbArrowSize")}>
+								<span className="rb-hlbl">{t("rbArrowSize")}</span>
+								{([["sm", "rbSmall"], ["med", "rbMedium"], ["lg", "rbLarge"]] as const).map(([v, k]) => (
+									<button key={v} className="wide" aria-pressed={info.heads!.size === v} onMouseDown={hold} onClick={() => send("line", { size: v })}>{t(k)}</button>
+								))}
+							</div>
+						</>
+					)}
 				</>
 			}>
 			<Icon><rect x="3" y="3" width="10" height="10" rx="1" strokeDasharray="2 1.6" /></Icon>
 		</ColorPop>
+	);
+}
+
+// 화살촉 종류 — 이름은 PowerPoint 한국어판 「화살표 유형」
+const HEAD_KINDS: [string, Key][] = [["none", "hd_none"], ["triangle", "hd_triangle"], ["arrow", "hd_arrow"], ["stealth", "hd_stealth"], ["diamond", "hd_diamond"], ["oval", "hd_oval"]];
+/** 화살촉 그림 — 선 한 줄과 그 끝(begin 은 왼쪽, end 는 오른쪽)의 촉 */
+function HeadIcon({ side, kind }: { side: "begin" | "end"; kind: string }) {
+	const flip = side === "begin" ? "translate(28 0) scale(-1 1)" : undefined;
+	const head: Record<string, React.ReactNode> = {
+		triangle: <path d="M19 2.5L26 6l-7 3.5z" fill="currentColor" />,
+		arrow: <path d="M19.5 2.5L26 6l-6.5 3.5" fill="none" />,
+		stealth: <path d="M19 2.5L26 6l-7 3.5 2-3.5z" fill="currentColor" />,
+		diamond: <path d="M23 2.5L26.5 6 23 9.5 19.5 6z" fill="currentColor" />,
+		oval: <circle cx="23" cy="6" r="3" fill="currentColor" />,
+	};
+	return (
+		<svg width="28" height="12" viewBox="0 0 28 12" aria-hidden>
+			<g transform={flip}><path d={`M2 6H${kind === "none" ? 26 : kind === "oval" || kind === "diamond" ? 21 : 22}`} />{head[kind]}</g>
+		</svg>
 	);
 }
 
@@ -1228,9 +1380,12 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 }
 
 /** 색 고르기: 단추 아래 띠가 지금 색이다. 칸을 누르면 바로 입히고 닫는다 */
+/** 색 판 아래에 덧붙이는 칸 — 고르면 판을 닫아야 하는 칸(그라데이션 · 질감)은 close 를 받는다 */
+type Extra = React.ReactNode | ((close: () => void) => React.ReactNode);
+
 export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, extra, children }: {
 	label: string; current?: string | null; disabled: boolean; vars: Record<string, string>; std?: string[]; noTheme?: boolean;
-	onPick: (c: string) => void; onNone?: () => void; extra?: React.ReactNode; children: React.ReactNode;
+	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; children: React.ReactNode;
 }) {
 	const t = useT();
 	// 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다
@@ -1245,7 +1400,7 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 
 function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
 	current?: string | null; vars: Record<string, string>; std: string[]; theme: [string, string][];
-	onPick: (c: string) => void; onNone?: () => void; extra?: React.ReactNode; close: () => void;
+	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; close: () => void;
 }) {
 	const t = useT();
 	const more = useRef<HTMLInputElement>(null);
@@ -1277,7 +1432,7 @@ function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }:
 					<button key={c} style={{ background: c }} aria-pressed={current === c.slice(1)} onMouseDown={hold} onClick={() => pick(c)} title={c} aria-label={c} />
 				))}
 			</div>
-			{extra}
+			{typeof extra === "function" ? extra(close) : extra}
 			<div className="rb-row rb-foot">
 				{onNone && <button onMouseDown={hold} onClick={() => { onNone(); close(); }}>{t("rbNone")}</button>}
 				<label className="rb-more">{t("rbMore")}<input ref={more} type="color" defaultValue={current ? "#" + current : "#000000"} /></label>
