@@ -3,6 +3,7 @@ import { ContextMenu, useDefaultMenu } from "./components/ContextMenu";
 import Crash from "./components/Crash";
 import DropZone from "./components/DropZone";
 import Home from "./components/Home";
+import { PrintHost } from "./components/Print";
 import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
 import Workspace from "./components/Workspace";
@@ -86,6 +87,7 @@ export default function App() {
 			<Crash>
 				{open ? <Workspace /> : remote ? <RemoteWaiting /> : <Home onSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettings(true); }} />}
 				{settings && <Settings tab={settingsTab} onClose={() => setSettings(false)} />}
+				{open && <PrintHost />}
 			</Crash>
 			<Toasts />
 			<ContextMenu />
