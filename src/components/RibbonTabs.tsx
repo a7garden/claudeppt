@@ -4,7 +4,8 @@
 //
 // 목차
 //   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 인쇄 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
-//   DrawTab         그리기 — 선택 · 펜 · 화살표 · 사각형 · 스케치. 지금은 Claude 에게 가리키는 의견 표시다(쪽에 남는 잉크가 아니다)
+//   DrawTab         그리기 — 그리기 도구(선택 · 올가미 · 지우개 · 펜 · 형광펜) · 변환(잉크를 도형으로): 쪽에 남는 잉크 (InkTools.tsx)
+//                   · Claude 의견 표시(펜 · 화살표 · 사각형 · 스케치): 쪽에 남지 않고 Claude 에게 가리킨다
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
@@ -21,7 +22,7 @@ import { api, join } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
 import { GRID_STEPS, useGrid } from "../lib/grid";
-import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind } from "../lib/deck";
+import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
 import { tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
@@ -29,6 +30,8 @@ import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { useAnimPane } from "./AnimPane";
 import { openMenu } from "./ContextMenu";
+import { InkGroups } from "./InkTools";
+import { useInk } from "../lib/slideInk";
 import { setViewMode, useSorter } from "./Sorter";
 import { savePdf } from "./DeckActions";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
@@ -57,10 +60,12 @@ export function FileTab({ t }: Pick<Ctx, "t">) {
 	);
 }
 
-/** 그리기 — 무대 도구 띠와 같은 도구. 글자 키(V · 1 · 2 · 3 · 4)도 같다 */
-export function DrawTab({ t }: Ctx) {
+/** 그리기 — 앞은 쪽에 남는 잉크(InkTools.tsx), 뒤는 Claude 에게 가리키는 의견 표시(무대 도구 띠와 같은 도구 · 글자 키 V · 1 · 2 · 3 · 4) */
+export function DrawTab(c: Ctx) {
+	const { t } = c;
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
+	const inkOn = useInk((s) => !!s.tool);
 	const tools: [Parameters<typeof setTool>[0], Key, string, React.ReactNode][] = [
 		["select", "toolSelect", "V", <path d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />],
 		["pen", "toolPen", "1", <path d="M2.5 11.5c2-4 3.5-6 5-6s.5 4 2 4 2-3 4-6" />],
@@ -69,11 +74,15 @@ export function DrawTab({ t }: Ctx) {
 		["sketch", "sketch", "4", <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 6h4M4.5 9h7" /></>],
 	];
 	return (
-		<Grp label={t("rbMarkGrp")}>
-			{tools.map(([k, label, key, icon]) => (
-				<Big key={k} icon={<Icon>{icon}</Icon>} label={t(label)} title={`${t(label)} (${key}) · ${t("rbMarkHint")}`} pressed={tool === k} onClick={() => setTool(k)} />
-			))}
-		</Grp>
+		<>
+			<InkGroups {...c} />
+			<Grp label={t("rbMarkGrp")}>
+				{tools.slice(1).map(([k, label, key, icon]) => (
+					<Big key={k} icon={<Icon>{icon}</Icon>} label={t(label)} title={`${t(label)} (${key}) · ${t("rbMarkHint")}`} pressed={!inkOn && tool === k}
+						onClick={() => { useInk.getState().setTool(null); setTool(k); }} />
+				))}
+			</Grp>
+		</>
 	);
 }
 
@@ -147,6 +156,12 @@ const TR_ICON: Record<TransitionKind | "none", React.ReactNode> = {
 	split: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M2 8h12M8 6.5V5M8 9.5V11" /></>,
 	cover: <><rect x="2" y="3.5" width="9" height="7" rx="1" /><rect x="5" y="5.5" width="9" height="7" rx="1" /></>,
 	zoom: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><rect x="5.5" y="6" width="5" height="4" rx=".5" /></>,
+	uncover: <><rect x="5" y="5.5" width="9" height="7" rx="1" /><rect x="2" y="3.5" width="9" height="7" rx="1" /><path d="M4 7h-1.5" /></>,
+	cut: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M8 3.5v9" /></>,
+	circle: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><circle cx="8" cy="8" r="2.8" /></>,
+	wheel: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M8 8V3.5M8 8l4 3" /></>,
+	blinds: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M2 6.5h12M2 9.5h12" /></>,
+	morph: <><rect x="2" y="3.5" width="12" height="9" rx="1" /><circle cx="5.5" cy="8" r="1.5" /><rect x="9" y="6" width="3.5" height="4" rx=".5" /><path d="M7.2 8h1.4" strokeDasharray="1 .8" /></>,
 };
 
 /** 전환 — 지금 슬라이드의 전환을 고른다. 고르면 바로 미리 보인다 (PowerPoint 와 같다) */
@@ -156,8 +171,11 @@ export function TransitionsTab({ t }: Ctx) {
 	const put = (next: Transition | null) => (cur ? st().setTransition([cur.id], next) : Promise.resolve());
 	const pick = (k: TransitionKind | null) => {
 		if (!k) return void put(null);
-		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...(tr?.after != null ? { after: tr.after } : {}) }).then(previewTransition);
+		// 방향은 새 전환도 고를 수 있는 값일 때만 남긴다 — PowerPoint 도 전환을 바꾸면 그 전환의 기본 방향으로 돌아간다
+		const keepDir = tr?.dir && TRANSITION_DIRS[k]?.includes(tr.dir) ? { dir: tr.dir } : {};
+		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...keepDir, ...(tr?.after != null ? { after: tr.after } : {}) }).then(previewTransition);
 	};
+	const dirs = tr ? TRANSITION_DIRS[tr.kind] : undefined;
 	const secs = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 	const dur = (text: string) => {
 		const v = parseFloat(text.replace(",", "."));
@@ -186,6 +204,11 @@ export function TransitionsTab({ t }: Ctx) {
 						</button>
 					))}
 				</span>
+			</Grp>
+			{/* 효과 옵션 — 방향 (2026.12.01). 고르면 바로 미리 보인다 */}
+			<Grp label={t("rbEffectOpts")}>
+				<Big icon={<Icon d="M8 13V3M4.5 6.5L8 3l3.5 3.5M3 13h10" />} label={t("rbEffectOpts")} disabled={!dirs}
+					menu={(e) => openMenu(e, (dirs ?? []).map((d) => ({ label: t(`trd_${d}` as Key), checked: (tr && trDir(tr)) === d, run: () => { if (tr) void put({ ...tr, dir: d }).then(previewTransition); } })))} />
 			</Grp>
 			<Grp label={t("rbTiming")} stack>
 				<Line>
