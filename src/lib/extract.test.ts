@@ -35,6 +35,14 @@ describe("officeText", () => {
 		});
 		expect(await officeText("a.xlsx", b)).toBe("## 실적\n지역\t\t건수\n강원\t\t12");
 	});
+	it("xlsx — 서식만 걸린 빈 칸은 자리만 차지한다 (맨 끝 열 XFD 까지 · 자리 표시 없는 칸은 그 뒤에)", async () => {
+		const b = await zipOf({
+			"xl/workbook.xml": `<workbook><sheets><sheet name="표" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+			"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>`,
+			"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>가</t></is></c><c r="B1" s="1"/><c><v>7</v></c><c r="XFD1" s="1"/></row><row r="2"><c r="A2" s="1"/><c r="D2"><v>5</v></c></row><row r="3"><c r="Z3" s="2"/></row></sheetData></worksheet>`,
+		});
+		expect(await officeText("a.xlsx", b)).toBe("## 표\n가\t\t7\n\t\t\t5");
+	});
 	it("hwpx", async () => {
 		const b = await zipOf({ "Contents/section0.xml": `<hs:sec><hp:p><hp:run><hp:t>첫 문단<hp:tab/>끝</hp:t></hp:run></hp:p><hp:p><hp:run><hp:t>둘째</hp:t></hp:run></hp:p></hs:sec>` });
 		expect(await officeText("a.hwpx", b)).toBe("첫 문단\t끝\n둘째");

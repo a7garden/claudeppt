@@ -28,13 +28,23 @@
 	const root = document.querySelector(".slide") || document.body;
 	// 여러 요소를 한 번에 고치는 동안(together) 편집 메시지를 모았다가 batch 하나로 보낸다 — 파일 한 번 쓰기 · 되돌리기 한 칸 (2026.11.27)
 	const EDITS = new Set(["edit", "patch", "remove", "append", "after", "order"]);
-	let batch = null;
+	// 2026.11.30 : 묶음 안의 서식 바꾸기 · 되쓰기는 손잡이 놓기 · 서식 알림(sel) · 고른 것 남기기(keep)를 끝에서 한 번만 한다(later).
+	//              전에는 요소마다 해서, n 개를 맞춤 · 옮기면 레이아웃을 2n 번 다시 재고 앱이 무대 · 서식 띠를 n 번 다시 그렸다
+	let batch = null, later = null;
 	const post = (m) => { if (batch && EDITS.has(m.t)) batch.push(m); else parent.postMessage({ __deck: 1, ...m }, "*"); };
 	const together = (fn) => {
 		if (batch) return fn();
 		batch = [];
+		later = null;
 		try { return fn(); }
-		finally { const ops = batch; batch = null; if (ops.length === 1) post(ops[0]); else if (ops.length) post({ t: "batch", ops }); }
+		finally {
+			const ops = batch, el = later;
+			batch = null;
+			later = null;
+			if (el) keep(sel || el);
+			if (ops.length === 1) post(ops[0]); else if (ops.length) post({ t: "batch", ops });
+			if (el) { placeHandles(); announce(); }
+		}
 	};
 	const css = (el) => getComputedStyle(el);
 	document.documentElement.style.overflow = "hidden";
@@ -297,7 +307,11 @@
 		}
 		for (const [k, v] of Object.entries(st)) el.style.setProperty(k, v);
 		if (edit) pending.set(el, { ...(pending.get(el) || {}), ...st });
-		else { keep(sel || el); post({ t: "patch", path: pathOf(el), style: st }); }
+		else {
+			if (batch) later = el; else keep(sel || el);
+			post({ t: "patch", path: pathOf(el), style: st });
+			if (batch) return;
+		}
 		placeHandles();
 		announce();
 	};
@@ -657,8 +671,9 @@
 	/** 고친 그릇을 원본에 되쓴다: 글을 고치는 중이면 마칠 때 innerHTML 째로 쓰이므로 따로 보내지 않는다 */
 	const rewrite = (host) => {
 		if (edit && edit.el.contains(host)) return announce();
-		keep(sel || host);
+		if (batch) later = host; else keep(sel || host);
 		post({ t: "edit", path: pathOf(host), html: host.innerHTML });
+		if (batch) return;
 		placeHandles();
 		announce();
 	};
@@ -1836,10 +1851,10 @@
 				post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) });
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
-			try { post({ t: "extracted", req: m.req, data: await extract() }); }
+			try { post({ t: "extracted", req: m.req, data: await extract(m) }); }
 			catch (err) { post({ t: "extracted", req: m.req, error: String(err) }); }
 		} else if (m.t === "audit") {
-			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: auditNodes() }); }
+			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: auditNodes(m) }); }
 			catch (err) { post({ t: "audited", req: m.req, error: String(err) }); }
 		}
 	});
@@ -1875,13 +1890,26 @@
 	};
 	// 감사(audit.ts)용 — 보이는 요소마다 그려진 자리와 계산된 서식. 굽지 않아 extract 보다 훨씬 빠르다.
 	// SVG 속은 그림이라 세지 않는다 (그림 안 색 · 글꼴은 템플릿 밖이어도 PowerPoint 에서 그림이다)
-	const auditNodes = () => {
+	// 2026.11.30 : 보임 · 투명도 · 가상 요소 바탕은 조상을 거슬러 재는데, 같은 상자 · 쪽 뿌리를 글마다 다시 쟀다. 한 번 감사하는 동안은 쪽이 바뀌지 않으니 요소마다 한 번만 잰다 (mm).
+	//   문단 글(line)은 Claude 검토만 읽는다 — 검토를 함께 돌릴 때(m.line)만 모은다
+	const auditNodes = (m = {}) => {
 		const S = root.getBoundingClientRect();
 		const nodes = [];
+		const mm = { vis: new Map(), op: new Map(), pse: new Map() };
+		const shown = (e) => {
+			if (!e || e === document.documentElement) return true;
+			let v = mm.vis.get(e);
+			if (v === undefined) {
+				const s = css(e);
+				v = !(s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) && shown(e.parentElement);
+				mm.vis.set(e, v);
+			}
+			return v;
+		};
 		for (const el of [root, ...root.querySelectorAll("*")]) {
 			const tag = el.tagName.toLowerCase();
 			if (el !== root && el.parentElement && el.parentElement.closest("svg")) continue;
-			if (!visible(el)) continue;
+			if (!shown(el)) continue;
 			const r = el.getBoundingClientRect();
 			if (r.width < 1 || r.height < 1) continue;
 			const s = css(el);
@@ -1907,7 +1935,7 @@
 				// 문단 글 — Claude 검토가 읽는 글. own 은 굵게 · 색 바꾼 낱말(인라인 요소)을 빼고 이어 붙여 「야간 가 늘었다」처럼 끊겨,
 				// 그대로 넘기면 멀쩡한 띄어쓰기를 틀렸다고 짚는다. 글이나 인라인 글을 직접 품은 블록 요소에만 단다 (안쪽 블록의 글을 겹쳐 담지 않으려고)
 				// 2026.11.30 : innerText 는 안쪽 블록(제목 · 다른 문단)까지 담아 「야간 신고 3월 이후 두 배 늘었다」처럼 제목과 본문이 한 문장으로 붙고 제목 글이 두 번 갔다 — 안쪽 블록은 빼고 모은다
-				line: !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? lineOf(el).slice(0, 600) : "",
+				line: m.line && !INLINE.has(el.tagName) && (own || [...el.children].some((c) => INLINE.has(c.tagName) && c.textContent.trim())) ? lineOf(el).slice(0, 600) : "",
 				tbox: tb ? { x: Math.round(tb.l - S.left), y: Math.round(tb.t - S.top), w: Math.round(tb.r - tb.l), h: Math.round(tb.b - tb.t) } : null,
 				font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
 				size: Math.round(parseFloat(s.fontSize) * 10) / 10, weight: +s.fontWeight || 400,
@@ -1917,7 +1945,7 @@
 				radius: parseFloat(s.borderTopLeftRadius) || 0,
 				shadow: s.boxShadow !== "none", tshadow: s.textShadow !== "none",
 				gradient: /gradient\(/.test(s.backgroundImage), clip: (s.webkitBackgroundClip || s.backgroundClip) === "text",
-				...(own && tb ? backOf(el, (tb.l + tb.r) / 2, (tb.t + tb.b) / 2, s) : { bg: null, ink: null }),
+				...(own && tb ? backOf(el, (tb.l + tb.r) / 2, (tb.t + tb.b) / 2, s, mm) : { bg: null, ink: null }),
 			});
 		}
 		return { w: S.width, h: S.height, nodes };
@@ -1945,8 +1973,15 @@
 	// 2026.11.30 : ::before · ::after 로 그린 바탕(알약 · 배지 · 덮개)도 elementsFromPoint 에 잡히지 않는다. 그런 것이 깔렸으면 모르는 것으로 둔다 —
 	//   그러지 않으면 어두운 알약 위 흰 글을 흰 바탕 위 흰 글(1:1)로 짚어 「글을 어둡게」 고치라는 요청이 나갔다
 	const mixHex = (top, a, under) => top.match(/../g).map((h, i) => Math.round(parseInt(h, 16) * a + parseInt(under.slice(i * 2, i * 2 + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("").toUpperCase();
-	const backOf = (el, x, y, s) => {
+	const backOf = (el, x, y, s, mm) => {
 		const none = { bg: null, ink: null };
+		const pseudo = (e) => { let v = mm.pse.get(e); if (v === undefined) mm.pse.set(e, (v = paintsPseudo(e))); return v; };
+		const opa = (e) => {
+			if (!e || e === document.documentElement) return 1;
+			let v = mm.op.get(e);
+			if (v === undefined) mm.op.set(e, (v = (+css(e).opacity || 1) * opa(e.parentElement)));
+			return v;
+		};
 		const at = document.elementsFromPoint(x, y);
 		const i = at.indexOf(el);
 		if (i < 0) return none;
@@ -1955,10 +1990,10 @@
 			const t = e.tagName.toLowerCase();
 			if (e !== el && ["img", "svg", "canvas", "video", "iframe", "object"].includes(t)) return none;
 			const es = css(e);
-			if (es.backgroundImage !== "none" || paintsPseudo(e)) return none;
+			if (es.backgroundImage !== "none" || pseudo(e)) return none;
 			const f = color(es.backgroundColor);
 			if (!f) continue;
-			const a = f.alpha * opacityOf(e);
+			const a = f.alpha * opa(e);
 			layers.push([f.hex, a]);
 			if (a >= 0.99) break;
 		}
@@ -1967,7 +2002,7 @@
 		for (let k = layers.length - 1; k >= 0; k--) bg = mixHex(layers[k][0], Math.min(1, layers[k][1]), bg);
 		const c = color(s.color);
 		if (!c) return none;
-		return { bg, ink: mixHex(c.hex, Math.min(1, c.alpha * opacityOf(el)), bg) };
+		return { bg, ink: mixHex(c.hex, Math.min(1, c.alpha * opa(el)), bg) };
 	};
 	/** ::before · ::after 가 바탕을 그린다 (색 · 그림 · 안쪽 그림자) */
 	const paintsPseudo = (e) => ["::before", "::after"].some((k) => {
@@ -2257,7 +2292,9 @@
 		return runs.filter((r) => r.br || r.text !== "");
 	}
 
-	async function extract() {
+	/** bake: false 면 요소를 굽지 않고 자리만 — exact 내보내기는 쪽 그림 한 장 위 투명 글이라 구운 것을 버린다 (2026.11.30) */
+	async function extract(opts = {}) {
+		const cook = (el, box, deep) => (opts.bake === false ? Promise.resolve(null) : bake(el, box, deep));
 		await within(document.fonts.ready, 3000);
 		const S = root.getBoundingClientRect();
 		const R = (r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height });
@@ -2267,7 +2304,7 @@
 		const bg = color(rs.backgroundColor) || color(css(document.body).backgroundColor);
 		// 슬라이드 바탕에 그림 · 그라데이션 · 장식이 있으면 바탕을 구워 맨 아래에 깐다
 		if (rs.backgroundImage !== "none" || pseudoOn(root, "::before") || pseudoOn(root, "::after")) {
-			try { items.push({ type: "image", x: 0, y: 0, w: S.width, h: S.height, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, false), baked: "background", tag: "section" }); } catch {}
+			try { items.push({ type: "image", x: 0, y: 0, w: S.width, h: S.height, data: await cook(root, { x: 0, y: 0, w: S.width, h: S.height }, false), baked: "background", tag: "section" }); } catch {}
 		}
 		// 조상이 넘친 부분을 자르면(overflow) 굽는 상자도 그만큼 줄인다 — 잘라 쓴 그림(PPT 의 그림 자르기)이 PPTX 에서 원본 크기로 튀어나왔다 (2026.11.18)
 		const clipped = (el, box) => {
@@ -2339,14 +2376,14 @@
 			if (needsDeep(ch, s)) {
 				const pad = overflowOf(s), box = clipped(ch, { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 });
 				if (!box) return;
-				try { items.push({ type: "image", ...box, data: await bake(ch, box, true), alt: ch.getAttribute("alt") || "", baked: "whole", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
+				try { items.push({ type: "image", ...box, data: await cook(ch, box, true), alt: ch.getAttribute("alt") || "", baked: "whole", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
 				return;
 			}
 			// 바탕 · 테두리만 굽기 — 글자 · 자식은 그 위에 그대로 편집할 수 있게 남는다
 			const shallow = needsShallow(ch, s);
 			if (shallow) {
 				const pad = overflowOf(s), box = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
-				try { items.push({ type: "image", ...box, data: await bake(ch, box, false), baked: "background", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
+				try { items.push({ type: "image", ...box, data: await cook(ch, box, false), baked: "background", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
 			}
 			// 상자
 			const fill = color(s.backgroundColor);

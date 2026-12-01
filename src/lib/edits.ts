@@ -48,15 +48,21 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 }
 
 export async function applyOp(dir: string, file: string, p: number[] | null, op: Op) {
-	const src = await api.readText(dir, file);
+	const out = applyOpText(await api.readText(dir, file), p, op);
+	if (out == null) return false;
+	await api.writeText(dir, file, out);
+	return true;
+}
+
+/** op 를 쪽 HTML 글에 적용한 새 글 — 길을 못 찾으면 null. 읽은 글을 이미 쥔 곳(직접 편집)은 파일을 다시 읽지 않고 이것을 쓴다 (2026.11.30) */
+export function applyOpText(src: string, p: number[] | null, op: Op): string | null {
 	const doc = new DOMParser().parseFromString(src, "text/html");
 	const root = doc.querySelector(".slide") || doc.body;
 	const ok = op.t === "batch" ? op.ops.length > 0 && op.ops.every((x) => x.op.t !== "batch" && applyOne(root, x.path, x.op)) : applyOne(root, p, op);
 	// 묶음의 한 op 라도 길을 못 찾으면 쓰지 않는다: 반만 적용된 쪽은 화면과 원본이 어긋난다
-	if (!ok) return false;
+	if (!ok) return null;
 	const doctype = /^\s*<!doctype[^>]*>/i.exec(src)?.[0] ?? "<!doctype html>";
-	await api.writeText(dir, file, doctype + "\n" + doc.documentElement.outerHTML + "\n");
-	return true;
+	return doctype + "\n" + doc.documentElement.outerHTML + "\n";
 }
 
 function applyOne(root: Element, p: number[] | null, op: Op) {
@@ -67,10 +73,9 @@ function applyOne(root: Element, p: number[] | null, op: Op) {
 	// 쪽 뿌리에 할 수 있는 것은 덧붙이기와 서식뿐이다 — 뿌리를 지우거나 고치면 쪽이 통째로 사라진다.
 	// 2026.11.30 : 서식(patch)을 열었다 — 리본 「디자인 › 배경 서식」이 쪽 바탕 색을 뿌리에 쓴다
 	if (op.t === "append") el.insertAdjacentHTML("beforeend", op.html);
-	else if (op.t === "patch" && el === root) for (const [k, v] of Object.entries(op.style)) (el as HTMLElement).style.setProperty(k, v);
+	else if (op.t === "patch") for (const [k, v] of Object.entries(op.style)) (el as HTMLElement).style.setProperty(k, v);
 	else if (el === root) return false;
 	else if (op.t === "edit") el.innerHTML = op.html;
-	else if (op.t === "patch") for (const [k, v] of Object.entries(op.style)) (el as HTMLElement).style.setProperty(k, v);
 	else if (op.t === "after") el.insertAdjacentHTML("afterend", op.html);
 	else if (op.t === "order") {
 		const parent = el.parentElement!;

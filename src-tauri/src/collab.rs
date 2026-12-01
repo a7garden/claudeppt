@@ -356,9 +356,6 @@ impl Hub {
 					s.set.insert("shareClaude".into(), v);
 				}
 			}
-			if patch.get("reset").and_then(Value::as_bool) == Some(true) {
-				*s = Shared { seq: s.seq, ..Default::default() };
-			}
 			if let Some(set) = patch.get("set").and_then(Value::as_object) {
 				for (k, v) in set {
 					s.set.insert(k.clone(), v.clone());
