@@ -1466,13 +1466,20 @@
 				return;
 			}
 		}
-		// 글 위를 누름 — 고르지 않은 상자라도 바로 그 자리에 커서를 두고 고친다. 끌면 글자를 고른다 (PowerPoint 와 같다).
-		// 누름의 기본 동작을 막지 않아야 웹뷰가 커서를 놓고 끌어 고르기를 이어 간다. 상자를 옮기려면 가장자리 띠 · 글 밖 여백을 잡는다.
+		// 글 위를 누름 — PowerPoint 와 같이 끌면 상자를 옮기고, 끌지 않고 떼면 누른 자리에 커서를 두고 고친다 (pointerup editAt).
+		// 이미 고치는 중인 상자 안에서 끌 때만 글자를 고른다 (그 누름은 웹뷰 기본 동작으로 간다).
 		// 2026.11.27 : 전에는 첫 누름은 상자 고르기, 450ms 뒤 한 번 더 눌러야 고쳤다
+		// 2026.12.01 : 누르자마자 고치기로 들어가 끌면 글자만 골라졌다. 상자를 옮기려면 가장자리 6px 띠를 잡아야 했는데, 이 폭은 쪽 크기 기준이라
+		//              38% 로 보면 화면에서 2px 남짓이었고 여백 없는 제목은 잡을 데가 없었다 (사용자: 「텍스트 박스 옮기기가 너무 어렵다」)
 		const tt = e.button === 0 && !e.shiftKey && !e.ctrlKey && !edit ? textHit(t, m, e.clientX, e.clientY) : null;
 		if (tt) {
 			picked = Date.now();
-			return startEdit(tt, { x: e.clientX, y: e.clientY });
+			const box = m && canMove(m) ? m : canMove(tt) ? tt : null;
+			if (!box) return startEdit(tt, { x: e.clientX, y: e.clientY });
+			select(box);
+			drag = { el: box, x: e.clientX, y: e.clientY, ...posOf(box), moved: false, editAt: tt };
+			e.preventDefault();
+			return;
 		}
 		// 고른 상자를 다시 누름 — 끌면 옮기고, 끌지 않고 떼면 누른 자리 글 고치기. 두 번 누르기의 둘째 누름과 가르려고 시간을 본다
 		if (m && m === sel && e.button === 0 && Date.now() - picked > 450) {
@@ -1665,6 +1672,8 @@
 			return;
 		}
 		if (drag?.moved) { showGuides(null, null); keep(drag.el); post({ t: "patch", path: pathOf(drag.el), style: posPatch(drag.el, ["left", "top"]) }); announce(); }
+		// 글 위를 누르고 끌지 않고 뗐다 — 그 자리에 커서
+		else if (drag?.editAt) startEdit(drag.editAt, { x: e.clientX, y: e.clientY });
 		// 고른 상자를 끌지 않고 뗐다 — 누른 자리 글 고치기. 글이 없는 자리(그림 · 아이콘)면 그 요소를 고른다
 		else if (drag?.again) {
 			const tt = textAt(drag.hit, drag.el);
