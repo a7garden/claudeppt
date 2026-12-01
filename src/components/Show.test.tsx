@@ -4,7 +4,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./Workspace", () => ({ SlideFrame: () => null }));
+vi.mock("./Workspace", () => ({
+	SlideFrame: () => {
+		const g = globalThis as { __slidePaints?: number };
+		g.__slidePaints = (g.__slidePaints || 0) + 1;
+		return null;
+	},
+}));
 vi.mock("../lib/store", async () => {
 	const { create } = await import("zustand");
 	const useDeck = create<{ deck: unknown; current: number; rev: Record<string, number>; setCurrent: (i: number) => void }>()((set, get) => ({
@@ -62,6 +68,32 @@ describe("슬라이드 쇼", () => {
 		await key(" ");
 		expect(useView.getState().show).toBe(false);
 		act(() => root.unmount());
+	});
+
+	it("다음 시간 후가 지나면 다음 쪽으로 넘어가고, 그 전에는 그대로다", async () => {
+		vi.useFakeTimers();
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const saved = useDeck.getState().deck as { slides: unknown[] };
+		useDeck.setState({
+			deck: { size: { w: 1280, h: 720 }, slides: [{ id: "a", file: "a.html", transition: { kind: "fade", dur: 0.5, after: 1 } }, { id: "b", file: "b.html" }] },
+			current: 0,
+		} as never);
+		startShow(0, false);
+		try {
+			await act(async () => root.render(<SlideShow />));
+			await act(async () => { vi.advanceTimersByTime(1499); });
+			expect(useDeck.getState().current).toBe(0);
+			await act(async () => { vi.advanceTimersByTime(1); });
+			expect(useDeck.getState().current).toBe(1);
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+			useDeck.setState({ deck: saved, current: 0 } as never);
+			useView.getState().setShow(false);
+			vi.useRealTimers();
+		}
 	});
 
 	it("Esc 로 닫는다", async () => {
@@ -142,5 +174,24 @@ describe("쇼 중 도구", () => {
 		act(() => root.unmount());
 		expect(Object.keys(useShowTools.getState().keepAsk || {})).toEqual(["c"]);
 		useShowTools.getState().set({ keepAsk: null });
+	});
+
+	it("레이저를 움직여도 슬라이드 창을 다시 그리지 않고, 확대는 다시 그린다", async () => {
+		const g = globalThis as { __slidePaints?: number };
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		useDeck.getState().setCurrent(0);
+		startShow(0, false);
+		await act(async () => root.render(<SlideShow />));
+		const painted = g.__slidePaints ?? 0;
+		expect(painted).toBeGreaterThan(0);
+		await act(async () => { useShowTools.getState().set({ laser: [12, 34] }); });
+		expect(g.__slidePaints).toBe(painted);
+		await act(async () => { useShowTools.getState().set({ zoom: [12, 34] }); });
+		expect(g.__slidePaints).toBeGreaterThan(painted);
+		act(() => root.unmount());
+		useShowTools.getState().set({ laser: null, zoom: null });
+		useView.getState().setShow(false);
 	});
 });

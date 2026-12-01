@@ -47,6 +47,7 @@ import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
 import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
 import { useSync } from "./Trust";
+import { liveFiles } from "../lib/trail";
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
 function LockedSlide({ width, height }: { width: number; height: number }) {
@@ -95,7 +96,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 		<iframe
 			ref={ref}
 			src={src}
-			// 슬라이드는 늘 이름 없는 출처(sandbox)에서 돈다: 슬라이드 안 스크립트가 앱 화면 · 앱 명령에 손대거나 이 사람 이름으로 의도를 보내지 못하게.
+			// 슬라이드는 늘 이름 없는 출처(sandbox)에서 돈다. 앱 명령은 창 권한으로 막히고, 쪽 HTML 의 다른 스크립트는 응답 CSP(런타임 nonce)가 막는다.
 			// 2026.11.27 : 전에는 공유 덱 창에서만 걸었다. 사본에서 가져온 쪽 · 앞으로 사본으로 받는 쪽은 남이 쓴 HTML 이라 내 앱 창에서도 건다.
 			// 슬라이드와는 postMessage 로만 주고받고(frames.ts), deck:// 는 Access-Control-Allow-Origin: * 를 달아(lib.rs ok) 그림 · 글꼴이 그대로 읽힌다
 			sandbox={SLIDE_SANDBOX}
@@ -379,6 +380,9 @@ function Rail() {
 	const [drag, setDrag] = useState<number | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
 	const lastFiles = useMemo(() => new Set(lastTools?.map((x) => x.file).filter(Boolean)), [lastTools]);
+	// Claude 가 지금 손대는 쪽 (2026.12.01 trail.ts) — 고르는 값이 글이라 단계가 바뀔 때만 다시 그린다 (글자가 흐를 때는 그대로)
+	const liveKey = useDeck((s) => liveFiles(s.turns));
+	const claudeAt = useMemo(() => new Map(liveKey ? liveKey.split("\n").map((x) => x.split("|") as [string, string]) : []), [liveKey]);
 	const listRef = useRef<HTMLDivElement>(null);
 	// 구역 — 첫 쪽 자리마다 구역 머리. 접은 구역의 쪽은 목록에서 감춘다
 	const secs = useMemo(() => ranges(deck.slides, deck.sections), [deck.slides, deck.sections]);
@@ -444,10 +448,11 @@ function Rail() {
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
 						</div>
-						<button className="thumb" draggable={!preview} onDragStart={(e) => { setDrag(i); dragSlide(e, sl.id); }} onDragEnd={() => { setDrag(null); setDropAt(null); }}
+						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={!preview} onDragStart={(e) => { setDrag(i); dragSlide(e, sl.id); }} onDragEnd={() => { setDrag(null); setDropAt(null); }}
 							onClick={() => setCurrent(i)} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
 							<ThumbFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
+							{claudeAt.has(sl.file) && !preview && <span className="claude-at">{t(claudeAt.get(sl.file) === "read" ? "trailRead" : "trailEdit")}</span>}
 						</button>
 						{/* 쪽 사이 틈에 손을 대면 「+」 줄이 뜬다 — 끝에만 있는 빈 쪽 상자보다 원하는 자리에 바로 끼운다 */}
 						{!preview && <button className="rail-ins" onClick={() => addSlide(i + 1)} title={t("addSlide")} aria-label={`${t("addSlide")} (${i + 1} ↓)`}><i /></button>}

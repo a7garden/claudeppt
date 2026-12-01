@@ -112,6 +112,7 @@ function Toasts() {
 				<div className={"toast " + toast.kind} role="status">
 					<span>{toast.text}</span>
 					{toast.action && <button onClick={() => { toast.action!.run(); useDeck.setState({ toast: null }); }}>{toast.action.label}</button>}
+					{toast.more?.map((m) => <button key={m.label} onClick={() => { m.run(); useDeck.setState({ toast: null }); }}>{m.label}</button>)}
 					{toast.sticky && <button className="dim" onClick={() => useDeck.setState({ toast: null })} aria-label={t("close")}>{t("close")}</button>}
 				</div>
 			)}

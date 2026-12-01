@@ -221,7 +221,6 @@ export function SlideShow() {
 	// 발표자 보기 — 이 쪽에 남은 클릭(애니메이션 묶음) 수 · 메모 글자 크기 · 경과 시간(멈춘 동안은 세지 않는다)
 	const [left, setLeft] = useState(0);
 	const [noteSize, setNoteSize] = useState(20);
-	const clock = useClock(presenter);
 	const [ended, setEnded] = useState(false);
 	const endedRef = useRef(false);
 	endedRef.current = ended;
@@ -354,14 +353,18 @@ export function SlideShow() {
 		if (i >= n) return setEnded(true);
 		if (i >= 0) st.setCurrent(i);
 	};
+	// 키는 쇼가 떠 있는 동안 한 번만 붙인다. 의존성이 없으면 발표자 시계(1초) · 쪽 넘김마다 캡처 리스너를 떼었다 다시 붙였다.
+	// 넘기기 · 닫기는 ref 로 최신을 본다 — 리스너를 다시 달지 않아도 지금 쪽 · 끝 화면을 따른다
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const st = useDeck.getState();
+			const len = st.deck?.slides.length || 0;
 			const tl = useShowTools.getState();
+			const previewNow = useView.getState().preview;
 			const done = () => { e.preventDefault(); e.stopImmediatePropagation(); };
 			// 모든 슬라이드 보기가 열려 있으면 그 창의 키만 — Esc · G 로 닫는다
 			if (tl.grid) { if (["Escape", "g", "G", "-"].includes(e.key)) tl.set({ grid: false }); return done(); }
-			const act = preview ? null : showKeyAction(e);
+			const act = previewNow ? null : showKeyAction(e);
 			if (act) {
 				if (act.a === "tool") tl.set({ tool: act.tool, laser: null, zoom: null });
 				else if (act.a === "clearInk") clearInk();
@@ -378,11 +381,11 @@ export function SlideShow() {
 			if (e.key === "Escape" && (tl.zoom || tl.tool !== "arrow")) { tl.set({ zoom: null, tool: "arrow", laser: null }); return done(); }
 			if (/^\d$/.test(e.key)) { typed.current += e.key; }
 			else if (e.key === "Enter" && typed.current) { setEnded(false); st.setCurrent(+typed.current - 1); typed.current = ""; }
-			else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(e.key)) go(1);
-			else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(e.key)) go(-1);
+			else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(e.key)) goRef.current(1);
+			else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(e.key)) goRef.current(-1);
 			else if (e.key === "Home") { setEnded(false); st.setCurrent(0); }
-			else if (e.key === "End") { setEnded(false); st.setCurrent(n - 1); }
-			else if (e.key === "Escape") close();
+			else if (e.key === "End") { setEnded(false); st.setCurrent(len - 1); }
+			else if (e.key === "Escape") closeRef.current();
 			else return;
 			if (!/^\d$/.test(e.key)) typed.current = "";
 			e.preventDefault();
@@ -390,16 +393,20 @@ export function SlideShow() {
 		};
 		addEventListener("keydown", k, true);
 		return () => removeEventListener("keydown", k, true);
-	});
+	}, []);
 	useEffect(() => {
 		if (preview) return;
 		useShowTools.getState().start(useDeck.getState().deck?.show?.penColor);
 		return () => useShowTools.getState().finish();
 	}, []);
-	// 쇼 도구 상태 — 보는 사람 화면에 지금 쪽의 잉크 · 화면 · 확대를 보낸다
-	const tl = useShowTools();
-	const inkNow = slide ? tl.ink[slide.id] : undefined;
-	useEffect(() => { toAud({ t: "tools", strokes: inkNow || [], on: tl.inkOn, screen: tl.screen, zoom: tl.zoom }); }, [slide?.id, inkNow, tl.inkOn, tl.screen, tl.zoom]);
+	// 쇼 도구 중 화면이 쓰는 것만 고른다. 레이저 자리는 매 이동마다 바뀌므로 여기 넣지 않는다 — 넣으면 슬라이드 창까지 다시 그린다
+	const slideId = slide?.id;
+	const zoom = useShowTools((s) => s.zoom);
+	const tool = useShowTools((s) => s.tool);
+	const screen = useShowTools((s) => s.screen);
+	const inkOn = useShowTools((s) => s.inkOn);
+	const inkNow = useShowTools((s) => (slideId ? s.ink[slideId] : undefined));
+	useEffect(() => { toAud({ t: "tools", strokes: inkNow || [], on: inkOn, screen, zoom }); }, [slideId, inkNow, inkOn, screen, zoom]);
 	const onInk = (_: Stroke[], laser: [number, number] | null) => toAud({ t: "laser", p: laser });
 	// 전체 화면을 Esc 로 웹뷰가 먼저 풀면 쇼도 닫는다
 	useEffect(() => {
@@ -408,12 +415,13 @@ export function SlideShow() {
 		document.addEventListener("fullscreenchange", f);
 		return () => document.removeEventListener("fullscreenchange", f);
 	}, []);
-	// 다음 시간 후 — 전환이 끝나고 그 초가 지나면 넘긴다. 누르면 먼저 넘어간다
+	// 다음 시간 후 — 전환이 끝나고 그 초가 지나면 넘긴다. 누르면 먼저 넘어간다.
+	// 기간이 바뀌면 타이머를 다시 건다. 넘기기는 ref — 초마다 쇼를 다시 그리지 않아도 최신 go 를 부른다
 	useEffect(() => {
 		if (ended || preview || tr?.after == null) return;
-		const id = setTimeout(() => go(1), (tr.dur + tr.after) * 1000);
+		const id = setTimeout(() => goRef.current(1), (tr.dur + tr.after) * 1000);
 		return () => clearTimeout(id);
-	}, [current, ended]);
+	}, [current, ended, preview, tr?.dur, tr?.after]);
 	// 끝 화면도 보는 사람 화면에
 	useEffect(() => { toAud({ t: "ended", on: ended }); }, [ended]);
 	goRef.current = go;
@@ -475,7 +483,7 @@ export function SlideShow() {
 	const s = Math.min(area.w / deck.size.w, area.h / deck.size.h);
 	const w = deck.size.w * s, h = deck.size.h * s;
 	// 확대 — 누른 곳을 두 배로 (그 점이 제자리에 남는다)
-	const zoomStyle: React.CSSProperties | undefined = tl.zoom ? { transformOrigin: `${(tl.zoom[0] / deck.size.w) * 100}% ${(tl.zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
+	const zoomStyle: React.CSSProperties | undefined = zoom ? { transformOrigin: `${(zoom[0] / deck.size.w) * 100}% ${(zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
 		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
@@ -507,12 +515,7 @@ export function SlideShow() {
 			<div className="show presenter" role="dialog" aria-label={t("pvTitle")} tabIndex={-1} ref={(d) => d?.focus()}
 				onContextMenu={(e) => { e.preventDefault(); go(-1); }} onWheel={(e) => wheel(e.deltaY)}>
 				<div className="pv-head" style={{ height: HEAD }}>
-					<span className="pv-time mono" title={t("pvElapsed")}>{clock.text}</span>
-					<button onClick={clock.toggle} title={clock.paused ? t("pvResume") : t("pvPause")} aria-label={clock.paused ? t("pvResume") : t("pvPause")}>
-						<Ico d={clock.paused ? "M5 3.5l7 4.5-7 4.5z" : "M5.5 3.5v9M10.5 3.5v9"} />
-					</button>
-					<button onClick={clock.reset} title={t("pvReset")} aria-label={t("pvReset")}><Ico d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" /></button>
-					<span className="pv-now mono">{clock.now}</span>
+					<PresenterClock />
 					<span className="pv-no mono" aria-live="polite">{t("slideOf").replace("{n}", String(current + 1)).replace("{m}", String(n))}</span>
 					<button className="pv-end" onClick={close}>{t("pvEnd")}</button>
 				</div>
@@ -538,9 +541,9 @@ export function SlideShow() {
 		);
 	}
 	return (
-		<div className={"show" + (tl.tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
-			onClick={(e) => { if (tl.screen) tl.set({ screen: null }); else if (tl.tool === "arrow") void click(e); }}
-			onContextMenu={(e) => { e.preventDefault(); if (tl.tool === "arrow" && !tl.screen) go(-1); }}
+		<div className={"show" + (tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
+			onClick={(e) => { if (screen) useShowTools.getState().set({ screen: null }); else if (tool === "arrow") void click(e); }}
+			onContextMenu={(e) => { e.preventDefault(); if (tool === "arrow" && !screen) go(-1); }}
 			onWheel={(e) => wheel(e.deltaY)}>
 			{sheet}
 			{reading
@@ -557,6 +560,22 @@ export function SlideShow() {
 			<ShowScreen />
 			<ShowGrid onPick={pick} />
 		</div>
+	);
+}
+
+/** 경과 시간 · 지금 시각 · 멈춤. 쇼 전체와 떨어져 1초마다 이 칸만 다시 그린다 — 시계 틱이 슬라이드 창까지 다시 그리지 않게 */
+function PresenterClock() {
+	const t = useT();
+	const clock = useClock(true);
+	return (
+		<>
+			<span className="pv-time mono" title={t("pvElapsed")}>{clock.text}</span>
+			<button onClick={clock.toggle} title={clock.paused ? t("pvResume") : t("pvPause")} aria-label={clock.paused ? t("pvResume") : t("pvPause")}>
+				<Ico d={clock.paused ? "M5 3.5l7 4.5-7 4.5z" : "M5.5 3.5v9M10.5 3.5v9"} />
+			</button>
+			<button onClick={clock.reset} title={t("pvReset")} aria-label={t("pvReset")}><Ico d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.5H6" /></button>
+			<span className="pv-now mono">{clock.now}</span>
+		</>
 	);
 }
 

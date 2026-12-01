@@ -220,7 +220,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 				const { buildPptx } = await import("./exportPptx");
 				const b = await buildPptx(deck, id, step, !!exact);
 				await api.absWriteBytes(out, b.data);
-				return { out, slides: deck.slides.length, exact: !!exact, missingFonts: b.missingFonts };
+				return { out, slides: deck.slides.length, exact: !!exact, missingFonts: b.missingFonts, partial: b.partial };
 			}),
 		),
 
