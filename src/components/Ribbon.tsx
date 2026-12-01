@@ -694,14 +694,15 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 							</>
 						)}
 					</Pop>
-					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-pressed={skip} onClick={hide} title={`${t("skipSlide")} · ${current + 1}`}><Icon d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM3 13L13 3" />{t("skipSlide")}</button>
 					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
 				</Col>
 			)}
-			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다 */}
+			{/* 구역 — PowerPoint 「홈 › 슬라이드 › 구역」 (2026.12.01). 지금 쪽에서 새 구역을 열고, 지금 쪽의 구역을 다룬다.
+			    2026.12.01 : 「슬라이드 복제」 를 이 열로 옮겼다 — 앞 열이 네 줄이라 홈 탭만 리본이 한 줄 더 높아 탭을 바꿀 때마다 슬라이드가 위아래로 뛰었다. 리본 한 열은 세 줄까지다 */}
 			{full && (
 				<Col>
+					<button className="wide" onClick={dup} title={t("duplicate")}><Icon><rect x="4.5" y="4.5" width="9" height="7" rx="1" /><path d="M11.5 4.5V3H2.5v6.5h2" /></Icon>{t("duplicate")}</button>
 					<button className="wide" aria-haspopup="menu" onClick={(e) => openMenu(e, sectionItems(t, st().current))} title={t("rbSection")}>
 						<Icon><rect x="1.5" y="2.5" width="13" height="3" rx=".5" /><path d="M3 8.5h10M3 11h10M3 13.5h6" /></Icon>{t("rbSection")}<Caret />
 					</button>
