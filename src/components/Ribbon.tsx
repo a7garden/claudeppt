@@ -130,6 +130,9 @@ export interface SelInfo {
 	chart: ChartSpec | null;
 	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
 	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; cropping: boolean; ratio: number } | null;
+	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
+	fit: "shrink" | "grow" | null;
+	fitScale: number;
 }
 
 type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "shape" | "picture" | "table" | "chart";
@@ -999,6 +1002,12 @@ function ShapeTab(c: Ctx) {
 					onClick={(e) => openMenu(e, [0, 25, 50, 75].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))}>
 					<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5v11" /><path d="M8 4.5h3.5M8 7h5M8 9.5h5M8 12h3" strokeWidth="1" /></Icon><Caret />
 				</button>
+			</Grp>
+			{/* 자동 맞춤 — PowerPoint 는 도형 서식 창 › 텍스트 상자에 둔다. 따로 창이 없으니 띠에 (2026.12.01) */}
+			<Grp label={t("rbTextBox")}>
+				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5 6.5h6M5 9h4" /><path d="M13.5 10.5l-2 2.5M11.5 13h2" strokeWidth="1" /></Icon>} label={t("rbAutofit")} disabled={none || !info?.box}
+					title={info?.fit === "shrink" && (info.fitScale ?? 1) < 1 ? `${t("rbAutofit")} · ${Math.round((info.fitScale ?? 1) * 100)}%` : t("rbAutofit")}
+					menu={(e) => openMenu(e, ([[null, "rbFitNone"], ["shrink", "rbFitShrink"], ["grow", "rbFitGrow"]] as const).map(([v, k]) => ({ label: t(k), checked: (info?.fit ?? null) === v, run: () => send("fit", v) })))} />
 			</Grp>
 			<Grp label={t("rbArrange")}>
 				<Arrange t={t} info={info} send={send} />
