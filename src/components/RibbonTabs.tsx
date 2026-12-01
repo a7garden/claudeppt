@@ -3,7 +3,7 @@
 // 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다. 애니메이션 탭만 다르다(아래).
 //
 // 목차
-//   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
+//   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 인쇄 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
 //   DrawTab         그리기 — 선택 · 펜 · 화살표 · 사각형 · 스케치. 지금은 Claude 에게 가리키는 의견 표시다(쪽에 남는 잉크가 아니다)
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
@@ -41,6 +41,7 @@ export function FileTab({ t }: Pick<Ctx, "t">) {
 				...(remote ? [] : [{ label: t("rbFileHome"), run: () => appCmd("home") }, "-" as const]),
 				{ label: t("export"), kbd: "Ctrl+E", run: () => appCmd("export") },
 				{ label: t("pdfExport"), run: () => void savePdf() },
+				...(remote ? [] : [{ label: t("printTitle"), kbd: "Ctrl+P", run: () => appCmd("print") }]),
 				{ label: t("versions"), run: () => appCmd("history") },
 				"-",
 				...(remote ? [] : [

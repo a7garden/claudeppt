@@ -9,6 +9,7 @@
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
+//   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
@@ -28,6 +29,7 @@
 //   animPreview {from}  편집 화면에서 쪽의 효과를 차례로 한 번 (from 효과부터)        attr {path, attrs}    애니메이션 속성을 바꿨다
 //   animPick {path,slot}  애니메이션 창에서 효과를 골랐다                            anims {list}          쪽의 효과 목록 (애니메이션 창)
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
+//   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
 //   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
@@ -257,6 +259,8 @@
 	const clean = (el) => {
 		const c = el.cloneNode(true);
 		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); }
+		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
+		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		return c;
 	};
 
@@ -281,6 +285,8 @@
 			geom: b.getAttribute?.("data-shape") || null, arrow: b.hasAttribute?.("data-arrow") || false,
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			anim: animInfo(b),
+			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
+			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
 			count: edit ? 1 : picks().length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			x: Math.round(br.x), y: Math.round(br.y), rot: rotOf(b), flipH: flipOf(b, "x"), flipV: flipOf(b, "y"),
@@ -1144,6 +1150,7 @@
 		if (cmd === "paste") return paste(v, m.dx || 0);
 		if (cmd === "pasteReq") return post({ t: "pasteReq" });
 		if (cmd === "table") return putTable(v);
+		if (cmd === "chart") return chartCmd(v);
 		if (cmd === "tbl") return tableOp(v);
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
@@ -1695,7 +1702,7 @@
 		// F5 · Shift+F5 는 슬라이드 쇼 (PowerPoint 와 같다) — 웹뷰가 슬라이드 창을 새로 고치지 않게 앱으로 넘긴다
 		if (e.key === "F5") { if (edit) edit.el.blur(); post({ t: "key", key: "F5", shift: e.shiftKey }); e.preventDefault(); return; }
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다
-		if (ctrl && !e.shiftKey && ["f", "h", "k"].includes(k)) { post({ t: "key", key: { f: "find", h: "replace", k: "link" }[k], bar: true }); e.preventDefault(); return; }
+		if (ctrl && !e.shiftKey && ["f", "h", "k", "p"].includes(k)) { post({ t: "key", key: { f: "find", h: "replace", k: "link", p: "print" }[k], bar: true }); e.preventDefault(); return; }
 		// 되돌리기 · 다시 하기는 앱이 한다 (손으로 고친 것을 파일째 되쓴다). 글자를 고치는 중이면 그 글의 되돌리기를 쓴다
 		if (ctrl && ["z", "y"].includes(k) && !document.activeElement?.isContentEditable) {
 			// 아직 파일에 쓰지 않은 방향키 이동이 있으면 먼저 쓴다 — 안 그러면 되돌린 뒤에 늦게 쓰여 되돌림을 덮는다
@@ -1818,6 +1825,175 @@
 			nudge = { fn, all, props, timer: setTimeout(() => { nudge = null; fn(); }, 400) };
 			e.preventDefault();
 	}
+
+	// ── 차트 ── PowerPoint 「삽입 › 차트」 (2026.12.01). 값은 차트 상자의 data-chart 속성(JSON) 하나에 있고, 그림은 여기서 그 값으로 그린다.
+	//   꼴은 앱의 chart.ts chartOf 와 같다 — 한쪽을 고치면 다른 쪽도
+	//   그린 SVG 는 data-deck-gen 을 달아 원본에 되쓰지 않는다(clean) — HTML 에 그림이 남으면 Claude 가 값만 고쳤을 때 그림과 어긋난다
+	//   명령    chart {insert: 종류} 쪽 가운데에 예제 차트 · {spec} 고른 차트의 값 · 종류 · 제목 · 범례를 바꾼다
+	//   뽑기    extract 가 차트 상자를 굽지 않고 chart 항목(값 + 테마 색 · 글꼴)으로 넘긴다 — 내보내면 PowerPoint 차트가 된다
+	const CHART_TYPES = ["col", "bar", "line", "pie", "area"];
+	const chartOf = (el) => {
+		let j;
+		try { j = JSON.parse(el?.getAttribute?.("data-chart") || ""); } catch { return null; }
+		if (!j || typeof j !== "object") return null;
+		const cats = Array.isArray(j.cats) ? j.cats.slice(0, 50).map((c) => String(c ?? "")) : [];
+		const series = (Array.isArray(j.series) ? j.series : []).slice(0, 12).filter((s) => s && typeof s === "object")
+			.map((s, i) => ({ name: String(s.name ?? `계열 ${i + 1}`), values: cats.map((_, k) => { const v = Number(Array.isArray(s.values) ? s.values[k] : 0); return Number.isFinite(v) ? v : 0; }) }));
+		if (!cats.length || !series.length) return null;
+		return { type: CHART_TYPES.includes(j.type) ? j.type : "col", title: typeof j.title === "string" ? j.title : "", legend: j.legend !== false, labels: j.labels === true, cats, series };
+	};
+	/** 차트 상자 또는 그 안 — 고른 것에서 차트를 찾는다 */
+	const chartBox = (el) => (el && el.closest ? el.closest("[data-chart]") : null);
+	/** 테마 색 · 글꼴 — 강조색 다음 테마 색 여섯 (theme.css --accent · --c1…--c6). 변수 값이 color-mix 여도 브라우저가 푼 색을 읽는다 */
+	const chartLook = (el) => {
+		const probe = document.createElement("i");
+		ui.appendChild(probe);
+		const read = (v) => { probe.style.color = ""; probe.style.color = v; return color(css(probe).color)?.hex || null; };
+		const colors = [...new Set(["--accent", "--c1", "--c2", "--c3", "--c4", "--c5", "--c6"].map((k) => (css(document.documentElement).getPropertyValue(k).trim() ? read(`var(${k})`) : null)).filter(Boolean))];
+		const line = (css(document.documentElement).getPropertyValue("--line").trim() && read("var(--line)")) || "D9D9D9";
+		probe.remove();
+		const s = css(el);
+		return {
+			colors: colors.length ? colors : ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"],
+			font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), ink: color(s.color)?.hex || "333333", line,
+			size: parseFloat(s.fontSize) || 14,
+		};
+	};
+	const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	const num = (v) => String(Math.round(v * 100) / 100);
+	/** 눈금 — 0 을 품고 다섯 칸 안팎의 보기 좋은 걸음 (1 · 2 · 5 × 10ⁿ) */
+	const ticks = (lo, hi) => {
+		lo = Math.min(0, lo); hi = Math.max(0, hi);
+		if (hi === lo) hi = lo + 1;
+		const raw = (hi - lo) / 5, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw);
+		const out = [];
+		for (let v = Math.floor(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.round(v / step) * step);
+		if (out[out.length - 1] < hi) out.push(out[out.length - 1] + step);
+		return out;
+	};
+	const drawn = new WeakMap();
+	/** 차트 상자 안에 SVG 를 그린다 — 값 · 크기가 그대로면 다시 그리지 않는다 */
+	const drawChart = (el, force) => {
+		const spec = chartOf(el);
+		const w = el.clientWidth, h = el.clientHeight;
+		const key = (el.getAttribute("data-chart") || "") + "|" + w + "x" + h;
+		const old = el.querySelector(":scope > [data-deck-gen]");
+		if (!force && old && drawn.get(el) === key) return;
+		drawn.set(el, key);
+		old?.remove();
+		if (!spec || w < 20 || h < 20) return;
+		const L = chartLook(el), fs = L.size, ink = "#" + L.ink, grid = "#" + L.line;
+		const col = (i) => "#" + L.colors[i % L.colors.length];
+		const pie = spec.type === "pie";
+		const out = [];
+		const text = (x, y, t, a = "middle", extra = "", fill = ink) => out.push(`<text x="${num(x)}" y="${num(y)}" text-anchor="${a}" dominant-baseline="central" fill="${fill}" ${extra}>${esc(t)}</text>`);
+		let top = 6, bottom = h - 6;
+		if (spec.title) { text(w / 2, top + fs * 0.8, spec.title, "middle", `font-size="${num(fs * 1.4)}"`); top += fs * 1.9; }
+		// 범례 — 아래 가운데. 원형은 항목 · 나머지는 계열
+		if (spec.legend) {
+			const names = pie ? spec.cats : spec.series.map((s) => s.name);
+			const widths = names.map((n) => fs * 1.2 + n.length * fs * 0.62 + fs);
+			let x = (w - widths.reduce((a, b) => a + b, 0)) / 2;
+			const y = bottom - fs * 0.7;
+			names.forEach((n, i) => {
+				out.push(`<rect x="${num(x)}" y="${num(y - fs * 0.35)}" width="${num(fs * 0.7)}" height="${num(fs * 0.7)}" fill="${col(i)}"/>`);
+				text(x + fs * 0.95, y, n, "start");
+				x += widths[i];
+			});
+			bottom -= fs * 1.8;
+		}
+		if (pie) {
+			const vals = spec.series[0].values.map((v) => Math.max(0, v)), sum = vals.reduce((a, b) => a + b, 0) || 1;
+			const cx = w / 2, cy = (top + bottom) / 2, r = Math.max(4, Math.min(w - 16, bottom - top) / 2);
+			// 12시에서 시계 방향 (PowerPoint 기본 첫 조각 각도 0°)
+			let a0 = -Math.PI / 2;
+			vals.forEach((v, i) => {
+				const a1 = a0 + (v / sum) * Math.PI * 2;
+				const p = (a) => `${num(cx + r * Math.cos(a))} ${num(cy + r * Math.sin(a))}`;
+				out.push(v >= sum ? `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(r)}" fill="${col(i)}"/>`
+					: `<path d="M${num(cx)} ${num(cy)}L${p(a0)}A${num(r)} ${num(r)} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}Z" fill="${col(i)}" stroke="#fff" stroke-width="1"/>`);
+				if (spec.labels && v > 0) { const m = (a0 + a1) / 2; text(cx + r * 0.65 * Math.cos(m), cy + r * 0.65 * Math.sin(m), num(v), "middle", "", "#fff"); }
+				a0 = a1;
+			});
+		} else {
+			const all = spec.series.flatMap((s) => s.values), tk = ticks(Math.min(...all), Math.max(...all));
+			const lo = tk[0], hi = tk[tk.length - 1];
+			const horiz = spec.type === "bar";
+			// 값 축 글 너비 · 항목 축 글 높이만큼 비운다
+			const vw = Math.max(...tk.map((v) => num(v).length)) * fs * 0.62 + 8;
+			const cw = horiz ? Math.max(...spec.cats.map((c) => c.length)) * fs * 0.9 + 10 : vw;
+			const x0 = 8 + cw, x1 = w - 12, y0 = top + fs * 0.6, y1 = bottom - (horiz ? fs * 1.6 : fs * 1.7);
+			const n = spec.cats.length, band = (horiz ? y1 - y0 : x1 - x0) / n;
+			// 값 → 자리 (세로 막대 · 꺾은선 · 영역은 y, 가로 막대는 x)
+			const at = (v) => (horiz ? x0 + ((v - lo) / (hi - lo)) * (x1 - x0) : y1 - ((v - lo) / (hi - lo)) * (y1 - y0));
+			for (const v of tk) {
+				const p = at(v);
+				out.push(horiz ? `<line x1="${num(p)}" y1="${num(y0)}" x2="${num(p)}" y2="${num(y1)}" stroke="${grid}"/>` : `<line x1="${num(x0)}" y1="${num(p)}" x2="${num(x1)}" y2="${num(p)}" stroke="${grid}"/>`);
+				if (horiz) text(p, y1 + fs * 0.8, num(v)); else text(x0 - 6, p, num(v), "end");
+			}
+			spec.cats.forEach((c, k) => { const m = (horiz ? y0 : x0) + band * (k + 0.5); if (horiz) text(x0 - 6, m, c, "end"); else text(m, y1 + fs * 0.85, c); });
+			const z = at(0);
+			if (spec.type === "col" || horiz) {
+				// 묶은 막대 — 항목 칸의 62% 를 계열 수로 나눈다
+				const gw = band * 0.62, bw = gw / spec.series.length;
+				spec.series.forEach((s, si) => s.values.forEach((v, k) => {
+					const o = band * k + (band - gw) / 2 + bw * si, p = at(v);
+					if (horiz) out.push(`<rect x="${num(Math.min(z, p))}" y="${num(y0 + o)}" width="${num(Math.abs(p - z))}" height="${num(bw)}" fill="${col(si)}"/>`);
+					else out.push(`<rect x="${num(x0 + o)}" y="${num(Math.min(z, p))}" width="${num(bw)}" height="${num(Math.abs(p - z))}" fill="${col(si)}"/>`);
+					if (spec.labels) { if (horiz) text(p + (v < 0 ? -4 : 4), y0 + o + bw / 2, num(v), v < 0 ? "end" : "start"); else text(x0 + o + bw / 2, p + (v < 0 ? fs * 0.7 : -fs * 0.7), num(v)); }
+				}));
+			} else {
+				spec.series.forEach((s, si) => {
+					const pts = s.values.map((v, k) => [x0 + band * (k + 0.5), at(v)]);
+					const line = pts.map((p) => `${num(p[0])},${num(p[1])}`).join(" ");
+					if (spec.type === "area") out.push(`<polygon points="${num(pts[0][0])},${num(z)} ${line} ${num(pts[pts.length - 1][0])},${num(z)}" fill="${col(si)}" fill-opacity="0.85"/>`);
+					else {
+						out.push(`<polyline points="${line}" fill="none" stroke="${col(si)}" stroke-width="2.5" stroke-linejoin="round"/>`);
+						for (const p of pts) out.push(`<circle cx="${num(p[0])}" cy="${num(p[1])}" r="3.5" fill="${col(si)}"/>`);
+					}
+					if (spec.labels) s.values.forEach((v, k) => text(pts[k][0], pts[k][1] - fs * 0.8, num(v)));
+				});
+			}
+			out.push(horiz ? `<line x1="${num(z)}" y1="${num(y0)}" x2="${num(z)}" y2="${num(y1)}" stroke="${ink}" stroke-opacity="0.45"/>` : `<line x1="${num(x0)}" y1="${num(z)}" x2="${num(x1)}" y2="${num(z)}" stroke="${ink}" stroke-opacity="0.45"/>`);
+		}
+		const t = document.createElement("template");
+		// 누름은 차트 상자가 받는다(pointer-events) — SVG 조각이 골라지거나 글 고치기가 시작되지 않게
+		t.innerHTML = `<svg data-deck-gen="" xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible" font-size="${num(fs)}">${out.join("")}</svg>`;
+		if (css(el).position === "static") el.style.position = "relative";
+		el.appendChild(t.content.firstElementChild);
+	};
+	const drawCharts = () => { for (const el of root.querySelectorAll("[data-chart]")) drawChart(el); };
+	// 차트 상자가 새로 들어오거나(복제 · 붙여 넣기 · 끌어 복사) 값 · 크기가 바뀌면 다시 그린다. 그린 것은 drawn 이 걸러 되풀이하지 않는다
+	let chartTick = 0;
+	const chartSoon = () => { if (!chartTick) chartTick = requestAnimationFrame(() => { chartTick = 0; drawCharts(); }); };
+	new MutationObserver((ms) => { if (ms.some((m) => m.type === "attributes" || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches?.("[data-chart]") || n.querySelector?.("[data-chart]"))))) chartSoon(); })
+		.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-chart", "style"] });
+	addEventListener("resize", chartSoon);
+	/** 리본 명령 — 새 차트 넣기 · 고른 차트 고치기 */
+	const chartCmd = (v) => {
+		if (!v || typeof v !== "object") return;
+		if (v.insert) {
+			if (edit) edit.el.blur();
+			const S = root.getBoundingClientRect(), w = Math.round(S.width * 0.5), h = Math.round(S.height * 0.5);
+			const t = document.createElement("template");
+			t.innerHTML = `<div style="position:absolute;left:${P((S.width - w) / 2)};top:${P((S.height - h) / 2)};width:${P(w)};height:${P(h)};font-size:16px"></div>`;
+			const el = t.content.firstElementChild;
+			el.setAttribute("data-chart", JSON.stringify(v.insert));
+			root.appendChild(el);
+			keep(el);
+			post({ t: "append", html: clean(el).outerHTML });
+			drawChart(el, true);
+			select(el);
+			return;
+		}
+		const el = chartBox(sel) || (sel && chartBox(shapeOf(sel)));
+		if (!el || !v.spec) return;
+		const json = JSON.stringify(v.spec);
+		if (json.length > 20000) return;
+		el.setAttribute("data-chart", json);
+		drawChart(el, true);
+		together(() => { post({ t: "attr", path: pathOf(el), attrs: { "data-chart": json } }); later = sel || el; });
+	};
 
 	// ── 애니메이션 ── (PowerPoint 「애니메이션」 탭). 속성 · 차례 규칙은 앱의 deck.ts animsOf · animAttrs · animSort · animSteps 와 같다 — 한쪽을 고치면 다른 쪽도
 	//   속성    첫 효과는 data-anim(효과) · -order(차례) · -start(click · with · after) · -dur · -delay(초) · -dir · -by(p 단락별로)
@@ -2738,6 +2914,11 @@
 			}
 			const s = css(ch), r = R(ch.getBoundingClientRect()), op = opacityOf(ch);
 			if (r.w < 0.5 || r.h < 0.5) return;
+			// 차트 — 값 그대로 PowerPoint 차트로 (exportPptx.ts chartPptx). 읽을 수 없는 값이면 아래로 내려가 그림으로 굽는다
+			if (ch.hasAttribute("data-chart")) {
+				const spec = chartOf(ch);
+				if (spec) { items.push({ type: "chart", ...r, spec, look: chartLook(ch) }); return; }
+			}
 			// 화살표 — 끝에 촉이 달린 PowerPoint 선 하나 (촉 <i> 는 따로 넘기지 않는다)
 			if (ch.hasAttribute("data-arrow")) {
 				const c = color(s.color) || color(s.borderTopColor), w = parseFloat(s.borderTopWidth) || 2;
@@ -2849,5 +3030,7 @@
 
 	// 시험 도구(tools/cdp.mjs)가 슬라이드 안에서 굽기 · 뽑기를 바로 부를 수 있게
 	window.__rt = { bake, extract, styledClone };
+	// 차트는 준비를 알리기 전에 그린다 — 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다. 여기서야 color() 등이 다 섰다
+	drawCharts();
 	post({ t: "ready", w: root.getBoundingClientRect().width, h: root.getBoundingClientRect().height });
 })();
