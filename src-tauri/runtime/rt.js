@@ -8,6 +8,7 @@
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
+//   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -25,6 +26,7 @@
 //   anim {req,shown,play}  쇼: 앞 shown 묶음만 보이기 · play 면 마지막 묶음을 재생     animed {req, n, auto}
 //   animPreview         편집 화면에서 쪽의 효과를 차례로 한 번                     attr {path, attrs}    애니메이션 속성을 바꿨다
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
+//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //                                              placing {kind}            넣기 중인 것 (끝나면 null)
 //                                              append {html} · after {path, html} · order {path, to}  넣었다 · 복제했다 · 순서를 바꿨다
 //                                              copy {html} · pasteReq    복사 · 붙여 넣기 (앱이 복사한 요소를 들고 있다)
@@ -115,6 +117,11 @@
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
 		[data-deck-anim-hide] { visibility: hidden !important }
+		#deck-hf { position: absolute; pointer-events: none; z-index: 2147483646; font-family: var(--font, sans-serif); color: var(--muted, #888); font-size: 14px; line-height: 1.3 }
+		#deck-hf > div { position: absolute; bottom: max(10px, calc(var(--margin-b, var(--margin, 48px)) * 0.36)); white-space: nowrap }
+		#deck-hf .dt { left: var(--margin-l, var(--margin, 48px)) }
+		#deck-hf .ft { left: 25%; right: 25%; text-align: center }
+		#deck-hf .sn { right: var(--margin-r, var(--margin, 48px)); text-align: right }
 		#deck-ui .ab { position: absolute; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; background: #fff; border: 1px solid #8a8a8a; color: #333; font: 600 10px/13px system-ui, sans-serif; text-align: center; border-radius: 2px }
 		#deck-ui .ab.on { background: #e5482d; border-color: #e5482d; color: #fff }
 		#deck-ui .spin:active { cursor: grabbing }`;
@@ -1969,6 +1976,21 @@
 		}
 		for (const el of root.querySelectorAll("[" + HIDE + "]")) el.removeAttribute(HIDE);
 	};
+	// ── 머리글/바닥글 ── 쪽 뿌리 밖(<html> 바로 밑)에 쪽과 같은 자리 · 크기의 판을 깔고 그 위에 세 칸을 둔다.
+	// 쪽 안에 넣으면 편집이 원본에 되쓸 때 섞이고, 새로 넣은 요소의 자식 번호가 원본과 어긋난다.
+	// 자리는 PowerPoint 기본과 같다: 날짜 왼쪽 · 바닥글 가운데 · 번호 오른쪽, 쪽 여백 안쪽 아래
+	const hfBox = document.createElement("div");
+	hfBox.id = "deck-hf";
+	const drawHf = (v) => {
+		hfBox.replaceChildren();
+		const parts = [["dt", v?.date], ["ft", v?.footer], ["sn", v?.num]].filter(([, x]) => x);
+		if (!parts.length) return hfBox.remove();
+		const r = root.getBoundingClientRect();
+		Object.assign(hfBox.style, { left: r.left + scrollX + "px", top: r.top + scrollY + "px", width: r.width + "px", height: r.height + "px" });
+		for (const [k, x] of parts) { const d = document.createElement("div"); d.className = k; d.textContent = x; hfBox.appendChild(d); }
+		if (!hfBox.isConnected) document.documentElement.appendChild(hfBox);
+	};
+
 	// 쇼가 연 쪽 — 그리기 전에 숨긴다 (메시지를 기다리면 다 보였다가 사라진다)
 	if (/[?&]anim=start\b/.test(location.search)) for (const el of root.querySelectorAll("[data-anim]")) if (animOf(el)) el.setAttribute(HIDE, "");
 
@@ -2014,6 +2036,8 @@
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
 		} else if (m.t === "animPreview") {
 			if (mode === "edit" && !edit) void previewAnims();
+		} else if (m.t === "hf") {
+			drawHf(m);
 		} else if (m.t === "badges") {
 			badges = !!m.on;
 			drawBadges();
@@ -2649,7 +2673,12 @@
 			await visit(ch, me);
 		};
 		await visit(root, []);
-		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims };
+		// 머리글/바닥글 칸의 자리 · 글꼴 — 내보내기가 같은 자리에 PowerPoint 필드로 쓴다 (exportPptx.ts)
+		const hf = [...hfBox.children].map((el) => {
+			const cs = css(el), r = R(el.getBoundingClientRect()), c = color(cs.color);
+			return { kind: el.className, text: el.textContent, ...r, size: parseFloat(cs.fontSize), color: c ? c.hex : "888888", alpha: c ? c.alpha : 1, font: fontOf(cs), align: el.className === "ft" ? "center" : el.className === "sn" ? "right" : "left" };
+		});
+		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf };
 	}
 
 	// 시험 도구(tools/cdp.mjs)가 슬라이드 안에서 굽기 · 뽑기를 바로 부를 수 있게

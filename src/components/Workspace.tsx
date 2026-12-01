@@ -14,6 +14,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { deckUrl } from "../lib/api";
 import { type Deck } from "../lib/deck";
 import { ranges } from "../lib/sections";
+import { hfOf } from "../lib/headerFooter";
+import { HeaderFooterDialog } from "./HeaderFooter";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
@@ -57,6 +59,15 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	// 모드가 바뀌면 다시 알린다 — store 의 도구 고르기는 모든 창에 덱 모드를 그대로 보내므로, 권한으로 좁힌 모드를 그 뒤에 덮어 쓴다
 	// 덱 모드가 바뀐 뒤에도 다시 덮는다 — 좁힌 모드가 그대로여도 store 가 방금 모든 창에 덱 모드를 보냈다
 	useEffect(() => { if (onWin && winRef.current) winRef.current.postMessage({ __deck: 1, t: "mode", mode }, "*"); }, [mode, deckMode]);
+	// 머리글/바닥글 — 이 쪽 차례로 정한 날짜 · 번호 · 바닥글 글. 글이 바뀔 때만 다시 보낸다 (headerFooter.ts hfOf).
+	// 글 한 줄로 구독한다 — 객체로 받으면 덱이 바뀔 때마다 모든 쪽 창이 다시 그려진다
+	const hf = useDeck((s) => {
+		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === file) : -1;
+		const v = d && i >= 0 ? hfOf(d, i) : null;
+		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
+	});
+	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
+	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
 	useEffect(() => {
 		const f = ref.current;
 		return () => {
@@ -86,6 +97,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				frames.add(win);
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
 				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges }, "*");
+				win.postMessage(hfMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
 			}}
@@ -673,6 +685,7 @@ function Stage() {
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
 			{!preview && !flow && !sorter && <FindBar win={win} />}
+			<HeaderFooterDialog />
 			{notesOpen && !flow && !sorter && <NotesPane slideId={slide.id} />}
 			<StageStatus fit={fit} scale={scale} hint={preview || compare || sorter ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
 			</div>

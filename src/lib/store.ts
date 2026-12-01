@@ -7,7 +7,7 @@
 //   담당                 setAssign → .claudeppt/assign.json — 공유 덱에서 쪽마다 맡은 팀원. 권한으로 막는 것은 collab.ts · 담당 밖 쓰기 되돌리기는 send 의 fence
 //   무대 보기            setFlow — 한 쪽 보기 ↔ 이어 보기(모든 쪽을 세로로 스크롤)
 //   요청칸 채우기        mentionSlide — 요청칸에 @쪽 넣기 · refill — 지난 요청을 다시 쓰기 (우클릭 메뉴 · 쪽 목록에서)
-//   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」
+//   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」 · setHeaderFooter — 「머리글/바닥글」
 //                        moveSlides · removeSlides · duplicateSlides · setSkip — 여러 슬라이드 보기에서 고른 것 모두를 한 걸음으로
 //                        addSection · renameSection · removeSection · moveSection · clearSections — 구역 (sections.ts). 슬라이드를 옮기거나 지워도 구역이 이어진다
 //   대화                 send → 작업 사본 맞추기 → claude 한 턴 → 그림 채우기 → 덱 위에 얹기(겹치면 보류) → .claudeppt/talk.json
@@ -25,6 +25,7 @@ import { api, type Commit, type Hold, join, type Landed, type Sian, type Where }
 import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, writeDeck } from "./deck";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
+import type { HeaderFooter } from "./headerFooter";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
@@ -172,6 +173,8 @@ interface S {
 	toggleSkip: (i: number) => void;
 	/** 화면 전환 — ids 의 쪽에 같은 값을 쓴다(「모두 적용」이면 모든 쪽). null 이면 걷는다. 한 걸음으로 되돌린다 */
 	setTransition: (ids: string[], tr: Transition | null) => Promise<void>;
+	/** 머리글/바닥글 — "all" 이면 덱 값으로 쓰고 쪽마다 다르게 둔 것을 걷는다(「모두 적용」), ids 면 그 쪽만 다르게(「적용」). 한 걸음으로 되돌린다 */
+	setHeaderFooter: (hf: HeaderFooter, scope: "all" | string[]) => Promise<void>;
 	/** 찾기 — 쪽마다 찾은 수 (글자만, 태그 · 속성은 보지 않는다) */
 	findText: (q: string, cs: boolean) => Promise<number[]>;
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 쪽마다 되돌리기 한 걸음 */
@@ -1103,6 +1106,12 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck) return;
 		const on = new Set(ids);
 		await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (on.has(s.id) ? { ...s, transition: tr ?? undefined } : s)) });
+	}),
+	setHeaderFooter: (hf, scope) => deckStep(get, async () => {
+		const deck = get().deck;
+		if (!deck) return;
+		if (scope === "all") await get().saveDeck({ ...deck, hf, slides: deck.slides.map(({ hf: _, ...s }) => s) });
+		else { const on = new Set(scope); await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (on.has(s.id) ? { ...s, hf } : s)) }); }
 	}),
 	findText: async (q, cs) => {
 		const { dir, deck } = get();
