@@ -8,7 +8,7 @@
 //   무대 보기            setFlow — 한 쪽 보기 ↔ 이어 보기(모든 쪽을 세로로 스크롤)
 //   요청칸 채우기        mentionSlide — 요청칸에 @쪽 넣기 · refill — 지난 요청을 다시 쓰기 (우클릭 메뉴 · 쪽 목록에서)
 //   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」 · setHeaderFooter — 「머리글/바닥글」
-//                        moveSlides · removeSlides · duplicateSlides · setSkip — 여러 슬라이드 보기에서 고른 것 모두를 한 걸음으로
+//                        moveSlides · removeSlides — 여러 슬라이드를 한 걸음으로 (구역을 지키며 옮기고 지운다)
 //                        addSection · renameSection · removeSection · moveSection · clearSections — 구역 (sections.ts). 슬라이드를 옮기거나 지워도 구역이 이어진다
 //   대화                 send → 작업 사본 맞추기 → claude 한 턴 → 그림 채우기 → 덱 위에 얹기(겹치면 보류) → .claudeppt/talk.json
 //   보류                 refreshHolds · holdRetry · holdTake · holdDrop — 덱에 얹지 못한 턴의 변경 묶음 (vcs.rs 「작업 사본」)
@@ -22,7 +22,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
-import { type Deck, newId, readDeck, slideHtml, type SlideRef, type Transition, writeDeck } from "./deck";
+import { type Deck, newId, readDeck, slideHtml, type Transition, writeDeck } from "./deck";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
@@ -211,11 +211,9 @@ interface S {
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
-	/** 여러 슬라이드를 한 걸음으로 — 여러 슬라이드 보기에서 고른 것. to 는 「이 자리 앞에」(옮기기 전 자리) */
+	/** 여러 슬라이드를 한 걸음으로. to 는 「이 자리 앞에」(옮기기 전 자리) */
 	moveSlides: (ids: string[], to: number) => void;
 	removeSlides: (ids: string[]) => void;
-	duplicateSlides: (ids: string[]) => Promise<void>;
-	setSkip: (ids: string[], on: boolean) => void;
 	/** 구역 — at 번째 슬라이드에서 새 구역을 열고 그 시작 id 를 돌려준다 (이름 바꾸기 칸을 바로 열려고) */
 	addSection: (at: number) => Promise<string | null>;
 	renameSection: (start: string, name: string) => void;
@@ -974,7 +972,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 모델 · 생각 깊이 · claude 경로는 그 PC 의 설정을 쓴다 (runner.rs)
 			const run = (p: string, resume: string | null) => turn.runner
 				? api.claudeRunRemote({ turn: turn.id, dir, work, device: turn.runner.device, prompt: p, system: systemPrompt(s, seen), resume, sessionId: resume ? null : uuid() })
-				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), claudePath: s.claude.path, model: s.claude.model, effort: s.claude.effort, resume, sessionId: resume ? null : uuid() });
+				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), claudePath: s.claude.path, model: s.claude.model, effort: s.claude.effort, isolated: s.claude.isolated, resume, sessionId: resume ? null : uuid() });
 			let r = await run(prompt, session.claude);
 			flushText(get, set);
 			// 세션 기록을 claude 쪽에서도 덱에서도 찾지 못했다 (기록 없이 옮겨 온 덱 · 지운 기록 · UUID 가 아닌 옛 id). 그대로 두면 이 세션을 이을 때마다 실패하고
@@ -1504,28 +1502,6 @@ export const useDeck = create<S>()((set, get) => ({
 		const before = deck.slides.slice(0, cur).filter((s) => ids.includes(s.id)).length;
 		get().setCurrent(Math.min(cur - before, r.slides.length - 1));
 		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
-	}),
-	duplicateSlides: (ids) => deckStep(get, async () => {
-		const { dir, deck } = get();
-		if (!deck) return;
-		const out: SlideRef[] = [];
-		let last = -1;
-		for (const s of deck.slides) {
-			out.push(s);
-			if (!ids.includes(s.id)) continue;
-			const id = newId();
-			await api.writeText(dir, `slides/${id}.html`, await api.readText(dir, s.file));
-			out.push({ ...s, id, file: `slides/${id}.html` });
-			last = out.length - 1;
-		}
-		if (last < 0) return;
-		await get().saveDeck({ ...deck, slides: out });
-		get().setCurrent(last);
-	}),
-	setSkip: (ids, on) => void deckStep(get, async () => {
-		const deck = get().deck;
-		if (!deck) return;
-		await get().saveDeck({ ...deck, slides: deck.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: on || undefined } : s)) });
 	}),
 	addSection: async (at) => {
 		let made: string | null = null;

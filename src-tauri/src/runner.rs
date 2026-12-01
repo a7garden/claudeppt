@@ -596,6 +596,8 @@ async fn run(app: AppHandle, host: Host, mirror: Arc<tokio::sync::Mutex<Mirror>>
 		resume: resume.as_deref(),
 		session_id: v["sessionId"].as_str(),
 		mode: crate::claude::Mode::Edit,
+		// 남의 요청이다 — 이 PC 사용자의 Claude 설정(MCP · 훅 · 스킬)을 빌려 주지 않는다. 설정의 「격리」를 꺼도 늘 격리 (claude.rs 머리말)
+		isolated: true,
 	};
 	let (out2, turn2, turn3, pids2, cancel2) = (out.clone(), turn.clone(), turn.clone(), pids.clone(), cancel.clone());
 	// 줄을 보내기 전에 쓴 파일부터 — 「고쳤다」는 줄이 화면에 닿을 때 덱에도 그 파일이 있게

@@ -4,7 +4,7 @@
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
 //                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
-//                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sorter.tsx SectionHead · 2026.12.01)
+//                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
 //                 리본(Ribbon.tsx) — 무대 맨 위에 늘 붙어 있다(접으면 탭만) · 미니 도구 모음(FormatBar) — 요소를 고르면 그 곁에 선다.
 //                 둘의 명령은 슬라이드 창이 받아 고친 뒤 편집 메시지로 돌려보낸다
@@ -42,7 +42,7 @@ import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
-import { SectionHead, sectionItems, setViewMode, Sorter, useSorter } from "./Sorter";
+import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
 import { FontReplaceDialog } from "./FontReplace";
 import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
@@ -225,8 +225,7 @@ function toolKey(raw: string): boolean {
 	else if (key === "3") st.setTool("box");
 	else if (key === "4") st.setTool("sketch");
 	else if (key === "c") { if (st.vdiff) st.closeCompare(); else st.startCompare(); }
-	// 여러 슬라이드 보기에서 S 는 이어 보기로 — 이어 보기가 여러 슬라이드 보기 밑에 가려 켜도 보이지 않는다
-	else if (key === "s") setViewMode(st.flow && !useSorter.getState().on ? "normal" : "flow");
+	else if (key === "s") setViewMode(st.flow ? "normal" : "flow");
 	else return false;
 	return true;
 }
@@ -435,7 +434,7 @@ function Rail() {
 	const listRef = useRef<HTMLDivElement>(null);
 	// 구역 — 첫 쪽 자리마다 구역 머리. 접은 구역의 쪽은 목록에서 감춘다
 	const secs = useMemo(() => ranges(deck.slides, deck.sections), [deck.slides, deck.sections]);
-	const folded = useSorter((s) => s.folded);
+	const folded = useSections((s) => s.folded);
 	useEffect(() => { listRef.current?.querySelectorAll(".rail-item.on")[0]?.scrollIntoView({ block: "nearest" }); }, [current]);
 	// 쪽 담당 (2026.11.27) — 담당이 하나라도 있으면 목록 머리에 거르기(모든 쪽 · 내 담당 · 사람마다 · 담당 없음)와 「담당표」. 덱 주인 · 팀원 누구나.
 	// 「담당 쪽만」 권한이면 맡지 않은 쪽을 흐리게. 담당 쪽만 보는 사람에게 남의 쪽은 잠긴 자리로 온다(LockedSlide)
@@ -475,7 +474,7 @@ function Rail() {
 			{deck.slides.map((sl, i) => {
 				const isMine = !!assign[sl.id]?.includes(me);
 				const sec = secs.find((r) => i >= r.from && i < r.to);
-				const head = sec && sec.from === i ? <SectionHead key={"sec-" + sec.start} r={sec} readOnly={!!preview} where="rail" /> : null;
+				const head = sec && sec.from === i ? <SectionHead key={"sec-" + sec.start} r={sec} readOnly={!!preview} /> : null;
 				if (sec && folded.has(sec.start)) return head;
 				if (!shows(sl.id)) return head;
 				const n = pins.filter((p) => p.slide === sl.id && !p.done).length;
@@ -521,7 +520,7 @@ function Rail() {
 /** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 iframe 을 띄운다.
  *  쪽마다 늘 띄우면 큰 덱(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
  *  멀어지면 내린다 — 다시 오면 그때 새로 읽는다. 내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다. */
-export function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHash?: string }) {
+function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
@@ -529,7 +528,7 @@ export function ThumbFrame(p: { file: string; rev: number; w: number; h: number;
 		const el = ref.current!;
 		const ro = new ResizeObserver(() => setWidth(el.clientWidth));
 		ro.observe(el);
-		const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { root: el.closest(".rail, .sorter-grid"), rootMargin: "100% 0px" });
+		const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { root: el.closest(".rail"), rootMargin: "100% 0px" });
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
@@ -555,9 +554,8 @@ function Stage() {
 	const setFlow = useDeck((s) => s.setFlow);
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
-	// 비교 렌즈는 한 쪽 무대에만 있다 — 비교 중에는 이어 보기 · 여러 슬라이드 보기를 잠시 접는다
-	const sorter = useSorter((s) => s.on) && !compare;
-	const flow = flowOn && !compare && !sorter;
+	// 비교 렌즈는 한 쪽 무대에만 있다 — 비교 중에는 이어 보기를 잠시 접는다
+	const flow = flowOn && !compare;
 	const wheel = useWheelNav();
 	const canvas = useRef<HTMLDivElement>(null);
 	const [box, setBox] = useState({ w: 0, h: 0 });
@@ -762,13 +760,13 @@ function Stage() {
 
 	return (
 		<section className="stage" data-mode={preview ? "view" : mode} aria-label={t("slides")}>
-			<Ribbon win={win} info={selInfo} placing={placing} off={!!preview || flow || sorter || !!compare} />
+			<Ribbon win={win} info={selInfo} placing={placing} off={!!preview || flow || !!compare} />
 			<div className="stage-main">
 			<div className="stage-banner">
 				<StageFaces slideId={slide.id} />
 				<EditingNote slideId={slide.id} />
 				{!preview && !compare && <ClaudeStatus file={slide.file} />}
-				{!preview && !compare && !flow && !sorter && <CheckBar slideId={slide.id} />}
+				{!preview && !compare && !flow && <CheckBar slideId={slide.id} />}
 				{compare && <VersionBar slideId={slide.id} />}
 				{preview && (
 					<div className="past" role="status">
@@ -783,11 +781,11 @@ function Stage() {
 				)}
 			</div>
 			<div className="stage-row">
-			<div className="canvas" ref={canvas} style={scrolls.current && !sorter ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
-				onWheel={flow || sorter ? undefined : (e) => { if (e.ctrlKey) zoomStep(e.deltaY < 0 ? 1 : -1, fit); else if (!scrolls.current) wheel(e.deltaY); }}>
+			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
+				onWheel={flow ? undefined : (e) => { if (e.ctrlKey) zoomStep(e.deltaY < 0 ? 1 : -1, fit); else if (!scrolls.current) wheel(e.deltaY); }}>
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
-				{scrolls.current && !sorter && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad * 2, pointerEvents: "none" }} />}
-				{sorter ? <Sorter deck={deck} revHash={preview?.hash} /> : flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
+				{scrolls.current && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad * 2, pointerEvents: "none" }} />}
+				{flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
 					<div className="sheet" style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
@@ -806,23 +804,23 @@ function Stage() {
 						{selInfo && !preview && !compare && tool === "select" && !placing && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
 					</div>
 				)}
-				{/* 눈금자 · 눈금선 · 안내선 — 한 장씩 보기에서만 (이어 보기 · 여러 슬라이드에는 고칠 쪽 하나가 없다) */}
-				{!sorter && !flow && box.w > 0 && <StageGuides w={deck.size.w} h={deck.size.h} scale={scale} left={left} top={top} readOnly={!!preview || !!compare} />}
+				{/* 눈금자 · 눈금선 · 안내선 — 한 장씩 보기에서만 (이어 보기에는 고칠 쪽 하나가 없다) */}
+				{!flow && box.w > 0 && <StageGuides w={deck.size.w} h={deck.size.h} scale={scale} left={left} top={top} readOnly={!!preview || !!compare} />}
 			</div>
 			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
-			{animPane && !preview && !flow && !sorter && !compare && <AnimPane win={win} />}
+			{animPane && !preview && !flow && !compare && <AnimPane win={win} />}
 			{/* 선택 창 — 애니메이션 창과 같은 자리. 둘 다 열면 나란히 선다 (2026.12.01) */}
-			{selPane && !preview && !flow && !sorter && !compare && <SelPane win={win} />}
+			{selPane && !preview && !flow && !compare && <SelPane win={win} />}
 			</div>
-			{!preview && box.w > 0 && !sorter && (flow
+			{!preview && box.w > 0 && (flow
 				// 이어 보기에서는 띠를 무대 위쪽에 띄워 둔다 — 첫 쪽 위 여백(FLOW_PAD)에 들어가고, 스크롤해도 그 자리에 남는다
 				? <StageTools left={(box.w - flowWidth(box.w, deck)) / 2} top={52} onUndo={undoMark} canUndo={mine.length > 0} />
 				: <StageTools left={scrolls.current ? 12 : left} top={scrolls.current ? 0 : top} onUndo={undoMark} canUndo={mine.length > 0} />)}
-			{!preview && !flow && !sorter && <FindBar win={win} info={selInfo} />}
+			{!preview && !flow && <FindBar win={win} info={selInfo} />}
 			<HeaderFooterDialog />
 			<SlideMaster />
-			{notesOpen && !flow && !sorter && <NotesPane slideId={slide.id} />}
-			<StageStatus fit={fit} scale={scale} hint={preview || compare || sorter ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
+			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
+			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
 			</div>
 		</section>
 	);
