@@ -159,6 +159,8 @@ export function animSteps<T extends { anim: Anim }>(sorted: T[]): { auto: boolea
 	}
 	return { auto: !!sorted.length && sorted[0].anim.start !== "click", steps };
 }
+/** 슬라이드 쇼 설정 — 쇼 중 펜 색 · 레이저 포인터 색 (#rrggbb). 없으면 PowerPoint 기본(빨강) */
+export interface ShowSettings { penColor?: string; laserColor?: string }
 export interface Deck {
 	format: string;
 	title: string;
@@ -176,6 +178,8 @@ export interface Deck {
 	hf?: HeaderFooter;
 	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
 	guides?: { x: number[]; y: number[] };
+	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
+	show?: ShowSettings;
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;

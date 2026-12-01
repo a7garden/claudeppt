@@ -17,6 +17,8 @@ export interface Shape { kind: Tool; pts: number[] }
 
 /** 표시 색 — 그림에 구워 넣을 때도 같은 색. 슬라이드 위에서 눈에 띄도록 테마와 무관하게 고정한다 */
 export const MARK = "#e8553a";
+/** 표시 종류를 글자 한 자로 — 대화 칸 핀 목록 · 핀 메모 머리에 (핀은 비워 둔다) */
+export const MARK_GLYPH = { pen: "〰", arrow: "→", box: "▭" } as const;
 
 export function shapePath(s: Shape): string {
 	const p = s.pts;
