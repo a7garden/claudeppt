@@ -298,11 +298,12 @@ interface S {
 	fetchFork: (from: string, name: string) => Promise<void>;
 	/** 여러 파일(쪽 HTML · theme.css · deck.json)을 한 걸음으로 쓴다 — Ctrl+Z 한 번에 모두 돌아간다. 바뀐 파일 수를 돌려준다 */
 	writeFiles: (files: { file: string; text: string }[]) => Promise<number>;
-	exportTo: (path: string, exact?: boolean) => Promise<void>;
+	/** src — 이 창에 열지 않은 덱을 낸다 (처음 화면 카드의 「내보내기」 · exportMany.ts). 없으면 지금 연 덱. 냈으면 true */
+	exportTo: (path: string, exact?: boolean, src?: ExportSrc) => Promise<boolean>;
 	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
-	exportPdf: (path: string) => Promise<void>;
+	exportPdf: (path: string, src?: ExportSrc) => Promise<boolean>;
 	/** HTML — 브라우저로 여는 한 파일. 움직임 · 라이브 요소까지 그대로 (exportHtml.ts) */
-	exportHtml: (path: string) => Promise<void>;
+	exportHtml: (path: string, src?: ExportSrc) => Promise<boolean>;
 	/** 버전 저장 — 지금 변경에 이름 · 설명을 붙인다. 저장됨은 부른 쪽(내보내기 상자)이 보인다. by — 팀원이 남겼으면 그 이름 (collab.ts release 의도) */
 	release: (name: string, notes: string, by?: string) => Promise<Release | null>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
@@ -520,6 +521,11 @@ export async function writeOut(path: string, data: Uint8Array, type = "applicati
 	a.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+/** 이 창에 열지 않은 덱을 낼 때 — 처음 화면 카드의 「내보내기」 (exportMany.ts).
+ *  quiet — 여러 덱을 한 번에 낼 때 덱마다 「냈습니다」를 띄우지 않는다(다 끝나고 한 번). label — 진행 글 앞에 붙일 덱 이름 */
+export interface ExportSrc { deck: Deck; id: string; dir: string; quiet?: boolean; label?: string }
+const busyOf = (src?: ExportSrc, i?: number, n?: number) => [src?.label, tNow("exporting"), i ? `${i}/${n}` : ""].filter(Boolean).join(" ");
+
 /** 끝난 알림의 「폴더에서 보기」 — 내려받기에는 열 폴더가 없다 */
 const revealOf = (path: string) => (remote ? undefined : { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) });
 
@@ -1982,13 +1988,13 @@ export const useDeck = create<S>()((set, get) => ({
 		}
 	},
 
-	exportTo: async (path, exact = false) => {
-		const { deck, id } = get();
-		if (!deck) return;
-		set({ busy: tNow("exporting") });
+	exportTo: async (path, exact = false, src) => {
+		const { deck, id } = src ?? get();
+		if (!deck) return false;
+		set({ busy: busyOf(src) });
 		try {
 			const { buildPptx } = await import("./exportPptx");
-			const b = await buildPptx(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), exact);
+			const b = await buildPptx(deck, id, (i, n) => set({ busy: busyOf(src, i, n) }), exact);
 			const name = path.split(/[\\/]/).pop()!;
 			const reveal = revealOf(path);
 			// PowerPoint 에서 같은 파일을 열어 두면 쓰기가 막힌다(os error 32) — 다 구운 것을 버리지 않고, 닫은 뒤 「다시 쓰기」로 그대로 쓴다.
@@ -1999,27 +2005,30 @@ export const useDeck = create<S>()((set, get) => ({
 				} catch (e) {
 					if (!/os error 3[23]\b/.test(String(e))) throw e;
 					get().notify(tNow("pptxLocked").replace("{name}", name), "err", { action: { label: tNow("writeAgain"), run: () => void write().catch((e) => get().notify(String(e), "err")) } });
-					return;
+					return false;
 				}
 				// 깔리지 않은 글꼴은 PowerPoint 에서 다른 글꼴로 보인다 — 알린다
 				const extra = [b.missingFonts.length ? `${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : "", b.partial ? tNow("pptxPartial") : ""].filter(Boolean).join(" · ");
-				get().notify([name, extra, stillText(b.still)].filter(Boolean).join(" · "), extra ? "err" : "ok", { action: reveal, sticky: false });
-				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다. 공유 덱 창은 이 PC 의 PowerPoint 를 부르지 못한다
-				if (!exact && !remote) verifyPptx(get, deck, b, reveal);
+				if (!src?.quiet || extra) get().notify([name, extra, stillText(b.still)].filter(Boolean).join(" · "), extra ? "err" : "ok", { action: reveal, sticky: false });
+				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다. 공유 덱 창은 이 PC 의 PowerPoint 를 부르지 못한다.
+				// 처음 화면에서 낸 덱은 견주지 않는다 — 「차이 고치기」는 이 창에 열린 덱의 Claude 에 맡기는 일이다
+				if (!exact && !remote && !src) verifyPptx(get, deck, b, reveal);
+				return true;
 			};
-			await write();
+			return await write();
 		} catch (e) {
 			get().notify(String(e), "err");
+			return false;
 		} finally {
 			set({ busy: null });
 		}
 	},
 
-	exportPdf: async (path) => {
-		const { deck, id, dir } = get();
-		if (!deck) return;
-		const busy = (i: number, n: number) => set({ busy: `${tNow("exporting")} ${i}/${n}` });
-		set({ busy: tNow("exporting") });
+	exportPdf: async (path, src) => {
+		const { deck, id, dir } = src ?? get();
+		if (!deck) return false;
+		const busy = (i: number, n: number) => set({ busy: busyOf(src, i, n) });
+		set({ busy: busyOf(src) });
 		try {
 			let pictures = false, still = "";
 			try {
@@ -2039,26 +2048,30 @@ export const useDeck = create<S>()((set, get) => ({
 				await writeOut(path, await slidesPdf(deck, id, busy), "application/pdf");
 			}
 			const name = path.split(/[\\/]/).pop()!;
-			get().notify([name, pictures && !remote ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: revealOf(path), sticky: false });
+			if (!src?.quiet) get().notify([name, pictures && !remote ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: revealOf(path), sticky: false });
+			return true;
 		} catch (e) {
 			get().notify(String(e), "err");
+			return false;
 		} finally {
 			set({ busy: null });
 		}
 	},
 
-	exportHtml: async (path) => {
-		const { deck, id } = get();
-		if (!deck) return;
-		set({ busy: tNow("exporting") });
+	exportHtml: async (path, src) => {
+		const { deck, id } = src ?? get();
+		if (!deck) return false;
+		set({ busy: busyOf(src) });
 		try {
-			const b = await buildHtml(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), useSettings.getState().s.lang);
+			const b = await buildHtml(deck, id, (i, n) => set({ busy: busyOf(src, i, n) }), useSettings.getState().s.lang);
 			await writeOut(path, b.data, "text/html");
 			const name = path.split(/[\\/]/).pop()!;
 			const msg = [tNow("htmlDone").replace("{name}", name).replace("{n}", String(b.slides)), b.live ? tNow("htmlLive").replace("{n}", String(b.live)) : ""].filter(Boolean).join(" · ");
-			get().notify(msg, "ok", { action: revealOf(path), sticky: false });
+			if (!src?.quiet) get().notify(msg, "ok", { action: revealOf(path), sticky: false });
+			return true;
 		} catch (e) {
 			get().notify(String(e), "err");
+			return false;
 		} finally {
 			set({ busy: null });
 		}

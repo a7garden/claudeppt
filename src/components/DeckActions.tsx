@@ -25,6 +25,7 @@ import { useCollab, useRole } from "../lib/collab";
 import { remote } from "../lib/transport";
 import { tell } from "../lib/frames";
 import { type WebOnly, webOnlyOf } from "../lib/exportHtml";
+import { FMTS, fileName, lastFmt, rememberFmt } from "../lib/exportMany";
 import { useFind } from "./Find";
 
 /** 띄움 상자 하나를 열고 닫는다 — 바깥을 누르거나 Esc 면 닫는다 */
@@ -123,16 +124,8 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
  *              마지막 버전 뒤로 바뀐 것이 없거나, 버전을 남길 수 없는 사람(담당 쪽만 · 의견 · 보기)이면 건너뛴다.
  *    단계 2 파일 — 「파일로도 내보낼까요?」 지난번 형식에 초점이 있어 Enter 한 번이면 같은 형식으로 낸다. Esc · 바깥 누르기 · 「내보내지 않음」은 버전만 남긴다.
  *    PowerPoint · PDF 로 낼 때 멈춘 그림이 되는 것(라이브 요소 · 움직임)은 상자 위 안내 칸이 아니라 그 형식 줄 밑에 흐린 글로 붙인다 — 칸으로 두니 단추로 읽혔다.
- *    공유 덱 창 · 협업 브라우저도 같다. 버전은 덱 주인 PC 에 남고(collab.ts release 의도), 파일은 이 화면이 굽고 내려받는다(store writeOut) */
-type Fmt = "pptx" | "exact" | "pdf" | "html" | "cppt";
-const FMT_KEY = "cppt.exportLast";
-const FMTS: { k: Fmt; ext: string; label: Key; hint: Key; still?: boolean }[] = [
-	{ k: "pptx", ext: "pptx", label: "pptxEditable", hint: "pptxEditableHint", still: true },
-	{ k: "exact", ext: "pptx", label: "pptxExact", hint: "pptxExactHint", still: true },
-	{ k: "pdf", ext: "pdf", label: "pdf", hint: "pdfHint", still: true },
-	{ k: "html", ext: "html", label: "html", hint: "htmlHint" },
-	{ k: "cppt", ext: "cppt", label: "cppt", hint: "cpptHint" },
-];
+ *    공유 덱 창 · 협업 브라우저도 같다. 버전은 덱 주인 PC 에 남고(collab.ts release 의도), 파일은 이 화면이 굽고 내려받는다(store writeOut)
+ *  2026.12.02 : 형식 목록을 exportMany.ts 로 옮겼다 — 처음 화면 카드 메뉴 「내보내기 ›」가 같은 목록을 쓴다 */
 
 /** 버전 이름표 — 이름을 비워 저장하면 이름이 곧 v<k> 라 「v2 · v2」로 겹치지 않게 */
 const relLabel = (r: { tag: string; name: string }) => (r.name && r.name !== verOf(r.tag) ? `${verOf(r.tag)} · ${r.name}` : verOf(r.tag));
@@ -177,15 +170,15 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 	}, [deck, dir]);
 	const tail = cur ? verOf(cur.tag) : `#${head?.n ?? 0}`;
 	const base = `${safeName(deck.title)}_${tail}`;
-	const last = (() => { try { return localStorage.getItem(FMT_KEY) as Fmt | null; } catch { return null; } })();
+	const last = lastFmt();
 	// 공유 덱 창 · 브라우저에서는 ClaudePPT 파일(덱 폴더를 묶는다)을 만들 수 없다
 	const list = FMTS.filter((f) => !(remote && f.k === "cppt"));
 	const first = last && list.some((x) => x.k === last) ? last : "pptx";
 	const go = async (f: (typeof FMTS)[number]) => {
 		onDone();
-		try { localStorage.setItem(FMT_KEY, f.k); } catch {}
+		rememberFmt(f.k);
 		const { exportTo, exportPdf, exportHtml, notify } = useDeck.getState();
-		const name = base + (f.k === "exact" ? "_exact" : "") + "." + f.ext;
+		const name = fileName(base, f);
 		// 공유 덱 창에는 저장 대화 상자가 없다 — 그 이름으로 내려받는다
 		const p = remote ? name : await save({ defaultPath: name, filters: [{ name: t(f.label), extensions: [f.ext] }] });
 		if (!p) return;

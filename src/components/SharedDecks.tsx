@@ -5,7 +5,7 @@
 //   아래 최근 목록을 밀어냈고, 펴진 칸을 닫는 단추가 없었다. 복사해 둔 링크도 카드로 끼어들지 않고 머리 단추의 점 · 대화 상자 안 제안으로 알린다.
 //   카드 줄은 참여했던 프레젠테이션만 보인다 (없으면 숨긴다).
 //
-//   SharedDecks   참여했던 프레젠테이션 카드 줄
+//   SharedDecks   참여했던 프레젠테이션 카드 줄 (처음 화면 「공유 프레젠테이션」 보기 · 2026.12.02)
 //   JoinDialog    초대 링크로 참여 — 입력칸 · 복사한 링크 제안 · 실패 까닭. Esc · 바깥 누르기 · × 로 닫는다
 //   useInviteClip 클립보드의 초대 링크 (무시 · 참여한 것은 뺀다) · useInvitePaste 입력칸 밖 Ctrl+V
 //   SharedCard    참여했던 프레젠테이션 한 장 · 관리 메뉴
@@ -69,6 +69,7 @@ function useJoin(onDone?: () => void) {
 // 2026.11.30 : memo — 처음 화면의 주제 칸은 Home 상태라, 글자 하나 칠 때마다 이 줄 전체와 카드가 다시 그려졌다
 export default memo(SharedDecks);
 
+/** 2026.12.02 : 처음 화면 왼쪽 「공유 프레젠테이션」 보기 안으로 옮겼다(Library.tsx). 제목 · 수는 그 보기의 머리가 단다 */
 function SharedDecks() {
 	const t = useT();
 	const shared = useSettings((x) => x.s.shared);
@@ -76,7 +77,6 @@ function SharedDecks() {
 	if (!shared.length) return null;
 	return (
 		<section className="shared-band" aria-label={t("sharedDecks")}>
-			<div className="side-head">{t("sharedDecks")}<span>{shared.length}</span></div>
 			<div className="shared-grid">
 				{shared.map((x) => (
 					<SharedCard key={x.url} x={x} busy={entering === x.url} disabled={!!entering} fail={fail?.url === x.url ? fail.msg : null} onOpen={() => enter(x.url)} />

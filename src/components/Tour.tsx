@@ -12,8 +12,9 @@ interface Step { sel: string; title: Key; body: Key }
 const HOME: Step[] = [
 	{ sel: ".brief", title: "tourBriefT", body: "tourBriefB" },
 	{ sel: ".tpl-chip", title: "tourTplT", body: "tourTplB" },
-	{ sel: ".home-acts", title: "tourOpenT", body: "tourOpenB" },
+	{ sel: ".side-acts", title: "tourOpenT", body: "tourOpenB" },
 	{ sel: ".home-decks", title: "tourRecentT", body: "tourRecentB" },
+	{ sel: ".side-tree", title: "tourFoldersT", body: "tourFoldersB" },
 	{ sel: "[data-settings-toggle]", title: "tourSettingsT", body: "tourSettingsB" },
 ];
 const DECK: Step[] = [

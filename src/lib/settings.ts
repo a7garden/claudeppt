@@ -2,6 +2,7 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api } from "./api";
+import { type Catalog, EMPTY_CATALOG, normCatalog } from "./catalog";
 import { remote } from "./transport";
 
 /** 협업 브라우저의 설정 — 그 브라우저에만 남긴다 (이름 · 말 · 테마). 호스트 설정 파일은 원격에서 읽지도 쓰지도 않는다 */
@@ -84,6 +85,8 @@ export interface Settings {
 	me: string;
 	/** 앱으로 들어간 공유 덱 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
 	shared: SharedDeck[];
+	/** 처음 화면의 폴더 · 즐겨찾기 · 정렬 (2026.12.02 · catalog.ts) */
+	catalog: Catalog;
 }
 export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
@@ -148,6 +151,7 @@ export const DEFAULTS: Settings = {
 	collab: { on: false, via: "app", shareClaude: false },
 	me: "",
 	shared: [],
+	catalog: EMPTY_CATALOG,
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -184,6 +188,7 @@ export const merge = (v: any): Settings => {
 		collab: { on: !!v?.collab?.on, via: (["app", "office", "internet"] as const).find((x) => x === v?.collab?.via) ?? "app", shareClaude: !!v?.collab?.shareClaude },
 		me: typeof v?.me === "string" ? v.me : "",
 		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|claudeppt):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],
+		catalog: normCatalog(v?.catalog),
 	};
 };
 

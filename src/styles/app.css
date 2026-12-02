@@ -35,6 +35,7 @@
 	--k-slop: #c38df0;
 	--k-review: #4fc29a; /* 2026.11.27 : Claude 검토 */
 	--mono: "Cascadia Mono", Consolas, "Pretendard Variable", Pretendard, "Malgun Gothic", ui-monospace, monospace;
+	--star: #e9b949; /* 2026.12.02 : 처음 화면 즐겨찾기 별 */
 	color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -52,6 +53,7 @@
 	--k-layout: #b07a00;
 	--k-slop: #8a44c8;
 	--k-review: #16805e;
+	--star: #c08a0c;
 	--shadow: 0 12px 40px rgba(40, 30, 20, 0.16);
 	--scroll: rgba(0, 0, 0, 0.2);
 	--scroll-hot: rgba(0, 0, 0, 0.38);
@@ -1066,11 +1068,14 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .send.stop { background: transparent; color: var(--text); outline: 1px solid var(--hair-2); outline-offset: -1px; }
 
 /* ── 처음 화면 ── */
-.home { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.home { position: relative; display: grid; min-height: 0; }
+/* 2026.12.02 : 왼쪽 탐색(가져오기 · 보기 · 폴더) + 오른쪽(주제 줄 · 카드). Library.tsx */
+.lib { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 0; }
+.lib-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 /* 위 주제 줄과 아래 카드가 같은 폭 한 열에서 끝난다 — 오른쪽 끝이 어긋나면 화면이 두 조각으로 보인다 */
-.home-top, .home-decks > * { width: min(1180px, 100% - 14vw); margin-inline: auto; }
+.home-top, .home-decks > * { width: min(1140px, 100% - 72px); margin-inline: auto; }
 /* 2026.11.30 : 위는 새로 만들기(주제 · 템플릿), 아래는 열기(가져오기 · 공유 · 최근). 주제 칸과 템플릿 줄 사이는 붙이고, 열기 덩어리와는 선 하나로 가른다 */
-.home-top { display: flex; flex-direction: column; padding: 44px 0 24px; }
+.home-top { display: flex; flex-direction: column; padding: 40px 0 22px; }
 .home-top .home-warn { margin-bottom: 22px; }
 .brief { display: grid; gap: 10px; }
 .brief .line { display: flex; align-items: flex-end; gap: 14px; border-bottom: 1.5px solid var(--hair-2); padding-bottom: 10px; }
@@ -1081,27 +1086,83 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .brief .material { flex: none; height: 28px; padding: 0 10px 0 8px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12.5px; }
 .brief .material:hover { color: var(--text); background: var(--hair); }
 .brief .attach-row.staged { margin: 0; padding-top: 2px; }
-/* 열기 머리 — 「최근 프레젠테이션」 제목 줄 오른쪽에 여는 단추 셋. 글자만 있던 때는 단추로 안 보여 지나쳤다 */
-.open-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding-bottom: 16px; }
-.open-head .side-head { padding-bottom: 0; font-size: 14px; }
-.home-acts { display: flex; gap: 8px; flex-wrap: wrap; }
-.home-acts button { height: 30px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--dim); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; gap: 8px; align-items: center; }
-.home-acts button:hover { color: var(--text); background: var(--hair); }
-.home-acts button[aria-expanded="true"] { color: var(--text); background: var(--hair); }
-.home-acts kbd { font: 10px var(--mono); color: var(--faint); }
+/* ── 왼쪽 탐색 (2026.12.02 Library.tsx) — 위: 바깥에서 들여오기 셋 · 가운데: 보기 · 아래: 폴더 나무. 한 줄 높이 30 으로 맞춘다 */
+.lib-side { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; padding: 18px 10px 24px; border-right: 1px solid var(--hair); background: color-mix(in srgb, var(--well) 35%, var(--bg)); }
+.lib-side .ico { flex: none; }
+.side-acts { display: grid; gap: 2px; padding-bottom: 14px; margin-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.side-acts > button, .side-acts > .import-wrap > button { width: 100%; height: 30px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--dim); display: flex; gap: 9px; align-items: center; text-align: left; white-space: nowrap; overflow: hidden; }
+.side-acts > button:hover, .side-acts > .import-wrap > button:hover, .side-acts button[aria-expanded="true"] { color: var(--text); background: var(--hair); }
+.side-acts .caret { margin-left: auto; flex: none; color: var(--faint); }
 /* 가져오기 메뉴 (2026.12.02) — 갈래마다 무엇이 되는지 한 줄. 단추 바로 아래, 왼쪽 끝을 맞춘다 */
-.import-wrap { position: relative; display: inline-flex; }
-.home-acts .caret { font-size: 9px; color: var(--faint); }
+.import-wrap { position: relative; display: flex; }
 .pop.import-pop { left: 0; right: auto; width: 340px; padding: 6px; gap: 2px; }
-/* 처음 화면 단추(.home-acts button)의 높이 · 테두리가 메뉴 줄에 먹지 않게 */
-.home-acts .import-pop button { height: auto; display: grid; gap: 2px; padding: 8px 10px; border-radius: 6px; outline: none; color: var(--text); text-align: left; }
-.home-acts .import-pop button:hover, .home-acts .import-pop button:focus-visible { background: var(--hair); }
+.import-pop button { height: auto; display: grid; gap: 2px; padding: 8px 10px; border-radius: 6px; color: var(--text); text-align: left; }
+.import-pop button:hover, .import-pop button:focus-visible { background: var(--hair); }
 .import-pop b { font-weight: 600; font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
 .import-pop .ext { font: 10.5px var(--mono); font-weight: 400; color: var(--faint); }
 .import-pop button > span { font-size: 12px; line-height: 1.45; color: var(--dim); }
-/* 복사해 둔 초대 링크가 있다 — 단추 오른쪽 위에 점 */
-.home-acts button.has-clip { position: relative; color: var(--text); }
-.home-acts button.has-clip::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+/* 복사해 둔 초대 링크가 있다 — 그림 오른쪽 위에 점 */
+.side-acts button.has-clip { position: relative; color: var(--text); }
+.side-acts button.has-clip::after { content: ""; position: absolute; top: 6px; left: 20px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+.side-nav { display: grid; gap: 1px; }
+.nav-item { width: 100%; min-height: 30px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--dim); display: flex; gap: 9px; align-items: center; text-align: left; cursor: pointer; transition: background 0.1s, color 0.1s, box-shadow 0.1s; }
+.nav-item:hover { color: var(--text); background: var(--hair); }
+.nav-item.on { color: var(--text); background: var(--hair-2); font-weight: 600; }
+.nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nav-item .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nav-item .c { flex: none; font: 11px var(--mono); color: var(--faint); font-weight: 400; }
+.nav-item input.field { flex: 1; min-width: 0; height: 24px; padding: 0 6px; font-weight: 400; }
+/* 끌어 온 것을 받을 자리 — 강조색 안쪽 테 · 옅은 바탕 */
+.nav-item.over, .side-sec.over, .folder-tile.over, .lib-title .seg button.over { color: var(--text); background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.nav-item.lifting, .folder-tile.lifting { opacity: 0.4; }
+.side-sec { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 2px; padding: 0 4px 0 8px; height: 26px; border-radius: var(--r-ctl); font-size: 11.5px; font-weight: 600; color: var(--faint); letter-spacing: 0.02em; }
+.side-sec .add { width: 24px; height: 24px; border-radius: var(--r-ctl); color: var(--faint); display: grid; place-items: center; }
+.side-sec .add:hover { color: var(--text); background: var(--hair); }
+.side-tree { display: grid; gap: 1px; align-content: start; }
+.nav-item.folder { gap: 5px; }
+.nav-item.folder .ico { margin-right: 3px; }
+.nav-item .twist { flex: none; width: 16px; height: 18px; display: grid; place-items: center; color: var(--faint); border-radius: 4px; }
+.nav-item .twist:hover { color: var(--text); background: var(--hair); }
+.nav-item .twist.none { visibility: hidden; }
+.nav-item .twist svg { transition: transform 0.12s; }
+.side-tip { margin: 6px 4px 0; padding: 10px; border-radius: var(--r-ctl); border: 1.5px dashed var(--hair-2); color: var(--faint); font-size: 12px; line-height: 1.45; text-align: left; }
+.side-tip:hover { color: var(--text); border-color: var(--dim); }
+/* ── 오른쪽 머리 — 보기 제목(폴더면 경로) · 수 · 찾기 · 정렬. 고른 것이 있으면 제목 자리가 고른 것 띠가 된다 */
+.lib-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; min-height: 32px; padding-bottom: 18px; }
+.lib-title { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.lib-title > .c { font: 11px var(--mono); color: var(--faint); font-weight: 400; }
+.lib-title .seg { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.lib-title .seg i { font-style: normal; color: var(--faint); font-weight: 400; }
+.lib-title .seg button { padding: 2px 6px; margin: -2px -6px; border-radius: var(--r-ctl); color: var(--dim); font-weight: 500; }
+.lib-title .seg button:hover { color: var(--text); background: var(--hair); }
+.lib-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.lib-tools .busy-note { font-size: 12px; color: var(--dim); max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lib-tools .find { display: flex; align-items: center; gap: 6px; height: 30px; width: 200px; padding: 0 8px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--faint); }
+.lib-tools .find:focus-within { outline-color: var(--text); color: var(--text); }
+.lib-tools .find input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none; font-size: 12.5px; user-select: text; }
+.lib-tools .tool { height: 30px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--dim); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; white-space: nowrap; }
+.lib-tools .tool:hover { color: var(--text); background: var(--hair); }
+.sel-bar { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.sel-bar b { font-size: 14px; font-weight: 650; margin-right: 8px; }
+.sel-bar button { height: 30px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--dim); display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; }
+.sel-bar button:hover { color: var(--text); background: var(--hair); }
+.sel-bar button.x { width: 30px; padding: 0; justify-content: center; font-size: 18px; color: var(--faint); }
+.sel-bar button.danger:hover { color: var(--err); }
+/* 폴더 보기의 하위 폴더 — 카드 줄 위에 낮은 타일 줄. 누르면 들어가고, 카드를 끌어 놓을 수 있다 */
+.folder-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 22px; padding-bottom: 24px; }
+.folder-tile { position: relative; min-width: 0; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; background: var(--raise); transition: outline-color 0.12s, background 0.1s; }
+.folder-tile:hover { outline-color: var(--hair-2); }
+.folder-tile .body { width: 100%; height: 44px; padding: 0 40px 0 12px; display: flex; gap: 10px; align-items: center; text-align: left; color: var(--text); }
+.folder-tile .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 560; }
+.folder-tile .c { font: 11px var(--mono); color: var(--faint); }
+.folder-tile > .more { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 28px; height: 24px; border-radius: var(--r-ctl); color: var(--faint); opacity: 0; transition: opacity 0.12s; }
+.folder-tile:hover > .more, .folder-tile:focus-within > .more { opacity: 1; }
+.folder-tile > .more:hover { color: var(--text); background: var(--hair); }
+/* 끄는 것 — 손끝 오른쪽 아래에 붙어 따라온다. 여럿이면 수 */
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; max-width: 260px; height: 32px; padding: 0 10px; border-radius: var(--r-ctl); background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: flex; gap: 8px; align-items: center; font-size: 12.5px; font-weight: 560; }
+.drag-ghost .nm { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.drag-ghost .n { flex: none; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 600 11px var(--mono); display: grid; place-items: center; }
+.lib.dragging, .lib.dragging * { cursor: grabbing !important; }
 /* 템플릿 고르기 (TplPick.tsx) — 표지 그림을 펼쳐 모양으로 고른다. 고른 것은 굵은 테두리 · 이름 굵게 (색에 기대지 않는다) */
 /* 2026.11.30 : 표지 줄은 접어 둔다 — 주제를 적거나 칩을 누르면 높이 0 → 제 높이로 편다 (grid 행 0fr → 1fr) */
 .tpl-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s ease, opacity 0.18s ease; }
@@ -1188,9 +1249,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .runner-pick.fixed.on { color: var(--dim); }
 .req-by .runner-tag { margin-left: 6px; font-weight: 400; color: var(--faint); }
 .req-by .runner-tag::before { content: "· "; }
-.home-decks { overflow-y: auto; padding: 26px 0 56px; border-top: 1px solid var(--hair); }
-.side-head { padding-bottom: 14px; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
-.side-head span { font: 11px var(--mono); color: var(--faint); font-weight: 400; }
+.home-decks { overflow-y: auto; padding: 22px 0 56px; border-top: 1px solid var(--hair); }
 .decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px 22px; }
 .deck-card { display: grid; grid-template-columns: 1fr auto; gap: 10px 10px; text-align: left; align-content: start; align-items: baseline; }
 .deck-card .dthumb { grid-column: 1 / -1; position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: var(--well); outline: 1px solid var(--hair); transition: outline-color 0.12s, transform 0.12s; }
@@ -1198,12 +1257,26 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-card .dthumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 .deck-card .t { font-weight: 560; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .deck-card .n { font: 11px var(--mono); color: var(--faint); }
-/* 카드 관리 메뉴 「⋯」 (2026.11.27) — 카드에 올렸을 때만 미리보기 오른쪽 위에 뜬다. 우클릭이 같은 메뉴를 연다 */
+/* 2026.12.02 : 고친 때 · 든 폴더 한 줄 (모든 프레젠테이션 · 즐겨찾기 보기에서만 폴더) */
+.deck-card .sub { grid-column: 1 / -1; margin-top: -6px; display: flex; gap: 10px; align-items: center; min-width: 0; font-size: 11.5px; color: var(--faint); }
+.deck-card .sub .in { display: inline-flex; gap: 4px; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.deck-card .sub .ico { width: 12px; height: 12px; flex: none; }
+/* 카드 관리 메뉴 「⋯」 (2026.11.27) — 카드에 올렸을 때만 미리보기 오른쪽 위에 뜬다. 우클릭이 같은 메뉴를 연다.
+   2026.12.02 : 그 왼쪽에 즐겨찾기 별 · 미리보기 왼쪽 위에 고르기 동그라미. 별을 단 카드는 별이 늘 보인다 */
 .deck-item { position: relative; min-width: 0; }
 .deck-item > .deck-card { width: 100%; }
-.deck-item > .more { position: absolute; top: 8px; right: 8px; width: 28px; height: 22px; border-radius: var(--r-ctl); background: var(--raise); border: 1px solid var(--hair); color: var(--dim); line-height: 1; opacity: 0; transition: opacity 0.12s; }
-.deck-item:hover > .more, .deck-item > .more:focus-visible, .deck-item:focus-within > .more { opacity: 1; }
-.deck-item > .more:hover { color: var(--text); border-color: var(--hair-2); }
+.deck-item .corner { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+.deck-item .corner > button { width: 28px; height: 24px; border-radius: var(--r-ctl); background: var(--raise); border: 1px solid var(--hair); color: var(--dim); line-height: 1; display: grid; place-items: center; opacity: 0; transition: opacity 0.12s; }
+.deck-item:hover .corner > button, .deck-item .corner > button:focus-visible, .deck-item:focus-within .corner > button, .deck-item .corner > .star.on { opacity: 1; }
+.deck-item .corner > button:hover { color: var(--text); border-color: var(--hair-2); }
+.deck-item .star.on { color: var(--star); }
+.deck-item .star.on .ico path { fill: currentColor; }
+.deck-item > .pick { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: transparent; background: color-mix(in srgb, var(--raise) 80%, transparent); border: 1.5px solid var(--hair-2); opacity: 0; transition: opacity 0.12s, background 0.1s; }
+.deck-item:hover > .pick, .deck-item > .pick:focus-visible, .deck-item.selecting > .pick { opacity: 1; }
+.deck-item > .pick:hover { border-color: var(--text); color: var(--faint); }
+.deck-item.sel > .pick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.deck-item.sel .dthumb, .deck-item.sel .deck-card:hover .dthumb { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.deck-item.lifting { opacity: 0.4; }
 .deck-card input.t { font-weight: 560; height: 24px; padding: 0 6px; }
 .decks-empty { display: grid; place-items: center; height: 220px; border: 1.5px dashed var(--hair-2); border-radius: 12px; color: var(--dim); padding: 0 24px; text-align: center; }
 /* 끌어 놓기 안내 판 (DropZone.tsx) — 제목 줄 아래 창 전체를 흐리게 덮고 가운데 판 하나. 강조색은 쓰지 않는다 */
