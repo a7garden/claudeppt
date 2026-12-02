@@ -13,12 +13,13 @@
 //   Grp · Big · Field   묶음(이름은 아래 · 좁아도 묶음째 접힌다) · 큰 단추(그림 위 · 이름 아래) · 값 칸(Enter 입힘 · Esc 되돌림)
 //     HomeTab     클립보드(붙여넣기 · 잘라내기 · 복사 · 서식 복사) · 슬라이드(새 슬라이드 · 복제 · 숨기기 · 삭제)
 //                 · 글꼴(두 줄: 이름 · 크기 · 크게 · 작게 · 서식 지우기 / 굵게 … 취소선 · 문자 간격 · 대/소문자 · 강조 색 · 글꼴 색)
-//                 · 단락(두 줄: 글머리 기호 · 번호 · 수준 · 줄 간격 / 가로 맞춤 · 텍스트 맞춤) · 그리기(도형 · 정렬 · 채우기 · 윤곽선 · 복제 · 삭제)
+//                 · 단락(두 줄: 글머리 기호 · 번호 · 수준 · 줄 간격 · 텍스트 방향 / 가로 맞춤 · 단 · 텍스트 맞춤) · 그리기(도형 · 정렬 · 채우기 · 윤곽선 · 복제 · 삭제)
 //                 · 편집(찾기 · 바꾸기 · 선택)
 //                 글꼴 · 크기 · 간격 · 대소문자 · 색 · 강조 색은 글자를 골라 두었으면 그 글자에만 (rt.js textStyle)
 //     FontList    찾기 칸이 붙은 글꼴 목록
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
-//     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
+//     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 텍스트 상자(자동 맞춤 · 텍스트 방향 · 여백 · 단) · 정렬 · 맞춤 · 크기(cm)
+//     TextDirBtn · ColumnsPop · InsetPop   텍스트 방향 · 단 · 텍스트 상자 여백 — 홈 › 단락과 도형 서식 › 텍스트 상자가 함께 쓴다 (2026.12.02)
 //     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
 //     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
@@ -45,7 +46,7 @@ import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
 import { LAYOUTS, type LayoutId } from "../lib/layouts";
 import { fontIndex } from "../lib/fonts";
-import type { TblInfo } from "../lib/tableStyle";
+import type { TblDir, TblInfo } from "../lib/tableStyle";
 import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
@@ -62,7 +63,7 @@ import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
 import { useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
-import { TableDesignTab, TableLayoutTab } from "./TableTabs";
+import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
 
 export interface SelInfo {
@@ -163,6 +164,10 @@ export interface SelInfo {
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
+	/** 텍스트 방향 (rt.js dirOf · 넷 밖의 세로쓰기면 null) · 단 (단을 달 글 덩이가 없으면 null) · 상자 안쪽 여백 [위, 오른쪽, 아래, 왼쪽] px (2026.12.02) */
+	tdir?: TblDir | null;
+	cols?: { n: number; gap: number } | null;
+	pad?: number[];
 	/** 점 편집 중 (rt.js pts) */
 	pointEdit?: boolean;
 }
@@ -645,11 +650,14 @@ function HomeTab(c: Ctx) {
 						onClick={(e) => openMenu(e, LINE_HEIGHTS.map((v) => ({ label: Number.isInteger(v) ? v.toFixed(1) : String(v), checked: info?.lh != null && Math.abs(info.lh - v) < 0.03, run: () => send("lineHeight", v) })))}>
 						<Icon d="M7 4h7M7 8h7M7 12h7M3.5 3v10M2 4.5L3.5 3 5 4.5M2 11.5L3.5 13 5 11.5" /><Caret />
 					</button>
+					<i className="sep thin" />
+					<TextDirBtn {...c} />
 				</Line>
 				<Line>
 					{ALIGNS.map(([v, k, d]) => (
 						<button key={v} disabled={noText} aria-pressed={align === v} onMouseDown={hold} onClick={() => send("align", v)} title={t(k)} aria-label={t(k)}><Icon d={d} /></button>
 					))}
+					<ColumnsPop {...c} />
 					<i className="sep thin" />
 					<button disabled={noText || !info?.flex} title={t("rbVAlign")} aria-label={t("rbVAlign")}
 						onClick={(e) => openMenu(e, ([["flex-start", "rbTop"], ["center", "rbMiddle"], ["flex-end", "rbBottom"]] as const).map(([v, k]) => ({ label: t(k), checked: info?.valign === v, run: () => send("valign", v) })))}>
@@ -1326,6 +1334,79 @@ function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	return <>{dimField("height", "rbHeight")}{dimField("width", "rbWidth")}</>;
 }
 
+// ── 텍스트 방향 · 단 · 여백 (2026.12.02) ── 홈 › 단락 과 도형 서식 › 텍스트 상자 가 함께 쓴다. 값은 rt.js setDir · setTextCols · setInset 이 쪽 HTML 에 쓴다
+/** 텍스트 방향 — 가로 · 90° · 270° · 스택형 (표 칸과 같은 넷). 표 칸 안이면 표 레이아웃 탭의 것을 쓴다 */
+function TextDirBtn({ t, info, send, wide }: Ctx & { wide?: boolean }) {
+	const dis = !info || !!info.image || !!info.cell;
+	const d = TEXT_DIRS.find(([v]) => v === (info?.tdir ?? "horz")) ?? TEXT_DIRS[0];
+	return (
+		<button className={wide ? "wide" : undefined} disabled={dis} title={t("rbTextDir")} aria-label={t("rbTextDir")}
+			onClick={(e) => openMenu(e, TEXT_DIRS.map(([v, k]) => ({ label: t(k), checked: info?.tdir === v, run: () => send("tdir", v) })))}>
+			<Icon d={d[2]} />{wide && t("rbTextDir")}<Caret />
+		</button>
+	);
+}
+
+// 단 그림 — 한 단 · 두 단 · 세 단
+const COL_ICONS = ["M3 4h10M3 7h10M3 10h10M3 13h10", "M2.5 4h4.5M2.5 7h4.5M2.5 10h4.5M9 4h4.5M9 7h4.5M9 10h4.5", "M2 4h3M2 7h3M2 10h3M6.5 4h3M6.5 7h3M6.5 10h3M11 4h3M11 7h3M11 10h3"];
+
+/** 단 — 한 단 · 두 단 · 세 단과 기타 단(개수 · 간격 cm). PowerPoint 처럼 단 수를 바꿔도 지금 간격은 그대로 둔다 (처음은 PowerPoint 와 같이 0) */
+function ColumnsPop({ t, info, send, wide }: Ctx & { wide?: boolean }) {
+	const cur = info?.cols;
+	const [v, setV] = useState<{ n: string; gap: string } | null>(null);
+	const form = v ?? { n: String(cur?.n ?? 1), gap: ((cur?.gap ?? 0) * CM).toFixed(2) };
+	const ok = () => {
+		const n = Math.round(+form.n), g = parseFloat(form.gap.replace(",", "."));
+		if (n >= 1 && n <= 16 && g >= 0 && g < 100) send("cols", { n, gap: g / CM });
+	};
+	return (
+		<Pop label={t("rbColumns")} disabled={!cur || !!info?.cell} icon={<Icon d={COL_ICONS[Math.min(3, cur?.n ?? 1) - 1]} />} wide={wide ? t("rbColumns") : undefined}>
+			{(close) => (
+				<>
+					<div className="rb-flist">
+						{[1, 2, 3].map((n) => (
+							<button key={n} aria-selected={(cur?.n ?? 1) === n} onMouseDown={hold} onClick={() => { send("cols", { n, gap: cur?.gap ?? 0 }); setV(null); close(); }}>
+								<Icon d={COL_ICONS[n - 1]} />{t(`col_${n}` as Key)}
+							</button>
+						))}
+					</div>
+					<h4>{t("col_more")}</h4>
+					<div className="rb-form">
+						<label>{t("colCount")}<input type="number" min={1} max={16} value={form.n} onChange={(e) => setV({ ...form, n: e.target.value })} /></label>
+						<label>{t("colGap")}<input value={form.gap} onChange={(e) => setV({ ...form, gap: e.target.value })} /><span className="unit">cm</span></label>
+						<button className="send" onClick={() => { ok(); setV(null); close(); }}>{t("rbOk")}</button>
+					</div>
+				</>
+			)}
+		</Pop>
+	);
+}
+
+/** 텍스트 상자 여백 — 왼쪽 · 오른쪽 · 위쪽 · 아래쪽 (cm · PowerPoint 도형 서식 창 차례). 상자 크기는 그대로 두고 안쪽에서 덜어 낸다 (rt.js setInset) */
+function InsetPop({ t, info, send }: Ctx) {
+	const pad = info?.pad ?? [0, 0, 0, 0];
+	const [v, setV] = useState<string[] | null>(null);
+	// 칸 차례 → pad 차례 [위, 오른쪽, 아래, 왼쪽]
+	const ORDER: [number, Key][] = [[3, "padLeft"], [1, "padRight"], [0, "padTop"], [2, "padBottom"]];
+	const cur = v ?? pad.map((x) => (x * CM).toFixed(2));
+	const ok = () => {
+		const px = cur.map((x) => parseFloat(x.replace(",", ".")) / CM);
+		if (px.every((x) => x >= 0 && x < 100 / CM)) send("inset", px);
+	};
+	return (
+		<Pop label={t("rbMargins")} disabled={!info || !!info.image || !!info.cell || !!info.arrow || !info.box} icon={<Icon d="M2.5 2.5h11v11h-11zM5 5h6v6H5z" />} wide={t("rbMargins")}>
+			{(close) => (
+				<div className="rb-form">
+					{ORDER.map(([i, k]) => (
+						<label key={k}>{t(k)}<input value={cur[i]} onChange={(e) => { const n = [...cur]; n[i] = e.target.value; setV(n); }} /><span className="unit">cm</span></label>
+					))}
+					<button className="send" onClick={() => { ok(); setV(null); close(); }}>{t("rbOk")}</button>
+				</div>
+			)}
+		</Pop>
+	);
+}
+
 function ShapeTab(c: Ctx) {
 	const { t, info, send } = c;
 	const none = !info;
@@ -1402,6 +1483,12 @@ function ShapeTab(c: Ctx) {
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5 6.5h6M5 9h4" /><path d="M13.5 10.5l-2 2.5M11.5 13h2" strokeWidth="1" /></Icon>} label={t("rbAutofit")} disabled={none || !info?.box}
 					title={info?.fit === "shrink" && (info.fitScale ?? 1) < 1 ? `${t("rbAutofit")} · ${Math.round((info.fitScale ?? 1) * 100)}%` : t("rbAutofit")}
 					menu={(e) => openMenu(e, ([[null, "rbFitNone"], ["shrink", "rbFitShrink"], ["grow", "rbFitGrow"]] as const).map(([v, k]) => ({ label: t(k), checked: (info?.fit ?? null) === v, run: () => send("fit", v) })))} />
+				{/* PowerPoint 도형 서식 창 › 텍스트 상자의 텍스트 방향 · 여백 · 단 (2026.12.02) */}
+				<Col>
+					<TextDirBtn {...c} wide />
+					<InsetPop {...c} />
+					<ColumnsPop {...c} wide />
+				</Col>
 			</Grp>
 			<Grp label={t("rbArrange")}>
 				<Arrange t={t} info={info} send={send} />

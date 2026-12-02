@@ -77,6 +77,19 @@ describe("개요 보기", () => {
 		expect(files["slides/a.html"]).toContain("<li>하나</li><li>둘</li>");
 		act(() => root.unmount());
 	});
+	it("Tab · Shift+Tab — 본문 줄의 글머리 수준을 내리고 올린다", async () => {
+		reset();
+		const { line, root } = await mount();
+		await key(line("a:2"), "Tab");
+		await flush();
+		expect(files["slides/a.html"]).toContain("<ul><li>하나</li><ul><li>둘</li></ul></ul>");
+		await key(line("a:2"), "Tab", true);
+		await flush();
+		expect(files["slides/a.html"]).toContain("<ul><li>하나</li><li>둘</li></ul>");
+		// 첫 수준에서 Shift+Tab 은 새 슬라이드 (아래 시험) — 수준 바꾸기로 새 쪽이 생기지 않았다
+		expect((useDeck.getState().deck as any).slides).toHaveLength(2);
+		act(() => root.unmount());
+	});
 	it("Shift+Tab — 본문 줄을 다음 새 슬라이드 제목으로", async () => {
 		reset();
 		const { line, root } = await mount();
