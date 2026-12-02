@@ -236,7 +236,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			} else if (it.type === "image") {
 				// 서식을 단 그림 — 테두리는 PowerPoint 가 그림 가장자리 가운데에 긋는다. 상자처럼 선 두께 반만큼 줄여 같은 자리에 둔다
 				const g = it.pic?.line ? it.pic.line.w / 2 : 0;
-				slide.addImage({ data: it.data.replace(/^data:/, ""), x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(1, it.w - g * 2)), h: IN(Math.max(1, it.h - g * 2)), altText: it.alt || undefined, rotate: it.rot || undefined });
+				// 아이콘(svg) — pptxgenjs 가 SVG 와 PNG 대체 그림을 함께 담고 blip 에 asvg:svgBlip 을 단다 (PowerPoint 아이콘과 같은 꼴 · 2026.12.02).
+				// 대체 그림은 pptxgenjs 가 이 데이터 주소를 그대로 그림으로 띄워 그리므로 「data:」 를 떼지 않는다. 투명도는 그림 투명도로
+				slide.addImage({ data: it.svg ? it.data : it.data.replace(/^data:/, ""), x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(1, it.w - g * 2)), h: IN(Math.max(1, it.h - g * 2)), altText: it.alt || undefined, rotate: it.rot || undefined,
+					transparency: it.svg && it.alpha < 0.999 ? Math.round((1 - it.alpha) * 100) : undefined });
 				if (it.pic) pics.push({ i: chains.length - 1, fmt: it.pic, w: it.w - g * 2, h: it.h - g * 2 });
 			} else if (it.type === "text") {
 				// PowerPoint 는 같은 글꼴도 브라우저보다 조금 넓게 그린다 — 줄바꿈이 달라지지 않게 너비를 4% 넓힌다 (정렬 방향 반대쪽으로)

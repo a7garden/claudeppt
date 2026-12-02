@@ -4714,23 +4714,17 @@
 	}
 
 	/** bake: false 면 요소를 굽지 않고 자리만 — exact 내보내기는 쪽 그림 한 장 위 투명 글이라 구운 것을 버린다 (2026.11.30) */
-	/** svg 하나 → PNG 데이터 주소. 4배로 그려 PowerPoint 에서 키워도 흐리지 않게 */
-	const svgPng = async (el, r, alpha = 1) => {
-		const c = el.cloneNode(true), col = css(el).color, k = 4;
-		c.removeAttribute("style");
-		c.setAttribute("width", String(r.w));
-		c.setAttribute("height", String(r.h));
-		for (const x of [c, ...c.querySelectorAll("*")]) for (const a of ["stroke", "fill"]) if (x.getAttribute(a) === "currentColor") x.setAttribute(a, col);
-		const img = new Image();
-		img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(c));
-		await img.decode();
-		const cv = document.createElement("canvas");
-		cv.width = Math.max(1, Math.round(r.w * k));
-		cv.height = Math.max(1, Math.round(r.h * k));
-		const g = cv.getContext("2d");
-		g.globalAlpha = alpha;
-		g.drawImage(img, 0, 0, cv.width, cv.height);
-		return cv.toDataURL("image/png");
+	/** 아이콘 svg → 홀로 서는 SVG 데이터 주소 (2026.12.02). PowerPoint 아이콘처럼 svgBlip 으로 나가 「도형으로 변환」 · 그래픽 채우기가 된다.
+	 *  currentColor 는 지금 색(#RRGGBB)으로 — PowerPoint 는 CSS 색 상속을 모른다. 너비 · 높이는 4배: pptxgenjs 가 이 크기로 PNG 대체 그림을 그린다.
+	 *  글자 색의 투명도는 빼고 돌려준다 — 그림 투명도(alphaModFix)로 단다 */
+	const iconSvgData = (el, r) => {
+		const c = el.cloneNode(true), col = color(css(el).color) || { hex: "000000", alpha: 1 }, k = 4;
+		for (const a of [...c.attributes]) if (a.name === "style" || a.name === "class" || a.name.startsWith("data-")) c.removeAttribute(a.name);
+		c.setAttribute("width", String(Math.max(1, Math.round(r.w * k))));
+		c.setAttribute("height", String(Math.max(1, Math.round(r.h * k))));
+		for (const x of [c, ...c.querySelectorAll("*")]) for (const a of ["stroke", "fill"]) if (x.getAttribute(a) === "currentColor") x.setAttribute(a, "#" + col.hex);
+		const text = new XMLSerializer().serializeToString(c);
+		return { data: "data:image/svg+xml;base64," + btoa(String.fromCharCode(...new TextEncoder().encode(text))), alpha: col.alpha };
 	};
 	/** 내보내기 재기 — 숨긴 개체(data-hide)도 재야 PPTX 에 숨긴 도형으로 남는다. 재는 동안만 숨기기를 푼다 */
 	async function extract(opts = {}) {
@@ -4845,11 +4839,12 @@
 				items.push({ type: "eq", ...r, src: (ch.getAttribute("data-eq") || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ""), size: parseFloat(s.fontSize) || 32, color: c ? c.hex : "000000", align: s.textAlign === "center" ? "center" : s.textAlign === "right" || s.textAlign === "end" ? "right" : "left" });
 				return;
 			}
-			// 아이콘 — 선 그림 svg 를 바로 PNG 로 (4배). 통째로 굽기(bake)는 svg 를 foreignObject 에 싸서 그리는데 이 svg 에서 「decode failed」로 빠졌다 (2026.12.01).
-			// currentColor 는 그림으로 옮기면 풀리지 않으므로 지금 색으로 바꿔 쓴다
+			// 아이콘 — 선 그림 svg 를 SVG 그림 그대로 (PowerPoint 아이콘처럼 PNG 대체 그림과 함께 svgBlip 으로 담는다 · exportPptx). 통째로 굽기(bake)는
+			// svg 를 foreignObject 에 싸서 그리는데 이 svg 에서 「decode failed」로 빠졌다 (2026.12.01). currentColor 는 지금 색으로 바꿔 쓴다
+			// 2026.12.02 : 4배 PNG 만 넘기던 것을 SVG 로 바꿨다 — PowerPoint 에서 색을 바꾸거나 도형으로 풀 수 없었다
 			if (ch.matches?.("svg[data-icon]")) {
 				if (opts.bake === false) return;
-				try { items.push({ type: "image", ...r, data: await svgPng(ch, r, op), alt: ch.getAttribute("aria-label") || ch.getAttribute("data-icon") || "", baked: "whole", tag: "svg" }); } catch (e) { fails.push(`icon ${String(e)}`); }
+				try { const sv = iconSvgData(ch, r); items.push({ type: "image", ...r, data: sv.data, svg: true, alpha: op * sv.alpha, alt: ch.getAttribute("aria-label") || ch.getAttribute("data-icon") || "", baked: "whole", tag: "svg" }); } catch (e) { fails.push(`icon ${String(e)}`); }
 				return;
 			}
 			// 잉크 — PowerPoint 자유형 선으로 (exportPptx.ts · ink.ts inkPoints). 그림으로 굽지 않아 PowerPoint 에서 점을 고칠 수 있다
