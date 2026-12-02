@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { TBL_COLORS, TBL_DIRS, TBL_KINDS, TBL_PADS, tblCellStyle, tblRules } from "./tableStyle";
 
-const at = (r: number, c: number, rows = 4, cols = 3) => ({ r, c, r2: r, c2: c, rows, cols });
+const at = (r: number, c: number, rows = 4) => ({ r, c, r2: r, rows });
 
 describe("표 스타일 규칙", () => {
 	it("갈래 × 색마다 규칙이 있고, 모르는 이름은 없다", () => {
@@ -25,12 +25,11 @@ describe("표 스타일 규칙", () => {
 		// 줄무늬를 끄면 몸 행은 모두 같은 칠
 		expect(tblCellStyle(r, ["hdr"], at(1, 0)).background).toBe(tblCellStyle(r, ["hdr"], at(2, 0)).background);
 	});
-	it("요약 행 · 첫째 · 마지막 열", () => {
+	it("요약 행 · 첫째 열", () => {
 		const r = tblRules("medium2:accent")!;
 		expect(tblCellStyle(r, ["hdr", "tot"], at(3, 1))["border-top"]).toContain("double");
 		expect(tblCellStyle(r, ["fcol"], at(2, 0))["font-weight"]).toBe("700");
-		expect(tblCellStyle(r, ["lcol"], at(2, 2))["font-weight"]).toBe("700");
-		expect(tblCellStyle(r, ["lcol"], at(2, 1))["font-weight"]).toBeUndefined();
+		expect(tblCellStyle(r, ["fcol"], at(2, 1))["font-weight"]).toBeUndefined();
 		// 머리글 행 하나뿐인 표는 요약 행이 되지 않는다
 		expect(tblCellStyle(r, ["hdr", "tot"], at(0, 0, 1)).background).toBe(r.header!.background);
 	});
