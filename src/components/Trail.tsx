@@ -134,7 +134,7 @@ function ToolText({ row, live, name }: { row: Extract<Row, { k: "tool" }>; live?
 	const keys = VERB[row.verb];
 	const key = live ? keys[0] : keys[1];
 	const verb = key ? t(key) : name || "";
-	// 대상 — 쪽 파일은 슬라이드 번호(누르면 그 쪽으로), 덱 목차 · 공통 서식은 이름, 그 밖은 파일 이름
+	// 대상 — 쪽 파일은 슬라이드 번호(누르면 그 쪽으로), 프레젠테이션 목차 · 공통 서식은 이름, 그 밖은 파일 이름
 	// 찾기는 찾은 말이 요점이다 — 찾은 폴더(slides)는 보이지 않는다
 	const targets = (row.verb === "find" ? row.files.filter((f) => deck?.slides.some((s) => s.file === f)) : row.files).map((f) => {
 		const i = deck?.slides.findIndex((s) => s.file === f) ?? -1;

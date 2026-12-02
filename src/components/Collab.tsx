@@ -59,7 +59,7 @@ export function AssignTag({ slideId }: { slideId: string }) {
 	);
 }
 
-/** 쪽 우클릭 「담당」 — 덱 주인이 공유 중일 때, 들어온 적 있는 사람마다 한 줄(누르면 맡기기 · 풀기). 같은 이름의 기기는 한 사람이다 */
+/** 쪽 우클릭 「담당」 — 소유자가 공유 중일 때, 들어온 적 있는 사람마다 한 줄(누르면 맡기기 · 풀기). 같은 이름의 기기는 한 사람이다 */
 export function assignItems(slideId: string, t: ReturnType<typeof useT>): MenuItem[] {
 	const info = useCollab.getState().info;
 	if (remote || !info) return [];
@@ -74,8 +74,8 @@ export function assignItems(slideId: string, t: ReturnType<typeof useT>): MenuIt
 	];
 }
 
-/** 담당표 (2026.11.27) — 쪽마다 맡은 사람을 한 표로. 덱 주인 앱(공유 중)은 칸을 눌러 맡기고 풀고, 팀원 화면은 보기만.
- *  쪽 번호를 누르면 그 쪽으로. 사람은 들어온 적 있는 사람(덱 주인 앱) · 맡은 쪽이 있는 사람 */
+/** 담당표 (2026.11.27) — 쪽마다 맡은 사람을 한 표로. 소유자 앱(공유 중)은 칸을 눌러 맡기고 풀고, 팀원 화면은 보기만.
+ *  쪽 번호를 누르면 그 쪽으로. 사람은 들어온 적 있는 사람(소유자 앱) · 맡은 쪽이 있는 사람 */
 export function AssignBoard({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const deck = useDeck((s) => s.deck);
@@ -208,9 +208,9 @@ export function StageFaces({ slideId }: { slideId: string }) {
 	);
 }
 
-/** 제목 줄 「공유」 (2026.11.26) — 덱 주인 앱: 꺼져 있으면 「공유」, 켜져 있으면 「공유 중 · n명」. 누르면 공유 창(켜기 · 초대 링크 · 들어온 사람 · 끝내기).
- *  공유 덱 창(팀원): 연결 상태와 사람 수. 누르면 누가 어디를 보는지.
- *  예전에는 「설정 › 협업」의 「브라우저로 같이 보기」 체크칸이었다 — 공유는 덱을 보다가 하는 일이라 덱 곁에 둔다 */
+/** 제목 줄 「공유」 (2026.11.26) — 소유자 앱: 꺼져 있으면 「공유」, 켜져 있으면 「공유 중 · n명」. 누르면 공유 창(켜기 · 초대 링크 · 들어온 사람 · 끝내기).
+ *  공유 프레젠테이션 창(팀원): 연결 상태와 사람 수. 누르면 누가 어디를 보는지.
+ *  예전에는 「설정 › 협업」의 「브라우저로 같이 보기」 체크칸이었다 — 공유는 프레젠테이션을 보다가 하는 일이라 프레젠테이션 곁에 둔다 */
 export function CollabChip() {
 	const t = useT();
 	const { info, members, connected, ended, kicked } = useCollab();
@@ -240,7 +240,7 @@ export function CollabChip() {
 	);
 }
 
-/** 공유 덱 창 — 내 권한 · 내가 맡은 쪽, 그리고 누가 어디를 보는지 */
+/** 공유 프레젠테이션 창 — 내 권한 · 내가 맡은 쪽, 그리고 누가 어디를 보는지 */
 function MembersPop() {
 	const t = useT();
 	const { members } = useCollab();
@@ -277,8 +277,8 @@ const VIA = {
 	internet: { label: "shareViaInternet", facts: "shareViaInternetNote", hint: "shareViaInternetHint", safe: true },
 } as const;
 
-/** 공유 창 — 맨 위에 무엇을(덱 제목) · 지금 상태, 그 아래 참여자가 여는 곳 세 갈래와 초대 링크 하나가 주인공이다. 꺼져 있으면 고른 길로 시작.
- *  「설정 › 협업」도 같은 것을 쓴다(bare: 이름 칸은 설정 쪽 줄이 맡는다) — 2026.11.27 : 공유를 제목 줄에만 두니 덱을 열기 전에는 공유를 만들 곳이 없었다.
+/** 공유 창 — 맨 위에 무엇을(프레젠테이션 제목) · 지금 상태, 그 아래 참여자가 여는 곳 세 갈래와 초대 링크 하나가 주인공이다. 꺼져 있으면 고른 길로 시작.
+ *  「설정 › 협업」도 같은 것을 쓴다(bare: 이름 칸은 설정 쪽 줄이 맡는다) — 2026.11.27 : 공유를 제목 줄에만 두니 프레젠테이션을 열기 전에는 공유를 만들 곳이 없었다.
  *  2026.11.27 : 「브라우저로 들어오게 하기」 펼침(사무실 망 · 바깥 길 따로 켜기)을 세 갈래 고르기로 바꿨다 — 링크가 어느 길 것인지 한눈에 보이고 바꾸기도 한 번이다.
  *  2026.12.01 : 안내 문단(소개 · 길마다 설명 · Claude 설명 · 담당 방법 · 링크 설명 · 끝내기 설명)이 창의 절반을 덮어 링크와 사람이 묻혔다.
  *  길마다 사실 두세 개(암호화 · 어디서 · 무엇으로)만 링크 밑 한 줄에 두고, 설명은 툴팁으로 옮겼다. 사람 줄은 한 줄(얼굴 · 이름 · 어디 · 권한 · ⋯)로 접었다 */
@@ -317,7 +317,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	const online = info ? members.filter((m) => !m.host).length : 0;
 	const v = VIA[via];
 
-	// 머리 — 무엇을 공유하나(덱 제목)와 지금 상태. 켜져 있으면 공유한 덱 제목(다른 덱을 보고 있어도)
+	// 머리 — 무엇을 공유하나(프레젠테이션 제목)와 지금 상태. 켜져 있으면 공유한 프레젠테이션 제목(다른 프레젠테이션을 보고 있어도)
 	const title = info ? info.deck.title : deck?.title;
 	const head = (
 		<header className={"share-top" + (info ? " live" : "")}>
@@ -402,7 +402,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 		);
 	}
 
-	// 다른 덱을 보고 있다 — 공유한 덱은 그대로 두고(팀원에게는 「자리 비움」), 바꾸려면 끄고 이 덱으로 다시 켠다
+	// 다른 프레젠테이션을 보고 있다 — 공유한 프레젠테이션은 그대로 두고(팀원에게는 「자리 비움」), 바꾸려면 끄고 이 프레젠테이션으로 다시 켠다
 	const other = info.deck.dir !== dir && (
 		<section className="share-other">
 			<p>{t("shareOther")}</p>
@@ -521,7 +521,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 	);
 }
 
-/** 대화 머리 「의견 n」 — 덱의 열린 의견(누가 · 몇 쪽 · 무엇). 누르면 그 쪽으로, 해결 · 이 쪽 세션에 보내기. 협업 중에만 */
+/** 대화 머리 「의견 n」 — 프레젠테이션의 열린 의견(누가 · 몇 쪽 · 무엇). 누르면 그 쪽으로, 해결 · 이 쪽 세션에 보내기. 협업 중에만 */
 export function CommentsButton() {
 	const t = useT();
 	const pins = useDeck((s) => s.pins);

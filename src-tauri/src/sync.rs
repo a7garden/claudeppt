@@ -11,9 +11,9 @@
 //   우편함    mailbox_run : 바뀐 것이 있으면 내보내고, 남이 둔 묶음 중 안 본 것을 들인다
 //   앱 명령   sync_status · sync_export · sync_import · sync_approve · sync_join · sync_admit · sync_mailbox_set · sync_mailbox_run · sync_open
 //
-// 덱 폴더의 main 은 「내 줄」이다. 승인된 줄기는 refs/cppt/trunk 다. 승인자는 판을 남길 때마다 저절로 승인하므로 둘이 늘 같고,
+// 프레젠테이션 폴더의 main 은 「내 줄」이다. 승인된 줄기는 refs/cppt/trunk 다. 승인자는 판을 남길 때마다 저절로 승인하므로 둘이 늘 같고,
 // 승인자가 아닌 사람의 main 은 줄기보다 앞서 있다(그 차이가 그 사람의 제안이다).
-// 2026.11.27 : 설계 문서는 덱 폴더를 cppt/mine 으로 옮긴다고 했다. 그러면 판 목록 · 그래프 · 가지가 모두 흔들려, 이름만 그대로 두고 뜻을 나눴다
+// 2026.11.27 : 설계 문서는 프레젠테이션 폴더를 cppt/mine 으로 옮긴다고 했다. 그러면 판 목록 · 그래프 · 가지가 모두 흔들려, 이름만 그대로 두고 뜻을 나눴다
 
 use crate::trust::{self, CHAIN, Git, Repo, Role, State, TRUNK};
 use crate::{Res, err, vcs};
@@ -59,7 +59,7 @@ pub struct Prop {
 	pub sig: String,
 }
 
-/// 참여 요청 : 묶음으로 덱을 처음 받은 사람이 자기 열쇠를 명부에 넣어 달라고 낸다
+/// 참여 요청 : 묶음으로 프레젠테이션을 처음 받은 사람이 자기 열쇠를 명부에 넣어 달라고 낸다
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Join {
 	pub v: u32,
@@ -135,7 +135,7 @@ pub fn read_prop(d: &Path, r: &str) -> Option<Prop> {
 	read_obj(d, r, PROP_FILE)
 }
 
-/// 제안이 이 덱 · 이 명부에서 맞는가 : 서명 · 덱 · 고칠 권한 · 제안 커밋의 부모가 tip
+/// 제안이 이 프레젠테이션 · 이 명부에서 맞는가 : 서명 · 프레젠테이션 · 고칠 권한 · 제안 커밋의 부모가 tip
 fn check_prop(d: &Path, st: &State, commit: &str, p: &Prop) -> Result<(), String> {
 	if p.v != 1 || p.deck != st.deck {
 		return Err("다른 프레젠테이션의 제안".into());
@@ -153,7 +153,7 @@ fn check_prop(d: &Path, st: &State, commit: &str, p: &Prop) -> Result<(), String
 	Ok(())
 }
 
-/// 내 줄이 승인된 줄기보다 앞서 있으면 제안을 새로 쓴다. 승인자가 자기 것을 바로 봉하는 덱이면 쓰지 않는다
+/// 내 줄이 승인된 줄기보다 앞서 있으면 제안을 새로 쓴다. 승인자가 자기 것을 바로 봉하는 프레젠테이션이면 쓰지 않는다
 fn make_prop(d: &Path, st: &State) -> Res<()> {
 	let k = trust::my_key();
 	let me = trust::key_id(&k);
@@ -275,14 +275,14 @@ pub(crate) fn haves(d: &Path) -> Vec<String> {
 	out
 }
 
-/// 상대(key)에게 줄 묶음을 쓴다. 상대가 이 덱의 명부에서 사본을 받는 사람이 아니면 Err. 줄 것이 없으면 false
+/// 상대(key)에게 줄 묶음을 쓴다. 상대가 이 프레젠테이션의 명부에서 사본을 받는 사람이 아니면 Err. 줄 것이 없으면 false
 pub(crate) fn serve_bundle(d: &Path, key: &str, haves: &[String], out: &Path) -> Res<bool> {
 	let st = trust::load(d)?.ok_or("승인 기록이 없는 프레젠테이션")?;
 	if !st.roster.person_of(key).is_some_and(|p| p.replica) {
 		return Err("명부에 없는 사람".into());
 	}
 	{
-		// 내 최신 제안까지 실어 보낸다. 덱 폴더에 판으로 남지 않은 것은 건드리지 않는다(남의 요청 때문에 내 손 편집을 판으로 끊지 않게)
+		// 내 최신 제안까지 실어 보낸다. 프레젠테이션 폴더에 판으로 남지 않은 것은 건드리지 않는다(남의 요청 때문에 내 손 편집을 판으로 끊지 않게)
 		let _l = vcs::lock(d)?;
 		make_prop(d, &st)?;
 	}
@@ -325,7 +325,7 @@ pub(crate) fn peers_of(d: &Path) -> Vec<String> {
 	st.roster.people.iter().filter(|p| p.replica).flat_map(|p| p.keys.iter().cloned()).filter(|k| *k != me).collect()
 }
 
-/// 덱 id → 덱 폴더 : 상대가 덱 id 로 물으면 이것으로 찾는다. 덱을 열 때마다 적는다 (앱 데이터 sync-decks.json)
+/// 프레젠테이션 id → 프레젠테이션 폴더 : 상대가 프레젠테이션 id 로 물으면 이것으로 찾는다. 프레젠테이션을 열 때마다 적는다 (앱 데이터 sync-decks.json)
 fn registry_file() -> PathBuf {
 	#[cfg(test)]
 	return std::env::temp_dir().join(format!("cppt-test-sync-decks-{}.json", std::process::id()));
@@ -347,7 +347,7 @@ pub(crate) fn register(d: &Path) -> Option<String> {
 pub(crate) fn deck_dir(deck: &str) -> Option<PathBuf> {
 	let m: std::collections::BTreeMap<String, String> = std::fs::read_to_string(registry_file()).ok().and_then(|t| serde_json::from_str(&t).ok())?;
 	let p = PathBuf::from(m.get(deck)?);
-	// 옮겼거나 지운 덱 · 다른 덱이 그 자리에 생긴 경우를 거른다
+	// 옮겼거나 지운 프레젠테이션 · 다른 프레젠테이션이 그 자리에 생긴 경우를 거른다
 	(trust::load(&p).ok()??.deck == deck).then_some(p)
 }
 
@@ -433,7 +433,7 @@ pub(crate) fn import(d: &Path, file: &Path) -> Res<Imported> {
 				}
 			}
 		}
-		// 제안 · 참여 요청은 이 덱의 지금 명부로 검증한다. 사슬이 다른 덱이면 아무것도 받지 않는다
+		// 제안 · 참여 요청은 이 프레젠테이션의 지금 명부로 검증한다. 사슬이 다른 프레젠테이션이면 아무것도 받지 않는다
 		let Some(st) = trust::load(d)?.filter(|_| !matches!(got.chain, "foreign" | "invalid")) else { return Ok(()) };
 		// 내 참여 요청이 받아들여졌으면 걷는다 : 다음 묶음에 다시 실려 가지 않게
 		let me = trust::key_id(&trust::my_key());
@@ -490,7 +490,7 @@ pub(crate) fn import(d: &Path, file: &Path) -> Res<Imported> {
 fn catch_up(d: &Path) -> Res<Vec<String>> {
 	let Some(trunk) = rev(d, TRUNK) else { return Ok(vec![]) };
 	let Some(main) = rev(d, "HEAD") else {
-		// 묶음으로 처음 받은 덱 : 내 줄을 줄기에서 시작한다
+		// 묶음으로 처음 받은 프레젠테이션 : 내 줄을 줄기에서 시작한다
 		let _l = vcs::lock(d)?;
 		vcs::run(d, &["update-ref", "refs/heads/main", &trunk])?;
 		vcs::run(d, &["reset", "-q", "--hard", "main"])?;
@@ -533,7 +533,7 @@ fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
 		return Err("이미 줄기에 들어간 제안이다".into());
 	}
 	// 승인된 줄기 위에서 따로(작업 폴더 하나를 잠깐 열어) 합친다. 내 줄(main)에 합치면 내가 아직 승인받지 않은 변경
-	// (「다른 승인자 확인 받기」를 켠 덱)이 남의 제안에 묻어 줄기에 들어간다
+	// (「다른 승인자 확인 받기」를 켠 프레젠테이션)이 남의 제안에 묻어 줄기에 들어간다
 	let name = st.roster.person_of(&p.by).map(|x| x.name.clone()).unwrap_or_default();
 	let wt = crate::control::data_dir().join("approve").join(uuid::Uuid::new_v4().simple().to_string());
 	std::fs::create_dir_all(wt.parent().unwrap()).map_err(err)?;
@@ -568,7 +568,7 @@ fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
 }
 
 // ── 우편함 ──
-// 모두가 보는 폴더(OneDrive · 사내 공유 폴더) 하나. 덱마다 <폴더>/<덱 id 앞 12자>/ 에 보낸 사람 · 때마다 새 파일을 쓴다.
+// 모두가 보는 폴더(OneDrive · 사내 공유 폴더) 하나. 프레젠테이션마다 <폴더>/<프레젠테이션 id 앞 12자>/ 에 보낸 사람 · 때마다 새 파일을 쓴다.
 // 한 파일을 여럿이 고치면 동기화 도구가 충돌 사본을 만들고 자리 표시 파일 문제가 생긴다 : 그래서 쓴 파일은 다시 고치지 않고,
 // 다 쓴 뒤 이름을 바꾸고, 읽는 쪽은 읽음 표시를 그 폴더에 쓰지 않는다(.git 안에 둔다)
 
@@ -678,7 +678,7 @@ impl<'de> Deserialize<'de> for Seen {
 	}
 }
 
-/// 같은 덱을 두 번 겹쳐 주고받지 않는다 : 1분 주고받기가 앞 차례(꺼진 팀원 기다리기 · 큰 묶음)가 끝나기 전에 다시 돌 수 있다
+/// 같은 프레젠테이션을 두 번 겹쳐 주고받지 않는다 : 1분 주고받기가 앞 차례(꺼진 팀원 기다리기 · 큰 묶음)가 끝나기 전에 다시 돌 수 있다
 static BUSY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 pub(crate) struct Busy(String);
@@ -689,7 +689,7 @@ impl Drop for Busy {
 	}
 }
 
-/// 이 덱을 주고받는 중이 아니면 표를 받는다
+/// 이 프레젠테이션을 주고받는 중이 아니면 표를 받는다
 pub(crate) fn busy(d: &Path) -> Option<Busy> {
 	let k = d.to_string_lossy().to_lowercase();
 	let mut b = BUSY.lock().unwrap();
@@ -725,7 +725,7 @@ pub struct Status {
 	/// 이 PC 가 명부에 있나
 	member: bool,
 	approver: bool,
-	/// 명부에서 사본을 주고받을 다른 사람(기기) 수 : 0 이면 혼자 쓰는 덱이라 「이 PC 에만 있음」을 따지지 않는다
+	/// 명부에서 사본을 주고받을 다른 사람(기기) 수 : 0 이면 혼자 쓰는 프레젠테이션이라 「이 PC 에만 있음」을 따지지 않는다
 	peers: usize,
 	/// 내보내지 않은 것이 있다 (이 PC 에만 있다)
 	pub(crate) unsent: bool,
@@ -754,7 +754,7 @@ fn status(d: &Path) -> Res<Option<Status>> {
 	let pending = if main.is_empty() { 0 } else { count(d, &format!("{}..{main}", st.head)) };
 	// 이 PC 에만 있는 것 : 사슬이 보낸 뒤 바뀌었거나, 승인받지 않은 내 변경이 마지막으로 보낸 제안에 없다
 	// 묶음 · 우편함으로 보냈거나(SENT) 켜져 있던 팀원이 받아 갔으면(GIVEN) 다른 PC 에도 있다
-	// 2026.11.30 : 팀원이 없으면(혼자 쓰는 덱) 보냈는지 재지 않는다 — 판이 생길 때마다 git 을 아홉 번쯤 불렀다. 잴 때도 필요한 만큼만
+	// 2026.11.30 : 팀원이 없으면(혼자 쓰는 프레젠테이션) 보냈는지 재지 않는다 — 판이 생길 때마다 git 을 아홉 번쯤 불렀다. 잴 때도 필요한 만큼만
 	let peers = peers_of(d).len();
 	let unsent = peers > 0 && {
 		let chain_now = rev(d, CHAIN);
@@ -877,7 +877,7 @@ pub fn sync_mailbox_run(dir: String) -> Res<Ran> {
 	mailbox_run(d)
 }
 
-/// 묶음 파일로 덱을 처음 받는다 : dest 는 없거나 빈 폴더
+/// 묶음 파일로 프레젠테이션을 처음 받는다 : dest 는 없거나 빈 폴더
 #[tauri::command(async)]
 pub fn sync_open(file: String, dest: String) -> Res<String> {
 	let to = Path::new(&dest);
@@ -945,7 +945,7 @@ mod tests {
 		assert!(sync_export(s(&a), s(&f1), true).unwrap().is_some());
 		assert!(sync_export(s(&a), s(&box_.join("x.cpptb")), false).unwrap().is_none(), "바뀐 것이 없으면 보내지 않는다");
 
-		// 나 : 묶음으로 덱을 받는다: 명부에 없다
+		// 나 : 묶음으로 프레젠테이션을 받는다: 명부에 없다
 		as_(2);
 		sync_open(s(&f1), s(&b)).unwrap();
 		assert_eq!(read(&b, "slides/s1.html"), "가 1");
@@ -1019,7 +1019,7 @@ mod tests {
 		put(&a, "a.txt", "2");
 		let f3 = box_.join("3.cpptb");
 		sync_export(s(&a), s(&f3), false).unwrap();
-		// 3 만으로는 덱을 열지 못한다 · 1 로 열고 2 를 건너 3 을 들이면 기다린다
+		// 3 만으로는 프레젠테이션을 열지 못한다 · 1 로 열고 2 를 건너 3 을 들이면 기다린다
 		as_(2);
 		assert!(sync_open(s(&f3), s(&b)).is_err());
 		assert!(!b.exists(), "실패하면 만든 폴더를 걷는다");
@@ -1101,7 +1101,7 @@ mod tests {
 		}
 	}
 
-	/// 「다른 승인자 확인 받기」를 켠 덱 : 승인자의 제안 승인은 줄기에 들어가고, 승인자 자신의 승인받지 않은 변경은 묻어 들어가지 않는다
+	/// 「다른 승인자 확인 받기」를 켠 프레젠테이션 : 승인자의 제안 승인은 줄기에 들어가고, 승인자 자신의 승인받지 않은 변경은 묻어 들어가지 않는다
 	#[test]
 	fn review_mode_approves_proposals_without_the_approvers_own_changes() {
 		let (a, b, box_) = (tmp("va"), tmp("vb"), tmp("vbox"));

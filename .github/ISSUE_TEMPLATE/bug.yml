@@ -22,7 +22,7 @@ body:
     attributes:
       label: 다시 일으키는 순서 · Steps to reproduce
       placeholder: |
-        1. 덱을 연다
+        1. 프레젠테이션을 연다
         2. ...
     validations:
       required: true

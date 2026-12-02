@@ -1,4 +1,4 @@
-// 리본의 덱 · 보기 탭 — 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기 (PowerPoint 탭 차례).
+// 리본의 프레젠테이션 · 보기 탭 — 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기 (PowerPoint 탭 차례).
 // 고른 요소의 서식을 다루는 탭(홈 · 삽입 · 도형 서식 · 표)과 단추 · 묶음 부품은 Ribbon.tsx 에 있다.
 // 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다. 애니메이션 탭만 다르다(아래).
 // 「파일」은 두지 않는다 (2026.12.02 걷었다) — Ribbon.tsx MAIN 주석.
@@ -6,7 +6,7 @@
 // 목차
 //   DrawTab         그리기 — 그리기 도구(선택 · 올가미 · 지우개 · 펜 · 형광펜) · 변환(잉크를 도형으로): 쪽에 남는 잉크 (InkTools.tsx)
 //   MARK_TOOLS      의견 도구 목록(핀 · 펜 · 화살표) — 무대 도구 띠와 검토 탭이 같이 쓴다
-//   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
+//   DesignTab       테마(템플릿을 이 프레젠테이션에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
 //   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
@@ -84,7 +84,7 @@ function MarkGroups({ t }: { t: Ctx["t"] }) {
 export function DesignTab({ t, vars }: Ctx) {
 	const templates = useSettings((s) => s.s.templates);
 	const using = useDeck((s) => s.deck?.template);
-	// 테마 — 설정 「템플릿」의 「이 덱에 적용」과 같다: theme.css 의 색 · 글꼴 변수만 바꾸고 deck.json 에 템플릿을 남긴다(다음 요청부터 그 지침이 실린다)
+	// 테마 — 설정 「템플릿」의 「이 프레젠테이션에 적용」과 같다: theme.css 의 색 · 글꼴 변수만 바꾸고 deck.json 에 템플릿을 남긴다(다음 요청부터 그 지침이 실린다)
 	const apply = async (id: string) => {
 		const { deck, applyTheme, notify } = st();
 		const tpl = templates.find((x) => x.id === id);
@@ -599,7 +599,7 @@ export function ViewTab({ t }: Ctx) {
 				<Big icon={<Icon><rect x="3.5" y="1.5" width="9" height="5.5" rx=".5" /><rect x="3.5" y="9" width="9" height="5.5" rx=".5" /></Icon>} label={t("flow")} title={`${t("flow")} (S)`} pressed={flow} onClick={() => setViewMode("flow")} />
 				<Big icon={<Icon><rect x="1.5" y="2.5" width="13" height="10" rx="1" /><path d="M1.5 10.5h13M7 5l2.5 1.5L7 8z" /></Icon>} label={t("rdTitle")} title={t("rdHint")} onClick={startReading} />
 			</Grp>
-			{/* 마스터 보기 — 덱 전체의 색 · 글꼴 · 글자 크기 · 여백 (SlideMaster.tsx). 공유 덱 창에서는 theme.css 를 쓰지 못한다 */}
+			{/* 마스터 보기 — 프레젠테이션 전체의 색 · 글꼴 · 글자 크기 · 여백 (SlideMaster.tsx). 공유 프레젠테이션 창에서는 theme.css 를 쓰지 못한다 */}
 			{!remote && (
 				<Grp label={t("rbMasterViews")}>
 					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />

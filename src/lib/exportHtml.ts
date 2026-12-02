@@ -33,7 +33,7 @@ export class Packer {
 	live = 0;
 	constructor(private fetcher: { data: (url: string) => Promise<string>; text: (url: string) => Promise<string> }) {}
 
-	/** 담을 주소인가 — 덱 안 파일(같은 출처)만. data: · blob: · # · 바깥 주소는 그대로 둔다 */
+	/** 담을 주소인가 — 프레젠테이션 안 파일(같은 출처)만. data: · blob: · # · 바깥 주소는 그대로 둔다 */
 	private ours(u: string, base: string): URL | null {
 		const v = u.trim();
 		// 자리표(__CPPTR<n>__)는 이미 담은 것이다 — 링크 서식을 <style> 로 바꾼 뒤 다시 훑을 때 만난다
@@ -111,7 +111,7 @@ export class Packer {
 		}
 		// 해상도별 그림은 담지 않는다 — src 하나로 충분하고, 담지 않은 주소가 남으면 파일 밖을 찾는다
 		for (const el of [...d.querySelectorAll("[srcset]")]) el.removeAttribute("srcset");
-		// 라이브 문서의 스크립트 파일(../_lib/d3.js · 덱 안 .js) — srcdoc 안에서는 상대 주소가 풀리지 않는다
+		// 라이브 문서의 스크립트 파일(../_lib/d3.js · 프레젠테이션 안 .js) — srcdoc 안에서는 상대 주소가 풀리지 않는다
 		for (const el of [...d.querySelectorAll("script[src]")]) el.setAttribute("src", await this.asset(el.getAttribute("src")!, base));
 		// 모듈 — importmap 의 주소와 인라인 모듈의 import "…" 도 담는다 (three.js 는 importmap 으로 잇는다 · 프롬프트 「Live elements」)
 		for (const el of [...d.querySelectorAll("script[type=importmap]")]) el.textContent = await this.importMap(el.textContent || "", base);

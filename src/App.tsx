@@ -49,16 +49,16 @@ export default function App() {
 	// 띄운 메뉴 · 팝업이 창 · 좁은 칸 밖으로 나가 잘리면 안으로 당긴다 (keepInView.ts)
 	useEffect(() => watchKeepInView(), []);
 	useAutoUpdate(loaded);
-	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 덱을 만든다
+	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 프레젠테이션을 만든다
 	useEffect(() => { if (loaded && !remote) startRemote().catch((e) => console.error("제어 통로", e)); }, [loaded]);
-	// 업데이트를 설치하며 다시 켰으면 그때 열려 있던 덱을 다시 연다
+	// 업데이트를 설치하며 다시 켰으면 그때 열려 있던 프레젠테이션을 다시 연다
 	useEffect(() => { if (loaded && !remote) resumeAfterUpdate(); }, [loaded]);
-	// 협업 브라우저 — 호스트 서버에 붙어 덱 · 대화를 받는다 (collab.ts)
+	// 협업 브라우저 — 호스트 서버에 붙어 프레젠테이션 · 대화를 받는다 (collab.ts)
 	useEffect(() => { if (loaded && remote) connect(); }, [loaded]);
 	useEffect(() => { if (loaded && !remote) resumeHost().catch(() => {}); }, [loaded]);
-	// 누른 초대 링크(claudeppt://…)로 공유 덱에 들어간다 (lib/join.ts)
+	// 누른 초대 링크(claudeppt://…)로 공유 프레젠테이션에 들어간다 (lib/join.ts)
 	useEffect(() => { if (loaded && !remote) import("./lib/join").then((j) => j.watchJoinLinks()).catch(() => {}); }, [loaded]);
-	// 내 PC 의 Claude 를 켜 둔 공유 덱에 다시 붙는다 (runner.ts)
+	// 내 PC 의 Claude 를 켜 둔 공유 프레젠테이션에 다시 붙는다 (runner.ts)
 	useEffect(() => { if (loaded && !remote) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [loaded]);
 	// 제목 줄 설정 단추 — 다시 누르면 닫는다
 	useEffect(() => onAppCmd("settingsToggle", () => { if (!remote) setSettings((v) => !v); }), []);
@@ -140,7 +140,7 @@ function Toasts() {
 	);
 }
 
-/** 협업 브라우저 — 호스트가 덱을 열기 전 · 연결이 끊긴 동안 */
+/** 협업 브라우저 — 호스트가 프레젠테이션을 열기 전 · 연결이 끊긴 동안 */
 function RemoteWaiting() {
 	const t = useT();
 	const { connected, ended, kicked, away } = useCollab();

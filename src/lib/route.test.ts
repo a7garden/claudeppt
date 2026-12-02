@@ -24,7 +24,7 @@ describe("세션 묶음", () => {
 		expect(routeOf({ ...base, bind: {}, talkKey: "s1" }, "x", "dev9").key).toBeNull();
 	});
 
-	it("쪽 확정은 묶음마다 — 덱 주인이 확정한 쪽도 팀원은 자기 세션으로", () => {
+	it("쪽 확정은 묶음마다 — 소유자가 확정한 쪽도 팀원은 자기 세션으로", () => {
 		const bind = { a: "s1", [bindKey("dev1", "a")]: "s2" };
 		expect(routeOf({ ...base, bind, talkKey: "s1" }, "x", "").key).toBe("s1");
 		expect(routeOf({ ...base, bind, talkKey: null }, "x", "dev1")).toMatchObject({ key: "s2", via: 1 });
@@ -37,7 +37,7 @@ describe("세션 묶음", () => {
 		expect(sessions.filter((x) => inPool(x, undefined))).toHaveLength(3);
 	});
 
-	it("새 세션은 그 사람 것으로, 번호는 덱 하나에서 이어 간다", () => {
+	it("새 세션은 그 사람 것으로, 번호는 프레젠테이션 하나에서 이어 간다", () => {
 		expect(nextSession(sessions, "dev1")).toMatchObject({ key: "s4", owner: "dev1" });
 		expect(nextSession(sessions, "").owner).toBeUndefined();
 	});

@@ -1,11 +1,11 @@
-// 팀 협업 — 호스트 앱과 협업 브라우저가 같은 덱을 함께 본다 (서버: src-tauri/src/collab.rs, 설계: 「설정 › 협업」).
+// 팀 협업 — 호스트 앱과 협업 브라우저가 같은 프레젠테이션을 함께 본다 (서버: src-tauri/src/collab.rs, 설계: 「설정 › 협업」).
 //
-//   호스트(startHost)   덱 · 대화 · 세션 · 판 · 핀을 서버에 올린다(collab_publish). 바뀐 칸만, 턴은 바뀐 턴만.
+//   호스트(startHost)   프레젠테이션 · 대화 · 세션 · 판 · 핀을 서버에 올린다(collab_publish). 바뀐 칸만, 턴은 바뀐 턴만.
 //                       브라우저가 보낸 「의도」(요청 보내기 · 직접 편집 · 의견)를 받아 호스트 store 로 처리하고 답한다 — 쓰기는 호스트 한 곳
 //   브라우저(connect)   /_/ws 로 상태를 받아 store 에 얹는다. 쓰는 동작은 의도로 바꿔 보낸다(REMOTE_ACTIONS).
 //                       보는 쪽 · 지금 대화 · 도구 같은 보는 사람 몫은 브라우저마다 따로다
 //   접속               누가 붙었고 어느 쪽을 보는지 — useCollab.members. 쪽 목록 · 무대 머리에 보인다
-//   권한 · 담당         덱 주인이 사람마다 권한(Role)을, 쪽마다 담당(store assign)을 정한다 (2026.11.27).
+//   권한 · 담당         소유자가 사람마다 권한(Role)을, 쪽마다 담당(store assign)을 정한다 (2026.11.27).
 //                       의도 이름은 서버가 권한으로 막고(collab.rs · invite.rs Role), 어느 쪽인가는 여기 의도 처리기가 막는다(slideOk · scopeFor)
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
@@ -20,15 +20,15 @@ import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Release, 
 /** 팀원 권한 (invite.rs Role) — 편집 · 담당 쪽만 · 의견만 · 보기만 */
 export type Role = "edit" | "assigned" | "comment" | "view";
 export const ROLES: Role[] = ["edit", "assigned", "comment", "view"];
-/** runner — 이 기기가 「내 PC 의 Claude」를 붙여 두었다 (runner.rs) · app — 앱의 공유 덱 창으로 들어왔다 (화면이 알려 온 것, collab.rs Member) · role — 덱 주인이 정한 권한 */
-/** limit — 담당 쪽만 보인다 (덱 주인이 켠다 · invite.rs Device.limit) */
+/** runner — 이 기기가 「내 PC 의 Claude」를 붙여 두었다 (runner.rs) · app — 앱의 공유 프레젠테이션 창으로 들어왔다 (화면이 알려 온 것, collab.rs Member) · role — 소유자가 정한 권한 */
+/** limit — 담당 쪽만 보인다 (소유자가 켠다 · invite.rs Device.limit) */
 export interface Member { conn: number; device: string; name: string; slide: string | null; host: boolean; since: number; runner?: boolean; app?: boolean; role?: Role; limit?: boolean }
 /** app — 앱으로 여는 링크(claudeppt://…, 앱끼리 잇는 길이 없으면 null) · url — 브라우저로 여는 링크 */
 export interface InviteLink { id: string; app: string | null; url: string; name: string | null; expires: number | null; expired: boolean }
 export interface Device { id: string; name: string; seen: number; online: boolean; role: Role; limit: boolean }
 /** 서버 정보 — bases: 이 서버에 닿는 주소 · links: 초대 링크 · devices: 링크로 들어온 기기 · locked: 회의 잠금 */
 /** app — 앱끼리 잇는 주소(claudeppt://<열쇠>) · lan — 사무실 망에 열었나(브라우저 팀원용) */
-/** deck — 공유한 덱 (2026.11.27). 공유는 켤 때 연 덱 하나에 묶인다 */
+/** deck — 공유한 프레젠테이션 (2026.11.27). 공유는 켤 때 연 프레젠테이션 하나에 묶인다 */
 export interface CollabInfo { port: number; app: string | null; lan: boolean; bases: string[]; tunnel: { url: string; kind: "tailscale" | "cloudflare" } | null; links: InviteLink[]; devices: Device[]; locked: boolean; members: Member[]; deck: { dir: string; title: string } }
 export interface TunnelTools { tailscale: string | null; cloudflared: string | null; fetch: boolean }
 
@@ -44,15 +44,15 @@ interface C {
 	kicked: boolean;
 	/** 따라가는 사람의 연결 번호 — 그 사람이 쪽을 넘기면 내 화면도 넘어간다. 내가 쪽을 옮기면 풀린다 (보는 사람 몫) */
 	follow: number | null;
-	/** 브라우저: 덱 주인이 자기 Claude · 세션을 함께 쓰게 했나 (settings collab.shareClaude 를 받는다) */
+	/** 브라우저: 소유자가 자기 Claude · 세션을 함께 쓰게 했나 (settings collab.shareClaude 를 받는다) */
 	shareClaude: boolean;
-	/** 브라우저: 덱 주인이 공유한 덱을 닫았다(다른 덱 · 처음 화면) — 다시 열면 이어진다 */
+	/** 브라우저: 소유자가 공유한 프레젠테이션을 닫았다(다른 프레젠테이션 · 처음 화면) — 다시 열면 이어진다 */
 	away: boolean;
 }
 export const useCollab = create<C>()(() => ({ info: null, members: [], conn: null, connected: false, ended: false, kicked: false, follow: null, shareClaude: false, away: false }));
 
-/** 이 화면이 보고 쓰는 세션 묶음 (store Session.owner) — 덱 주인 화면은 hostPool, 팀원 화면은 세션 공유면 묶음 없이 · 앱 창이면 내 기기 · 브라우저면 덱 주인 묶음.
- *  덱 주인 쪽 claudeFor 와 같은 규칙이다 — 여기는 보이기만 하고, 정하는 것은 덱 주인이다 */
+/** 이 화면이 보고 쓰는 세션 묶음 (store Session.owner) — 소유자 화면은 hostPool, 팀원 화면은 세션 공유면 묶음 없이 · 앱 창이면 내 기기 · 브라우저면 소유자 묶음.
+ *  소유자 쪽 claudeFor 와 같은 규칙이다 — 여기는 보이기만 하고, 정하는 것은 소유자다 */
 export function poolOf(c: Pick<C, "shareClaude" | "members" | "conn">, share: boolean): string | undefined {
 	if (!remote) return share ? undefined : "";
 	// 담당 쪽만 보는 사람은 늘 자기 몫 세션 (claudeFor · collab.rs pool_of)
@@ -66,7 +66,7 @@ export const usePool = () => {
 	return useCollab((c) => poolOf(c, share));
 };
 
-/** 덱 주인: 세션 공유를 켜고 끈다 — 팀원 화면에도 바로 알린다 */
+/** 소유자: 세션 공유를 켜고 끈다 — 팀원 화면에도 바로 알린다 */
 export function setShareClaude(on: boolean) {
 	useSettings.getState().set((x) => ({ ...x, collab: { ...x.collab, shareClaude: on } }));
 	if (useCollab.getState().info) flush();
@@ -114,14 +114,14 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let unsub: (() => void) | null = null;
 let hostListening: Promise<unknown> | null = null;
 
-/** 공유한 덱 폴더 (collab.rs Hub.dir) — 덱 주인이 이 덱을 열고 있는 동안만 덱 · 대화를 올린다 */
+/** 공유한 프레젠테이션 폴더 (collab.rs Hub.dir) — 소유자가 이 프레젠테이션을 열고 있는 동안만 프레젠테이션 · 대화를 올린다 */
 let sharedDir: string | null = null;
 let away = false;
-/** 덱 주인 화면이 지금 공유한 덱을 보고 있나 */
+/** 소유자 화면이 지금 공유한 프레젠테이션을 보고 있나 */
 const here = () => !!sharedDir && useDeck.getState().dir === sharedDir;
 
-/** 바뀐 칸만 모아 올린다. full 이면 통째 (켤 때 · 공유한 덱으로 돌아왔을 때).
- *  2026.11.27 : 다른 덱 · 처음 화면에 있으면 「자리 비움」만 한 번 — 전에는 덱 주인이 연 덱을 팀원이 그대로 따라 봤다 */
+/** 바뀐 칸만 모아 올린다. full 이면 통째 (켤 때 · 공유한 프레젠테이션으로 돌아왔을 때).
+ *  2026.11.27 : 다른 프레젠테이션 · 처음 화면에 있으면 「자리 비움」만 한 번 — 전에는 소유자가 연 프레젠테이션을 팀원이 그대로 따라 봤다 */
 function flush(full = false) {
 	flushTimer = undefined;
 	if (!here()) {
@@ -132,7 +132,7 @@ function flush(full = false) {
 	const st = useDeck.getState() as any;
 	const set: Record<string, unknown> = full ? { away: false } : {};
 	for (const k of SHARED) if (full || st[k] !== lastSet[k]) { set[k] = st[k]; lastSet[k] = st[k]; }
-	// 덱 주인의 세션 공유 — 팀원 화면이 세션 목록 · 「내 Claude」 고르기를 이것으로 그린다
+	// 소유자의 세션 공유 — 팀원 화면이 세션 목록 · 「내 Claude」 고르기를 이것으로 그린다
 	const share = useSettings.getState().s.collab.shareClaude;
 	if (full || share !== lastShare) { set.shareClaude = share; lastShare = share; }
 	const turns: Turn[] = st.turns;
@@ -153,7 +153,7 @@ let lastShare: boolean | undefined;
  *  2026.11.30 : Claude 가 도는 동안은 200ms — 도는 턴은 바뀔 때마다 답 전체를 다시 보내, 30ms 면 긴 답 하나에 팀원마다 몇 MB 가 갔다 */
 const schedule = () => { flushTimer ??= setTimeout(() => flush(), useDeck.getState().running ? 200 : 30); };
 
-/** 호스트도 한 사람으로 — 이름과 보는 쪽. 바뀌었을 때만 — 덱은 편집 · Claude 의 쓰기마다 바뀌어, 그때마다 보내면 모든 브라우저에 접속 목록이 다시 간다 */
+/** 호스트도 한 사람으로 — 이름과 보는 쪽. 바뀌었을 때만 — 프레젠테이션은 편집 · Claude 의 쓰기마다 바뀌어, 그때마다 보내면 모든 브라우저에 접속 목록이 다시 간다 */
 let lastView = "";
 function hostView(force = false) {
 	const d = useDeck.getState();
@@ -164,7 +164,7 @@ function hostView(force = false) {
 	call("collab_view", v).catch(() => {});
 }
 
-/** 지금 연 덱을 공유한다. 이미 켜져 있으면(화면을 다시 띄움 · resumeHost) 공유하던 덱 그대로 */
+/** 지금 연 프레젠테이션을 공유한다. 이미 켜져 있으면(화면을 다시 띄움 · resumeHost) 공유하던 프레젠테이션 그대로 */
 export async function startHost(): Promise<CollabInfo> {
 	const d = useDeck.getState();
 	const info = (await call<CollabInfo | null>("collab_info").catch(() => null)) ?? (await call<CollabInfo>("collab_start", { dir: d.dir, title: d.deck?.title ?? "" }));
@@ -185,7 +185,7 @@ export async function startHost(): Promise<CollabInfo> {
 	const via = useSettings.getState().s.collab.via;
 	if (via !== "app") setVia(via).catch((e) => useDeck.getState().notify(String(e), "err"));
 	// 2026.11.26 : 바깥 길을 켜자마자 열던 것을 그만뒀다 — 팀원 앱은 앱끼리 잇는 길(p2p.rs)로 들어오고, 브라우저 팀원용 길은 공유 창에서 연다.
-	// 바깥 길은 덱을 인터넷에 내놓는 일이라 사람이 고른다
+	// 바깥 길은 프레젠테이션을 인터넷에 내놓는 일이라 사람이 고른다
 	unsub?.();
 	let cur = useDeck.getState().current, deckRef = useDeck.getState().deck;
 	unsub = useDeck.subscribe((s) => {
@@ -206,7 +206,7 @@ export const collabRole = (device: string, role: Role) => call<CollabInfo>("coll
 /** 담당 쪽만 보이게 한다 (2026.11.27) — 그 사람의 연결은 끊겼다가 새 범위로 다시 붙는다 */
 export const collabLimit = (device: string, on: boolean) => call<CollabInfo>("collab_limit", { device, on }).then(setInfo);
 
-/** 그 사람이 맡은 쪽 id — 덱 차례대로 */
+/** 그 사람이 맡은 쪽 id — 프레젠테이션 차례대로 */
 export function assignedTo(name: string): string[] {
 	const { deck, assign } = useDeck.getState();
 	return (deck?.slides ?? []).filter((s) => assign[s.id]?.includes(name)).map((s) => s.id);
@@ -281,7 +281,7 @@ async function handleIntent(p: { id: string; from: From; name: string; args: any
 	const fn = handlers[p.name];
 	let reply: any;
 	try {
-		// 덱 주인이 다른 덱을 보고 있으면 받지 않는다 — 그 덱에 팀원 요청 · 편집이 들어가지 않게
+		// 소유자가 다른 프레젠테이션을 보고 있으면 받지 않는다 — 그 프레젠테이션에 팀원 요청 · 편집이 들어가지 않게
 		if (!here()) throw new Error(tNow("collabAway"));
 		reply = fn ? { ok: true, value: (await fn(p.from, p.args ?? {})) ?? null } : { ok: false, error: tNow("collabNotYet") };
 	} catch (e) {
@@ -296,16 +296,16 @@ async function handleIntent(p: { id: string; from: From; name: string; args: any
 const UPLOAD_MAX = 10 * 1024 * 1024;
 
 /** 팀원 요청을 돌릴 Claude 와 세션 묶음 (2026.11.27) — 서버가 정한 기기(from.device)로 고르므로 남의 PC · 남의 세션을 고를 수 없다.
- *    세션 공유 켬     묶음 없이 모두가 이어 쓴다. Claude 는 그 팀원이 「내 Claude」를 골랐고 붙어 있으면 그 PC, 아니면 덱 주인 PC (전과 같다)
- *    세션 공유 끔     앱 팀원 — 자기 PC 의 Claude · 자기 세션 묶음. 내 Claude 가 안 붙어 있으면 덱 주인 Claude 로 넘기지 않고 막는다
- *    (기본)          브라우저 팀원 — 자기 Claude 가 없으니 덱 주인 Claude · 덱 주인 묶음 */
+ *    세션 공유 켬     묶음 없이 모두가 이어 쓴다. Claude 는 그 팀원이 「내 Claude」를 골랐고 붙어 있으면 그 PC, 아니면 소유자 PC (전과 같다)
+ *    세션 공유 끔     앱 팀원 — 자기 PC 의 Claude · 자기 세션 묶음. 내 Claude 가 안 붙어 있으면 소유자 Claude 로 넘기지 않고 막는다
+ *    (기본)          브라우저 팀원 — 자기 Claude 가 없으니 소유자 Claude · 소유자 묶음 */
 function claudeFor(from: From, wantsMine: boolean): { runner?: string; pool?: string } {
 	const members = useCollab.getState().members;
 	const m = members.find((x) => x.conn === from.conn);
 	const hasRunner = !!from.device && members.some((x) => x.device === from.device && x.runner);
 	const share = useSettings.getState().s.collab.shareClaude;
 	// 담당 쪽만 보는 사람 (2026.11.27) — 세션 공유를 켰어도 늘 자기 몫 세션. 함께 쓰는 세션의 기록에는 남의 쪽 내용이 있어 Claude 가 옮겨 말할 수 있다.
-	// 브라우저로 들어와 자기 Claude 가 없으면 덱 주인 Claude 로, 세션만 따로
+	// 브라우저로 들어와 자기 Claude 가 없으면 소유자 Claude 로, 세션만 따로
 	if (from.limit && from.device) {
 		if (m?.app && !share && !hasRunner) throw new Error(tNow("runnerNeed"));
 		return { pool: from.device, ...(hasRunner && (m?.app || wantsMine) ? { runner: from.device } : {}) };
@@ -328,7 +328,7 @@ const mustOwn = (from: From, slideId: string) => { if (!slideOk(from, slideId)) 
 
 /** 「담당 쪽만」 권한이면 Claude 가 고쳐도 되는 쪽 파일 — 맡은 쪽이 없으면 요청을 받지 않는다. 다른 권한은 없음(막지 않는다) */
 function scopeFor(from: From): string[] | undefined {
-	// 2026.11.27 : 담당 쪽만 보는 사람은 권한이 「편집」이어도 맡은 쪽만 — 보지 못하는 쪽 · 덱 목차를 Claude 로 고치게 할 수는 없다
+	// 2026.11.27 : 담당 쪽만 보는 사람은 권한이 「편집」이어도 맡은 쪽만 — 보지 못하는 쪽 · 프레젠테이션 목차를 Claude 로 고치게 할 수는 없다
 	if (from.role !== "assigned" && !from.limit) return undefined;
 	const d = useDeck.getState();
 	const files = (d.deck?.slides ?? []).filter((s) => d.assign[s.id]?.includes(from.name)).map((s) => s.file);
@@ -419,7 +419,7 @@ onIntent("pinAdd", async (from, a) => {
 });
 onIntent("pinUpdate", async (from, a) => {
 	const p = pinOf(a.id);
-	// 고친 사람(from.name)의 되돌리기 걸음으로 — 덱 주인의 Ctrl+Z 가 팀원의 핀을 되돌리지 않게 (2026.12.01)
+	// 고친 사람(from.name)의 되돌리기 걸음으로 — 소유자의 Ctrl+Z 가 팀원의 핀을 되돌리지 않게 (2026.12.01)
 	if (p && p.by === from.name) useDeck.getState().updatePin(p.id, String(a.text ?? "").slice(0, 2000), from.name);
 });
 onIntent("pinRemove", async (from, a) => {
@@ -443,8 +443,8 @@ onIntent("pinSend", async (from, a) => {
 
 onIntent("undo", async (from) => useDeck.getState().undo(from.name || tNow("collabNoName")));
 
-/** 버전 저장 (2026.12.02) — 팀원도 내보내기 앞에서 버전을 남긴다. 덱 전체에 붙는 이름이라 담당 쪽만 보는 사람은 남기지 못한다.
- *  버전은 덱 주인 PC 의 git 태그다. 팀원 화면은 releases 를 받아(SHARED) 저장된 버전을 본다 */
+/** 버전 저장 (2026.12.02) — 팀원도 내보내기 앞에서 버전을 남긴다. 프레젠테이션 전체에 붙는 이름이라 담당 쪽만 보는 사람은 남기지 못한다.
+ *  버전은 소유자 PC 의 git 태그다. 팀원 화면은 releases 를 받아(SHARED) 저장된 버전을 본다 */
 onIntent("release", async (from, a) => {
 	if (from.limit) throw new Error(tNow("versionLimited"));
 	const rel = await useDeck.getState().release(String(a.name ?? "").slice(0, 80), String(a.notes ?? "").slice(0, 2000), from.name || tNow("collabNoName"));
@@ -459,7 +459,7 @@ async function uploader(name: string) {
 	return `m${[...sum].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12)}-`;
 }
 
-/** 첨부 올리기 — 그림 · PDF · 글만, 10MB 까지. 덱의 .claudeppt/attach/ 에 쓰고 그 경로를 돌려준다 */
+/** 첨부 올리기 — 그림 · PDF · 글만, 10MB 까지. 프레젠테이션의 .claudeppt/attach/ 에 쓰고 그 경로를 돌려준다 */
 onIntent("upload", async (from, a) => {
 	const { dir } = useDeck.getState();
 	const name = String(a.name ?? "");
@@ -475,20 +475,20 @@ onIntent("upload", async (from, a) => {
 
 // ── 브라우저 ──
 
-/** 공유 덱 창: 내 권한 — 덱 주인 앱이면 늘 편집. 화면에서 단추를 감추는 데만 쓴다(막는 것은 덱 주인 쪽) */
+/** 공유 프레젠테이션 창: 내 권한 — 소유자 앱이면 늘 편집. 화면에서 단추를 감추는 데만 쓴다(막는 것은 소유자 쪽) */
 export function roleOf(c: Pick<C, "members" | "conn">): Role {
 	if (!remote) return "edit";
 	return c.members.find((m) => m.conn === c.conn)?.role ?? "edit";
 }
 export const useRole = () => useCollab(roleOf);
-/** 이 화면의 사람이 그 쪽을 손으로 고칠 수 있나 — 덱 주인 · 편집은 늘, 담당 쪽만은 맡은 쪽만 */
+/** 이 화면의 사람이 그 쪽을 손으로 고칠 수 있나 — 소유자 · 편집은 늘, 담당 쪽만은 맡은 쪽만 */
 export function useCanEdit(slideId: string | undefined) {
 	const role = useRole();
 	const me = useSettings((x) => x.s.me.trim());
 	const mine = useDeck((d) => (slideId ? !!d.assign[slideId]?.includes(me) : false));
 	return role === "edit" || (role === "assigned" && mine);
 }
-/** 슬라이드 창에 줄 모드 — 고칠 수 없는 쪽이면 편집을 보기로, 보기만이면 핀도 보기로. 눌러 고쳐 놓고 덱 주인 쪽에서 거절되면 글이 화면에만 남는다 */
+/** 슬라이드 창에 줄 모드 — 고칠 수 없는 쪽이면 편집을 보기로, 보기만이면 핀도 보기로. 눌러 고쳐 놓고 소유자 쪽에서 거절되면 글이 화면에만 남는다 */
 export function useFrameMode(file: string, mode: Mode): Mode {
 	const role = useRole();
 	const id = useDeck((d) => d.deck?.slides.find((s) => s.file === file)?.id);
@@ -503,7 +503,7 @@ export function myRunner() {
 	return !!members.find((m) => m.conn === conn)?.runner;
 }
 /** 요청을 내 PC 의 Claude 로 보낼지 — 붙어 있으면 기본으로 켠다. 보는 사람 몫이라 이 브라우저에만 기억한다.
- *  seen — 이번에 내 Claude 가 붙은 적이 있다. 그 뒤 끊기면 요청을 덱 주인 Claude 로 조용히 넘기지 않고 막는다 (덱 주인 사용량을 모르게 쓰지 않게) */
+ *  seen — 이번에 내 Claude 가 붙은 적이 있다. 그 뒤 끊기면 요청을 소유자 Claude 로 조용히 넘기지 않고 막는다 (소유자 사용량을 모르게 쓰지 않게) */
 const MINE_KEY = "cppt.useMine";
 export const useMine = create<{ use: boolean; seen: boolean; set: (v: boolean) => void }>()((set) => ({
 	seen: false,
@@ -570,7 +570,7 @@ function apply(patch: any, full: boolean) {
 		remoteDeck.dir = (next.dir as string) ?? st.dir;
 		remoteDeck.id = (next.id as string) ?? st.id;
 	}
-	// 다른 덱으로 바뀌었으면 보는 쪽을 처음으로
+	// 다른 프레젠테이션으로 바뀌었으면 보는 쪽을 처음으로
 	if ("id" in next && next.id !== st.id) next.current = 0;
 	if (next.deck && st.current >= (next.deck as any).slides.length) next.current = 0;
 	useDeck.setState(next as any);
@@ -621,7 +621,7 @@ export function connect() {
 				// denied — 서버가 권한으로 막았다 (collab.rs on_message)
 				if (w) m.ok ? w.ok(m.value) : w.no(new Error(m.error === "denied" ? tNow("roleDenied") : m.error || "error"));
 			} else if (m.t === "bye") useCollab.setState({ ended: true });
-			// 내보내졌다 — 보던 덱을 걷고 다시 붙지 않는다 (기기 열쇠가 지워져 붙어도 401 이다)
+			// 내보내졌다 — 보던 프레젠테이션을 걷고 다시 붙지 않는다 (기기 열쇠가 지워져 붙어도 401 이다)
 			else if (m.t === "kicked") { kicked = true; useCollab.setState({ ended: true, kicked: true }); useDeck.setState({ deck: null, turns: [], pins: [] }); }
 		};
 		ws.onclose = lost;
@@ -635,7 +635,7 @@ export function connect() {
 	let name = useSettings.getState().s.me;
 	useSettings.subscribe((s) => { if (s.s.me !== name) { name = s.s.me; hello(); } });
 	useDeck.setState(remoteActions());
-	// 첨부는 호스트에 올려 그 덱의 첨부 폴더에 둔다 — 브라우저에는 이 PC 의 파일 경로가 없다
+	// 첨부는 호스트에 올려 그 프레젠테이션의 첨부 폴더에 둔다 — 브라우저에는 이 PC 의 파일 경로가 없다
 	useAttach.setState({
 		addBlobs: async (files: File[]) => {
 			for (const f of files) {
@@ -680,7 +680,7 @@ function remoteActions() {
 		saveDeck: hostOnly,
 		restore: hostOnly,
 		restoreSlide: hostOnly,
-		// 내보내기는 팀원 화면에서 굽고 내려받는다 (store writeOut). 버전은 덱 주인 PC 에 남긴다
+		// 내보내기는 팀원 화면에서 굽고 내려받는다 (store writeOut). 버전은 소유자 PC 에 남긴다
 		release: (name: string, notes: string) => intent<Release>("release", { name, notes }).catch((e) => { fail(e); return null; }),
 		setAssign: () => { hostOnly(); },
 		fixFonts: hostOnly,

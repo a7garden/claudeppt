@@ -3,7 +3,7 @@
 //
 //   잇기     공유(collab)와 같은 끝점 · 같은 열쇠. 길(ALPN)만 claudeppt/sync/1 로 따로다 : p2p.rs serve 가 길을 보고 여기로 넘긴다
 //   묻기     {deck, haves} JSON 하나 → 답 첫 바이트 0(줄 것 없음) · 1(묶음이 뒤따른다) · 2(거절, 까닭이 뒤따른다)
-//   가리기   상대 열쇠는 iroh 가 TLS 로 확인한 것(remote_id)이다. 그 열쇠가 그 덱 명부에서 사본을 받는 사람일 때만 준다
+//   가리기   상대 열쇠는 iroh 가 TLS 로 확인한 것(remote_id)이다. 그 열쇠가 그 프레젠테이션 명부에서 사본을 받는 사람일 때만 준다
 //   들이기   받은 묶음은 파일로 받은 것과 같은 sync::import 를 지난다 : 통로가 늘어도 검증은 하나다
 //   찾기     명부의 열쇠가 곧 iroh 주소다. iroh 가 열쇠로 주소를 찾아(주소록) 바로 잇고, 안 되면 중계를 거친다
 //
@@ -19,10 +19,10 @@ use tauri::AppHandle;
 use tokio::io::AsyncWriteExt;
 
 pub const ALPN: &[u8] = b"claudeppt/sync/1";
-/// 한 사람에게 닿아 묶음을 다 받기까지 기다리는 가장 긴 시간 : 처음 찾기 · 구멍 뚫기 · 큰 덱의 첫 묶음을 합쳐
+/// 한 사람에게 닿아 묶음을 다 받기까지 기다리는 가장 긴 시간 : 처음 찾기 · 구멍 뚫기 · 큰 프레젠테이션의 첫 묶음을 합쳐
 const PULL: Duration = Duration::from_secs(600);
 const DIAL: Duration = Duration::from_secs(20);
-/// 묶음 하나의 상한 : 가져온 PPTX 덱의 전 이력이 수백 MB 다
+/// 묶음 하나의 상한 : 가져온 PPTX 프레젠테이션의 전 이력이 수백 MB 다
 const MAX: u64 = 4 << 30;
 
 #[derive(Serialize, Deserialize)]
@@ -161,7 +161,7 @@ pub async fn sync_peers_run(app: AppHandle, dir: String) -> Res<PeerRan> {
 	}
 	let Some(_b) = sync::busy(&d) else { return Ok(ran) };
 	let ep = crate::p2p::endpoint(&app).await?;
-	// 한 사람씩 : 같은 덱 폴더에 묶음을 둘 이상 동시에 들이지 않게 (들이는 동안 잠그지만 받기까지는 차례로 하는 편이 간단하다)
+	// 한 사람씩 : 같은 프레젠테이션 폴더에 묶음을 둘 이상 동시에 들이지 않게 (들이는 동안 잠그지만 받기까지는 차례로 하는 편이 간단하다)
 	for p in peers {
 		ran.asked += 1;
 		let Ok(id) = iroh::EndpointId::from_z32(&p) else { continue };
@@ -213,7 +213,7 @@ mod tests {
 		b.bind().await.unwrap()
 	}
 
-	/// 가(1)의 덱을 나(2)가 iroh 로 묻고 받는다 · 명부에 없는 열쇠는 거절된다
+	/// 가(1)의 프레젠테이션을 나(2)가 iroh 로 묻고 받는다 · 명부에 없는 열쇠는 거절된다
 	#[tokio::test]
 	async fn members_pull_and_strangers_are_refused() {
 		let (a, b, f) = (tmp("a"), tmp("b"), tmp("f").join("first.cpptb"));

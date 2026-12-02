@@ -74,7 +74,7 @@ git-bug 는 상태가 아니라 **연산 로그(OperationPack)를 git 커밋 체
 - 「서명된 작성자 기록」「서명된 커밋」을 언급하지만 키 관리 방식은 이 문서에 없다. — [git-bug data model](https://github.com/git-bug/git-bug/blob/master/doc/design/data-model.md)
 
 ### Inferences
-- ClaudePPT 의 「제안(PR) · 의견 · 승인 기록」을 덱 저장소 안 별도 ref namespace 에 연산 로그로 두면 덱 git 과 같은 경로로 iroh 위에서 옮길 수 있다. Radicle COB 도 같은 발상이다.
+- ClaudePPT 의 「제안(PR) · 의견 · 승인 기록」을 프레젠테이션 저장소 안 별도 ref namespace 에 연산 로그로 두면 프레젠테이션 git 과 같은 경로로 iroh 위에서 옮길 수 있다. Radicle COB 도 같은 발상이다.
 - 「clock 이 DAG 와 어긋나면 버림」 규칙은 백데이트 공격을 일부 막는 값싼 검증이다.
 
 ### Gaps

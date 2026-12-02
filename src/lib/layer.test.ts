@@ -33,7 +33,7 @@ describe("틀 파일의 그림", () => {
 	});
 	const files: Record<string, string> = { "layouts/Lx.html": `<html><body>${sec}</body></html>`, "layouts/master.html": `<html><body><section class="slide" data-master><p class="foot">회사</p></section></body></html>` };
 	const read = async (f: string) => files[f] ?? null;
-	it("쪽의 층 — 마스터 그림 다음에 레이아웃 그림 · 덱 파일이 없는 레이아웃은 마스터만 · 배경 그래픽 숨기기면 빈 글", async () => {
+	it("쪽의 층 — 마스터 그림 다음에 레이아웃 그림 · 프레젠테이션 파일이 없는 레이아웃은 마스터만 · 배경 그래픽 숨기기면 빈 글", async () => {
 		const a = await layerFor(deck(), 0, read);
 		expect(a.indexOf("foot")).toBeLessThan(a.indexOf("band"));
 		const b = await layerFor(deck(), 1, read);
@@ -42,7 +42,7 @@ describe("틀 파일의 그림", () => {
 		expect(await layerFor(deck(), 2, read)).toBe("");
 		expect(await layerFor(deck({ master: undefined }), 1, read)).toBe("");
 	});
-	it("PPTX 레이아웃 이름 — 덱 파일인 레이아웃만 · 겹치면 번호 · 꺾쇠 · 따옴표는 뺀다", () => {
+	it("PPTX 레이아웃 이름 — 프레젠테이션 파일인 레이아웃만 · 겹치면 번호 · 꺾쇠 · 따옴표는 뺀다", () => {
 		const d = deck({ layouts: [{ id: "title", file: "layouts/title.html" }, { id: "L1", name: "본문 <A>", file: "a" }, { id: "L2", name: "본문  A ", file: "b" }, { id: "L3" }] });
 		expect([...layoutTitles(d, (id) => `기본 ${id}`)]).toEqual([["title", "기본 title"], ["L1", "본문  A"], ["L2", "본문  A 2"]]);
 	});

@@ -3,7 +3,7 @@
 // 무엇을 어디에 두나
 //   눈금자 · 눈금선을 켜는지 · 눈금 간격 · 「개체를 눈금에 맞춤」 은 보는 사람의 취향이라 이 PC 에 기억한다 (useGrid).
 //   표 「레이아웃 › 눈금선 보기」(테두리 없는 칸 경계를 편집 화면에 점선으로 · rt.js drawTblGrid)도 같은 까닭으로 여기 둔다 (2026.12.02)
-//   안내선은 덱에 둔다 — deck.json guides { x: [세로 안내선의 x], y: [가로 안내선의 y] } (쪽 px). PowerPoint 도 안내선을 프레젠테이션 파일에 두어
+//   안내선은 프레젠테이션에 둔다 — deck.json guides { x: [세로 안내선의 x], y: [가로 안내선의 y] } (쪽 px). PowerPoint 도 안내선을 프레젠테이션 파일에 두어
 //   팀원 · 지난 판 · 내보낸 PPTX 가 같은 안내선을 본다. 안내선을 옮기는 것도 고치기라 되돌리기 한 칸이다.
 //   켜고 끄기는 「안내선」 하나다 — 쪽 여백 테두리(PageGuides)와 끌어 만든 안내선을 함께 보이고, 보일 때만 끌기가 안내선에 붙는다.
 //
@@ -25,7 +25,7 @@ export const GRID_STEPS = [0.2, 0.25, 0.5, 1, 2];
 const KEY = "claudeppt.grid";
 type G = { ruler: boolean; grid: boolean; step: number; snap: boolean; tblGrid: boolean };
 const load = (): G => {
-	// 2026.12.02 : 표 눈금선 보기는 끈 채로 시작한다. PowerPoint 기본값(켬)과 다르지만, 켜 두면 테두리 없는 표가 있는 기존 덱에 점선이 새로 보여 낯설다 (사용자 결정)
+	// 2026.12.02 : 표 눈금선 보기는 끈 채로 시작한다. PowerPoint 기본값(켬)과 다르지만, 켜 두면 테두리 없는 표가 있는 기존 프레젠테이션에 점선이 새로 보여 낯설다 (사용자 결정)
 	const d: G = { ruler: false, grid: false, step: 0.5, snap: true, tblGrid: false };
 	try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return d; }
 };
@@ -81,7 +81,7 @@ export function guideXml(g: { x: number[]; y: number[] } | undefined): string {
 	return `<p:ext uri="${GUIDE_URI}"><p15:sldGuideLst xmlns:p15="${P15}">${[...g.x.map((x) => one("vert", x)), ...g.y.map((y) => one("horz", y))].join("")}</p15:sldGuideLst></p:ext>`;
 }
 
-/** 가져오기 — presentation.xml 의 안내선 → 쪽 px. emuToPx 는 가져온 덱의 EMU → 쪽 px 비율 (1pt = 12700 EMU, pos 는 1/8 pt) */
+/** 가져오기 — presentation.xml 의 안내선 → 쪽 px. emuToPx 는 가져온 프레젠테이션의 EMU → 쪽 px 비율 (1pt = 12700 EMU, pos 는 1/8 pt) */
 export function readGuides(pres: Document, emuToPx: number): { x: number[]; y: number[] } | undefined {
 	const g = { x: [] as number[], y: [] as number[] };
 	for (const e of pres.getElementsByTagName("p15:guide")) {
