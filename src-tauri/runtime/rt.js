@@ -12,6 +12,7 @@
 //   자동 맞춤             data-fit — 넘칠 때 텍스트 크기 조정(shrink · 이 창에서만 줄인다) · 도형을 텍스트 크기에 맞춤(grow)
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
 //   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
+//                         강조색으로 다시 칠하기(recolorDefs · SVG 필터) · 배경 제거 · 꾸밈 효과로 만든 그림으로 바꾸기(picFile)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
@@ -353,7 +354,9 @@
 			alt: altOf(b), deco: b.hasAttribute?.("data-deco") || false,
 			anim: animInfo(b),
 			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
-			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0 } : null,
+			// 배경 제거 · 꾸밈 효과 — 그림 주소 · 원본 · 값 (앱이 원본에서 새 그림을 만든다 · PicTools.tsx)
+			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0,
+				src: b.getAttribute("src") || "", orig: b.getAttribute("data-pic-orig"), bg: b.getAttribute("data-pic-bg"), art: b.getAttribute("data-pic-fx") } : null,
 			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
@@ -2593,9 +2596,64 @@
 	//             자르기 모드(cropping)에서 손잡이는 그림 크기를 바꾸지 않고 보이는 몫만 바꾼다. 원본 전체는 흐리게 깔아 보인다
 	//   수정 · 색  CSS filter: brightness(1+밝기) contrast(1+대비) saturate(채도) grayscale(1) sepia(1) blur(px). PowerPoint 의 밝기 · 대비(lum)와 셈이 달라 웹과 조금 다르게 보인다
 	//              2026.12.01 : 채도(PPTX hsl sat) · 다시 칠하기 세피아(duotone) · 꾸밈 효과 흐리게(blur)를 더했다
+	//   강조색으로 다시 칠하기  filter: url(#recolor-accent1-dark) — 테마 강조색 1~6(--accent · --c1~--c5) × 어둡게 · 밝게. 같은 이름의 SVG 필터를
+	//              런타임이 쪽 밖에 그린다(recolorDefs · 원본에 되쓰지 않는다). PPTX 는 PowerPoint 와 같은 duotone (2026.12.02)
+	//   배경 제거 · 그 밖의 꾸밈 효과  앱이 원본에서 새 PNG 를 만들어 assets/ 에 두고 picFile 로 src 를 바꾼다 (PicTools.tsx · picEffects.ts).
+	//              원본 data-pic-orig · 배경 제거 값 data-pic-bg · 효과 이름 data-pic-fx 를 남겨 그림 원래대로 · 다시 고치기가 원본에서 한다 (2026.12.02)
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
-	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset"]);
+	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset", "picFile"]);
+	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 덱 테마 색. 없으면 Office 기본 색
+	const RECOLOR_VARS = ["--accent", "--c1", "--c2", "--c3", "--c4", "--c5"];
+	const OFFICE_ACCENTS = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
+	const RECOLOR = /url\(\s*["']?#recolor-(accent[1-6])-(dark|light)["']?\s*\)/;
+	/** 강조 n 의 색 (RRGGBB) — 변수 값이 color-mix 여도 브라우저가 푼 색 */
+	const accentHex = (n) => {
+		const k = RECOLOR_VARS[n - 1];
+		if (!css(document.documentElement).getPropertyValue(k).trim()) return OFFICE_ACCENTS[n - 1];
+		const probe = document.createElement("i");
+		ui.appendChild(probe);
+		probe.style.color = `var(${k})`;
+		const c = color(css(probe).color);
+		probe.remove();
+		return c?.hex || OFFICE_ACCENTS[n - 1];
+	};
+	/** DrawingML 색 바꾸기 — shade · tint 는 선형 RGB 에서, satMod 는 HSL 채도에 (PowerPoint · LibreOffice 와 같은 셈) */
+	const drawingColor = (hex, { shade, tint, satMod }) => {
+		const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+		const gam = (l) => Math.max(0, Math.min(1, l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055));
+		let [r, g, b] = [0, 2, 4].map((i) => gam(((l) => (shade != null ? l * shade : tint != null ? 1 - (1 - l) * tint : l))(lin(parseInt(hex.slice(i, i + 2), 16) / 255))));
+		if (satMod != null) {
+			const mx = Math.max(r, g, b), mn = Math.min(r, g, b), L = (mx + mn) / 2, d = mx - mn;
+			let H = 0, S = d ? d / (1 - Math.abs(2 * L - 1)) : 0;
+			if (d) H = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+			S = Math.min(1, S * satMod);
+			const C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs((H % 2) - 1)), m = L - C / 2;
+			[r, g, b] = [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][Math.floor(H) % 6].map((v) => v + m);
+		}
+		return [r, g, b];
+	};
+	/** 다시 칠하기 두 끝 색 [어두운 쪽, 밝은 쪽] (0~1) — exportPptx picParts 의 duotone 과 같은 값 */
+	const recolorPair = (hex, dark) => (dark ? [drawingColor(hex, { shade: 0.45, satMod: 1.35 }), [1, 1, 1]] : [[0, 0, 0], drawingColor(hex, { tint: 0.45, satMod: 4 })]);
+	/** 다시 칠하기 SVG 필터 열둘 — 밝기(PowerPoint 회색조와 같은 무게)를 두 색 사이로 옮긴다. 쪽 밖(<html> 바로 밑)에 둔다:
+	 *  display:none 안의 필터는 Chromium 이 쓰지 않는다. 테마가 바뀌면(css) 다시 그린다 */
+	let recolorSvg = null;
+	const recolorDefs = () => {
+		const fl = [];
+		for (let n = 1; n <= 6; n++) for (const dark of [true, false]) {
+			const [a, b] = recolorPair(accentHex(n), dark);
+			const row = (c) => `${0.299 * (b[c] - a[c])} ${0.587 * (b[c] - a[c])} ${0.114 * (b[c] - a[c])} 0 ${a[c]}`;
+			fl.push(`<filter id="recolor-accent${n}-${dark ? "dark" : "light"}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${row(0)} ${row(1)} ${row(2)} 0 0 0 1 0"/></filter>`);
+		}
+		if (!recolorSvg) {
+			recolorSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+			recolorSvg.setAttribute("data-deck-gen", "");
+			recolorSvg.setAttribute("aria-hidden", "true");
+			recolorSvg.setAttribute("style", "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none");
+			document.documentElement.appendChild(recolorSvg);
+		}
+		recolorSvg.innerHTML = fl.join("");
+	};
 	const cropBg = document.createElement("img");
 	cropBg.className = "cropbg";
 	cropBg.style.display = "none";
@@ -2622,12 +2680,13 @@
 		return {
 			bright: Math.round((g("brightness", 1) - 1) * 100) / 100, contrast: Math.round((g("contrast", 1) - 1) * 100) / 100, gray: g("grayscale", 0) >= 0.5,
 			sat: Math.round(g("saturate", 1) * 100) / 100, sepia: g("sepia", 0) >= 0.5, blur: bl ? parseFloat(bl[1]) : 0,
+			recolor: (() => { const m = RECOLOR.exec(f); return m ? `${m[1]}-${m[2]}` : null; })(),
 		};
 	};
 	const fxText = (x) => [
 		x.bright ? `brightness(${Math.round((1 + x.bright) * 100) / 100})` : "", x.contrast ? `contrast(${Math.round((1 + x.contrast) * 100) / 100})` : "",
 		x.sat != null && Math.abs(x.sat - 1) > 0.001 ? `saturate(${Math.round(x.sat * 100) / 100})` : "",
-		x.gray ? "grayscale(1)" : "", x.sepia ? "sepia(1)" : "", x.blur ? `blur(${Math.round(x.blur * 10) / 10}px)` : "",
+		x.gray ? "grayscale(1)" : "", x.sepia ? "sepia(1)" : "", x.recolor ? `url(#recolor-${x.recolor})` : "", x.blur ? `blur(${Math.round(x.blur * 10) / 10}px)` : "",
 	].filter(Boolean).join(" ");
 	/** 자르기 손잡이 끌기 — 그림이 놓인 자리 · 배율은 그대로 두고 끄는 변만 옮기며 그만큼 자른 몫을 바꾼다 (PowerPoint 자르기와 같다) */
 	const cropMove = (sz, dx, dy) => {
@@ -2678,19 +2737,33 @@
 		}
 		if (cmd === "picAdjust") return setStyle(el, { filter: fxText({ ...picFx(el), ...v }) });
 		if (cmd === "picGray") return setStyle(el, { filter: fxText({ ...picFx(el), gray: !!v }) });
-		// 다시 칠하기 — 원래 색 · 회색조 · 세피아 (PowerPoint 「색 › 다시 칠하기」). 채도는 그대로 둔다
-		if (cmd === "picRecolor") return setStyle(el, { filter: fxText({ ...picFx(el), gray: v === "gray", sepia: v === "sepia" }) });
+		// 다시 칠하기 — 원래 색 · 회색조 · 세피아 · 강조 n 어둡게/밝게 (PowerPoint 「색 › 다시 칠하기」). 하나만 고른다. 채도는 그대로 둔다
+		if (cmd === "picRecolor") {
+			const rc = /^accent[1-6]-(dark|light)$/.test(v) ? v : null;
+			if (rc) recolorDefs();
+			return setStyle(el, { filter: fxText({ ...picFx(el), gray: v === "gray", sepia: v === "sepia", recolor: rc }) });
+		}
+		// 배경 제거 · 꾸밈 효과 — 앱이 만든 그림으로 바꾼다. 값이 null 인 속성은 걷는다 (원본으로 돌아가면 셋 다 null)
+		if (cmd === "picFile") {
+			const attrs = { src: v.src, "data-pic-orig": v.orig ?? null, "data-pic-bg": v.bg ?? null, "data-pic-fx": v.fx ?? null };
+			for (const [k, x] of Object.entries(attrs)) if (x == null) el.removeAttribute(k); else el.setAttribute(k, x);
+			return together(() => { post({ t: "attr", path: pathOf(el), attrs }); later = sel || el; });
+		}
 		if (cmd === "picReset") {
-			// 그림 원래대로 — 서식을 모두 걷고 원본 비율로 (너비는 둔다)
+			// 그림 원래대로 — 서식을 모두 걷고 원본 비율로 (너비는 둔다). 배경 제거 · 꾸밈 효과로 바꾼 그림이면 원본 그림으로
 			cropping = null;
-			return setStyle(el, { filter: "", "object-view-box": "", "border-radius": "", "box-shadow": "", opacity: "", border: "", height: P(el.offsetWidth * nh / nw) });
+			return together(() => {
+				const orig = el.getAttribute("data-pic-orig");
+				if (orig) picCmd("picFile", { src: orig }, el);
+				setStyle(el, { filter: "", "object-view-box": "", "border-radius": "", "box-shadow": "", opacity: "", border: "", height: P(el.offsetWidth * nh / nw) });
+			});
 		}
 	};
 	/** 내보내기 — 그림의 서식을 PowerPoint 그림 서식으로 옮길 수 있으면 원본 그림 + 서식. 아니면 null (전처럼 굽는다).
 	 *  옮기는 것: 자르기(object-view-box · object-fit: cover) · 밝기 · 대비 · 회색조 · 투명도 · 네 변이 같은 테두리 · 같은 모서리(둥근 사각형 · 타원) · 바깥 그림자 하나 */
 	const picItem = async (el, s, r, op) => {
 		if (s.transform !== "none" || s.clipPath !== "none" || (s.maskImage && s.maskImage !== "none") || s.mixBlendMode !== "normal" || s.writingMode !== "horizontal-tb") return null;
-		if (s.filter !== "none" && !/^(\s*((brightness|contrast|grayscale|saturate|sepia)\([\d.]+\)|blur\([\d.]+px\)))+\s*$/.test(s.filter)) return null;
+		if (s.filter !== "none" && !/^(\s*((brightness|contrast|grayscale|saturate|sepia)\([\d.]+\)|blur\([\d.]+px\)|url\(\s*["']?#recolor-accent[1-6]-(dark|light)["']?\s*\)))+\s*$/.test(s.filter)) return null;
 		if (!["fill", "cover"].includes(s.objectFit)) return null;
 		if (["Top", "Right", "Bottom", "Left"].some((k) => parseFloat(s["padding" + k]))) return null;
 		const nw = el.naturalWidth, nh = el.naturalHeight;
@@ -2733,6 +2806,8 @@
 			type: "image", x: r.x, y: r.y, w: r.w, h: r.h, data, alt: el.getAttribute("alt") || "", tag: "img",
 			pic: {
 				crop: [t, rr, b, l], bright: fx.bright, contrast: fx.contrast, gray: fx.gray, sepia: fx.sepia, alpha: op,
+				// 강조색으로 다시 칠하기 — 그 강조색 값과 어둡게 · 밝게 (exportPptx picParts 가 PowerPoint duotone 으로)
+				recolor: fx.recolor ? { hex: accentHex(+fx.recolor[6]), dark: fx.recolor.endsWith("dark") } : null,
 				line: lc ? { hex: lc.hex, alpha: lc.alpha, w: bw, dash: s.borderTopStyle } : null,
 				radius: parseFloat(rad[0]) || 0, round: rad[0].includes("%") && parseFloat(rad[0]) >= 50, shadow: simpleShadow(s),
 			},
@@ -4016,7 +4091,7 @@
 		if (m.t === "css") {
 			document.querySelectorAll("link[rel=stylesheet]").forEach((l) => { l.href = l.href.split("?")[0] + "?t=" + Date.now(); });
 			// 쪽 바탕을 <body> 에서 옮겨 칠했으면 새 서식으로 다시 잰다 (작업 영역)
-			setTimeout(() => { if (bleed.l || bleed.t) setBleed(bleed.l, bleed.t); else placeHandles(); }, 300);
+			setTimeout(() => { if (bleed.l || bleed.t) setBleed(bleed.l, bleed.t); else placeHandles(); if (recolorSvg) recolorDefs(); }, 300);
 		} else if (m.t === "ptr") {
 			// 앱 창이 넘겨준 끌기 move · up — 포인터가 이 창 밖에 있다. 자리는 이 창 기준 (Workspace.tsx relay)
 			if (!grabbed) return;
@@ -4486,6 +4561,8 @@
 		const fams = usedFamilies(el, deep);
 		st.textContent = fams.size ? await fontCss(fams) : "";
 		wrap.append(st, clone);
+		// 다시 칠하기 필터(url(#recolor-…))는 쪽 밖에 있다 — 구운 그림 문서 안에도 함께 넣어야 색이 입혀진다 (2026.12.02)
+		if (recolorSvg && clone.outerHTML.includes("#recolor-accent")) wrap.append(recolorSvg.cloneNode(true));
 		const xml = new XMLSerializer().serializeToString(wrap);
 		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box.w}" height="${box.h}" viewBox="${box.x} ${box.y} ${box.w} ${box.h}"><foreignObject x="0" y="0" width="${S.width}" height="${S.height}">${xml}</foreignObject></svg>`;
 		const img = new Image();
@@ -4984,6 +5061,8 @@
 	// 자동 맞춤 — 처음 그릴 때 · 글꼴이 다 읽힌 뒤 (글꼴이 바뀌면 글 폭이 달라진다). 뽑기(extract)도 글꼴을 기다리므로 그보다 먼저 맞춰진다
 	fitAll();
 	within(document.fonts.ready, 3000).then(fitAll);
+	// 다시 칠하기 필터 열둘은 늘 그려 둔다 (작다) — 붙여 넣은 그림 · Claude 가 쓴 그림에도 곧바로 입혀지고, 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다
+	recolorDefs();
 	// 시험 도구(tools/cdp.mjs)가 슬라이드 안에서 굽기 · 뽑기를 바로 부를 수 있게
 	window.__rt = { bake, extract, styledClone };
 	// 차트는 준비를 알리기 전에 그린다 — 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다. 여기서야 color() 등이 다 섰다

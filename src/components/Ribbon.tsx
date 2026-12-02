@@ -53,6 +53,8 @@ import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
+import { BgRemoveDialog, picFile, usePicBg } from "./PicTools";
+import { ARTISTIC, type Artistic } from "../lib/picEffects";
 import { useFind } from "./Find";
 import { useZoomKind } from "./Zoom";
 import { sectionItems } from "./Sections";
@@ -158,8 +160,10 @@ export interface SelInfo {
 	chart: ChartSpec | null;
 	/** 표(또는 그 칸)를 골랐을 때 — 「테이블 디자인 · 레이아웃」 탭이 보일 값 (rt.js tblInfo) */
 	tbl: TblInfo | null;
-	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
-	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number } | null;
+	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로.
+	 *  recolor 는 강조색으로 다시 칠하기(accent1-dark …) · src 는 그림 주소 · orig/bg/art 는 배경 제거 · 꾸밈 효과로 만든 그림의 원본 · 값 · 효과 이름 (PicTools.tsx) */
+	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number;
+		recolor: string | null; src: string; orig: string | null; bg: string | null; art: string | null } | null;
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
@@ -444,6 +448,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 				</HScroll>
 			)}
 			<EqEditor win={win} />
+			<BgRemoveDialog win={win} />
 		</div>
 	);
 });
@@ -1427,15 +1432,31 @@ function ShapeTab(c: Ctx) {
 const PIC_STEPS = [-0.4, -0.2, 0, 0.2, 0.4];
 const CROP_RATIOS: [string, number][] = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["3:4", 3 / 4], ["4:3", 4 / 3], ["9:16", 9 / 16], ["16:9", 16 / 9]];
 
-/** 그림 서식 — PowerPoint 차례대로 조정(수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비) */
+// 꾸밈 효과 이름 (picEffects ARTISTIC 차례) — PowerPoint 「꾸밈 효과」 갤러리의 이름
+const ARTISTIC_KEYS: Record<Artistic, Key> = {
+	pencilGrayscale: "fxPencilGrayscale", pencilSketch: "fxPencilSketch", lineDrawing: "fxLineDrawing", glowEdges: "fxGlowEdges",
+	mosaicBubbles: "fxMosaicBubbles", glass: "fxGlass", cement: "fxCement", texturizer: "fxTexturizer",
+};
+
+/** 그림 서식 — PowerPoint 차례대로 조정(배경 제거 · 수정 · 색 · 꾸밈 효과 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비)
+ *  2026.12.02 : 배경 제거 · 강조색으로 다시 칠하기(강조 1~6 × 어둡게 · 밝게) · 꾸밈 효과 여덟을 더했다. 배경 제거 · 꾸밈 효과는 새 그림을 assets/ 에 만들어
+ *  덱 폴더에 써야 해서 협업 화면(remote)에서는 흐린다 */
 function PictureTab(c: Ctx) {
-	const { t, info, send } = c;
+	const { t, info, send, win } = c;
 	const pic = info?.pic;
+	// 꾸밈 효과 — 하나만 고른다. 흐리게는 CSS 필터, 나머지는 새 그림이라 서로 바꿀 때 다른 쪽을 걷는다
+	const artTo = async (fx: Artistic | null, blur = 0) => {
+		if (!pic) return;
+		if ((pic.art ?? null) !== fx) await picFile(win.current, pic, { fx });
+		if ((pic.blur ?? 0) !== blur) send("picAdjust", { blur });
+	};
 	const sign = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 	const transparency = info ? 100 - info.opacity : 0;
 	return (
 		<>
 			<Grp label={t("rbAdjust")}>
+				<Big icon={<Icon><path d="M3 13.5c1.5-3 3-4.5 5-4.5s3.5 1.5 5 4.5" /><circle cx="8" cy="5.5" r="2.5" /><path d="M1.5 1.5h3M1.5 1.5v3M14.5 1.5h-3M14.5 1.5v3" strokeWidth="1" /></Icon>} label={t("rbRemoveBg")} title={t("rbRemoveBgHint")} disabled={!pic || remote}
+					onClick={() => pic && usePicBg.getState().show(pic)} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></Icon>} label={t("rbCorrections")} disabled={!pic}
 					menu={(e) => openMenu(e, [
 						...PIC_STEPS.map((v) => ({ label: `${t("rbBrightness")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.bright ?? 0) - v) < 0.05, run: () => send("picAdjust", { bright: v }) })),
@@ -1447,14 +1468,22 @@ function PictureTab(c: Ctx) {
 						// 채도 — PowerPoint 「색 채도」와 같은 일곱 걸음
 						...[0, 0.33, 0.66, 1, 1.33, 1.66, 2].map((v) => ({ label: `${t("rbSaturation")} ${Math.round(v * 100)}%`, checked: Math.abs((pic?.sat ?? 1) - v) < 0.05, run: () => send("picAdjust", { sat: v }) })),
 						"-" as const,
-						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia, run: () => send("picRecolor", "none") },
+						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia && !pic?.recolor, run: () => send("picRecolor", "none") },
 						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picRecolor", "gray") },
 						{ label: t("rbSepia"), checked: !!pic?.sepia, run: () => send("picRecolor", "sepia") },
 						// 희미하게 — PowerPoint 가 밝기 +70% · 대비 -70% 로 쓰는 것과 같다
 						{ label: t("rbWashout"), checked: Math.abs((pic?.bright ?? 0) - 0.7) < 0.05 && Math.abs((pic?.contrast ?? 0) + 0.7) < 0.05, run: () => send("picAdjust", { bright: 0.7, contrast: -0.7 }) },
+						// 강조색으로 다시 칠하기 — PowerPoint 갤러리의 둘째 · 셋째 줄 (강조 1~6 어둡게 · 밝게). 색은 덱 테마의 강조색 · 보조 색
+						...(["dark", "light"] as const).flatMap((k) => ["-" as const, ...[1, 2, 3, 4, 5, 6].map((n) => ({
+							label: t(k === "dark" ? "rbRecolorDark" : "rbRecolorLight").replace("{n}", String(n)), checked: pic?.recolor === `accent${n}-${k}`, run: () => send("picRecolor", `accent${n}-${k}`),
+						}))]),
 					])} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" strokeDasharray="1.5 1.5" /><circle cx="8" cy="8" r="2.5" /></Icon>} label={t("rbArtistic")} disabled={!pic}
-					menu={(e) => openMenu(e, [0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => send("picAdjust", { blur: v }) })))} />
+					menu={(e) => openMenu(e, [
+						...[0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: !pic?.art && Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => void artTo(null, v) })),
+						"-" as const,
+						...ARTISTIC.map((k) => ({ label: t(ARTISTIC_KEYS[k]), checked: pic?.art === k, disabled: remote, run: () => void artTo(k) })),
+					])} />
 				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 13.5l11-11M2.5 9l6.5-6.5M7 13.5l6.5-6.5" strokeWidth="1" /></Icon>} label={t("rbPicTransparency")} disabled={!pic}
 					menu={(e) => openMenu(e, [0, 15, 30, 50, 65, 80].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))} />
 				<Col>

@@ -688,7 +688,7 @@ function putHeadSize(sp: Element, size: string) {
 
 // ── 그림 서식 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그림에 자르기 · 밝기 · 테두리를 달지 못한다. 다 쓴 슬라이드 XML 의 <p:pic> 에 PowerPoint 가 쓰는 꼴 그대로 넣는다:
-//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비) · duotone(세피아), blip 뒤에 srcRect(자르기). 채도 · 흐리게는 그림 픽셀에 입힌다
+//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비) · duotone(세피아 · 강조색으로 다시 칠하기), blip 뒤에 srcRect(자르기). 채도 · 흐리게는 그림 픽셀에 입힌다
 //   spPr 안에 prstGeom(사각형 · 타원 · 둥근 사각형) · ln(테두리) · effectLst(그림자)
 // 밝기 · 대비는 웹(CSS brightness · contrast 는 곱하기)과 PowerPoint(lum 은 더하기에 가깝다)의 셈이 달라 조금 다르게 보인다
 
@@ -697,6 +697,8 @@ export interface PicFmt {
 	crop: number[]; bright: number; contrast: number; gray: boolean; alpha: number;
 	/** 다시 칠하기 세피아 — 2026.12.01. 채도 · 흐리게는 그림 픽셀에 입혀 오므로 여기 없다 */
 	sepia?: boolean;
+	/** 강조색으로 다시 칠하기 — 2026.12.02. hex 는 쪽에서 푼 테마 색(# 없이), dark 면 「어둡게」(강조색 → 흰색) · 아니면 「밝게」(검정 → 강조색) */
+	recolor?: { hex: string; dark: boolean } | null;
 	line: { hex: string; alpha: number; w: number; dash: string } | null;
 	radius: number; round: boolean; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null;
 }
@@ -712,7 +714,12 @@ export function picParts(p: PicFmt, w: number, h: number) {
 	const fx = (p.alpha < 0.999 ? `<a:alphaModFix amt="${pct(p.alpha)}"/>` : "") + (p.gray ? "<a:grayscl/>" : "") +
 		(p.bright || p.contrast ? `<a:lum bright="${pct(p.bright)}" contrast="${pct(p.contrast)}"/>` : "") +
 		// 세피아 — PowerPoint 「다시 칠하기 › 세피아」가 쓰는 두 색(검정 · 엷은 갈색)
-		(p.sepia ? `<a:duotone><a:prstClr val="black"/><a:srgbClr val="D9C3A5"><a:tint val="50000"/><a:satMod val="180000"/></a:srgbClr></a:duotone>` : "");
+		(p.sepia ? `<a:duotone><a:prstClr val="black"/><a:srgbClr val="D9C3A5"><a:tint val="50000"/><a:satMod val="180000"/></a:srgbClr></a:duotone>` : "") +
+		// 강조색으로 다시 칠하기 — PowerPoint 「다시 칠하기 › 강조 n 어둡게 · 밝게」와 같은 두 색 (어둡게: 45% 음영 · 채도 135% → 흰색, 밝게: 검정 → 45% 밝게 · 채도 400%).
+		// 테마 색(schemeClr)이 아니라 색 값으로 쓴다 — 내보낸 PPTX 의 테마는 덱의 테마가 아니다. PowerPoint 에서 다시 칠하기를 다른 것으로 고를 수 있다
+		(p.recolor ? (p.recolor.dark
+			? `<a:duotone><a:srgbClr val="${p.recolor.hex}"><a:shade val="45000"/><a:satMod val="135000"/></a:srgbClr><a:prstClr val="white"/></a:duotone>`
+			: `<a:duotone><a:prstClr val="black"/><a:srgbClr val="${p.recolor.hex}"><a:tint val="45000"/><a:satMod val="400000"/></a:srgbClr></a:duotone>`) : "");
 	// 채도 · 흐리게는 여기서 쓰지 않는다 — 내보낼 때 그림 픽셀에 입혀 넘긴다 (rt.js picItem). blip 안의 hsl · blur 는 PowerPoint 가
 	// 채도를 회색 · 검정으로, 흐리게를 빈 그림으로 그렸고, 2010 그림 효과(a14:imgEffect)는 효과를 입힌 결과를 본 그림으로 둬야 해서 소용이 없었다 (2026.12.01 PowerPoint 쪽 그림으로 확인)
 	// 둥근 사각형의 adj 는 짧은 변에 대한 모서리 반지름 비율(최대 0.5)
