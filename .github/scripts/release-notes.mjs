@@ -3,7 +3,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 
 const { version } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
-const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : null;
+const tag = process.env.RELEASE_TAG || null; // release.yml 이 입력 태그 · push 한 태그를 모아 준다
 if (tag && tag !== `v${version}`) fail(`태그 ${tag} 와 tauri.conf.json 버전 ${version} 이 다르다`);
 
 // 구획 머리는 「## 0.1.1」 또는 「## 0.1.1 — 날짜」. 0.1.10 이 0.1.1 로 잡히지 않게 버전 뒤를 끊어 본다.
