@@ -406,7 +406,16 @@ fn away() -> Value {
 /// 담당 쪽만 보는 사람이 읽어도 되는 파일 — 맡은 쪽 HTML · 테마 · 그림 · 글꼴 · 첨부. 덱 목차(deck.json) · 남의 쪽 · 판 기록은 아니다
 pub(crate) struct Allow {
 	slides: std::collections::HashSet<String>,
+	/// 맡은 쪽 id — 핀 표시 · 스케치 그림(marks-<쪽>- · sketch-<쪽>-)을 가린다
+	ids: std::collections::HashSet<String>,
 	theme: String,
+	/// 그 사람이 올린 첨부의 머리 (uploader)
+	up: String,
+}
+
+/// 팀원이 올린 첨부 이름의 머리 — 이름의 SHA-256 앞 12자. 덱 주인 화면(collab.ts upload)이 같은 머리를 붙인다
+pub(crate) fn uploader(name: &str) -> String {
+	format!("m{}-", &invite::hash(name)[..12])
 }
 
 impl Allow {
@@ -414,17 +423,25 @@ impl Allow {
 		let deck = s.set.get("deck");
 		let assign = s.set.get("assign");
 		let mine = |id: &str| assign.and_then(|a| a.get(id)).and_then(Value::as_array).is_some_and(|v| v.iter().any(|x| x.as_str() == Some(name)));
-		let slides = deck.and_then(|d| d["slides"].as_array()).into_iter().flatten()
-			.filter(|x| mine(x["id"].as_str().unwrap_or("")))
-			.filter_map(|x| x["file"].as_str().map(String::from))
-			.collect();
+		let own: Vec<&Value> = deck.and_then(|d| d["slides"].as_array()).into_iter().flatten().filter(|x| mine(x["id"].as_str().unwrap_or(""))).collect();
+		let slides = own.iter().filter_map(|x| x["file"].as_str().map(String::from)).collect();
+		let ids = own.iter().filter_map(|x| x["id"].as_str().map(String::from)).collect();
 		let theme = deck.and_then(|d| d["theme"].as_str()).filter(|t| !t.is_empty()).unwrap_or("theme.css").to_string();
-		Allow { slides, theme }
+		Allow { slides, ids, theme, up: uploader(name) }
 	}
 
 	fn ok(&self, rel: &str) -> bool {
 		let rel = rel.trim_start_matches('/');
-		!rel.contains("..") && (self.slides.contains(rel) || rel == self.theme || rel.starts_with("assets/") || rel.starts_with(".claudeppt/attach/"))
+		if rel.contains("..") {
+			return false;
+		}
+		// 2026.12.02 : 첨부는 그 사람이 올린 것과 맡은 쪽의 핀 표시 · 스케치 그림만. 첨부 폴더를 통째로 열면
+		// 남의 쪽을 구운 핀 표시 그림(marks-<쪽>-…)과 남의 첨부가 「내 Claude」 사본으로 내려간다
+		if let Some(f) = rel.strip_prefix(".claudeppt/attach/") {
+			let drawn = |p: &str| f.strip_prefix(p).is_some_and(|r| self.ids.iter().any(|id| r.starts_with(&format!("{id}-"))));
+			return !f.contains('/') && (f.starts_with(&self.up) || drawn("marks-") || drawn("sketch-"));
+		}
+		self.slides.contains(rel) || rel == self.theme || rel.starts_with("assets/")
 	}
 }
 
@@ -485,9 +502,14 @@ fn pool_view(patch: &Value, want: Option<&str>, s: &Shared) -> Value {
 		if let Some(Value::Array(list)) = set.get_mut("sessions") {
 			list.retain(|x| want.is_some_and(|w| x.get("owner").and_then(Value::as_str).unwrap_or("") == w));
 		}
-		// 덱 주인이 보고 있는 대화 — 덱 주인 묶음 사람에게만
+		// 세션 → 도는 턴 (2026.12.02) — 남의 세션 턴 id 를 알면 멈춤을 보낼 수 있고 남이 무엇을 돌리는지도 보인다
+		if let Some(Value::Object(m)) = set.get_mut("runs") {
+			m.retain(|k, _| mine(Some(k)));
+		}
+		// 덱 주인이 보고 있는 대화와 그 도는 턴 — 덱 주인 묶음 사람에게만
 		if want != Some("") {
 			set.remove("talkKey");
+			set.remove("running");
 		}
 	}
 	if let Some(t) = p.get_mut("turns").and_then(Value::as_object_mut) {
@@ -587,18 +609,34 @@ pub fn collab_link_remove(app: AppHandle, id: String) -> Res<Info> {
 	})
 }
 
-/// 기기를 내보낸다 — 붙어 있으면 그 자리에서 끊고, 기기 열쇠를 지워 다시 들어오려면 링크가 있어야 한다
+/// 사람을 내보낸다 — 같은 이름의 기기 모두(권한 · 열람 제한처럼 사람 단위). 붙어 있으면 그 자리에서 끊고, 기기 열쇠를 지워 다시 들어오려면 새 링크가 있어야 한다.
+/// 2026.12.02 : 덱 열쇠도 바꾼다 — 슬라이드 주소의 덱 열쇠는 쿠키 없이 덱 파일을 열어, 그대로 두면 내보낸 사람이 공유를 끌 때까지 계속 읽는다.
+/// 남은 사람은 다시 붙으며 새 열쇠를 받는다(화면은 잠깐 「연결 중」). 그 사람 몫 개인 링크도 지운다 — 같은 링크로 바로 돌아오지 못하게
 #[tauri::command]
 pub fn collab_kick(app: AppHandle, device: String) -> Res<Info> {
 	with_hub(&app, |h| {
-		h.book.lock().unwrap().remove_device(&device);
-		for (d, tx) in h.conns.lock().unwrap().values() {
-			if *d == device {
-				let _ = tx.send(json!({ "t": "kicked" }).to_string());
-				let _ = tx.send(CLOSE.into());
+		let gone: Vec<String> = {
+			let mut b = h.book.lock().unwrap();
+			let Some(name) = b.devices.iter().find(|d| d.id == device).map(|d| d.name.clone()) else { return };
+			let gone: Vec<String> = b.devices.iter().filter(|d| d.name == name).map(|d| d.id.clone()).collect();
+			let links: Vec<String> = b.links.iter().filter(|l| l.name.as_deref() == Some(name.as_str())).map(|l| l.id.clone()).collect();
+			for id in &gone {
+				b.remove_device(id);
 			}
+			for id in &links {
+				b.remove_link(id);
+			}
+			gone
+		};
+		*h.deck_key.lock().unwrap() = uuid::Uuid::new_v4().simple().to_string();
+		for (d, tx) in h.conns.lock().unwrap().values() {
+			if gone.contains(d) {
+				let _ = tx.send(json!({ "t": "kicked" }).to_string());
+			}
+			let _ = tx.send(CLOSE.into());
 		}
-		if let Some(r) = h.runners.lock().unwrap().get(&device) {
+		let runners = h.runners.lock().unwrap();
+		for r in gone.iter().filter_map(|id| runners.get(id)) {
 			let _ = r.tx.send(CLOSE.into());
 		}
 	})
@@ -974,10 +1012,11 @@ async fn join_page(Ax(h): Ax<Arc<Hub>>, axum::extract::Path(token): axum::extrac
 		Ok(l) => l.clone(),
 		Err(why) => return refused(&headers, why),
 	};
+	// 개인 링크도 보내기(POST)로 들어온다 (2026.12.02) — 열기만 해도 들어오면 메신저 미리보기 봇이 주소를 열어 그 사람 자리를 차지한다.
+	// 화면이 스크립트로 바로 보내 사람에게는 한 번 누른 그대로이고, 스크립트를 돌리지 않는 봇은 들어오지 못한다
 	if link.name.is_some() {
-		let (_, secret) = h.book.lock().unwrap().join(&link, "", &[], now());
-		h.book_changed();
-		return signed_in(&secret, &headers);
+		let go = if korean(&headers) { "들어가기" } else { "Join" };
+		return page(StatusCode::OK, &format!("{HEAD}<form method=post id=f><input type=hidden name=name value=\"\"><button>{go}</button></form><script>f.submit()</script>"));
 	}
 	let (q, ph, go) = if korean(&headers) { ("들어가기 전에 이름을 적어 주세요. 요청 · 고친 것에 이 이름이 남습니다.", "이름", "들어가기") } else { ("Enter your name before joining. It is shown on your requests and edits.", "Name", "Join") };
 	page(StatusCode::OK, &format!("{HEAD}<p>{q}</p><form method=post><input name=name placeholder=\"{ph}\" maxlength=40 required autofocus><button>{go}</button></form>"))
@@ -994,7 +1033,8 @@ async fn join(Ax(h): Ax<Arc<Hub>>, axum::extract::Path(token): axum::extract::Pa
 		Ok(l) => l.clone(),
 		Err(why) => return refused(&headers, why),
 	};
-	if invite::clean_name(&f.name).is_empty() {
+	// 개인 링크는 이름을 덱 주인이 정했다 — 적어 보낸 이름은 쓰지 않는다 (invite.rs join)
+	if link.name.is_none() && invite::clean_name(&f.name).is_empty() {
 		return join_page(Ax(h), axum::extract::Path(token), headers).await;
 	}
 	let host = h.host_name();
@@ -1048,15 +1088,18 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 	let rest = uri.path()["/_/d/".len() + key.len()..].to_string();
 	// 공유한 덱의 id 만 — serve() 는 이 앱이 연 모든 덱(처음 화면 미리보기 카드까지)을 내준다
 	let head = rest.trim_start_matches('/').split('/').next().unwrap_or("");
-	if h.shared_dir(head.split('@').next().unwrap_or("")).is_none() {
+	let Some(dir) = h.shared_dir(head.split('@').next().unwrap_or("")) else {
 		return StatusCode::NOT_FOUND.into_response();
-	}
+	};
+	let rel = crate::percent_decode(rest.trim_start_matches('/').split_once('/').map(|x| x.1).unwrap_or(""));
 	// 지난 변경(@커밋)은 남의 쪽 옛 내용이라 열지 않는다
 	if let Some(a) = &allow {
-		let rel = crate::percent_decode(rest.trim_start_matches('/').split_once('/').map(|x| x.1).unwrap_or(""));
 		if head.contains('@') || !a.ok(&rel) {
 			return StatusCode::NOT_FOUND.into_response();
 		}
+	}
+	if private(&dir, &rel) {
+		return StatusCode::NOT_FOUND.into_response();
 	}
 	// 비디오 · 오디오의 조각 요청(Range)도 넘긴다 — 공유 덱 창에서도 건너뛰기가 된다
 	let r = crate::serve(&h.app, &rest, headers.get(header::RANGE).and_then(|v| v.to_str().ok()));
@@ -1137,6 +1180,9 @@ async fn rpc(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<Who>, ax
 		if !al.ok(rel) {
 			return (StatusCode::FORBIDDEN, "담당 쪽만 볼 수 있다").into_response();
 		}
+	}
+	if cmd != "log" && private(&dir, rel) {
+		return (StatusCode::FORBIDDEN, "팀원에게 내주지 않는 파일이다").into_response();
 	}
 	let r: Res<Value> = match cmd {
 		"read" => crate::fsx::inside(&dir.to_string_lossy(), rel).and_then(|p| std::fs::read_to_string(p).map_err(err)).map(Value::from),
@@ -1312,6 +1358,8 @@ struct RemoteRun {
 
 /// 사본에 넣는 파일인가 — 판 이력 · 앱 상태는 빼고, 턴이 읽는 첨부 · 판 펼침은 넣는다
 fn mirrored(rel: &str) -> bool {
+	// Windows 는 대소문자를 가리지 않는다 — .GIT/config · .CLAUDEPPT/talk.json 도 같은 파일이다
+	let rel = &rel.to_lowercase();
 	!rel.is_empty()
 		&& !rel.starts_with(".git")
 		&& !rel.starts_with("releases/")
@@ -1320,7 +1368,36 @@ fn mirrored(rel: &str) -> bool {
 
 /// 팀원 PC 가 써도 되는 파일인가 — Claude 가 고치는 덱 파일만
 fn writable(rel: &str) -> bool {
-	!rel.is_empty() && !rel.starts_with(".git") && !rel.starts_with(".claudeppt") && !rel.starts_with("releases/") && !rel.contains("..") && !rel.starts_with('/')
+	let rel = &rel.to_lowercase();
+	!rel.contains(':') && !rel.is_empty() && !rel.starts_with(".git") && !rel.starts_with(".claudeppt") && !rel.starts_with("releases/") && !rel.contains("..") && !rel.starts_with('/')
+}
+
+/// 덱 안 경로를 디스크의 실제 이름으로 푼 칸들 — 소문자, 끝의 점 · 빈칸을 뗀다. 덱 밖이거나 이름에 「:」(NTFS 대체 흐름)가 있으면 None.
+/// 글자만 견주면 Windows 가 같은 파일로 여는 .GIT · 「.git.」 · 8.3 짧은 이름(GIT~1)이 지나간다. 있는 칸까지는 canonicalize 가 실제 이름을 준다
+fn real_parts(dir: &Path, rel: &str) -> Option<Vec<String>> {
+	if rel.contains(':') {
+		return None;
+	}
+	let full = crate::fsx::inside(&dir.to_string_lossy(), rel).ok()?;
+	let root = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+	let r = full.strip_prefix(&root).ok()?;
+	Some(r.components().map(|c| c.as_os_str().to_string_lossy().trim_end_matches(['.', ' ']).to_lowercase()).filter(|p| !p.is_empty()).collect())
+}
+
+/// 팀원이 열어 보는 앱 상태 폴더 — 첨부 · 판 사본(@#N) · 점검 결과
+const SHOWN: [&str; 4] = ["attach", "versions", "check", "audit"];
+
+/// 팀원에게 내주지 않는 파일인가 (2026.12.02) — git 저장소와, 앱 상태(.claudeppt) 가운데 SHOWN 밖(대화 · Claude 세션 기록 · 핀 · 실행 파일).
+/// 덱 전부를 보는 사람도 그렇다: 대화는 사람마다 나눠 보내는데(pool_view) 파일로 읽으면 그 나눔이 무너진다
+fn private(dir: &Path, rel: &str) -> bool {
+	let Some(p) = real_parts(dir, rel) else { return true };
+	p.iter().any(|x| x == ".git") || (p.first().is_some_and(|x| x == ".claudeppt") && !p.get(1).is_some_and(|x| SHOWN.contains(&x.as_str())))
+}
+
+/// 팀원 PC 가 써도 되는 곳인가 — writable 을 지난 뒤 실제 이름으로 한 번 더. 작업 사본(git worktree)의 .git 은 파일이라,
+/// 덮으면 git 폴더를 남이 쓴 곳으로 돌려 그 설정(filter · 훅)이 덱 주인 PC 에서 돈다
+fn writable_at(dir: &Path, rel: &str) -> bool {
+	writable(rel) && real_parts(dir, rel).is_some_and(|p| !p.iter().any(|x| x == ".git" || x == ".gitattributes" || x == ".gitmodules") && !matches!(p.first().map(String::as_str), Some(".claudeppt" | "releases")))
 }
 
 impl Hub {
@@ -1450,7 +1527,7 @@ struct FileQ {
 
 async fn runner_file(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<Who>, axum::extract::Query(q): axum::extract::Query<FileQ>) -> Response {
 	let Some((_, dir)) = h.deck_dir() else { return StatusCode::NOT_FOUND.into_response() };
-	if !mirrored(&q.path) || h.allow_for(&who.device).is_some_and(|a| !a.ok(&q.path)) {
+	if !mirrored(&q.path) || private(&dir, &q.path) || h.allow_for(&who.device).is_some_and(|a| !a.ok(&q.path)) {
 		return StatusCode::FORBIDDEN.into_response();
 	}
 	match crate::fsx::inside(&dir.to_string_lossy(), &q.path).and_then(|p| std::fs::read(p).map_err(err)) {
@@ -1551,7 +1628,7 @@ fn on_runner_message(h: &Arc<Hub>, device: &str, text: &str) {
 			let rel = m["path"].as_str().unwrap_or("");
 			use base64::Engine;
 			let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(m["data"].as_str().unwrap_or("")) else { return };
-			if !writable(rel) || bytes.len() > 64 << 20 {
+			if !writable_at(&dir, rel) || bytes.len() > 64 << 20 {
 				return;
 			}
 			if let Ok(p) = crate::fsx::inside(&dir.to_string_lossy(), rel) {
@@ -1726,9 +1803,35 @@ mod tests {
 		for ok in ["slides/s1.html", "theme.css", "assets/new.svg", "deck.json"] {
 			assert!(writable(ok), "{ok}");
 		}
-		for no in [".git/hooks/post-commit", ".claudeppt/talk.json", "../x", "/etc/x", "slides/../../x", "releases/r.pptx"] {
+		for no in [".git/hooks/post-commit", ".claudeppt/talk.json", "../x", "/etc/x", "slides/../../x", "releases/r.pptx", ".GIT", ".Git/config", ".CLAUDEPPT/talk.json", "slides/a.html:x"] {
 			assert!(!writable(no), "{no}");
 		}
+		for no in [".GIT/config", ".Claudeppt/talk.json", "Releases/r1.pptx"] {
+			assert!(!mirrored(no), "{no}");
+		}
+	}
+
+	#[test]
+	fn members_never_reach_git_or_talk_files() {
+		let d = std::env::temp_dir().join(format!("cppt-private-{}", uuid::Uuid::new_v4().simple()));
+		for f in [".git/config", ".claudeppt/talk.json", ".claudeppt/sessions/a.jsonl", ".claudeppt/attach/x.png", ".claudeppt/versions/v1/deck.json", "slides/a.html", "deck.json"] {
+			std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+			std::fs::write(d.join(f), "x").unwrap();
+		}
+		for ok in ["slides/a.html", "deck.json", "theme.css", ".claudeppt/attach/x.png", ".claudeppt/versions/v1/deck.json", "./slides/a.html"] {
+			assert!(!private(&d, ok), "{ok}");
+		}
+		for no in [".git/config", ".GIT/config", ".git./config", ".claudeppt/talk.json", ".CLAUDEPPT/Talk.json", ".claudeppt/sessions/a.jsonl", ".claudeppt", "slides/../.git/config", "deck.json:x", "assets/x/.git/config"] {
+			assert!(private(&d, no), "{no}");
+		}
+		// 작업 사본의 .git 은 파일이다 — 어떤 글자로 적어도 덮지 못한다
+		std::fs::remove_dir_all(d.join(".git")).unwrap();
+		std::fs::write(d.join(".git"), "gitdir: x").unwrap();
+		for no in [".git", ".GIT", ".Git.", ".gitattributes", ".GITATTRIBUTES", ".claudeppt/attach/y.png", "releases/r.pptx"] {
+			assert!(!writable_at(&d, no), "{no}");
+		}
+		assert!(writable_at(&d, "slides/b.html") && writable_at(&d, "assets/new.svg"));
+		let _ = std::fs::remove_dir_all(&d);
 	}
 
 	#[test]
@@ -1801,6 +1904,19 @@ mod tests {
 	}
 
 	#[test]
+	fn others_running_turns_stay_hidden() {
+		let mut s = Shared::default();
+		s.set.insert("sessions".into(), json!([{ "key": "s1", "owner": "" }, { "key": "s2", "owner": "dev1" }]));
+		let patch = json!({ "set": { "runs": { "s1": "t1", "s2": "t2" }, "running": "t1" } });
+		let v = pool_view(&patch, Some("dev1"), &s);
+		assert_eq!(v["set"]["runs"], json!({ "s2": "t2" }), "남의 세션 턴 id 는 멈춤을 보낼 수 있어 건너가지 않는다");
+		assert!(v["set"].get("running").is_none());
+		let host = pool_view(&patch, Some(""), &s);
+		assert_eq!(host["set"]["runs"], json!({ "s1": "t1" }));
+		assert_eq!(host["set"]["running"], "t1");
+	}
+
+	#[test]
 	fn limited_viewer_gets_only_their_slides() {
 		let mut s = Shared::default();
 		s.set.insert("deck".into(), json!({ "title": "덱", "theme": "theme.css", "slides": [{ "id": "a", "file": "slides/a.html", "title": "표지" }, { "id": "b", "file": "slides/b.html", "title": "남의 비밀 쪽" }] }));
@@ -1821,8 +1937,11 @@ mod tests {
 		assert_eq!(v["set"]["versions"], json!([]));
 		assert_eq!(v["turns"]["order"], json!(["t1"]));
 		let al = Allow::of("민수", &s);
-		assert!(al.ok("slides/a.html") && al.ok("theme.css") && al.ok("assets/x.png") && al.ok(".claudeppt/attach/a.png"));
+		let up = uploader("민수");
+		assert!(al.ok("slides/a.html") && al.ok("theme.css") && al.ok("assets/x.png") && al.ok(&format!(".claudeppt/attach/{up}abc-x.png")));
+		assert!(al.ok(".claudeppt/attach/marks-a-k1.png") && al.ok(".claudeppt/attach/sketch-a-k1.png"), "맡은 쪽의 핀 표시 · 스케치 그림");
 		assert!(!al.ok("slides/b.html") && !al.ok("deck.json") && !al.ok("assets/../slides/b.html") && !al.ok(".claudeppt/versions/v1/slides/b.html"));
+		assert!(!al.ok(".claudeppt/attach/marks-b-k1.png") && !al.ok(".claudeppt/attach/abc-x.png") && !al.ok(&format!(".claudeppt/attach/{}abc-x.png", uploader("은지"))), "남의 쪽 그림 · 남의 첨부는 아니다");
 	}
 
 	#[test]

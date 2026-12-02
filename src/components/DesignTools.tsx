@@ -5,6 +5,7 @@
 //                    theme.css 의 변형 구획에 쓴다 (design.ts variantPart) — 템플릿을 다시 적용해도 남고, 「원래대로」로 걷는다
 //   SlideSizeBtn     「슬라이드 크기」 ▾ — 표준(4:3) · 와이드스크린(16:9) · 16:10 · A4 · 사용자 지정
 //   SlideSizeDialog  고른 뒤 묻는 창 — 최대화 · 맞춤 (PowerPoint 와 같은 두 길) · 사용자 지정이면 너비 · 높이(cm) · 「Claude 에게 배치 다듬기 부탁」
+//                    · 슬라이드 시작 번호 (deck.json firstNum · 2026.12.02). 크기가 그대로면 「확인」 하나
 //                    Workspace 에 붙어 있다 — 리본이 접혀 잠깐 열린 탭이 닫혀도 창은 남는다
 import { useEffect, useState } from "react";
 import { create } from "zustand";
@@ -12,6 +13,7 @@ import { api } from "../lib/api";
 import { themeVars } from "../lib/deck";
 import { BG_STYLES, bgCss, colorVariants, FONT_PAIRS, fontPairCss, SIZES, type SlideSize, variantOf, variantPart, withoutVariants } from "../lib/design";
 import { fontIndex } from "../lib/fonts";
+import { firstNumOf } from "../lib/headerFooter";
 import { type Key, tNow, useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -106,6 +108,8 @@ function SizeForm({ want, onClose }: { want: SlideSize | "custom"; onClose: () =
 	const [w, setW] = useState(() => ((want === "custom" ? deck?.size.w ?? 1280 : want.w) * CM).toFixed(2));
 	const [h, setH] = useState(() => ((want === "custom" ? deck?.size.h ?? 720 : want.h) * CM).toFixed(2));
 	const [ask, setAsk] = useState(false);
+	// 슬라이드 시작 번호 (PowerPoint 같은 창의 「슬라이드 시작 번호」 · 2026.12.02) — deck.json firstNum
+	const [first, setFirst] = useState(() => String(deck ? firstNumOf(deck) : 1));
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
 		addEventListener("keydown", k, true);
@@ -115,10 +119,17 @@ function SizeForm({ want, onClose }: { want: SlideSize | "custom"; onClose: () =
 	// cm → px. 너무 작거나 큰 크기(1cm 아래 · 150cm 위)는 받지 않는다
 	const px = (v: string) => Math.round(parseFloat(v.replace(",", ".")) / CM);
 	const to = { w: px(w), h: px(h) };
-	const ok = to.w >= 38 && to.h >= 38 && to.w <= 5700 && to.h <= 5700;
+	const firstOk = /^\d{1,4}$/.test(first.trim());
+	const ok = to.w >= 38 && to.h >= 38 && to.w <= 5700 && to.h <= 5700 && firstOk;
+	const same = to.w === deck.size.w && to.h === deck.size.h;
+	const saveFirst = async () => {
+		const n = +first.trim();
+		if (n !== firstNumOf(deck)) await st().editDeck((d) => ({ ...d, firstNum: n === 1 ? undefined : n }));
+	};
 	const go = async (mode: "fit" | "max") => {
 		if (!ok) return;
 		onClose();
+		await saveFirst();
 		await st().setSlideSize(to, mode);
 		if (ask) void st().send(tNow("szAsk").replace("{w}", String(to.w)).replace("{h}", String(to.h)));
 	};
@@ -131,11 +142,17 @@ function SizeForm({ want, onClose }: { want: SlideSize | "custom"; onClose: () =
 					<label>{t("szH")}<input className="field mono" value={h} onChange={(e) => setH(e.target.value)} /><span>cm</span></label>
 					<span className="dim mono">{deck.size.w}×{deck.size.h} → {ok ? `${to.w}×${to.h}` : "?"} px</span>
 				</div>
-				<p className="dim">{t("szWhy")}</p>
-				<label className="hf-row"><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />{t("szAskLabel")}</label>
+				<div className="sz-row">
+					<label>{t("szFirst")}<input className="field mono" type="number" min={0} max={9999} value={first} onChange={(e) => setFirst(e.target.value)} /></label>
+				</div>
+				{/* 크기가 그대로면 PowerPoint 처럼 「확인」 하나 — 최대화 · 맞춤은 크기를 바꿀 때만 묻는다 */}
+				{!same && <p className="dim">{t("szWhy")}</p>}
+				{!same && <label className="hf-row"><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />{t("szAskLabel")}</label>}
 				<div className="hf-acts">
-					<button className="send" disabled={!ok} onClick={() => void go("max")} title={t("szMaxHint")}>{t("szMax")}</button>
-					<button className="send" disabled={!ok} onClick={() => void go("fit")} title={t("szFitHint")}>{t("szFit")}</button>
+					{same ? <button className="send" disabled={!ok} onClick={() => { onClose(); void saveFirst(); }}>{t("dlgOk")}</button> : <>
+						<button className="send" disabled={!ok} onClick={() => void go("max")} title={t("szMaxHint")}>{t("szMax")}</button>
+						<button className="send" disabled={!ok} onClick={() => void go("fit")} title={t("szFitHint")}>{t("szFit")}</button>
+					</>}
 					<button onClick={onClose}>{t("close")}</button>
 				</div>
 			</div>
