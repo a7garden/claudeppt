@@ -43,6 +43,7 @@ import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
+import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
 import { FontReplaceDialog } from "./FontReplace";
 import { SlideSizeDialog } from "./DesignTools";
@@ -96,6 +97,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	});
 	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
 	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
+	// 화면 배율 — 슬라이드 창은 쪽 픽셀로 그려 통째로 줄이므로(transform) 창 안에서는 화면에 몇 배로 보이는지 모른다.
+	// 붙기 범위 · 끌기 시작 거리 · 손잡이 크기를 화면 픽셀로 맞추게 알린다 (rt.js zoomK)
+	const scaleMsg = () => ({ __deck: 1, t: "scale", k: s });
+	useEffect(() => { winRef.current?.postMessage(scaleMsg(), "*"); }, [s]);
 	const bl = bleed ?? NO_BLEED;
 	const bleedMsg = () => ({ __deck: 1, t: "bleed", left: bl.l, top: bl.t });
 	useEffect(() => { winRef.current?.postMessage(bleedMsg(), "*"); }, [bl.l, bl.t]);
@@ -133,9 +138,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				if (!win) return;
 				winRef.current = win;
 				frames.add(win);
-				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
-				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState() }, "*");
+				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다. 표 눈금선 보기도 같다
+				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState(), tblGrid: useGrid.getState().tblGrid }, "*");
 				win.postMessage(hfMsg(), "*");
+				win.postMessage(scaleMsg(), "*");
 				if (bleed) win.postMessage(bleedMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
@@ -572,6 +578,7 @@ function Stage() {
 	const current = useDeck((s) => s.current);
 	const mode = useDeck((s) => s.mode);
 	const rev = useDeck((s) => s.rev);
+	const frameRev = useDeck((s) => s.frameRev);
 	const applyDirect = useDeck((s) => s.applyDirect);
 	const restore = useDeck((s) => s.restore);
 	const setPreview = useDeck((s) => s.setPreview);
@@ -639,7 +646,13 @@ function Stage() {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
 		const sid = seen.id;
-		const edit = (path: number[] | null, op: Parameters<typeof applyDirect>[2]) => applyDirect(sid, path, op, undefined, seen.rev);
+		// 자리 · 크기 · 서식(style)만 바꾼 것은 이 창이 이미 그려 두었다 — 쓴 뒤 창을 다시 읽지 않는다 (store liveOut).
+		// 이 창이 그 쪽의 마지막 그림일 때만: 다시 읽을 창이 이미 오는 중이면 그 창은 이 편집 앞의 글을 읽었다
+		const edit = (path: number[] | null, op: Parameters<typeof applyDirect>[2]) => {
+			const st = useDeck.getState(), drawn = st.frameRev[sid] ?? st.rev[sid] ?? 0;
+			const live = src === win.current && seen.rev === drawn && (op.t === "patch" || (op.t === "batch" && op.ops.every((o) => o.op.t === "patch")));
+			return applyDirect(sid, path, op, undefined, seen.rev, live);
+		};
 		const now = src === win.current;
 		// 슬라이드 창 위에서 굴린 휠 · 누른 넘김 키 (rt.js 가 넘겨준다) · 고른 것의 서식 · 넣는 중인 것
 		// 휠: Ctrl 이면 확대/축소, 확대해서 쪽이 무대보다 크면 무대를 굴린다, 아니면 쪽 넘기기
@@ -824,7 +837,7 @@ function Stage() {
 					<div className="sheet" style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
-								<SwapFrame file={slide.file} rev={rev[slide.id] || 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+								<SwapFrame file={slide.file} rev={frameRev[slide.id] ?? rev[slide.id] ?? 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 						</div>

@@ -360,11 +360,15 @@ onIntent("send", (from, a) => new Promise((ok, no) => {
 		.then(() => { if (!started) ok(null); }, no);
 }));
 
-/** 멈춤 — 그 팀원이 보는 대화의 도는 턴이나 기다리는 턴 (턴 id 를 받는다) */
-onIntent("stop", async (_from, a) => {
+/** 멈춤 — 그 팀원이 보낸 도는 턴이나 기다리는 턴 (턴 id 를 받는다).
+ *  2026.12.02 : 남의 턴은 멈추지 못한다. 세션 공유를 켜 모두가 같은 대화를 보면 편집 권한인 사람은 함께 멈춘다 (담당 쪽만 보는 사람은 늘 자기 몫 세션) */
+onIntent("stop", async (from, a) => {
 	const d = useDeck.getState();
 	const t = d.turns.find((x) => x.id === a.turn);
-	if (t && (t.status === "running" || t.status === "queued")) d.stop(t.id);
+	if (!t || (t.status !== "running" && t.status !== "queued")) return;
+	const together = useSettings.getState().s.collab.shareClaude && !from.limit && from.role === "edit";
+	if (t.by !== from.name && !together) throw new Error(tNow("collabStopNotYours"));
+	d.stop(t.id);
 });
 
 /** 새 대화 — 호스트가 보는 대화는 그대로 두고 새 세션만 만든다. 그 팀원의 지금 대화가 아직 빈 세션이면 그것을 쓴다 */
@@ -394,7 +398,7 @@ onIntent("direct", async (from, a) => {
 		(o.t === "patch" && !!o.style && typeof o.style === "object" && Object.values(o.style).every((v) => typeof v === "string")) ||
 		// 애니메이션 속성 · 차트 값 (2026.12.01) — 그 이름만 · 길이 한도 · 지우기(null)
 		(o.t === "attr" && !!o.attrs && typeof o.attrs === "object" &&
-			Object.entries(o.attrs).every(([k, v]) => isRibbonAttr(k) && okRibbonValue(k, v as string | null) && (v === null || (typeof v === "string" && v.length < (k === "data-chart" || k === "data-path" ? 20001 : ["data-anim-more", "data-anim-path", "data-link", "data-link-hover", "alt", "aria-label"].includes(k) ? 2001 : k === "data-anim-trigger" ? 81 : k === "data-name" ? 200 : 32))))) ||
+			Object.entries(o.attrs).every(([k, v]) => isRibbonAttr(k) && okRibbonValue(k, v as string | null) && (v === null || (typeof v === "string" && v.length < (k === "data-chart" || k === "data-path" ? 20001 : ["data-anim-more", "data-anim-path", "data-link", "data-link-hover", "alt", "aria-label", "src"].includes(k) ? 2001 : k === "data-anim-trigger" ? 81 : k === "data-name" ? 200 : 32))))) ||
 		o.t === "remove");
 	// 여러 개 고르고 옮기기 · 맞춤은 묶음 하나로 온다 (2026.11.27). 묶음 안도 팀원에게 허락한 것(edit · patch · attr · remove)뿐이다
 	const okOp = okOne(op) || (op.t === "batch" && Array.isArray(op.ops) && op.ops.length > 0 && op.ops.length <= 200 &&
@@ -440,15 +444,22 @@ onIntent("pinSend", async (from, a) => {
 onIntent("undo", async (from) => useDeck.getState().undo(from.name || tNow("collabNoName")));
 onIntent("redo", async (from) => useDeck.getState().redo(from.name || tNow("collabNoName")));
 
+/** 팀원이 올린 첨부 이름의 머리 — 이름의 SHA-256 앞 12자 (collab.rs uploader 와 같다) */
+async function uploader(name: string) {
+	const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
+	return `m${[...sum].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12)}-`;
+}
+
 /** 첨부 올리기 — 그림 · PDF · 글만, 10MB 까지. 덱의 .claudeppt/attach/ 에 쓰고 그 경로를 돌려준다 */
-onIntent("upload", async (_from, a) => {
+onIntent("upload", async (from, a) => {
 	const { dir } = useDeck.getState();
 	const name = String(a.name ?? "");
 	const data = String(a.data ?? "");
 	if (!dir) throw new Error(tNow("collabWaiting"));
 	if (!attachable(name)) throw new Error(`${tNow("attachRefused")}: ${name}`);
 	if (data.length > (UPLOAD_MAX * 4) / 3 + 4) throw new Error(tNow("collabTooBig"));
-	const rel = relFor(name);
+	// 올린 사람 머리 (2026.12.02) — 담당 쪽만 보는 사람에게는 자기가 올린 첨부만 내준다 (collab.rs Allow · uploader)
+	const rel = relFor(name).replace(".claudeppt/attach/", `.claudeppt/attach/${await uploader(from.name)}`);
 	await api.writeB64(dir, rel, data);
 	return rel;
 });

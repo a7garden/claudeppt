@@ -208,6 +208,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-trust .row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-trust .row button { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; }
 .hist-trust select { height: 26px; }
+/* 명부 사람 한 줄과 펼친 고치기 칸 (2026.12.02) */
+.hist-trust li.trust-person { display: grid; justify-content: stretch; gap: 6px; }
+.hist-trust li.trust-person > .row > .role { flex: none; }
+.hist-trust .person-edit { display: grid; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--raise); }
+.hist-trust .person-edit .slides { display: grid; gap: 4px; }
+.hist-trust .person-edit h5 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.hist-trust .person-edit .picks { display: grid; gap: 2px; max-height: 180px; overflow: auto; }
+.hist-trust .person-edit .picks label, .hist-trust .check { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hist-trust .person-edit .picks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-trust .mono { font-family: var(--mono, ui-monospace, monospace); }
+.hist-trust .danger { color: var(--err); }
 .hist-body { overflow-y: auto; min-height: 120px; margin: 0 -4px; }
 .hist-rows { position: relative; }
 .hist-graph { position: absolute; left: 4px; top: 0; pointer-events: none; z-index: 1; }
@@ -2208,6 +2219,10 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-form label { display: grid; grid-template-columns: 1fr 64px auto; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .rb-form input { height: 26px; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); text-align: right; }
 .rb-form .send { justify-self: end; }
+/* 검토 › 번역 (RibbonTabs.tsx TranslatePop · 2026.12.02) — 범위 · 언어 단추 · 그 밖의 언어 칸 */
+.rb-tr { display: grid; gap: 6px; min-width: 240px; }
+.rb-tr .rb-check { justify-content: flex-start; }
+.rb-tr .rb-row input { flex: 1; min-width: 0; height: 26px; padding: 0 6px; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 
 /* 설정 › 템플릿 (Settings.tsx Templates) — 갤러리 · 머리 · 왼쪽 편집 | 오른쪽 견본.
    2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다. 표지는 처음 화면의 .tpl-tile 을 그대로 쓴다 */

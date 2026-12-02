@@ -2,6 +2,7 @@
 //   날짜 및 시간(자동으로 업데이트: PowerPoint 날짜 꼴 13 가지 · 언어 / 고정) · 슬라이드 번호 · 바닥글 · 제목 슬라이드에는 표시 안 함
 //   적용 = 지금 슬라이드만 · 모두 적용 = 덱 전체(쪽마다 다르게 둔 것은 걷는다). 오른쪽 미리 보기는 켠 칸의 자리를 칠한다
 //   「메모 및 유인물」 탭(2026.12.01) — 날짜 및 시간 · 머리글 · 페이지 번호 · 바닥글. 모두 적용만 있다(PowerPoint 와 같다). 인쇄의 슬라이드 노트 · 유인물이 쓴다
+//     2026.12.02 : PPTX 의 메모 마스터 · 메모 쪽 · 유인물 마스터 머리글/바닥글로도 나간다 (headerFooter.ts putNotesMasterHf)
 // 「삽입 › 슬라이드 번호」도 이 창을 연다 (PowerPoint 와 같다). 값 · 그리기 · 내보내기는 lib/headerFooter.ts
 import { useEffect, useState } from "react";
 import { onAppCmd } from "../lib/appCmd";
