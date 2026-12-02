@@ -15,7 +15,7 @@ const face = (family: string[], file: string): FontFace => ({ file, family, full
 vi.mock("@tauri-apps/api/event", () => ({
 	listen: async (_: string, cb: (e: { payload: { turn: string; line: string } }) => void) => { state.onLine = cb; return () => {}; },
 }));
-vi.mock("./settings", () => ({ useSettings: { getState: () => ({ s: { claude: { path: "", model: "", effort: "" } } }) } }));
+vi.mock("./settings", () => ({ useSettings: { getState: () => ({ s: { claude: { path: "", model: "", effort: "" } } }) }, engineRun: () => ({ engine: "claude", claudePath: "", model: "" }) }));
 vi.mock("./api", () => ({
 	api: {
 		fontIndex: async () => [...state.faces],
