@@ -151,6 +151,18 @@ export function TrustLine({ dir }: { dir: string }) {
 
 	const warn = v.fragile || !v.approver || !!sync?.unsent || !!sync?.behind;
 	const theirs = sync?.props.filter((p) => !p.mine) ?? [];
+	// 명부에 나뿐이다 : 주고받을 사람이 아직 없으니 처음 받는 사람용 파일이 첫 할 일이다
+	const solo = v.people.length === 1 && v.people[0].me;
+	// 이름 · 참여 요청 · 되찾기 입력칸 : 그 일을 부른 단추 자리에 연다
+	const form = ask && (
+		<form onSubmit={(e) => { e.preventDefault(); submit(); }}>
+			<input className="field" autoFocus value={text} placeholder={t(ask === "name" ? "trustNamePh" : ask === "join" ? "syncJoinPh" : "trustRecoverPh")} onChange={(e) => setText(e.target.value)} />
+			<div className="acts">
+				<button type="button" onClick={() => setAsk(null)}>{t("cancel")}</button>
+				<button className="send" disabled={busy || !text.trim()}>{t(ask === "name" ? "trustNameGo" : ask === "join" ? "syncJoinGo" : "trustRecoverGo")}</button>
+			</div>
+		</form>
+	);
 	return (
 		<section className={"hist-trust" + (warn ? " warn" : "")}>
 			{/* 2026.12.01 : 문제가 있으면 할 일을 요약 줄 오른쪽 단추로 바로 낸다 — 펴서 긴 설명을 읽어야 무엇을 할지 알 수 있었다 (사용자 화면 확인) */}
@@ -169,102 +181,130 @@ export function TrustLine({ dir }: { dir: string }) {
 			{!open && v.approver && v.fragile && <button className="send" disabled={busy} onClick={() => { setOpen(true); makeKey(); }}>{t("trustMakeKey")}</button>}
 			{!open && sync && !sync.member && <button className="send" disabled={busy} onClick={() => { setOpen(true); setText(""); setAsk("join"); }}>{t("syncJoinMake")}</button>}
 			</div>
+			{/* 2026.12.02 : 펼친 칸을 「지금 할 일 → 함께 쓰는 사람 → 승인할 것 → 파일로 주고받기 → 공유 폴더」 차례로 나눈다.
+			    한 덩어리에 열쇠 · 이름 · 보내기 단추가 섞여 처음 보는 사람이 무엇을 왜 눌러야 하는지 몰랐다 (사용자 화면 확인).
+			    복구 열쇠는 한 번만 보이므로 보이는 동안은 그것만 둔다 : 다른 단추에 묻혀 적지 않고 지나치면 되찾을 길이 없다 */}
 			{open && (
 				<div className="more">
-					<ul>
-						{v.people.map((p) => (
-							<li key={p.id}>
-								<span>{p.name}{p.me && <i className="dim"> · {t("trustMe")}</i>}</span>
-								<span className="dim">{t(("trustRole_" + p.role) as "trustRole_approve")} · {t("trustKeys").replace("{n}", String(p.keys))}</span>
-							</li>
-						))}
-					</ul>
-					{v.approver && v.fragile && <p>{t("trustFragileHint")}</p>}
-					{sync && !sync.member && <p>{t("syncNotMember")}</p>}
-					{sync?.member && !v.approver && sync.pending > 0 && <p>{t("syncMyProp").replace("{n}", String(sync.pending))}</p>}
-					{!v.sealed && v.approver && <p>{t("trustUnsealed")}</p>}
-					{secret && (
+					{secret ? (
 						<div className="secret" role="alert">
-							<p>{t("trustSecretHint")}</p>
-							{secret.pending && <p><b>{t("trustSecretPending")}</b></p>}
+							<h4>{t("trustSecretTitle")}</h4>
+							<p>{t("trustSecretWhat")}</p>
+							<p className="strong">{t("trustSecretOnce")}</p>
+							{secret.pending && <p className="strong">{t("trustSecretPending")}</p>}
 							<code>{secret.secret}</code>
 							<div className="acts">
 								<button onClick={() => { copyText(secret.secret); notify(t("trustSecretCopied"), "ok"); }}>{t("copy")}</button>
-								<button onClick={() => setSecret(null)}>{t("trustSecretDone")}</button>
+								<button className="send" onClick={() => setSecret(null)}>{t("trustSecretDone")}</button>
 							</div>
 						</div>
-					)}
-					{ask ? (
-						<form onSubmit={(e) => { e.preventDefault(); submit(); }}>
-							<input className="field" autoFocus value={text} placeholder={t(ask === "name" ? "trustNamePh" : ask === "join" ? "syncJoinPh" : "trustRecoverPh")} onChange={(e) => setText(e.target.value)} />
-							<div className="acts">
-								<button type="button" onClick={() => setAsk(null)}>{t("cancel")}</button>
-								<button className="send" disabled={busy || !text.trim()}>{t(ask === "name" ? "trustNameGo" : ask === "join" ? "syncJoinGo" : "trustRecoverGo")}</button>
+					) : (<>
+						{((v.approver && v.fragile) || (sync && !sync.member) || (sync?.member && !v.approver && sync.pending > 0)) && (
+							<div className="todo">
+								<h4>{t("trustTodo")}</h4>
+								{v.approver && v.fragile && (
+									<div className="item">
+										<p>{t("trustFragileHint")}</p>
+										<div className="acts"><button className="send" disabled={busy} onClick={makeKey}>{t("trustMakeKey")}</button></div>
+									</div>
+								)}
+								{sync && !sync.member && (
+									<div className="item">
+										<p>{t("syncNotMember")}</p>
+										{ask === "join" ? form : <div className="acts"><button className="send" disabled={busy} onClick={() => { setText(""); setAsk("join"); }}>{t("syncJoinMake")}</button></div>}
+									</div>
+								)}
+								{sync?.member && !v.approver && sync.pending > 0 && <p>{t("syncMyProp").replace("{n}", String(sync.pending))}</p>}
 							</div>
-						</form>
-					) : (
-						<div className="acts">
-							{me && <button disabled={busy} onClick={() => { setText(me.name); setAsk("name"); }}>{t("trustRename")}</button>}
-							{v.approver && <button className={v.fragile ? "send" : ""} disabled={busy || !!secret} onClick={makeKey}>{t("trustMakeKey")}</button>}
-							{sync && !sync.member && <button className="send" disabled={busy} onClick={() => { setText(""); setAsk("join"); }}>{t("syncJoinMake")}</button>}
-							{!v.approver && <button disabled={busy} onClick={() => { setText(""); setAsk("recover"); }}>{t("trustRecover")}</button>}
-						</div>
-					)}
+						)}
 
-					{v.pending.length > 0 && (
 						<div className="group">
-							<h4>{t("pendTitle")}</h4>
-							{v.pending.map((p) => (
-								<div className="row" key={p.hash}>
-									<span title={t("pendSignedBy").replace("{names}", p.signed.join(", "))}>{changeText(t, p)} <i className="dim">· {t("pendSignedBy").replace("{names}", p.signed.join(", "))}</i></span>
-									{v.approver && !p.mine && <button className="send" disabled={busy} onClick={() => cosign(p.hash)}>{t("pendSign")}</button>}
-									{v.approver && <button disabled={busy} onClick={() => run(() => api.trustPendingDrop(dir, p.hash))}>{t("pendDrop")}</button>}
+							<h4>{t("trustRosterTitle")}</h4>
+							<ul>
+								{v.people.map((p) => (
+									<li key={p.id}>
+										<span>{p.name}{p.me && <i className="dim"> · {t("trustMe")}</i>}</span>
+										<span className="dim" title={t("trustKeysHint")}>{t(("trustRole_" + p.role) as "trustRole_approve")} · {t("trustKeys").replace("{n}", String(p.keys))}</span>
+									</li>
+								))}
+							</ul>
+							{!v.sealed && v.approver && <p>{t("trustUnsealed")}</p>}
+							{ask && ask !== "join" ? form : (
+								<div className="acts">
+									{me && <button disabled={busy} onClick={() => { setText(me.name); setAsk("name"); }}>{t("trustRename")}</button>}
+									{v.approver && !v.fragile && <button disabled={busy} onClick={makeKey} title={t("trustMakeKeyMoreHint")}>{t("trustMakeKeyMore")}</button>}
+									{!v.approver && <button disabled={busy} onClick={() => { setText(""); setAsk("recover"); }} title={t("trustRecoverHint")}>{t("trustRecover")}</button>}
 								</div>
-							))}
+							)}
 						</div>
-					)}
-					{v.approver && theirs.length > 0 && (
-						<div className="group">
-							<h4>{t("syncPropsTitle")}</h4>
-							{theirs.map((p) => (
-								<div className="row" key={p.key + p.id}>
-									<span>{t("syncPropItem").replace("{name}", p.name).replace("{n}", String(p.ahead)).replace("{at}", p.at.slice(5, 16).replace("T", " "))}</span>
-									<button className="send" disabled={busy} onClick={() => approve(p.key, p.id)}>{t("syncApprove")}</button>
-								</div>
-							))}
-						</div>
-					)}
-					{v.approver && !!sync?.joins.length && (
-						<div className="group">
-							<h4>{t("syncJoinsTitle")}</h4>
-							{sync.joins.map((j) => (
-								<div className="row" key={j.key}>
-									<span>{j.name}</span>
-									<select value={roles[j.key] ?? "edit"} onChange={(e) => setRoles({ ...roles, [j.key]: e.target.value as TrustRole })} aria-label={t("syncRole")}>
-										{ROLES.map((r) => <option key={r} value={r}>{t(("trustRole_" + r) as "trustRole_approve")}</option>)}
-									</select>
-									<button className="send" disabled={busy} onClick={() => admit(j.key)}>{t("syncAdmit")}</button>
-								</div>
-							))}
-						</div>
-					)}
 
-					<div className="group">
-						<h4>{t("syncTitle")}</h4>
-						<p>{sync?.unsent ? t("syncUnsentHint") : sync?.sent_at ? t("syncSentAt").replace("{at}", sync.sent_at.slice(5, 16).replace("T", " ")) : t("syncNeverSent")}</p>
-						<div className="acts">
-							<button className={sync?.unsent ? "send" : ""} disabled={busy} onClick={() => exportTo(false)}>{t("syncExport")}</button>
-							<button disabled={busy} onClick={() => exportTo(true)} title={t("syncExportFullHint")}>{t("syncExportFull")}</button>
-							<button disabled={busy} onClick={importFrom}>{t("syncImport")}</button>
+						{v.pending.length > 0 && (
+							<div className="group">
+								<h4>{t("pendTitle")}</h4>
+								{v.pending.map((p) => (
+									<div className="row" key={p.hash}>
+										<span title={t("pendSignedBy").replace("{names}", p.signed.join(", "))}>{changeText(t, p)} <i className="dim">· {t("pendSignedBy").replace("{names}", p.signed.join(", "))}</i></span>
+										{v.approver && !p.mine && <button className="send" disabled={busy} onClick={() => cosign(p.hash)}>{t("pendSign")}</button>}
+										{v.approver && <button disabled={busy} onClick={() => run(() => api.trustPendingDrop(dir, p.hash))}>{t("pendDrop")}</button>}
+									</div>
+								))}
+							</div>
+						)}
+						{v.approver && theirs.length > 0 && (
+							<div className="group">
+								<h4>{t("syncPropsTitle")}</h4>
+								{theirs.map((p) => (
+									<div className="row" key={p.key + p.id}>
+										<span>{t("syncPropItem").replace("{name}", p.name).replace("{n}", String(p.ahead)).replace("{at}", p.at.slice(5, 16).replace("T", " "))}</span>
+										<button className="send" disabled={busy} onClick={() => approve(p.key, p.id)}>{t("syncApprove")}</button>
+									</div>
+								))}
+							</div>
+						)}
+						{v.approver && !!sync?.joins.length && (
+							<div className="group">
+								<h4>{t("syncJoinsTitle")}</h4>
+								{sync.joins.map((j) => (
+									<div className="row" key={j.key}>
+										<span>{j.name}</span>
+										<select value={roles[j.key] ?? "edit"} onChange={(e) => setRoles({ ...roles, [j.key]: e.target.value as TrustRole })} aria-label={t("syncRole")}>
+											{ROLES.map((r) => <option key={r} value={r}>{t(("trustRole_" + r) as "trustRole_approve")}</option>)}
+										</select>
+										<button className="send" disabled={busy} onClick={() => admit(j.key)}>{t("syncAdmit")}</button>
+									</div>
+								))}
+							</div>
+						)}
+
+						{/* 단추마다 왼쪽에 「누구에게 · 언제」를 둔다 : 단추 이름만으로는 보통 파일과 처음 받는 사람용 파일이 왜 다른지 알 수 없었다 */}
+						<div className="group">
+							<h4>{t("syncTitle")}</h4>
+							<p>{sync?.unsent ? t("syncUnsentHint") : solo ? t("syncSolo") : sync?.sent_at ? t("syncSentAt").replace("{at}", sync.sent_at.slice(5, 16).replace("T", " ")) : t("syncNeverSent")}</p>
+							<div className="row">
+								<span>{t("syncExportFor")}</span>
+								<button className={sync?.unsent ? "send" : ""} disabled={busy} onClick={() => exportTo(false)}>{t("syncExport")}</button>
+							</div>
+							<div className="row">
+								<span>{t("syncExportFullFor")}</span>
+								<button className={solo && !sync?.unsent ? "send" : ""} disabled={busy} onClick={() => exportTo(true)} title={t("syncExportFullHint")}>{t("syncExportFull")}</button>
+							</div>
+							<div className="row">
+								<span>{t("syncImportFor")}</span>
+								<button disabled={busy} onClick={importFrom}>{t("syncImport")}</button>
+							</div>
 						</div>
-						{/* 우편함 설명은 길어 마우스를 올릴 때만 — 펼 때마다 세 줄 설명이 단추보다 먼저 읽혔다 */}
-						<div className="row" title={t("syncMailboxHint")}>
-							<span>{sync?.mailbox ? t("syncMailboxAt").replace("{dir}", sync.mailbox) : t("syncMailboxNone")}</span>
-							<button disabled={busy} onClick={pickBox}>{t("syncMailboxPick")}</button>
-							{sync?.mailbox && <button disabled={busy} onClick={runBox}>{t("syncMailboxRun")}</button>}
-							{sync?.mailbox && <button disabled={busy} onClick={() => run(() => api.syncMailboxSet(dir, null))}>{t("syncMailboxOff")}</button>}
+						{/* 설명은 단추 줄 뒤에 둔다 : 앞에 두면 펼 때마다 설명이 단추보다 먼저 읽혔다 */}
+						<div className="group">
+							<h4>{t("syncMailboxTitle")}</h4>
+							<div className="row">
+								<span title={sync?.mailbox ?? ""}>{sync?.mailbox ? t("syncMailboxAt").replace("{dir}", sync.mailbox) : t("syncMailboxNone")}</span>
+								{sync?.mailbox && <button disabled={busy} onClick={runBox}>{t("syncMailboxRun")}</button>}
+								<button disabled={busy} onClick={pickBox}>{t(sync?.mailbox ? "syncMailboxChange" : "syncMailboxPick")}</button>
+								{sync?.mailbox && <button disabled={busy} onClick={() => run(() => api.syncMailboxSet(dir, null))}>{t("syncMailboxOff")}</button>}
+							</div>
+							<p>{t("syncMailboxHint")}</p>
 						</div>
-					</div>
+					</>)}
 				</div>
 			)}
 		</section>

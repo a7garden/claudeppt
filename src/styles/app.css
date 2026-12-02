@@ -190,14 +190,21 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-trust li { display: flex; justify-content: space-between; gap: 8px; }
 .hist-trust p { margin: 0; color: var(--dim); line-height: 1.5; }
 .hist-trust code { display: block; padding: 6px 8px; border-radius: 6px; background: var(--raise-2); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-.hist-trust .secret { display: grid; gap: 6px; }
+/* 2026.12.02 : 지금 할 일과 한 번만 보이는 복구 열쇠는 바탕을 깔아 아래 칸들과 떼어 놓는다 */
+.hist-trust .secret { display: grid; gap: 6px; padding: 10px; border-radius: 6px; background: var(--raise); }
+.hist-trust .secret .strong, .hist-trust .todo p { color: var(--text); }
+.hist-trust .todo { display: grid; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--raise); }
+.hist-trust .todo .item { display: grid; gap: 6px; }
+.hist-trust .todo + .group, .hist-trust .more > .group:first-child { border-top: 0; }
+.hist-trust .more > .group:first-child { padding-top: 0; }
 .hist-trust form { display: grid; gap: 6px; }
 .hist-trust .acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .hist-trust .acts button { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; }
 .hist-trust .badge { font-style: normal; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); }
 .hist-trust .group { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--hair); }
 .hist-trust h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
-.hist-trust .row { display: flex; align-items: center; gap: 6px; }
+/* 설정 창의 .row(칸 · 밑줄 · 위아래 11px)가 여기까지 번져 줄마다 금이 그어졌다 : 여기서는 걷는다 */
+.hist-trust .row { display: flex; align-items: center; gap: 6px; padding: 0; border-bottom: 0; }
 .hist-trust .row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-trust .row button { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; }
 .hist-trust select { height: 26px; }
