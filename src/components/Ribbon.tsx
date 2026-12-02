@@ -52,6 +52,7 @@ import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
+import { LINE_HEIGHTS, MARKS, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { useZoomKind } from "./Zoom";
@@ -174,20 +175,9 @@ const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw",
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
 const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "tableLayout", "chart", "playback"]);
 
-// PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
-const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
-const STD = ["#000000", "#FFFFFF", "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0"];
-// 텍스트 강조 색: PowerPoint 형광펜 목록에서 슬라이드에 흔히 쓰는 것
-const MARKS = ["#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#FFC000", "#FF8080", "#C0C0C0", "#B4C7E7", "#C5E0B4", "#F8CBAD", "#FFE699", "#D9D9D9"];
-// 테마 색 — 덱 theme.css 의 변수. 원본에도 var(--…) 로 쓴다: 테마를 바꾸면 따라 바뀐다
-const THEME: [string, Key][] = [["--ink", "rbInk"], ["--accent", "rbAccent"], ["--muted", "rbMuted"], ["--line", "rbLineC"], ["--soft", "rbSoft"], ["--paper", "rbPaper"]];
 const WEIGHTS = [1, 2, 3, 4, 6, 8];
 // 가로 맞춤 — 홈 · 간단히가 함께 쓴다
 const ALIGNS = [["left", "rbLeft", "M2.5 4h11M2.5 7h7M2.5 10h11M2.5 13h7"], ["center", "rbCenter", "M2.5 4h11M4.5 7h7M2.5 10h11M4.5 13h7"], ["right", "rbRight", "M2.5 4h11M6.5 7h7M2.5 10h11M6.5 13h7"], ["justify", "rbJustify", "M2.5 4h11M2.5 7h11M2.5 10h11M2.5 13h7"]] as const;
-// 줄 간격 — PowerPoint 목록과 같은 수
-const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 2.5, 3];
-// 문자 간격 (pt): PowerPoint 「문자 간격」 목록
-const SPACINGS: [number, Key][] = [[-3, "rbSpVTight"], [-1.5, "rbSpTight"], [0, "rbSpNormal"], [3, "rbSpLoose"], [6, "rbSpVLoose"]];
 const RADII: [string, Key][] = [["0", "rbRadius0"], ["6px", "rbRadiusS"], ["16px", "rbRadiusM"], ["32px", "rbRadiusL"], ["9999px", "rbRadiusFull"]];
 // 슬라이드에 자주 넣는 기호: 한글 문서에서 쓰는 원 번호 · 낫표 · 단위를 함께 둔다
 const SYMBOLS = "• · ※ → ← ↑ ↓ ↔ ⇒ ▶ ▷ ◀ ■ □ ● ○ ◆ ◇ ▲ △ ★ ☆ ✓ ✔ ✗ ① ② ③ ④ ⑤ ⑥ ㉠ ㉡ ㉢ ± × ÷ ≠ ≤ ≥ ° ℃ ㎡ ㎞ … 「 」 『 』".split(" ");
@@ -250,7 +240,7 @@ let varsMemo: { key: string; vars: Record<string, string> } | null = null;
 /** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다.
  *  2026.11.30 : 미니 도구 모음(FormatBar)은 고를 때마다 새로 떠서 그때마다 theme.css 를 다시 읽고 한 번 더 그렸다 (협업 브라우저에서는 호스트까지 왕복).
  *  css 가 바뀌지 않았으면 읽어 둔 것을 바로 쓴다. 띠가 떠 있는 동안 theme.css 가 바뀌면 이제 그 자리에서 다시 읽는다 */
-function useThemeVars() {
+export function useThemeVars() {
 	const id = useDeck((s) => s.id);
 	const theme = useDeck((s) => s.deck?.theme || "theme.css");
 	const rev = useDeck((s) => s.cssRev);
@@ -282,6 +272,7 @@ const families = () => (familiesP ||= fontIndex().then((faces) => {
 	}
 	return [...s].sort((a, b) => a.localeCompare(b));
 }));
+export const loadFonts = () => families();
 
 /** 리본의 탭 · 미니 도구 모음이 함께 받는 것 */
 export interface Ctx {

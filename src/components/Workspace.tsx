@@ -11,6 +11,7 @@
 //   MarkLayer     표시 층 — 그어 놓은 표시를 그리고, 긋는 도구일 때 긋기를 받는다 · StageTools 도구 띠
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 — 메뉴 틀은 ContextMenu.tsx
+//                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { deckUrl } from "../lib/api";
 import { type Deck } from "../lib/deck";
@@ -26,7 +27,8 @@ import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type 
 import { me, type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
-import { FormatBar, Ribbon, type SelInfo } from "./Ribbon";
+import { FormatBar, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
+import { textMenuItems } from "../lib/textMenu";
 import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
@@ -573,6 +575,9 @@ function Stage() {
 	// 무대 창 → 그 쪽 id 와 그 창이 그린 다시 그릴 표식(rev) — 손 편집이 「본 그림 뒤에 남이 바꿨는지」를 덱 주인이 가리게 함께 보낸다 (store applyDirect base)
 	const owner = useRef(new WeakMap<Window, { id: string; rev: number }>());
 	const [selInfo, setSelInfo] = useState<SelInfo | null>(null);
+	const themeVars = useThemeVars();
+	const [fonts, setFonts] = useState<string[]>([]);
+	useEffect(() => { loadFonts().then(setFonts, () => {}); }, []);
 	// 우클릭 메뉴가 여는 순간의 고른 것 — 메뉴는 고르기(sel) 바로 뒤에 와서 상태가 아직 다시 그려지지 않았다
 	const selNow = useRef<SelInfo | null>(null);
 	selNow.current = selInfo;
@@ -720,7 +725,7 @@ function Stage() {
 		if (!slide) return;
 		if (preview) return openMenu(e, previewItems(t));
 		const st = useDeck.getState();
-		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string } }).__deck;
+		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; textEdit?: boolean } }).__deck;
 		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
 		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
 		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
@@ -731,6 +736,10 @@ function Stage() {
 			if (onSlide(x, y)) at = { x, y };
 		}
 		const i = current, n = deck.slides.length;
+		// 글자를 고친 채 누른 우클릭 — 개체 메뉴 대신 글자 서식 (크기 · 자간 · 굵게 · 단락)
+		if (hit?.textEdit && mode === "edit" && !flow && !compare) {
+			return openMenu(e, textMenuItems(t, selNow.current, cmd, themeVars, fonts, () => useFind.getState().show("link")));
+		}
 		openMenu(e, [
 			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} · ${tagWord(hit.tag)}`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
 			{ label: t("mention"), run: () => st.mentionSlide(i + 1) },

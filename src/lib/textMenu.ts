@@ -1,0 +1,161 @@
+// 글자를 고른 채 우클릭 — PowerPoint 글자 메뉴에 있는 서식.
+// 크기 · 문자 간격 · 글꼴 · 굵게 · 색 · 단락은 리본과 같은 명령(rt.js cmd)이라 고른 글자에만 들어간다.
+import { api } from "./api";
+import type { Key } from "./i18n";
+import { useDeck } from "./store";
+import type { MenuItem } from "../components/ContextMenu";
+
+export const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
+export const STD = ["#000000", "#FFFFFF", "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0"];
+export const MARKS = ["#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#FFC000", "#FF8080", "#C0C0C0", "#B4C7E7", "#C5E0B4", "#F8CBAD", "#FFE699", "#D9D9D9"];
+export const THEME: [string, Key][] = [["--ink", "rbInk"], ["--accent", "rbAccent"], ["--muted", "rbMuted"], ["--line", "rbLineC"], ["--soft", "rbSoft"], ["--paper", "rbPaper"]];
+export const ALIGNS = [["left", "rbLeft"], ["center", "rbCenter"], ["right", "rbRight"], ["justify", "rbJustify"]] as const;
+export const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 2.5, 3];
+export const SPACINGS: [number, Key][] = [[-3, "rbSpVTight"], [-1.5, "rbSpTight"], [0, "rbSpNormal"], [3, "rbSpLoose"], [6, "rbSpVLoose"]];
+
+type T = (k: Key) => string;
+type Send = (cmd: string, v?: unknown) => void;
+
+/** 우클릭 메뉴가 읽는 글자 서식. 리본의 SelInfo 와 같은 칸이다 */
+export interface TextMenuInfo {
+	size: number;
+	ls: number;
+	bold: boolean;
+	italic: boolean;
+	underline: boolean;
+	strike: boolean;
+	font: string;
+	tt: string;
+	script: "sup" | "sub" | null;
+	tshadow: boolean;
+	color: string | null;
+	align: string;
+	lh: number | null;
+	valign: string;
+	list: "bu" | "num" | null;
+	flex: boolean;
+	ranged: boolean;
+}
+
+const ptOf = (info: TextMenuInfo | null) => (info ? Math.round(info.size * 0.75 * 10) / 10 : null);
+
+function stepSize(info: TextMenuInfo | null, d: 1 | -1, send: Send) {
+	const pt = ptOf(info);
+	if (pt == null) return;
+	const next = d > 0 ? SIZES.find((s) => s > pt + 0.05) ?? pt + 8 : [...SIZES].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
+	send("size", next);
+}
+
+/** 색 고르기 창. 고른 뒤 한 번만 입힌다 */
+function pickColor(current: string | null, onPick: (c: string) => void) {
+	const input = document.createElement("input");
+	input.type = "color";
+	input.value = current && /^[0-9a-fA-F]{6}$/.test(current) ? `#${current}` : "#000000";
+	input.style.cssText = "position:fixed;left:-100px;top:0;opacity:0";
+	const done = () => input.remove();
+	input.addEventListener("change", () => { onPick(input.value); done(); }, { once: true });
+	input.addEventListener("cancel", done, { once: true });
+	document.body.appendChild(input);
+	input.click();
+}
+
+function colors(t: T, send: Send, vars: Record<string, string>, current: string | null, cmd: "color" | "highlight"): MenuItem[] {
+	const cur = (current || "").replace("#", "").toUpperCase();
+	const theme = THEME.filter(([v]) => vars[v]).map(([v, k]): MenuItem => ({ label: t(k), run: () => send(cmd, `var(${v})`) }));
+	const std = (cmd === "highlight" ? MARKS : STD).map((c): MenuItem => ({
+		label: c, checked: c.slice(1).toUpperCase() === cur, run: () => send(cmd, c),
+	}));
+	return [
+		...(cmd === "highlight" ? [{ label: t("rbNone"), run: () => send(cmd, "transparent") } as MenuItem, "-" as const] : []),
+		...(theme.length ? [...theme, "-" as const] : []),
+		...std,
+		"-",
+		{ label: t("rbMore"), run: () => pickColor(current, (c) => send(cmd, c)) },
+	];
+}
+
+/** 고른 글자의 우클릭 항목. onLink 는 앱의 링크 창을 연다 */
+export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars: Record<string, string>, fonts: string[], onLink: () => void): MenuItem[] {
+	const pt = ptOf(info);
+	const sp = info?.ls ?? 0;
+	const align = info?.align === "start" ? "left" : info?.align === "end" ? "right" : info?.align;
+	const lhLabel = (v: number) => `${t("rbLineHeight")} ${Number.isInteger(v) ? v.toFixed(1) : v}`;
+	return [
+		{ label: t("rbCut"), kbd: "Ctrl+X", disabled: !info?.ranged, run: () => send("cutText") },
+		{ label: t("rbCopy"), kbd: "Ctrl+C", disabled: !info?.ranged, run: () => send("copyText") },
+		{
+			label: t("rbPaste"), kbd: "Ctrl+V",
+			run: () => api.clipText().then((s) => send("pasteText", s), () => useDeck.getState().notify(t("clipFail"), "err")),
+		},
+		{ label: t("selectAll"), kbd: "Ctrl+A", run: () => send("selectText") },
+		"-",
+		{
+			label: t("rbFontSize"),
+			sub: [
+				{ label: t("rbGrow"), run: () => stepSize(info, 1, send) },
+				{ label: t("rbShrink"), run: () => stepSize(info, -1, send) },
+				"-",
+				...SIZES.map((s): MenuItem => ({ label: String(s), checked: pt != null && Math.abs(s - pt) < 0.05, run: () => send("size", s) })),
+			],
+		},
+		{
+			label: t("rbFont"),
+			sub: [
+				{ label: t("rbFontTheme"), checked: !info?.font, run: () => send("font", "") },
+				"-",
+				...fonts.map((f): MenuItem => ({ label: f, checked: f === info?.font, run: () => send("font", `'${f.replace(/'/g, "")}', sans-serif`) })),
+			],
+		},
+		{
+			label: t("rbSpacing"),
+			sub: [
+				{ label: t("rbSpTighter"), run: () => send("spacing", Math.round((sp - 0.5) * 10) / 10) },
+				{ label: t("rbSpLooser"), run: () => send("spacing", Math.round((sp + 0.5) * 10) / 10) },
+				"-",
+				...SPACINGS.map(([v, k]): MenuItem => ({
+					label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`,
+					checked: Math.abs(sp - v) < 0.2,
+					run: () => send("spacing", v),
+				})),
+			],
+		},
+		"-",
+		{ label: t("rbBold"), kbd: "Ctrl+B", checked: !!info?.bold, run: () => send("toggle", "bold") },
+		{ label: t("rbItalic"), kbd: "Ctrl+I", checked: !!info?.italic, run: () => send("toggle", "italic") },
+		{ label: t("rbUnderline"), kbd: "Ctrl+U", checked: !!info?.underline, run: () => send("toggle", "underline") },
+		{ label: t("rbStrike"), checked: !!info?.strike, run: () => send("toggle", "strike") },
+		{ label: t("rbSuper"), checked: info?.script === "sup", run: () => send("script", "sup") },
+		{ label: t("rbSub"), checked: info?.script === "sub", run: () => send("script", "sub") },
+		{ label: t("rbTextShadow"), checked: !!info?.tshadow, run: () => send("tshadow", !info?.tshadow) },
+		{
+			label: t("rbCase"),
+			sub: ([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]): MenuItem => ({
+				label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v),
+			})),
+		},
+		{ label: t("rbFontColor"), sub: colors(t, send, vars, info?.color ?? null, "color") },
+		{ label: t("rbHighlight"), sub: colors(t, send, vars, null, "highlight") },
+		"-",
+		{
+			label: t("rbParagraph"),
+			sub: [
+				...ALIGNS.map(([v, k]): MenuItem => ({ label: t(k), checked: align === v, run: () => send("align", v) })),
+				"-",
+				...LINE_HEIGHTS.map((v): MenuItem => ({
+					label: lhLabel(v), checked: info?.lh != null && Math.abs(info.lh - v) < 0.03, run: () => send("lineHeight", v),
+				})),
+				"-",
+				...([["flex-start", "rbTop"], ["center", "rbMiddle"], ["flex-end", "rbBottom"]] as const).map(([v, k]): MenuItem => ({
+					label: t(k), checked: info?.valign === v, disabled: !info?.flex, run: () => send("valign", v),
+				})),
+				"-",
+				{ label: t("rbBullets"), checked: info?.list === "bu", run: () => send("list", "bu") },
+				{ label: t("rbNumbers"), checked: info?.list === "num", run: () => send("list", "num") },
+				{ label: t("rbOutdent"), run: () => send("indent", -1) },
+				{ label: t("rbIndent"), run: () => send("indent", 1) },
+			],
+		},
+		{ label: t("linkInsert"), kbd: "Ctrl+K", run: onLink },
+		{ label: t("rbClear"), run: () => send("clear") },
+	];
+}

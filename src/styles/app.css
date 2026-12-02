@@ -953,21 +953,21 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .mention:hover { background: var(--hair-2); }
 /* 요청칸 아랫줄. 왼쪽 범위 줄(이 요청이 닿는 곳), 오른쪽 보내기. 판단(어디에)과 동작(보내기)을 한 줄에 붙인다 */
 /* 2026.12.01 : 아랫줄은 꺾지 않는다 — 좁은 대화칸에서 클립이 둘째 줄로 떨어졌다. 칩 자리(.scope-chips)만 줄고 넘치면 옆으로 민다 */
+/* 2026.12.02 : 「프레젠테이션 전체」는 내용 너비라 좁으면 보내기 단추 위로 그려졌다. 그 글만 줄이고 단추는 그대로 둔다 */
 .box .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; flex-wrap: nowrap; }
+.box .bar > .send { flex: none; position: relative; z-index: 1; }
 .scope { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; font-size: 12px; }
-.scope-chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.scope-chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; overflow-y: hidden; flex: 1 1 auto; }
 .scope-chips:empty { display: none; }
 .scope-chips::-webkit-scrollbar { display: none; }
 .scope-chip { flex: none; }
-.scope-wrap { flex: none; }
-.scope-btn.pick .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-btn.pick .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope-all { color: var(--faint); padding-right: 2px; }
 .scope-btn { height: 22px; padding: 0 7px; border-radius: 6px; color: var(--dim); }
 .scope-btn:hover { color: var(--text); background: var(--hair); }
 /* 범위 고르기 — 「덱 전체 ▾」 하나. 누르면 위로 메뉴 (요청칸이 창 아래쪽이라) */
-.scope-wrap { position: relative; display: inline-flex; }
-.scope-btn.pick { display: inline-flex; align-items: center; gap: 3px; }
-.scope-btn.pick { min-width: 0; max-width: 100%; }
+.scope-wrap { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.scope-btn.pick { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; overflow: hidden; }
 .scope-btn.pick .caret { flex: none; color: var(--faint); }
 .scope-btn.pick.on { background: var(--hair); color: var(--text); }
 .scope-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; width: 240px; padding: 4px; display: grid; gap: 1px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); }
@@ -1576,7 +1576,10 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 @keyframes job-unknown { from { left: 0; } to { left: 70%; } }
 
 /* 우클릭 메뉴 — 토스트 · 설정보다 위. 단축키는 오른쪽에 흐리게, 지우는 항목은 경고 색 */
-.ctxmenu { position: fixed; z-index: 60; min-width: 190px; padding: 4px; border-radius: var(--r-float); background: var(--raise-2); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); display: flex; flex-direction: column; animation: in 0.1s ease-out; font-size: 13px; user-select: none; }
+.ctx-host { position: fixed; z-index: 60; }
+.ctxmenu { position: fixed; z-index: 60; min-width: 190px; max-height: min(78vh, 640px); overflow: auto; padding: 4px; border-radius: var(--r-float); background: var(--raise-2); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); display: flex; flex-direction: column; animation: in 0.1s ease-out; font-size: 13px; user-select: none; }
+.ctx-host > .ctxmenu { position: static; }
+.ctxmenu.fly { position: fixed; z-index: 61; min-width: 168px; max-height: min(70vh, 520px); }
 .ctxmenu button { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; align-items: center; padding: 5px 10px 5px 6px; border-radius: 6px; text-align: left; background: none; color: var(--text); white-space: nowrap; }
 .ctxmenu button.on { background: var(--hair); }
 .ctxmenu button[disabled] { opacity: 0.4; }

@@ -476,7 +476,8 @@
 		// 칸 · 고른 글자는 고르기(select) 뒤에 적는다: select 가 지난 것을 버린다
 		const td = el.closest("td, th");
 		if (td && root.contains(td)) lastCell = td;
-		if (rg && !cancel && el.innerHTML === before) lastRange = { el, range: rg };
+		// 글을 고치다 마쳐도 고른 글자는 남긴다 — 우클릭 메뉴 · 리본이 그 글자에만 서식을 입힌다. 글을 비워 버리면 범위는 죽는다
+		if (rg && !cancel && el.contains(rg.startContainer)) lastRange = { el, range: rg };
 		announce();
 	};
 	/** 글자만 끼운다 — 줄은 <br> 로 */
@@ -777,6 +778,7 @@
 	};
 	/** 켜고 끈다. on 을 주면 그 쪽으로 맞춘다 (여러 개를 고른 채 누르면 첫째를 기준으로 모두 같게) */
 	const toggle = (what, el = edit ? edit.el : sel, on) => {
+		if (!ranged() && !more.length) revive();
 		if (ranged()) return exec(what === "strike" ? "strikeThrough" : what);
 		const s = css(el), cur = toggled(el, what);
 		if (on !== undefined && on === cur) return;
@@ -838,6 +840,7 @@
 		return null;
 	};
 	const setScript = (el, kind) => {
+		if (!(edit && ranged()) && !more.length) revive();
 		if (edit && ranged()) return exec(kind === "sup" ? "superscript" : "subscript");
 		const host = edit ? edit.el : textAt(el, null);
 		if (!host) return;
@@ -1380,6 +1383,7 @@
 		select(box);
 	};
 	const clearFmt = (el) => {
+		if (!ranged() && !more.length) revive();
 		if (ranged()) return exec("removeFormat");
 		// 글 조각(span · b …)에 박힌 서식도 걷는다: 가져온 PPTX 글은 서식이 조각마다 붙어 있다
 		const runs = [...el.querySelectorAll("*")].filter((x) => INLINE.has(x.tagName) && !x.hasAttribute("data-bu") && x.getAttribute("style"));
@@ -1549,8 +1553,47 @@
 	};
 	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
 	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "arrange", "fx", "qstyle", "tshadow", "tstroke"]);
+	/** 고치기를 마친 뒤에도 고른 글자가 있으면 그 범위로 다시 들어간다.
+	 *  우클릭 메뉴는 창 포커스를 걷어 고치기가 끝나므로, 서식 명령 앞에서 고른 글자를 되돌린다 */
+	const revive = () => {
+		if (edit && ranged()) return true;
+		if (edit || more.length) return false;
+		const lr = lastRange;
+		if (!lr?.el.isConnected) return false;
+		let ok = false;
+		try { ok = lr.el.contains(lr.range.startContainer); } catch { ok = false; }
+		if (!ok) return false;
+		if (sel && sel !== lr.el && !sel.contains(lr.el) && !lr.el.contains(sel)) return false;
+		const range = lr.range;
+		startEdit(lr.el);
+		if (!edit) return false;
+		const s = getSelection();
+		s.removeAllRanges();
+		try { s.addRange(range); } catch { return false; }
+		return ranged();
+	};
+	/** 고른 글자 자리에 붙인다. 고른 글자가 없으면 그 글 끝에 */
+	const pasteIntoText = (text) => {
+		const s = String(text ?? "");
+		if (!s) return;
+		if (!edit && !revive()) {
+			const el = sel && (textAt(sel, null) || (editable(sel) ? sel : null));
+			if (!el) return;
+			startEdit(el, null, "end");
+		}
+		if (!edit) return;
+		document.execCommand("insertText", false, s);
+		announce();
+	};
+	const selectAllText = () => {
+		const el = edit ? edit.el : sel && (textAt(sel, null) || (editable(sel) ? sel : null));
+		if (el) startEdit(el, null, true);
+	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
+		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
+		if (cmd === "pasteText") return pasteIntoText(v);
+		if (cmd === "selectText") return selectAllText();
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
 		if (cmd === "image") return void putImage(v);
 		if (cmd === "icon") return putIcon(v);
@@ -1613,6 +1656,8 @@
 	};
 	/** 명령 하나를 요소 하나에 */
 	const one = (cmd, v, el, force) => {
+		// 글자 서식은 고른 범위가 있으면 그 글자만. 여러 개 고르기는 요소마다 전체를 입힌다
+		if (!more.length && ["toggle", "font", "spacing", "case", "size", "color", "highlight", "script", "clear", "tshadow", "tstroke"].includes(cmd)) revive();
 		const b = shapeOf(el);
 		if (cmd === "toggle") toggle(v, el, force);
 		else if (cmd === "pos") setPos(b, v);
@@ -2327,10 +2372,15 @@
 	// 휠 · 쪽 넘김 키는 앱으로 넘긴다 — 슬라이드 창이 받아 버리면 무대 위에서 휠을 굴리거나, 슬라이드를 한 번 누른 뒤 방향키를 눌러도 쪽이 안 넘어간다
 	// Ctrl+휠은 무대 확대/축소다 — 웹뷰가 슬라이드 창만 따로 키우지 않게 막는다
 	addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); post({ t: "wheel", dy: e.deltaY, dx: e.deltaX, ctrl: e.ctrlKey }); }, { passive: false });
-	// 우클릭도 앱으로 넘긴다 — 웹뷰 기본 메뉴(뒤로 · 새로 고침)는 슬라이드 창을 엉뚱한 곳으로 보낸다.
-	// 글자를 고치는 중이면 기본 메뉴(붙여 넣기 · 맞춤법)를 그대로 쓴다
+	// 우클릭도 앱으로 넘긴다 — 웹뷰 기본 메뉴(뒤로 · 새로 고침 · 이모지)는 슬라이드 창을 엉뚱한 곳으로 보내거나, 글자 서식(크기 · 자간)이 없다.
+	// 글자를 고치는 중이면 글자 메뉴(textEdit)를 연다. 기본 메뉴는 쓰지 않는다
 	addEventListener("contextmenu", (e) => {
-		if (e.target.isContentEditable) return;
+		if (mode === "edit" && edit && (e.target === edit.el || edit.el.contains(e.target))) {
+			e.preventDefault();
+			const el = edit.el;
+			post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: label(el), textEdit: true });
+			return;
+		}
 		e.preventDefault();
 		const el = e.target.nodeType === 1 && root.contains(e.target) ? (sel && sel.contains(e.target) ? sel : e.target) : root;
 		// x · y 는 쪽 기준 자리, cx · cy 는 이 창 기준 자리 (작업 영역만큼 다르다 · frames.ts refire 가 우클릭을 다시 쏠 자리)
