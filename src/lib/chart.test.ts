@@ -1,6 +1,6 @@
 // 차트 값 읽기 · PowerPoint 차트로 넘길 것 (chart.ts)
 import { describe, expect, it } from "vitest";
-import { chartOf, chartPptx, compactChart, sampleChart } from "./chart";
+import { chartOf, chartPptx, chartXml, compactChart, errSizes, sampleChart, styleOf, trendFit, trendName } from "./chart";
 
 const LOOK = { colors: ["2F6FDE", "E5482D", "1A9E77"], font: "Pretendard", ink: "222222", line: "DDDDDD", size: 16 };
 
@@ -87,5 +87,81 @@ describe("차트 서식 (2026.12.01)", () => {
 	});
 	it("계열 색은 #rrggbb 만 받는다", () => {
 		expect(chartOf(`{"cats":["가"],"series":[{"values":[1]}],"colors":["#AA0011","red",null,"00ff00"]}`)!.colors).toEqual(["#aa0011", null, null, "#00ff00"]);
+	});
+});
+describe("축 서식 · 차트 스타일 · 추세선 · 오차 막대 (2026.12.02)", () => {
+	const base = `"cats":["가","나","다","라"],"series":[{"name":"s","values":[1,2,3,10]}]`;
+	it("새 칸이 없으면 자동 · 쓸 때는 그대로 빠진다", () => {
+		const c = chartOf(`{${base}}`)!;
+		expect(c).toMatchObject({ valMin: null, valMax: null, valUnit: null, style: 1, gap: null, bg: "none", border: false, trend: "none", trendSer: -1, err: "none", errVal: null });
+		expect(Object.keys(compactChart(c))).toEqual(["type", "title", "legend", "labels", "cats", "series"]);
+	});
+	it("축 최소 · 최대 · 주 단위 — 최소가 최대보다 크면 최대를 버리고, 단위는 0 보다 커야", () => {
+		expect(chartOf(`{${base},"valMin":0,"valMax":20,"valUnit":2}`)).toMatchObject({ valMin: 0, valMax: 20, valUnit: 2 });
+		expect(chartOf(`{${base},"valMin":5,"valMax":5,"valUnit":0}`)).toMatchObject({ valMin: 5, valMax: null, valUnit: null });
+		expect(chartOf(`{${base},"valMax":-5}`)!.valMax).toBe(-5);
+		const c = chartPptx(chartOf(`{${base},"valMin":0,"valMax":20,"valUnit":2}`)!, LOOK);
+		expect(c.opts).toMatchObject({ valAxisMinVal: 0, valAxisMaxVal: 20, valAxisMajorUnit: 2 });
+		// 100% 누적 · 원형에는 쓰지 않는다
+		expect(chartPptx({ ...chartOf(`{${base},"valMin":0}`)!, type: "col", stack: "percent" }, LOOK).opts.valAxisMinVal).toBeUndefined();
+		expect(compactChart({ ...chartOf(`{${base},"valMin":1}`)!, type: "pie" }).valMin).toBeUndefined();
+	});
+	it("콤보는 주 축에만 축 범위를 준다", () => {
+		const c = chartPptx({ ...sampleChart("col"), combo: true, valMin: 0, valMax: 10 }, LOOK);
+		expect(c.opts.valAxisMaxVal).toBe(10);
+		expect(c.opts.valAxes[1]).toMatchObject({ valAxisMinVal: undefined, valAxisMaxVal: undefined });
+	});
+	it("차트 스타일 — 고르면 서식 칸이 한 벌로 바뀌고 PPTX 에는 차트 영역 배경 · 테두리 · 간격 · c:style", () => {
+		expect(styleOf(4)).toEqual({ style: 4, grid: false, labels: true, labelPos: "auto", gap: 30, bg: "none", border: true });
+		expect(styleOf(99).style).toBe(1);
+		const spec = { ...sampleChart("col"), ...styleOf(6) };
+		const c = chartPptx(spec, { ...LOOK, bg: "222222", edge: "" });
+		expect(c.opts).toMatchObject({ barGapWidthPct: 80, chartArea: { fill: { color: "222222" }, roundedCorners: false } });
+		expect(chartXml(`<c:chartSpace><c:roundedCorners val="0"/><c:chart/></c:chartSpace>`, spec, LOOK)).toContain(`<c:roundedCorners val="0"/><c:style val="42"/>`);
+		expect(chartXml(`<c:roundedCorners val="0"/>`, sampleChart("col"), LOOK)).toBe(`<c:roundedCorners val="0"/>`);
+	});
+	it("추세선 식 — 항목 축은 x = 1, 2, 3 … (PowerPoint 와 같다)", () => {
+		const xs = [1, 2, 3, 4];
+		const lin = trendFit(xs, [2, 4, 6, 8], "linear") as { f: (x: number) => number };
+		expect(lin.f(5)).toBeCloseTo(10);
+		const ex = trendFit(xs, [2, 4, 8, 16], "exp") as { f: (x: number) => number };
+		expect(ex.f(5)).toBeCloseTo(32);
+		const pw = trendFit(xs, [1, 4, 9, 16], "power") as { f: (x: number) => number };
+		expect(pw.f(5)).toBeCloseTo(25);
+		const po = trendFit(xs, [1, 4, 9, 16], "poly") as { f: (x: number) => number };
+		expect(po.f(5)).toBeCloseTo(25);
+		const lg = trendFit(xs, xs.map((x) => 3 + 2 * Math.log(x)), "log") as { f: (x: number) => number };
+		expect(lg.f(6)).toBeCloseTo(3 + 2 * Math.log(6));
+		expect(trendFit(xs, [4, 8, 6, 12], "movingAvg")).toEqual({ pts: [[2, 6], [3, 7], [4, 9]] });
+		// 지수는 0 · 음수가 있으면 그리지 않는다
+		expect(trendFit(xs, [0, 1, 2, 3], "exp")).toBeNull();
+	});
+	it("오차 막대 크기 — 표준 오차는 점마다 s/√n · 표준 편차는 평균에 s × 배수 (PowerPoint 실측)", () => {
+		expect(errSizes([1, 2, 3, 10], "stdErr", null)!.size[0]).toBeCloseTo(2.041, 3);
+		expect(errSizes([1, 2, 3, 10], "stdDev", null)).toMatchObject({ at: 4 });
+		expect(errSizes([1, 2, 3, 10], "stdDev", 2)!.size[0]).toBeCloseTo(8.165, 3);
+		expect(errSizes([4, 8], "percent", null)!.size).toEqual([0.2, 0.4]);
+		expect(errSizes([4, 8], "fixed", 1.5)!.size).toEqual([1.5, 1.5]);
+	});
+	it("PPTX 차트 XML — 추세선 · 오차 막대를 계열의 항목(cat) 앞에 넣는다", () => {
+		const spec = { ...sampleChart("col"), trend: "linear" as const, trendSer: 1, err: "percent" as const, errVal: 10 };
+		const ser = `<c:ser><c:idx val="0"/><c:dLbls/><c:cat/><c:val/></c:ser>`;
+		const out = chartXml(ser + ser + ser, spec, LOOK);
+		const parts = out.split("</c:ser>");
+		expect(parts[0]).not.toContain("trendline");
+		expect(parts[1]).toContain(`<c:dLbls/><c:trendline><c:name>선형 (계열 2)</c:name>`);
+		expect(parts[1]).toContain(`<a:srgbClr val="E5482D"/>`);
+		expect(parts[1]).toMatch(/<\/c:trendline><c:errBars><c:errBarType val="both"\/><c:errValType val="percentage"\/><c:noEndCap val="0"\/><c:val val="10"\/>/);
+		expect(parts[2]).toContain("<c:errBars>");
+		// 분산형은 세로 방향(y) · X 값(xVal) 앞
+		const sc = chartXml(`<c:ser><c:xVal/><c:yVal/></c:ser>`, { ...sampleChart("scatter"), err: "stdErr" }, LOOK);
+		expect(sc).toContain(`<c:errBars><c:errDir val="y"/><c:errBarType val="both"/><c:errValType val="stdErr"/><c:noEndCap val="0"/><c:spPr>`);
+		expect(sc.indexOf("<c:errBars>")).toBeLessThan(sc.indexOf("<c:xVal/>"));
+		// 누적에는 추세선을 넣지 않는다 (PowerPoint 도 못 넣는다)
+		expect(chartXml(ser, { ...spec, trendSer: -1, err: "none", stack: "stacked" }, LOOK)).toBe(ser);
+	});
+	it("추세선 이름 — 한글 차트는 PowerPoint 한국어판 이름, 아니면 영어판", () => {
+		expect(trendName({ ...sampleChart("col"), trend: "movingAvg" }, 0)).toBe("2 구간 이동 평균 (계열 1)");
+		expect(trendName({ ...sampleChart("col"), cats: ["a"], series: [{ name: "s", values: [1] }], trend: "exp" }, 0)).toBe("Expon. (s)");
 	});
 });

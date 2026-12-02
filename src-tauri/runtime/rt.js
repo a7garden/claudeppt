@@ -2743,6 +2743,7 @@
 	//   그린 SVG 는 data-deck-gen 을 달아 원본에 되쓰지 않는다(clean) — HTML 에 그림이 남으면 Claude 가 값만 고쳤을 때 그림과 어긋난다
 	//   명령    chart {insert: 종류} 쪽 가운데에 예제 차트 · {spec} 고른 차트의 값 · 종류 · 제목 · 범례를 바꾼다
 	//   뽑기    extract 가 차트 상자를 굽지 않고 chart 항목(값 + 테마 색 · 글꼴)으로 넘긴다 — 내보내면 PowerPoint 차트가 된다
+	//   2026.12.02 축 최소 · 최대 · 주 단위 · 차트 스타일(배경 · 테두리 · 막대 간격) · 추세선 · 오차 막대도 그린다. 셈은 chart.ts 와 같다
 	const CHART_TYPES = ["col", "bar", "line", "pie", "area", "doughnut", "scatter"];
 	const canStack = (t) => t === "col" || t === "bar" || t === "area";
 	const isRound = (t) => t === "pie" || t === "doughnut";
@@ -2764,7 +2765,66 @@
 			grid: j.grid !== false, catTitle: typeof j.catTitle === "string" ? j.catTitle : "", valTitle: typeof j.valTitle === "string" ? j.valTitle : "",
 			palette: pick(j.palette, ["theme", "mono", "gray"], "theme"),
 			colors: Array.isArray(j.colors) ? j.colors.slice(0, 50).map((c) => (typeof c === "string" && /^#?[0-9a-f]{6}$/i.test(c) ? (c.startsWith("#") ? c : "#" + c).toLowerCase() : null)) : [],
+			// 2026.12.02 축 최소 · 최대 · 주 단위 · 차트 스타일 · 추세선 · 오차 막대 (chart.ts chartOf 와 같은 규칙)
+			valMin: numOr(j.valMin), valMax: numOr(j.valMax) !== null && (numOr(j.valMin) === null || j.valMin < j.valMax) ? j.valMax : null,
+			valUnit: numOr(j.valUnit) !== null && j.valUnit > 0 ? j.valUnit : null,
+			style: Number.isInteger(j.style) && j.style >= 1 && j.style <= 7 ? j.style : 1,
+			gap: Number.isInteger(j.gap) && j.gap >= 0 && j.gap <= 500 ? j.gap : null,
+			bg: pick(j.bg, ["none", "soft", "dark"], "none"), border: j.border === true,
+			trend: pick(j.trend, ["none", ...TRENDS], "none"),
+			trendSer: Number.isInteger(j.trendSer) && j.trendSer >= 0 && j.trendSer < series.length ? j.trendSer : -1,
+			err: pick(j.err, ["none", "stdErr", "percent", "stdDev", "fixed"], "none"),
+			errVal: numOr(j.errVal) !== null && j.errVal > 0 ? j.errVal : null,
 		};
+	};
+	const numOr = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+	const TRENDS = ["linear", "exp", "log", "poly", "power", "movingAvg"];
+	const TREND_NAME = { linear: ["선형", "Linear"], exp: ["지수", "Expon."], log: ["로그", "Log."], poly: ["다항식", "Poly."], power: ["거듭제곱", "Power"], movingAvg: ["2 구간 이동 평균", "2 per. Mov. Avg."] };
+	/** 추세선을 그릴 계열 번호 — 누적 · 원형에는 없다 (chart.ts trendSeries) */
+	const trendSeries = (spec) => (spec.trend === "none" || isRound(spec.type) || spec.stack !== "none" ? [] : spec.trendSer >= 0 ? [spec.trendSer] : spec.series.map((_, i) => i));
+	/** 범례에 나오는 추세선 이름 — 한글 차트는 PowerPoint 한국어판 이름 (chart.ts trendName) */
+	const trendName = (spec, si) => {
+		const ko = /[가-힣]/.test(spec.cats.join("") + spec.series.map((s) => s.name).join("") + spec.title);
+		return `${TREND_NAME[spec.trend][ko ? 0 : 1]} (${spec.series[si]?.name ?? ""})`;
+	};
+	/** 추세선 식 · 오차 막대 크기 — chart.ts trendFit · errSizes 와 같은 셈 (시험은 그쪽에 있다). 한쪽을 고치면 다른 쪽도 */
+	const trendFit = (xs, ys, type) => {
+		const n = Math.min(xs.length, ys.length);
+		if (type === "none" || n < 2) return null;
+		if (type === "movingAvg") return { pts: xs.slice(1, n).map((x, i) => [x, (ys[i] + ys[i + 1]) / 2]) };
+		const line = (X, Y) => {
+			const mx = X.reduce((a, b) => a + b, 0) / n, my = Y.reduce((a, b) => a + b, 0) / n;
+			const sxx = X.reduce((a, x) => a + (x - mx) ** 2, 0), sxy = X.reduce((a, x, i) => a + (x - mx) * (Y[i] - my), 0);
+			if (!sxx) return null;
+			const b = sxy / sxx;
+			return { a: my - b * mx, b };
+		};
+		const X = xs.slice(0, n), Y = ys.slice(0, n);
+		if (type === "linear") { const l = line(X, Y); return l && { f: (x) => l.a + l.b * x }; }
+		if (type === "exp") { if (Y.some((y) => y <= 0)) return null; const l = line(X, Y.map(Math.log)); return l && { f: (x) => Math.exp(l.a + l.b * x) }; }
+		if (type === "log") { if (X.some((x) => x <= 0)) return null; const l = line(X.map(Math.log), Y); return l && { f: (x) => l.a + l.b * Math.log(x) }; }
+		if (type === "power") { if (X.some((x) => x <= 0) || Y.some((y) => y <= 0)) return null; const l = line(X.map(Math.log), Y.map(Math.log)); return l && { f: (x) => Math.exp(l.a) * x ** l.b }; }
+		if (n < 3) return null;
+		const S = (p) => X.reduce((a, x) => a + x ** p, 0), T = (p) => X.reduce((a, x, i) => a + x ** p * Y[i], 0);
+		const m = [[n, S(1), S(2)], [S(1), S(2), S(3)], [S(2), S(3), S(4)]], r = [T(0), T(1), T(2)];
+		const det = (q) => q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+		const d = det(m);
+		if (Math.abs(d) < 1e-12) return null;
+		const [c0, c1, c2] = [0, 1, 2].map((j) => det(m.map((row, i) => row.map((v, k) => (k === j ? r[i] : v)))) / d);
+		return { f: (x) => c0 + c1 * x + c2 * x * x };
+	};
+	const ERR_DEFAULT = { stdErr: 0, percent: 5, stdDev: 1, fixed: 1 };
+	const errSizes = (ys, type, val) => {
+		const n = ys.length;
+		if (type === "none" || !n) return null;
+		const v = val ?? ERR_DEFAULT[type];
+		if (type === "percent") return { at: null, size: ys.map((y) => (Math.abs(y) * v) / 100) };
+		if (type === "fixed") return { at: null, size: ys.map(() => Math.abs(v)) };
+		if (n < 2) return { at: null, size: ys.map(() => 0) };
+		const mean = ys.reduce((a, b) => a + b, 0) / n;
+		const sd = Math.sqrt(ys.reduce((a, y) => a + (y - mean) ** 2, 0) / (n - 1));
+		if (type === "stdErr") return { at: null, size: ys.map(() => sd / Math.sqrt(n)) };
+		return { at: mean, size: ys.map(() => sd * Math.abs(v)) };
 	};
 	/** 차트 상자 또는 그 안 — 고른 것에서 차트를 찾는다 */
 	const chartBox = (el) => (el && el.closest ? el.closest("[data-chart]") : null);
@@ -2781,6 +2841,8 @@
 		const read = (v) => { probe.style.color = ""; probe.style.color = v; return color(css(probe).color)?.hex || null; };
 		const theme = [...new Set(["--accent", "--c1", "--c2", "--c3", "--c4", "--c5", "--c6"].map((k) => (css(document.documentElement).getPropertyValue(k).trim() ? read(`var(${k})`) : null)).filter(Boolean))];
 		const line = (css(document.documentElement).getPropertyValue("--line").trim() && read("var(--line)")) || "D9D9D9";
+		const soft = (css(document.documentElement).getPropertyValue("--soft").trim() && read("var(--soft)")) || "F2F2F2";
+		const paper = (css(document.documentElement).getPropertyValue("--paper").trim() && read("var(--paper)")) || "FFFFFF";
 		probe.remove();
 		const s = css(el);
 		const base = theme.length ? theme : ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
@@ -2795,9 +2857,13 @@
 				return base[i % base.length];
 			});
 		}
+		const ink = color(s.color)?.hex || "333333";
+		// 차트 스타일의 배경 · 테두리 — 어두운 바탕은 글자 색을 바탕으로 쓰고 글 · 눈금선을 종이 색 쪽으로 뒤집는다 (내보내기도 이 색을 그대로 쓴다)
+		const dark = spec?.bg === "dark";
 		return {
-			colors, font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), ink: color(s.color)?.hex || "333333", line,
+			colors, font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), ink: dark ? paper : ink, line: dark ? blendHex(ink, paper, 0.3) : line,
 			size: parseFloat(s.fontSize) || 14,
+			bg: dark ? ink : spec?.bg === "soft" ? soft : "", edge: spec?.border ? (dark ? blendHex(ink, paper, 0.3) : line) : "",
 		};
 	};
 	const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -2813,6 +2879,8 @@
 		return out;
 	};
 	const drawn = new WeakMap();
+	/** 자르기 틀(clipPath) id — 한 쪽에 차트가 여럿이어도 겹치지 않게 */
+	let chartSeq = 0;
 	/** 차트 상자 안에 SVG 를 그린다 — 값 · 크기가 그대로면 다시 그리지 않는다 */
 	const drawChart = (el, force) => {
 		const spec = chartOf(el);
@@ -2827,13 +2895,19 @@
 		const col = (i) => "#" + L.colors[i % L.colors.length];
 		const round = isRound(spec.type);
 		const out = [];
+		// 차트 영역 배경 · 테두리 (차트 스타일)
+		if (L.bg || L.edge) out.push(`<rect x=".5" y=".5" width="${num(w - 1)}" height="${num(h - 1)}" fill="${L.bg ? "#" + L.bg : "none"}"${L.edge ? ` stroke="#${L.edge}"` : ""}/>`);
 		const text = (x, y, t, a = "middle", extra = "", fill = ink) => out.push(`<text x="${num(x)}" y="${num(y)}" text-anchor="${a}" dominant-baseline="central" fill="${fill}" ${extra}>${esc(t)}</text>`);
 		let top = 6, bottom = h - 6, left = 6, right = w - 6;
 		if (spec.title) { text(w / 2, top + fs * 0.8, spec.title, "middle", `font-size="${num(fs * 1.4)}"`); top += fs * 1.9; }
-		// 범례 — 아래 · 위는 가로 한 줄 가운데, 왼쪽 · 오른쪽은 세로 목록 가운데 (PowerPoint 범례 위치). 원형 · 도넛형은 항목 · 나머지는 계열
+		const trends = trendSeries(spec);
+		// 범례 — 아래 · 위는 가로 한 줄 가운데, 왼쪽 · 오른쪽은 세로 목록 가운데 (PowerPoint 범례 위치). 원형 · 도넛형은 항목 · 나머지는 계열.
+		// 추세선은 계열 다음에 점선으로 (PowerPoint 범례도 「선형 (계열 1)」 을 더한다)
 		if (spec.legend) {
-			const names = round ? spec.cats : spec.series.map((s) => s.name);
-			const key = (x, y, i) => out.push(`<rect x="${num(x)}" y="${num(y - fs * 0.35)}" width="${num(fs * 0.7)}" height="${num(fs * 0.7)}" fill="${col(i)}"/>`);
+			const names = [...(round ? spec.cats : spec.series.map((s) => s.name)), ...trends.map((si) => trendName(spec, si))];
+			const nk = round ? spec.cats.length : spec.series.length;
+			const key = (x, y, i) => out.push(i < nk ? `<rect x="${num(x)}" y="${num(y - fs * 0.35)}" width="${num(fs * 0.7)}" height="${num(fs * 0.7)}" fill="${col(i)}"/>`
+				: `<line x1="${num(x - fs * 0.3)}" y1="${num(y)}" x2="${num(x + fs * 0.8)}" y2="${num(y)}" stroke="${col(trends[i - nk])}" stroke-width="2" stroke-dasharray="2 2"/>`);
 			if (spec.legendPos === "b" || spec.legendPos === "t") {
 				const widths = names.map((n) => fs * 1.2 + n.length * fs * 0.62 + fs);
 				let x = (w - widths.reduce((a, b) => a + b, 0)) / 2;
@@ -2878,10 +2952,31 @@
 				const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
 				main.forEach((s, si) => s.values.forEach((_, k) => { const v = val(s, k); base[si][k] = v >= 0 ? pos[k] : neg[k]; if (v >= 0) pos[k] += v; else neg[k] += v; }));
 			}
-			const all = stacked ? main.flatMap((s, si) => s.values.map((_, k) => base[si][k] + val(s, k))).concat(0) : main.flatMap((s) => s.values);
-			const tk = pct ? ticks(Math.min(0, ...all), 100) : ticks(Math.min(...all), Math.max(...all));
-			const lo = tk[0], hi = tk[tk.length - 1];
-			const tk2 = side ? ticks(Math.min(...side.values), Math.max(...side.values)) : null;
+			// 오차 막대 — 계열마다 크기 · 가운데 (표준 편차는 계열 평균). 100% 누적에는 그리지 않는다.
+			// 누적은 쌓은 값(그 조각의 끝)으로 센다 — 2026.12.02 PowerPoint 실측: 크기 · 평균 모두 쌓은 값 기준이었다
+			const cum = main.map((s, si) => s.values.map((_, k) => (stacked ? base[si][k] : 0) + val(s, k)));
+			const errOf = (ys) => (spec.err !== "none" && !pct ? errSizes(ys, spec.err, spec.errVal) : null);
+			const E = cum.map(errOf), E2 = side ? errOf(side.values) : null;
+			const ectr = (si, k) => E[si].at ?? cum[si][k];
+			// 자동 축은 오차 막대 끝까지 품는다 (PowerPoint 와 같다 — 추세선은 품지 않는다)
+			const ends = main.flatMap((s, si) => (E[si] ? s.values.flatMap((_, k) => [ectr(si, k) - E[si].size[k], ectr(si, k) + E[si].size[k]]) : []));
+			const all = (stacked ? main.flatMap((s, si) => s.values.map((_, k) => base[si][k] + val(s, k))).concat(0) : main.flatMap((s) => s.values)).concat(ends);
+			const auto = pct ? ticks(Math.min(0, ...all), 100) : ticks(Math.min(...all), Math.max(...all));
+			// 축 최소 · 최대 · 주 단위 (PowerPoint 「축 서식 › 경계 · 단위」). 비운 칸은 자동. 100% 누적은 쓰지 않는다
+			const fixed = !pct && (spec.valMin !== null || spec.valMax !== null || spec.valUnit !== null);
+			let tk = auto, lo = auto[0], hi = auto[auto.length - 1];
+			if (fixed) {
+				lo = spec.valMin ?? (spec.valMax !== null && spec.valMax <= lo ? spec.valMax - (auto[1] - auto[0]) * 5 : lo);
+				hi = spec.valMax ?? (hi > lo ? hi : lo + (auto[1] - auto[0]) * 5);
+				const nice = ticks(lo, hi, false);
+				let step = spec.valUnit ?? (spec.valMin === null && spec.valMax === null ? auto[1] - auto[0] : nice[1] - nice[0]);
+				// 눈금이 너무 촘촘하면(단위가 범위에 비해 아주 작으면) 자동 단위로 — 눈금 글이 겹쳐 읽을 수 없다
+				if ((hi - lo) / step > 100) step = nice[1] - nice[0];
+				tk = [];
+				for (let v = lo; v <= hi + step * 1e-9; v += step) tk.push(Math.round(v / step * 1e6) / 1e6 * step);
+			}
+			const sideEnds = E2 ? side.values.flatMap((v, k) => [(E2.at ?? v) - E2.size[k], (E2.at ?? v) + E2.size[k]]) : [];
+			const tk2 = side ? ticks(Math.min(...side.values, ...sideEnds), Math.max(...side.values, ...sideEnds)) : null;
 			const xs = scatter ? spec.cats.map((c) => Number(c) || 0) : null;
 			// 분산형 X 축도 0 부터 — PowerPoint 자동 축과 같다 (점이 왼쪽 끝에 붙지 않는다)
 			const tkx = scatter ? ticks(Math.min(...xs), Math.max(...xs)) : null;
@@ -2907,7 +3002,28 @@
 			if (tk2) for (const v of tk2) text(x1 + 6, at2(v), num(v), "start");
 			if (scatter) for (const v of tkx) text(atx(v), y1 + fs * 0.85, num(v));
 			else spec.cats.forEach((c, k) => { const m = (horiz ? y0 : x0) + band * (k + 0.5); if (horiz) text(x0 - 6, m, c, "end"); else text(m, y1 + fs * 0.85, c); });
-			const z = at(0);
+			// 가로 축이 값 축을 지나는 자리 — 0, 축 범위 밖이면 가까운 끝 (PowerPoint 「가로 축 교차: 자동」)
+			const z = at(Math.min(Math.max(0, lo), hi));
+			// 막대 두께 — 간격 너비(gap %)를 주면 PowerPoint 처럼 막대 하나 너비에 대한 비율, 없으면 항목 칸의 62%
+			const nb = stacked ? 1 : main.length;
+			const bw = spec.gap !== null ? band / (nb + spec.gap / 100) : (band * 0.62) / nb, gw = bw * nb;
+			// 그림 영역 밖으로 나간 것은 자른다 — 축 범위를 고정했거나 추세선이 범위를 넘을 때 (PowerPoint 도 자른다)
+			const cid = `cc${++chartSeq}`;
+			out.push(`<defs><clipPath id="${cid}"><rect x="${num(Math.min(x0, x1))}" y="${num(y0 - 1)}" width="${num(Math.abs(x1 - x0))}" height="${num(y1 - y0 + 2)}"/></clipPath></defs>`);
+			// 추세선 — 계열 그림 뒤에 (PowerPoint 도 막대 · 영역 뒤에 그린다). 항목 축은 x = 1 … n, 가로 막대는 PowerPoint 처럼 아래 항목부터 센다
+			for (const si of trends) {
+				const s = spec.series[si], onSide = side && si === spec.series.length - 1, vy = onSide ? at2 : at;
+				const X = scatter ? xs : s.values.map((_, k) => k + 1), Y = horiz ? [...s.values].reverse() : s.values;
+				const fit = trendFit(X, Y, spec.trend);
+				if (!fit) continue;
+				// x(1부터) → 항목 축 자리
+				const cx = (x) => (scatter ? atx(x) : horiz ? y0 + band * (n - x + 0.5) : x0 + band * (x - 0.5));
+				const ax = Math.min(...X), bx = Math.max(...X);
+				const pts = fit.pts || Array.from({ length: 49 }, (_, i) => { const x = ax + ((bx - ax) * i) / 48; return [x, fit.f(x)]; });
+				const d = pts.filter((p) => Number.isFinite(p[1])).map((p) => (horiz ? `${num(vy(p[1]))},${num(cx(p[0]))}` : `${num(cx(p[0]))},${num(vy(p[1]))}`)).join(" ");
+				out.push(`<polyline clip-path="url(#${cid})" points="${d}" fill="none" stroke="${col(si)}" stroke-width="2" stroke-dasharray="2 2"/>`);
+			}
+			const marks = out.length;
 			// 레이블 자리 — 막대 끝 바깥(out) · 안쪽 끝(in) · 가운데(ctr). 누적은 가운데가 기본 (PowerPoint 와 같다)
 			const lp = spec.labelPos === "auto" ? (stacked ? "ctr" : "out") : spec.labelPos;
 			const barLabel = (v, p, q, thick, mid) => {
@@ -2920,8 +3036,7 @@
 				else text(mid, at1, lab(v), "middle", "", fill);
 			};
 			if (spec.type === "col" || horiz) {
-				// 묶은 막대 — 항목 칸의 62% 를 계열 수로 나눈다. 누적은 한 막대에 쌓는다
-				const gw = band * 0.62, bw = stacked ? gw : gw / main.length;
+				// 묶은 막대 — 항목 칸의 62%(또는 간격 너비)를 계열 수로 나눈다. 누적은 한 막대에 쌓는다
 				main.forEach((s, si) => s.values.forEach((_, k) => {
 					const v = val(s, k), b0 = stacked ? base[si][k] : 0;
 					const o = band * k + (band - gw) / 2 + (stacked ? 0 : bw * si), p = at(b0), q = at(b0 + v);
@@ -2949,6 +3064,16 @@
 					if (spec.labels) s.values.forEach((_, k) => text(pts[k][0], pts[k][1] - fs * 0.8, lab(val(s, k))));
 				});
 			}
+			// 오차 막대 — 값 축 방향으로 ±크기, 끝에 짧은 가로대 (PowerPoint 기본 「끝 스타일: 캡」). 막대는 그 막대 가운데, 꺾은선 · 영역은 점에
+			const whisker = (c, a, b) => {
+				const e = 3;
+				if (horiz) out.push(`<path d="M${num(a)} ${num(c)}H${num(b)}M${num(a)} ${num(c - e)}v${e * 2}M${num(b)} ${num(c - e)}v${e * 2}" stroke="${ink}" fill="none"/>`);
+				else out.push(`<path d="M${num(c)} ${num(a)}V${num(b)}M${num(c - e)} ${num(a)}h${e * 2}M${num(c - e)} ${num(b)}h${e * 2}" stroke="${ink}" fill="none"/>`);
+			};
+			const across = (si, k) => (scatter ? atx(xs[k]) : spec.type === "col" || horiz ? (horiz ? y0 : x0) + band * k + (band - gw) / 2 + (stacked ? gw / 2 : bw * si + bw / 2) : x0 + band * (k + 0.5));
+			main.forEach((s, si) => { if (E[si]) s.values.forEach((_, k) => whisker(across(si, k), at(ectr(si, k) - E[si].size[k]), at(ectr(si, k) + E[si].size[k]))); });
+			// 보조 축 꺾은선은 자기 자동 축이라 자르지 않는다
+			if (fixed) { out.splice(marks, 0, `<g clip-path="url(#${cid})">`); out.push("</g>"); }
 			if (side) {
 				const si = spec.series.length - 1;
 				const pts = side.values.map((v, k) => [x0 + band * (k + 0.5), at2(v)]);
@@ -2956,6 +3081,7 @@
 				for (const p of pts) out.push(`<circle cx="${num(p[0])}" cy="${num(p[1])}" r="3.5" fill="${col(si)}"/>`);
 				if (spec.labels) side.values.forEach((v, k) => text(pts[k][0], pts[k][1] - fs * 0.8, num(v)));
 			}
+			if (E2) side.values.forEach((v, k) => whisker(x0 + band * (k + 0.5), at2((E2.at ?? v) - E2.size[k]), at2((E2.at ?? v) + E2.size[k])));
 			out.push(horiz ? `<line x1="${num(z)}" y1="${num(y0)}" x2="${num(z)}" y2="${num(y1)}" stroke="${ink}" stroke-opacity="0.45"/>` : `<line x1="${num(x0)}" y1="${num(z)}" x2="${num(x1)}" y2="${num(z)}" stroke="${ink}" stroke-opacity="0.45"/>`);
 		}
 		const t = document.createElement("template");

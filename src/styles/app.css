@@ -2019,6 +2019,20 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ch-grid .x { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); min-width: 18px; height: 18px; padding: 0; font-size: 12px; color: var(--faint); }
 .ch-acts { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .ch-acts .grow { flex: 1; }
+/* 차트 요소 추가 판 — 세 칸. 누르면 바로 입히고 판은 열어 둔다 · 차트 스타일 갤러리 (2026.12.02) */
+.rb-menu:has(> .ch-elems), .rb-menu:has(> .ch-styles) { width: auto; max-width: min(640px, calc(100vw - 16px)); }
+.ch-elems { display: grid; grid-template-columns: repeat(3, minmax(150px, auto)); gap: 0 16px; }
+.ch-elems section { display: flex; flex-direction: column; gap: 1px; }
+.ch-elems h4:not(:first-child) { margin-top: 10px; }
+.ch-elems .ch-row { display: grid !important; grid-template-columns: 14px 1fr; gap: 6px; align-items: center; height: 26px; text-align: left; white-space: nowrap; }
+.ch-elems .ch-row .chk { font-size: 11px; color: var(--accent); }
+.ch-elems .ch-row[disabled] { opacity: 0.4; }
+.ch-num { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; font-size: 12px; }
+.ch-num .ch-axis { width: 72px; text-align: right; }
+.ch-num .ch-axis:disabled { opacity: 0.4; }
+.ribbon .ch-styles { flex-wrap: wrap; width: 304px; gap: 4px; }
+.ribbon .ch-styles .rb-tile { width: 72px; height: 52px; padding: 4px; }
+.ribbon .ch-styles .rb-tile svg { width: 64px; height: 44px; stroke-width: 1; }
 /* 「머리글/바닥글」 창 — PowerPoint 와 같은 칸, 오른쪽 미리 보기 (HeaderFooter.tsx) */
 .hf-back { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, 0.28); }
 .hf-dlg { width: min(620px, calc(100vw - 32px)); background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); padding: 16px 18px 14px; display: grid; gap: 12px; animation: in 0.14s ease-out; }
