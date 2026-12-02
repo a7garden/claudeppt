@@ -396,6 +396,18 @@
 			} : null,
 		};
 	};
+	/** 고른 글자 범위의 첫 글자를 품은 요소 — 글자 서식 칸이 그 값을 보인다 */
+	const rangeEl = (rg) => {
+		let n = rg && (rg.startContainer.nodeType === 1 ? rg.startContainer.childNodes[rg.startOffset] || rg.startContainer : rg.startContainer);
+		if (n?.nodeType === 3) n = n.parentElement;
+		return n?.nodeType === 1 ? n : null;
+	};
+	/** 요소 안 첫 글자를 품은 요소 — 글머리 표지 · 스크립트는 건너뛴다 */
+	const firstRun = (el) => {
+		const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+		for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.trim() && !n.parentElement.closest("[data-bu], script, style")) return n.parentElement;
+		return null;
+	};
 	/** 고치는 중 커서만 옮긴 것인지 — 굵기 · 링크 · 고른 범위가 그대로면 서식 띠를 다시 묻지 않는다 */
 	let editSeen = "";
 	const editSeenOf = () => {
@@ -409,7 +421,9 @@
 			if (va === "super" || va === "sub") { sup = va; break; }
 		}
 		const a = host?.closest?.("a[href]");
-		return (s.isCollapsed ? "c" : "r") + "|" + sup + "|" + (a && edit.el.contains(a) ? a.getAttribute("href") : "");
+		// 고른 글자가 바뀌면 그 글자의 크기 · 굵기 · 색도 본다 — 크기가 다른 글자를 새로 고르면 크기 칸이 따라간다
+		const rs = !s.isCollapsed && rangeEl(s.getRangeAt(0)), rc = rs && edit.el.contains(rs) ? css(rs) : null;
+		return (s.isCollapsed ? "c" : "r") + "|" + sup + "|" + (a && edit.el.contains(a) ? a.getAttribute("href") : "") + (rc ? "|" + [rc.fontSize, rc.fontWeight, rc.fontStyle, rc.color, rc.fontFamily].join(";") : "");
 	};
 	/** 고른 것 · 고치는 글의 서식을 앱에 알린다 — 서식 띠가 눌린 단추 · 글자 크기 · 색을 보인다. 애니메이션 창 목록도 함께 (바뀐 때만) */
 	const announce = () => {
@@ -418,12 +432,17 @@
 		const el = edit ? edit.el : sel;
 		if (mode !== "edit" || !el || !el.isConnected) return post({ t: "sel", info: null });
 		const b = shapeOf(el), s = css(el), bs = css(b);
+		// 글자를 골랐으면 글자 서식 칸(글꼴 · 크기 · 굵게 · 색 …)은 그 글자의 값 (2026.12.02) — 상자 전체의 값을 보이면
+		// 고른 글자만 키운 뒤에도 크기 칸이 옛 값에 머물고, 이어서 크게 · 작게 · 방향키로 한 칸씩 바꾸면 그 옛 값에서 센다
+		const rg = edit && ranged() ? getSelection().getRangeAt(0) : !edit && lastRange?.el.isConnected && el.contains(lastRange.el) ? lastRange.range : null;
+		// 고른 글자가 없으면 첫 글자의 서식 — 가져온 PPTX 글은 서식이 문단 · 조각마다 붙어 있어 상자의 값은 보이는 글과 다르다 (PowerPoint 도 첫 글자 값을 보인다)
+		const rn = rangeEl(rg) || firstRun(el), ts = rn && el.contains(rn) ? css(rn) : s;
 		const side = ["Top", "Right", "Bottom", "Left"].find((k) => bs["border" + k + "Style"] !== "none" && parseFloat(bs["border" + k + "Width"]) > 0);
 		// 크기 · 위치는 돌리기 전 상자로 잰다 (PowerPoint 의 크기 칸과 같다). 돌린 요소의 감싼 네모는 크기 칸에 넣으면 커진다
 		const br = posBox(b), mk = listOf(el), tb = turnOf(el);
 		post({ t: "sel", info: {
-			font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), strike: s.textDecorationLine.includes("line-through"),
-			ls: Math.round((parseFloat(s.letterSpacing) || 0) * 0.75 * 10) / 10, tt: s.textTransform,
+			font: ts.fontFamily.split(",")[0].replace(/["']/g, "").trim(), strike: ts.textDecorationLine.includes("line-through"),
+			ls: Math.round((parseFloat(ts.letterSpacing) || 0) * 0.75 * 10) / 10, tt: ts.textTransform,
 			list: mk ? (/\d/.test(mk.getAttribute("data-bu")) ? "num" : "bu") : null,
 			w: Math.round(br.w), h: Math.round(br.h), radius: parseFloat(bs.borderTopLeftRadius) || 0, round: bs.borderTopLeftRadius.includes("%"),
 			shadow: bs.boxShadow !== "none", opacity: Math.round((+bs.opacity || 1) * 100), dash: side ? bs["border" + side + "Style"] : null,
@@ -464,8 +483,8 @@
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
-			size: parseFloat(s.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", underline: s.textDecorationLine.includes("underline"),
-			color: color(s.color)?.hex || null, align: s.textAlign,
+			size: parseFloat(ts.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +ts.fontWeight >= 600, italic: ts.fontStyle === "italic", underline: ts.textDecorationLine.includes("underline"),
+			color: color(ts.color)?.hex || null, align: ts.textAlign,
 			// 세로 맞춤은 띠의 세 값으로 — 계산 값 표기가 엔진마다 다르다 (WebView2 는 flex-start 를 flow-start 로 돌려준다)
 			valign: /end/.test(bs.alignItems) ? "flex-end" : /center/.test(bs.alignItems) ? "center" : "flex-start",
 			fill: color(bs.backgroundColor)?.hex || null,
@@ -636,10 +655,77 @@
 		pending.clear();
 	};
 
+	// ── 글 고치는 동안의 되돌리기 ── (2026.12.02)
+	// 전에는 글을 고치는 중 Ctrl+Z 가 웹뷰 자체 되돌리기였다. 그것은 친 글자만 알고, 리본으로 바꾼 맞춤 · 줄 간격 · 글자 크기(style 을 직접 고친 것 ·
+	// 고른 글자를 span 으로 감싼 것)는 모른다 — 가운데 맞춤 뒤 Ctrl+Z 를 누르면 맞춤은 그대로이고 그 앞에 친 글자가 지워졌다.
+	// 그래서 고치는 동안의 걸음을 여기서 쌓는다: 바꾸기 직전마다 그 글의 HTML · 그 글과 위 상자들의 style · 커서 자리를 찍어 두고,
+	// Ctrl+Z · Ctrl+Y 는 찍어 둔 모습으로 돌린다. 이어 친 글자 · 이어 지운 글자는 한 걸음으로 묶는다(1.5초 안).
+	// 이 고치기에서 되돌릴 것이 없으면 Ctrl+Z 는 고치기를 마치고 앱의 되돌리기로 넘긴다 (PowerPoint 와 같다 — 커서만 둔 채 Ctrl+Z 는 그 앞 일을 되돌린다)
+	let eh = { undo: [], redo: [], kind: "", at: 0, base: new Map() };
+	/** 고치는 글과 그 위 상자들 — 고치는 중 setStyle 이 닿는 곳 (글 자체 · 세로 맞춤 · 여백은 위 상자) */
+	const chainOf = (el) => { const a = []; for (let x = el; x && x !== document.body; x = x.parentElement) { a.push(x); if (x === root) break; } return a; };
+	// 커서는 자식 번호 길로 적는다 — 되돌리면 HTML 을 통째로 다시 넣으므로 같은 짜임이 서고, 같은 길이 같은 자리를 가리킨다
+	const nodePath = (host, n) => { const p = []; for (; n && n !== host; n = n.parentNode) p.unshift([...n.parentNode.childNodes].indexOf(n)); return n === host ? p : null; };
+	const nodeAt = (host, p) => p.reduce((n, i) => n?.childNodes[i], host);
+	const caretOf = (host) => {
+		const s = getSelection();
+		if (!s.rangeCount) return null;
+		const r = s.getRangeAt(0), a = nodePath(host, r.startContainer), b = nodePath(host, r.endContainer);
+		return a && b ? { a, ao: r.startOffset, b, bo: r.endOffset } : null;
+	};
+	const snapOf = (el) => ({ html: el.innerHTML, styles: chainOf(el).map((x) => [x, x.getAttribute("style")]), caret: caretOf(el) });
+	const sameSnap = (a, b) => a.html === b.html && a.styles.length === b.styles.length && a.styles.every(([x, s], i) => b.styles[i][0] === x && b.styles[i][1] === s);
+	const putSnap = (el, s) => {
+		el.innerHTML = s.html;
+		for (const m of el.querySelectorAll("[data-bu]")) m.contentEditable = "false";
+		for (const [x, st] of s.styles) { if (st == null) x.removeAttribute("style"); else x.setAttribute("style", st); }
+		// 마칠 때 쓸 서식(pending)도 돌린 모습으로 — 고치기 앞 모습으로 다 돌아갔으면 쓸 것이 없다. 아니면 지금 값(걷은 것은 빈 값 = 원본에서도 걷힌다)
+		for (const [x, st] of pending) {
+			if (eh.base.has(x) && x.getAttribute("style") === eh.base.get(x)) pending.delete(x);
+			else for (const k of Object.keys(st)) st[k] = x.style.getPropertyValue(k);
+		}
+		const c = s.caret, a = c && nodeAt(el, c.a), b = c && nodeAt(el, c.b);
+		if (a && b) try { const r = document.createRange(); r.setStart(a, c.ao); r.setEnd(b, c.bo); getSelection().removeAllRanges(); getSelection().addRange(r); } catch {}
+		placeHandles();
+		announce();
+	};
+	/** 글을 바꾸기 직전에 부른다. kind 가 "type"(치기) · "del"(지우기)이면 같은 종류가 1.5초 안에 이어질 때 한 걸음으로 묶는다 */
+	const editMark = (kind = "op") => {
+		if (!edit) return;
+		const now = Date.now(), joined = kind !== "op" && kind === eh.kind && now - eh.at < 1500;
+		eh.kind = kind;
+		eh.at = now;
+		if (joined) return;
+		const s = snapOf(edit.el), top = eh.undo[eh.undo.length - 1];
+		eh.redo = [];
+		if (top && sameSnap(top, s)) return;
+		eh.undo.push(s);
+		if (eh.undo.length > 200) eh.undo.shift();
+	};
+	/** 고치는 중 Ctrl+Z · Ctrl+Y — 지금 모습과 같은 걸음(바꾸지 않은 명령)은 건너뛴다. 돌릴 것이 없으면 false */
+	const editStep = (redo) => {
+		const from = redo ? eh.redo : eh.undo, to = redo ? eh.undo : eh.redo, now = snapOf(edit.el);
+		let s = from.pop();
+		while (s && sameSnap(s, now)) s = from.pop();
+		if (!s) return false;
+		to.push(now);
+		putSnap(edit.el, s);
+		eh.kind = "";
+		return true;
+	};
+	addEventListener("beforeinput", (e) => {
+		if (!edit) return;
+		const t = e.inputType || "";
+		// 웹뷰가 스스로 되돌리려 하면(메뉴 · 다른 키) 이 쌓임으로 — 웹뷰의 되돌리기는 서식 바꾼 것을 모른다
+		if (t === "historyUndo" || t === "historyRedo") { e.preventDefault(); editStep(t === "historyRedo"); return; }
+		editMark(/^insert(Text|CompositionText|ReplacementText)$/.test(t) ? "type" : t.startsWith("delete") ? "del" : "op");
+	}, true);
+
 	/** 글 고치기를 시작한다. at 이 있으면 그 자리에 커서, all 이면 글 전체를 고른다. 둘 다 없으면 브라우저가 고른 그대로(두 번 누르기의 낱말) */
 	const startEdit = (el, at, all) => {
 		if (edit || place || !(el === fresh || editable(el))) return;
 		edit = { el, before: el.innerHTML, cancel: false };
+		eh = { undo: [], redo: [], kind: "", at: 0, base: new Map(chainOf(el).map((x) => [x, x.getAttribute("style")])) };
 		select(null);
 		// 빈 요소는 높이가 없어 커서가 서지 않는다 — 고치는 동안만 <br> 로 한 줄을 세운다 (마칠 때 글이 없으면 걷는다)
 		if (!el.innerHTML.trim()) el.innerHTML = "<br>";
@@ -697,10 +783,13 @@
 			return;
 		}
 		renumber(el);
-		flushPending();
 		// 상자(도형 · 글상자 · 카드) 안 글을 마쳤으면 그 상자를 고른 채로 둔다 — 이어서 채우기 · 옮기기를 한다 (PowerPoint 와 같다)
 		const box = boxOf(el) || el;
-		if (el.innerHTML !== before) { keep(box); const html = el.innerHTML; sameShape(el, html); post({ t: "edit", path: pathOf(el), html, live: true }); }
+		// 고치는 동안 바꾼 서식과 글을 한 번에 쓴다 — 마친 뒤 Ctrl+Z 한 번이 그 고치기를 통째로 되돌린다 (2026.12.02 · 전에는 서식 · 글 두 걸음이었다)
+		together(() => {
+			flushPending();
+			if (el.innerHTML !== before) { keep(box); const html = el.innerHTML; sameShape(el, html); post({ t: "edit", path: pathOf(el), html, live: true }); }
+		});
 		// Enter · Esc 로 마쳤으면 그 요소를 고른 채로 둔다. 다른 요소를 눌러 마쳤으면 그 요소가 이미 골라져 있다 — 덮지 않는다
 		if (!sel) select(box);
 		// 칸 · 고른 글자는 고르기(select) 뒤에 적는다: select 가 지난 것을 버린다
@@ -712,6 +801,7 @@
 	};
 	/** 글자만 끼운다 — 줄은 <br> 로 */
 	const insertPlain = (text) => {
+		editMark();
 		const lines = text.replace(/\r\n?/g, "\n").split("\n");
 		lines.forEach((l, i) => {
 			if (i) document.execCommand("insertLineBreak");
@@ -1168,6 +1258,11 @@
 		if (batch) return;
 		placeHandles();
 		announce();
+	};
+	/** 그 글의 목록 갈래 — "num" · "bu" · null (setList 가 켜고 끄는 기준) */
+	const listKindOf = (el) => {
+		const mk = [...listHost(el).children].find((c) => c.hasAttribute("data-li"))?.querySelector(":scope > [data-bu]");
+		return mk ? (/\d/.test(mk.getAttribute("data-bu")) ? "num" : "bu") : null;
 	};
 	const setList = (el, kind) => {
 		const host = listHost(el);
@@ -1841,11 +1936,26 @@
 		}
 		return spans;
 	};
+	/** 요소 전체에 글 · 문단 서식 — 안쪽 문단 · 글 조각에 같은 속성이 박혀 있으면 걷고 요소에 쓴다 (2026.12.02).
+	 *  가져온 PPTX 글은 문단(<p>)마다 맞춤 · 줄 간격, 조각(<span>)마다 크기 · 글꼴 · 색이 붙어 있어, 상자에만 쓰면 파일은 바뀌어도 화면은 그대로였다
+	 *  (PowerPoint 는 상자를 고르고 크기를 바꾸면 안의 글 전체가 바뀐다 · 서식 지우기 clearFmt 와 같은 까닭).
+	 *  안쪽의 따로 놓인 개체(절대 위치)와 위/아래 첨자 조각(vertical-align)은 건드리지 않는다 — 첨자의 작은 글자 · 다른 상자의 서식은 제 것이다 */
+	const boxStyle = (el, st) => {
+		const keys = Object.keys(st);
+		const own = (x) => { for (let p = x; p && p !== el; p = p.parentElement) if (movable(p)) return false; return true; };
+		const inner = [...el.querySelectorAll("[style]")].filter((x) => !x.hasAttribute("data-bu") && !x.style.verticalAlign && keys.some((k) => x.style.getPropertyValue(k)) && own(x));
+		if (!inner.length) return setStyle(el, st);
+		together(() => {
+			for (const x of inner) { for (const k of keys) x.style.removeProperty(k); if (!x.getAttribute("style")) x.removeAttribute("style"); }
+			rewrite(el);
+			setStyle(el, st);
+		});
+	};
 	/** 글 서식: 고친 중 고른 글자 · 마치기 전에 골라 둔 글자가 있으면 그 글자에만, 없으면 요소 전체에 */
 	const textStyle = (el, st) => {
 		const live = edit && ranged();
 		const r = live ? { host: edit.el, range: getSelection().getRangeAt(0) } : lastRange?.el.isConnected && sel && (sel === lastRange.el || sel.contains(lastRange.el)) ? lastRange : null;
-		if (!r) return setStyle(el, st);
+		if (!r) return boxStyle(el, st);
 		const spans = wrapRange(r.host ?? r.el, r.range, st);
 		if (live) {
 			// 고른 자리를 감싼 글자로 다시 잡는다: 이어서 다른 서식을 또 입힐 수 있게
@@ -1870,7 +1980,7 @@
 	const clipText = (cut) => {
 		if (!ranged()) return;
 		post({ t: "clip", text: getSelection().toString() });
-		if (cut) document.execCommand("delete");
+		if (cut) { editMark(); document.execCommand("delete"); }
 		announce();
 	};
 
@@ -1906,11 +2016,14 @@
 	const clearFmt = (el) => {
 		if (!ranged() && !more.length) revive();
 		if (ranged()) return exec("removeFormat");
-		// 글 조각(span · b …)에 박힌 서식도 걷는다: 가져온 PPTX 글은 서식이 조각마다 붙어 있다
-		const runs = [...el.querySelectorAll("*")].filter((x) => INLINE.has(x.tagName) && !x.hasAttribute("data-bu") && x.getAttribute("style"));
-		for (const x of runs) for (const k of PAINT_TEXT) x.style.removeProperty(k);
-		if (runs.length) rewrite(el);
-		setStyle(el, Object.fromEntries(PAINT_TEXT.filter((k) => k !== "line-height").map((k) => [k, ""])));
+		// 글 조각(span · b …)에 박힌 서식도 걷는다: 가져온 PPTX 글은 서식이 조각마다 붙어 있다.
+		// 조각 되쓰기(edit)와 상자 서식(patch)을 한 번에 보낸다 — 되돌리기 한 걸음 (2026.12.02 · 전에는 두 걸음이었다)
+		together(() => {
+			const runs = [...el.querySelectorAll("*")].filter((x) => INLINE.has(x.tagName) && !x.hasAttribute("data-bu") && x.getAttribute("style"));
+			for (const x of runs) for (const k of PAINT_TEXT) x.style.removeProperty(k);
+			if (runs.length) rewrite(el);
+			setStyle(el, Object.fromEntries(PAINT_TEXT.filter((k) => k !== "line-height").map((k) => [k, ""])));
+		});
 	};
 	/** 기호 넣기: 고치는 중이면 커서 자리에, 아니면 고른 글 끝에 */
 	const putSymbol = (ch) => {
@@ -2112,6 +2225,7 @@
 	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
+		editMark();
 		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
 		if (cmd === "pasteText") return pasteIntoText(v);
 		if (cmd === "selectText") return selectAllText();
@@ -2149,7 +2263,13 @@
 		if (cmd === "points") return pointsToggle();
 		if (cmd === "ptOp") return ptOp(v);
 		if (cmd === "fit") return fitCmd(v);
-		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
+		if (PIC_CMDS.has(cmd)) {
+			// 그림 여럿을 골랐으면 그림마다 같은 서식을 한 걸음으로 — 자르기 · 그림 바꾸기는 하나에만 (2026.12.02 · 전에는 첫째에만 들어갔다)
+			const imgs = !edit && more.length && !["crop", "picFile"].includes(cmd) ? picks().map(shapeOf).filter((b) => b?.tagName === "IMG") : [];
+			if (imgs.length > 1) return together(() => { for (const b of imgs) picCmd(cmd, v, b); });
+			const b = sel && shapeOf(sel);
+			return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined;
+		}
 		if (cmd === "selectAll") return selectAll();
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
@@ -2157,6 +2277,14 @@
 		// 여러 개를 골랐다 — 맞춤은 서로에게, 복제 · 복사 · 지우기는 모두를, 서식 · 순서 · 돌리기는 하나씩 같은 값으로. 묶음 하나로 쓴다
 		if (!edit && more.length) {
 			if (cmd === "alignTo") return alignMany(v);
+			// 글머리 · 번호 · 위/아래 첨자 — 굵게처럼 첫째를 기준으로 모두 같은 쪽으로 (켜져 있으면 모두 끄고, 아니면 모두 켠다).
+			// 들여쓰기는 하나씩. 2026.12.02 : 전에는 여럿을 골라도 첫째에만 들어갔다
+			if (cmd === "list" || cmd === "script") {
+				const has = (x) => (cmd === "list" ? listKindOf(x) : scriptAt(textAt(x, null) || x)) === v;
+				const on = has(sel);
+				return together(() => { for (const x of picks()) if ((textAt(x, null) || editable(x)) && has(x) === on) (cmd === "list" ? setList : setScript)(x, v); });
+			}
+			if (cmd === "indent") return together(() => { for (const x of picks()) indent(x, v); });
 			if (cmd === "dup") return dupMany();
 			if (cmd === "copy") return copy();
 			if (cmd === "cut") { copy(); return removeSel(); }
@@ -2183,6 +2311,8 @@
 	const one = (cmd, v, el, force) => {
 		// 글자 서식은 고른 범위가 있으면 그 글자만. 여러 개 고르기는 요소마다 전체를 입힌다
 		if (!more.length && ["toggle", "font", "spacing", "case", "size", "color", "highlight", "script", "clear", "tshadow", "tstroke"].includes(cmd)) revive();
+		// 고치는 중이면 바꾸기 앞 모습을 찍어 둔다 — 고치는 중 Ctrl+Z 가 이 서식을 되돌린다
+		editMark();
 		const b = shapeOf(el);
 		if (cmd === "toggle") toggle(v, el, force);
 		else if (cmd === "pos") setPos(b, v);
@@ -2221,9 +2351,9 @@
 		else if (cmd === "color") { if (ranged()) exec("foreColor", rgbOf(v)); else textStyle(el, { color: v }); }
 		// 글자 크기는 pt 로 받는다 (PowerPoint 와 같은 수). 쪽 1px = 0.75pt
 		else if (cmd === "size") textStyle(el, { "font-size": Math.round((v / 0.75) * 100) / 100 + "px" });
-		else if (cmd === "align") setStyle(el, { "text-align": v });
+		else if (cmd === "align") boxStyle(el, { "text-align": v });
 		// 줄 간격 — 글자 크기의 배수로 쓴다 (단위 없는 line-height). 내보낼 때는 그린 줄 높이(px)를 잰다
-		else if (cmd === "lineHeight") setStyle(el, { "line-height": String(v) });
+		else if (cmd === "lineHeight") boxStyle(el, { "line-height": String(v) });
 		else if (cmd === "valign") setStyle(b, { "align-items": v });
 		// 텍스트 방향 · 단 · 여백 (2026.12.02)
 		else if (cmd === "tdir") setDir(b, v);
@@ -3141,7 +3271,8 @@
 		const grow = (!e.shiftKey && e.key === "]") || (e.shiftKey && (e.key === ">" || e.key === "."));
 		const shrink = (!e.shiftKey && e.key === "[") || (e.shiftKey && (e.key === "<" || e.key === ","));
 		if (grow || shrink) {
-			const pt = Math.round(parseFloat(css(el).fontSize) * 0.75 * 10) / 10;
+			// 글자를 골랐으면 그 글자의 크기에서 센다 (리본 크기 칸과 같다)
+			const pt = Math.round(parseFloat(css((ranged() && rangeEl(getSelection().getRangeAt(0))) || firstRun(el) || el).fontSize) * 0.75 * 10) / 10;
 			const next = grow ? PTS.find((s) => s > pt + 0.05) ?? pt + 4 : [...PTS].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
 			command("size", next);
 			return true;
@@ -3199,7 +3330,20 @@
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다
 		if (ctrl && !e.shiftKey && ["f", "h", "k", "p"].includes(k)) { post({ t: "key", key: { f: "find", h: "replace", k: "link", p: "print" }[k], bar: true }); e.preventDefault(); return; }
 		// 되돌리기 · 다시 하기는 앱이 한다 (손으로 고친 것을 파일째 되쓴다).
-		// 글 고치기(edit) 중만 그 글의 되돌리기를 쓴다. 요소를 지운 뒤 커서가 글 칸에 남아 있어도 Ctrl+Z 는 그 지우기를 되돌린다 (2026.12.02)
+		// 글 고치기(edit) 중이면 그 고치기의 걸음부터 (editStep) — 돌릴 것이 없으면 고치기를 마치고 앱의 되돌리기로 넘긴다.
+		// 요소를 지운 뒤 커서가 글 칸에 남아 있어도 Ctrl+Z 는 그 지우기를 되돌린다 (2026.12.02)
+		if (ctrl && ["z", "y"].includes(k) && edit) {
+			e.preventDefault();
+			// 한글 조합 중에는 조합부터 끝난다 — 조합 도중 HTML 을 갈아 끼우면 조합 글자가 엉뚱한 곳에 남는다
+			if (e.isComposing) return;
+			const redo = k === "y" || e.shiftKey;
+			if (editStep(redo)) return;
+			// 다시 할 것이 없는데 이 고치기에서 한 일이 있으면 그대로 둔다 — 앱의 다시 하기로 넘기면 고친 것 위에 옛 걸음이 덮인다
+			if (redo && eh.undo.length) return;
+			edit.el.blur();
+			post({ t: redo ? "redo" : "undo" });
+			return;
+		}
 		if (ctrl && ["z", "y"].includes(k) && !edit) {
 			// 아직 파일에 쓰지 않은 방향키 이동이 있으면 먼저 쓴다 — 안 그러면 되돌린 뒤에 늦게 쓰여 되돌림을 덮는다
 			flushNudge();
@@ -3232,9 +3376,10 @@
 			// Esc 는 쓴 글을 남기고 마친다(PowerPoint 와 같다) — 되돌리려면 Ctrl+Z.
 			// 2026.11.27 : 전에는 Esc 가 쓴 글을 모두 버렸고, 파일에 쓰이지 않아 Ctrl+Z 로도 못 살렸다
 			if (e.key === "Escape") { edit.el.blur(); e.preventDefault(); }
-			else if (e.key === "Enter" && !e.shiftKey && !e.isComposing && listEnter()) e.preventDefault();
+			// 스크립트가 부른 execCommand 는 beforeinput 을 내지 않는다 — 목록 Enter · 줄 바꿈은 여기서 걸음을 찍는다
+			else if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (editMark(), listEnter())) e.preventDefault();
 			else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { edit.el.blur(); e.preventDefault(); }
-			else if (e.key === "Enter" && e.shiftKey && !e.isComposing) { document.execCommand("insertLineBreak"); e.preventDefault(); }
+			else if (e.key === "Enter" && e.shiftKey && !e.isComposing) { editMark(); document.execCommand("insertLineBreak"); e.preventDefault(); }
 			else if (ctrl && hotkey(e)) e.preventDefault();
 			return;
 		}

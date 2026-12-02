@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: { clipText: () => Promise.resolve("") } }));
 import type { MenuItem } from "../components/ContextMenu";
 import type { Key } from "./i18n";
-import { textMenuItems, type TextMenuInfo } from "./textMenu";
+import { nextSize, textMenuItems, type TextMenuInfo } from "./textMenu";
 
 const t = ((k: Key) => k) as (k: Key) => string;
 
@@ -51,5 +51,22 @@ describe("글자 우클릭 메뉴", () => {
 		expect(item(items, "rbCut").disabled).toBe(true);
 		expect(item(items, "rbCopy").disabled).toBe(true);
 		expect(item(items, "selectAll").disabled).toBeUndefined();
+	});
+});
+
+describe("nextSize — 글자 크기 칸 ↑ · ↓ · 크게 · 작게", () => {
+	it("크기 목록의 다음 · 앞 크기로 간다", () => {
+		expect(nextSize(18, 1)).toBe(20);
+		expect(nextSize(18, -1)).toBe(16);
+		expect(nextSize(10, 1)).toBe(10.5);
+	});
+	it("목록 사이 값은 가까운 쪽 목록 값으로 붙는다", () => {
+		expect(nextSize(17, 1)).toBe(18);
+		expect(nextSize(17, -1)).toBe(16);
+	});
+	it("목록 밖은 8pt 위로 · 1pt 아래로, 1pt 아래로는 내려가지 않는다", () => {
+		expect(nextSize(96, 1)).toBe(104);
+		expect(nextSize(8, -1)).toBe(7);
+		expect(nextSize(1, -1)).toBe(1);
 	});
 });

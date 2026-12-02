@@ -22,11 +22,12 @@ import { api } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
 import { GRID_STEPS, useGrid } from "../lib/grid";
-import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, rethemeCss, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
+import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
 import { ask, tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
 import type { Tool } from "../lib/markup";
 import { useSettings } from "../lib/settings";
+import { applyOpText, type Op } from "../lib/edits";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { useAnimPane } from "./AnimPane";
@@ -85,22 +86,29 @@ export function DesignTab({ t, vars }: Ctx) {
 	const using = useDeck((s) => s.deck?.template);
 	// 테마 — 설정 「템플릿」의 「이 덱에 적용」과 같다: theme.css 의 색 · 글꼴 변수만 바꾸고 deck.json 에 템플릿을 남긴다(다음 요청부터 그 지침이 실린다)
 	const apply = async (id: string) => {
-		const { dir, deck, saveDeck, notify } = st();
+		const { deck, applyTheme, notify } = st();
 		const tpl = templates.find((x) => x.id === id);
 		if (!deck || !tpl) return;
 		try {
-			await api.writeText(dir, "theme.css", rethemeCss(await api.readText(dir, "theme.css"), tpl));
-			await saveDeck({ ...deck, template: id });
+			await applyTheme(tpl);
 			notify(`${tpl.name || t("untitled")} → ${deck.title}`);
 		} catch (e) { notify(String(e), "err"); }
 	};
-	// 배경 서식 — 쪽 뿌리(.slide)에 바탕 색을 쓴다. 쪽마다 되돌리기 한 걸음
+	// 배경 서식 — 쪽 뿌리(.slide)에 바탕 색을 쓴다. 「모두 적용」도 되돌리기 한 걸음 (2026.12.02 · 전에는 쪽마다 한 걸음이었다)
 	const background = async (v: string, all: boolean) => {
 		// 2026.12.01 : 지금 쪽은 누를 때 읽는다 — 구독하면 쪽을 넘길 때마다 이 탭이 다시 그려졌다 (검토 탭도 같다)
 		const { deck, applyDirect, current } = st();
 		if (!deck) return;
 		const ids = all ? deck.slides.filter((s) => !s.hidden).map((s) => s.id) : [deck.slides[current]?.id].filter(Boolean) as string[];
-		for (const id of ids) await applyDirect(id, [], { t: "patch", style: { background: v } });
+		const op: Op = { t: "patch", style: { background: v } };
+		if (!all) { if (ids[0]) await applyDirect(ids[0], [], op); return; }
+		const { dir, writeFiles } = st();
+		const files = await Promise.all(deck.slides.filter((s) => ids.includes(s.id)).map(async (s) => {
+			const before = await api.readText(dir, s.file).catch(() => null);
+			const text = before == null ? null : applyOpText(before, [], op);
+			return text == null ? null : { file: s.file, text };
+		}));
+		await writeFiles(files.filter((f): f is { file: string; text: string } => !!f));
 	};
 	return (
 		<>
@@ -223,7 +231,7 @@ export function TransitionsTab({ t }: Ctx) {
 				<Line>
 					<label className="rb-dim" title={t("rbDuration")}>
 						<span>{t("rbDuration")}</span>
-						<Field value={tr && tr.kind !== "none" ? secs(tr.dur) : ""} commit={dur} label={t("rbDuration")} disabled={!tr || tr.kind === "none"} mono />
+						<Field value={tr && tr.kind !== "none" ? secs(tr.dur) : ""} commit={dur} label={t("rbDuration")} disabled={!tr || tr.kind === "none"} mono step={0.25} min={0.01} />
 						<span className="unit">{t("rbSec")}</span>
 					</label>
 					<button className="wide" onClick={applyAll} title={t("rbApplyAllHint")}>
@@ -244,7 +252,7 @@ export function TransitionsTab({ t }: Ctx) {
 						{t("rbAfter")}
 					</label>
 					<span className="rb-dim">
-						<Field value={tr?.after != null ? secs(tr.after) : ""} commit={after} label={t("rbAfter")} disabled={tr?.after == null} mono />
+						<Field value={tr?.after != null ? secs(tr.after) : ""} commit={after} label={t("rbAfter")} disabled={tr?.after == null} mono step={0.25} min={0} />
 						<span className="unit">{t("rbSec")}</span>
 					</span>
 				</Line>
@@ -384,14 +392,14 @@ export function AnimationsTab({ t, info, send, win }: Ctx) {
 					</span>
 					<label className="rb-dim" title={t("rbAnimDur")}>
 						<span>{t("rbAnimDur")}</span>
-						<Field value={a && !still ? secs(a.dur) : ""} commit={(x) => num(x, (v) => v > 0 && send("anim", { dur: v }))} label={t("rbAnimDur")} disabled={still} mono />
+						<Field value={a && !still ? secs(a.dur) : ""} commit={(x) => num(x, (v) => v > 0 && send("anim", { dur: v }))} label={t("rbAnimDur")} disabled={still} mono step={0.25} min={0.01} />
 						<span className="unit">{t("rbSec")}</span>
 					</label>
 				</Line>
 				<Line>
 					<label className="rb-dim" title={t("rbDelay")}>
 						<span>{t("rbDelay")}</span>
-						<Field value={a ? secs(a.delay) : ""} commit={(x) => num(x, (v) => send("anim", { delay: v }))} label={t("rbDelay")} disabled={!a} mono />
+						<Field value={a ? secs(a.delay) : ""} commit={(x) => num(x, (v) => send("anim", { delay: v }))} label={t("rbDelay")} disabled={!a} mono step={0.25} min={0} />
 						<span className="unit">{t("rbSec")}</span>
 					</label>
 					{/* 한 개체에 효과가 여럿이면 몇째 효과를 다루는지 — 애니메이션 창에서 바꾼다 */}
