@@ -21,7 +21,7 @@ import { readDeck, safeName, writeDeck } from "../lib/deck";
 import { SLIDE_SANDBOX } from "../lib/frames";
 import { openAny, startNew } from "../lib/flows";
 import { useT } from "../lib/i18n";
-import { useSettings } from "../lib/settings";
+import { ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { TAKE_EXT, useAttach } from "../lib/attach";
 import { below, openMenu } from "./ContextMenu";
@@ -29,17 +29,20 @@ import type { SettingsTab } from "./Settings";
 import SharedDecks from "./SharedDecks";
 import TplPick, { TplChip } from "./TplPick";
 
+/** 엔진마다 설치 안내 */
+const INSTALL = { claude: "https://claude.com/claude-code", codex: "https://developers.openai.com/codex/cli", gemini: "https://github.com/google-gemini/gemini-cli" } as const;
+
 export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
-	// Claude Code 가 있는지 — 설정의 경로(비면 저절로 찾기)로 한 번 본다. 경로를 고치면 다시
-	const claudePath = useSettings((x) => x.s.claude.path);
+	// 고른 엔진(Claude Code · Codex · Gemini)이 있는지 — 설정의 경로(비면 저절로 찾기)로 한 번 본다. 엔진 · 경로를 고치면 다시
+	const s = useSettings((x) => x.s);
+	const { engine, claudePath } = engineRun(s);
 	const [noClaude, setNoClaude] = useState(false);
 	useEffect(() => {
 		let on = true;
-		api.claudeDetect(claudePath).then((d) => on && setNoClaude(!d), () => on && setNoClaude(true));
+		api.claudeDetect(claudePath, engine).then((d) => on && setNoClaude(!d), () => on && setNoClaude(true));
 		return () => { on = false; };
-	}, [claudePath]);
-	const s = useSettings((x) => x.s);
+	}, [claudePath, engine]);
 	const busy = useDeck((x) => x.busy);
 	const [brief, setBrief] = useState("");
 	const staged = useAttach((x) => x.staged);
@@ -158,8 +161,8 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 				{/* Claude Code 를 못 찾으면 처음부터 알린다 — 2026.11.27 : 첫 요청을 보내 덱이 만들어진 뒤에야 실패로 알았다 */}
 				{noClaude && (
 					<div className="home-warn" role="alert">
-						<span>{t("claudeMissing")}</span>
-						<button className="ghost" onClick={() => void openUrl("https://claude.com/claude-code").catch(() => {})}>{t("claudeInstall")}</button>
+						<span>{engine === "claude" ? t("claudeMissing") : t("engineMissing").replace("{name}", ENGINE_NAME[engine])}</span>
+						<button className="ghost" onClick={() => void openUrl(INSTALL[engine]).catch(() => {})}>{t("claudeInstall")}</button>
 						{onSettings && <button className="ghost" onClick={() => onSettings("claude")}>{t("settings")}</button>}
 					</div>
 				)}

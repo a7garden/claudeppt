@@ -15,7 +15,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api, type FontFace } from "./api";
 import type { Deck } from "./deck";
-import { useSettings } from "./settings";
+import { engineRun, useSettings } from "./settings";
 
 let indexP: Promise<FontFace[]> | null = null;
 export const fontIndex = () => (indexP ||= api.fontIndex().catch(() => []));
@@ -191,7 +191,7 @@ export async function askClaude(dir: string, deck: Deck, names: string[], step: 
 		const r = await api.claudeRun({
 			turn, dir, mode: "fonts", system: FONT_SYSTEM,
 			prompt: `Find download links for these fonts:\n${names.map((n) => `- ${n}`).join("\n")}`,
-			claudePath: s.claude.path, model: s.claude.model, effort: s.claude.effort,
+			...engineRun(s), effort: s.claude.effort,
 		});
 		if (r.code !== 0 && !result) throw new Error(r.stderr.trim().split("\n").slice(-2).join(" ") || `Claude exit ${r.code}`);
 	} finally {

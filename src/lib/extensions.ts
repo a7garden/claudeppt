@@ -16,7 +16,7 @@ import { create } from "zustand";
 import guide from "../../docs/extensions.md?raw";
 import { api, type ExtItem, join } from "./api";
 import { tNow } from "./i18n";
-import { useSettings } from "./settings";
+import { engineRun, useSettings } from "./settings";
 import { remote } from "./transport";
 
 export const EXT_FORMAT = "claudeppt-extension/1";
@@ -224,14 +224,16 @@ function authorTurn(ext: { id: string; dir: string }, request: string, onStep: (
 	const s = useSettings.getState().s;
 	const turn = "x" + Date.now().toString(36);
 	const resume = useExt.getState().st.sessions[ext.id] || null;
-	const sessionId = resume ? null : crypto.randomUUID();
 	let text = "";
+	// 이 턴이 쓴 세션 id. Codex · Gemini 는 앱이 id 를 정하지 못해 시작 사건에서 받는다 (engine.rs)
+	let started: string | null = null;
 	const done = (async () => {
 		const un = await listen<{ turn: string; line: string }>("claude", (e) => {
 			if (e.payload.turn !== turn) return;
 			try {
 				const m = JSON.parse(e.payload.line);
-				if (m.type === "result") text = m.result || text;
+				if (m.type === "system" && m.subtype === "init" && m.session_id) started = m.session_id;
+				else if (m.type === "result") text = m.result || text;
 				else if (m.type === "assistant") {
 					for (const c of m.message?.content || []) {
 						if (c.type === "tool_use") onStep(`${c.name} ${String(c.input?.file_path ?? c.input?.pattern ?? "").split(/[\\/]/).pop()}`);
@@ -241,8 +243,13 @@ function authorTurn(ext: { id: string; dir: string }, request: string, onStep: (
 			} catch { /* 깨진 줄은 건너뛴다 */ }
 		});
 		try {
-			const out = await api.claudeRun({ turn, dir: ext.dir, prompt: request, system: authorSystem(ext.id, s.lang), claudePath: s.claude.path, model: s.claude.model, effort: s.claude.effort, resume, sessionId });
-			if (sessionId) await saveState((x) => ({ ...x, sessions: { ...x.sessions, [ext.id]: sessionId } }));
+			const run = (r: string | null, sessionId: string | null) => api.claudeRun({ turn, dir: ext.dir, prompt: request, system: authorSystem(ext.id, s.lang), ...engineRun(s), effort: s.claude.effort, resume: r, sessionId });
+			let sessionId = resume ? null : crypto.randomUUID();
+			let out = await run(resume, sessionId);
+			// 2026.12.02 : 엔진을 바꿨거나(다른 엔진의 세션) 기록이 지워져 이을 수 없다. 새 세션으로 한 번 더 돈다
+			if (resume && out.code !== 0 && /No conversation found|requires a valid session ID/i.test(out.stderr)) out = await run(null, (sessionId = crypto.randomUUID()));
+			const sid = started ?? sessionId;
+			if (sid && sid !== resume) await saveState((x) => ({ ...x, sessions: { ...x.sessions, [ext.id]: sid } }));
 			if (out.code !== 0 && !text) return { ok: false, text: out.stderr.trim().split("\n").slice(-2).join(" ") || `Claude exit ${out.code}` };
 			return { ok: true, text };
 		} finally { un(); }

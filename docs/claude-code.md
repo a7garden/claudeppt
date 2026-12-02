@@ -64,3 +64,22 @@ claudeppt.exe help           # 명령 목록
 - `--tools Read,Edit,Write,Glob,Grep`: 셸 · 웹 없음. `--permission-prompts none`: 물을 일이 생기면 기다리지 않고 거절
 - 구독 로그인은 그대로 쓴다. 대화는 `--resume` 으로 프레젠테이션마다 하나를 이어 간다
 - 추가 기능 만들기도 같은 인자로 돈다. 작업 폴더만 그 추가 기능 폴더이고, 시스템 프롬프트는 `docs/extensions.md` 다
+
+## 다른 엔진: Codex CLI · Gemini CLI
+
+「설정 › Claude › 엔진」에서 앱 안 요청(대화 · 점검 검토 · 글꼴 찾기 · 색 제안 · 수식 읽기 · 추가 기능 만들기)을 돌릴 CLI 를 고른다. 경로 · 모델은 엔진마다 따로 둔다.
+화면은 Claude Code 의 출력 꼴 하나만 읽으므로, 다른 엔진의 출력은 앱이 그 꼴로 옮겨 넘긴다(`src-tauri/src/engine.rs`). 답 · 작업 과정 · 고치는 자리 표시가 Claude 와 같게 보인다.
+
+| | Codex CLI | Gemini CLI |
+| - | - | - |
+| 부르는 꼴 | `codex exec --json -` (요청은 표준 입력) · 이어 쓰기 `resume <id>` | `gemini --output-format stream-json` (요청은 표준 입력) · 이어 쓰기 `--resume <id>` |
+| 앱의 지침 | 새 세션의 첫 요청 앞에 붙인다. 지침이 바뀌면 다음 요청에 다시 붙인다 | `GEMINI_SYSTEM_MD` 로 시스템 프롬프트를 갈아 끼운다 |
+| 울타리 | 샌드박스: 대화는 `workspace-write`(작업 폴더만 쓰기 · 네트워크 없음), 점검 · 글꼴 찾기는 `read-only` | `--approval-mode auto_edit`: 파일 고치기만 저절로 허락. 셸은 headless 에서 빠진다 |
+| 격리 | `--ignore-user-config` · `--ignore-rules` (config.toml 의 MCP · 권한 · 모델을 읽지 않는다) | `-e none` (확장을 끈다) |
+| 「내 설정 사용」 | config.toml 의 권한 · MCP · 모델을 그대로 쓴다 | 깐 확장도 함께 쓴다 |
+
+- 세션은 엔진 이름을 붙여 둔다(`codex:<id>` · `gemini:<id>`). 엔진을 바꾼 뒤 그 세션을 이으면 지난 요청 · 답을 요약해 새 세션으로 잇는다.
+- Codex 는 파일을 셸로 읽는다. Windows 샌드박스가 준비되지 않은 PC 에서는 격리 상태로 파일을 읽거나 고치지 못한다(2026-12-02 codex-cli 0.164 실측). 그때는 「내 Codex 설정 사용」으로 사용자의 권한을 쓴다. 권한이 전체 접근이면 프레젠테이션 밖도 고칠 수 있다.
+- 격리는 Claude Code 만큼 완전하지 않다: Codex 의 사용자 스킬 · AGENTS.md, Gemini 의 settings.json MCP · GEMINI.md 는 뗄 인자가 없다.
+- 사용량 표시 · 팀원 PC 에서 도는 요청 · 바깥 CLI 스킬은 Claude Code 로만 된다.
+- Gemini CLI 는 아직 실제로 돌려 보지 않았다(2026-12-02). 인자 · 출력 꼴은 Gemini CLI 의 headless 문서를 따랐다.

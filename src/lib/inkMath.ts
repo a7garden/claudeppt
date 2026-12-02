@@ -6,7 +6,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { tNow } from "./i18n";
-import { useSettings } from "./settings";
+import { engineRun, useSettings } from "./settings";
 
 /** 그림을 둘 자리 — 앱 데이터 폴더 안. 한 장만 두고 매번 덮어쓴다 */
 const PIC = ".claudeppt/run/ink-math.png";
@@ -43,7 +43,7 @@ export async function readInkMath(png: string): Promise<string> {
 			turn, dir: data, mode: "review", system: SYSTEM,
 			prompt: `Picture: ${PIC}`,
 			// 그림 한 장을 읽는 짧은 일이라 생각 깊이는 낮게 둔다. 모델은 사람이 고른 것을 따른다
-			claudePath: s.claude.path, model: s.claude.model, effort: "low",
+			...engineRun(s), effort: "low",
 		});
 		if (r.code !== 0 && !result) throw new Error(r.stderr.trim().split("\n").slice(-2).join(" ") || `Claude exit ${r.code}`);
 	} finally {
