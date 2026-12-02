@@ -53,5 +53,6 @@ jobs:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/v$next" -f sha="$merge" > /dev/null
           # 릴리즈 노트는 PR 제목 한 줄. CHANGELOG 에 이 판 구획이 있으면 그쪽을 쓴다(release-notes.mjs)
           notes="- $(gh pr view "$PR" --json title --jq .title) (#$PR)"
-          gh workflow run release.yml --ref "v$next" -f notes="$notes"
+          # 2026.12.02 : 태그가 아니라 main ref 로 부른다. 태그 ref 로 부르면 Rust 캐시가 그 태그에 갇혀 다음 판이 처음부터 컴파일한다
+          gh workflow run release.yml --ref main -f tag="v$next" -f sha="$merge" -f notes="$notes"
           echo "::notice::#$PR 을 넣고 v$next 릴리즈를 불렀다"

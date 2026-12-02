@@ -346,6 +346,7 @@ cd src-tauri && cargo check
   패치 버전은 쌓아 두기만 하고 GitHub 릴리즈로 내지 않는다: 깔린 앱이 받는 것은 릴리즈한 마이너 버전뿐이다.
 - **PR 자동 병합 · 패치 릴리즈 (2026.11.27)**: PR 에서 CI(`check`)가 통과하면 `.github/workflows/automerge.yml` 이 사람 승인 없이 squash 로 넣고,
   태그 · `tauri.conf.json` 버전 중 가장 큰 것의 패치 +1 을 병합 커밋에 태그(`v<버전>`)로 달아 릴리즈를 부른다. 노트는 PR 제목 한 줄.
+  릴리즈는 main ref 에서 태그 · 병합 커밋을 입력으로 받아 돈다(2026.12.02): 태그 ref 로 돌면 Rust 빌드 캐시가 그 태그에만 남아 다음 버전이 처음부터 컴파일하기 때문이다. 설치 파일 빌드는 `check` 를 기다리지 않고 함께 돈다.
   main 의 버전 번호 파일은 수정하지 않는다(로컬에서 올려 두고 아직 밀지 않은 버전과 부딪히지 않게). 빌드할 때 `.github/scripts/set-version.mjs` 가 태그 버전으로 맞춘다.
   그래서 main 의 버전 번호는 릴리즈한 버전보다 뒤처질 수 있다. 다음 버전을 올릴 때는 `gh release list` 의 최신 버전보다 크게 올린다. 서명 키 비밀이 없으면 태그만 달리고 설치 파일은 나가지 않는다.
 - `package.json` · `src-tauri/Cargo.toml` · `src-tauri/tauri.conf.json` 의 버전과 `CHANGELOG.md` 구획을 함께 올리고 커밋한 뒤 `git tag v<버전> && git push origin v<버전>`.

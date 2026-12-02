@@ -45,7 +45,7 @@ import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
-import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
+import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomAnchor, zoomWheel } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
@@ -667,7 +667,7 @@ function Stage() {
 	const fit = Math.max(0.05, Math.min((box.w - pad * 2) / deck.size.w, (box.h - pad - foot) / deck.size.h));
 	const zoom = useView((s) => s.zoom);
 	const scale = flow ? fit : zoom ?? fit;
-	const fitRef = useRef(fit);
+	const fitRef = useRef(fit), scaleRef = useRef(scale);
 	fitRef.current = fit;
 	const W = deck.size.w * scale, H = deck.size.h * scale;
 	const scrollX = W + pad * 2 > box.w, scrollY = H + pad + foot > box.h;
@@ -676,6 +676,24 @@ function Stage() {
 	const left = scrollX ? pad : (box.w - W) / 2, top = scrollY ? pad : pad + (box.h - pad - foot - H) / 2;
 	// 작업 영역 — 슬라이드 창이 무대 칸(굴려 보면 굴리는 넓이)을 꼭 덮는다. 쪽 밖에 둔 개체가 보이고, 쪽 밖에서 시작한 범위 선택 · 끌기가 끊기지 않는다 (PowerPoint 와 같다)
 	const bleed = bleedOf(scrollX ? W + pad * 2 : box.w, scrollY ? H + pad + foot : box.h, left, top, deck.size.w, deck.size.h, scale);
+	// 배율이 바뀌면 기준점(Ctrl+휠의 커서 자리 · 없으면 무대 가운데)이 화면에서 제자리에 남도록 무대를 굴린다.
+	// 2026.12.02 : 전에는 굴림 자리를 그대로 두어 키울 때마다 보던 곳이 오른쪽 아래로 밀려 나갔다
+	useLayoutEffect(() => {
+		const el = canvas.current, old = scaleRef.current;
+		scaleRef.current = scale;
+		if (!el || flow || old === scale) return;
+		// 옛 배율에서 쪽의 왼쪽 · 위 끝 (위 left · top 과 같은 셈)
+		const oldW = deck.size.w * old, oldH = deck.size.h * old;
+		const oldLeft = oldW + pad * 2 > box.w ? pad : (box.w - oldW) / 2;
+		const oldTop = oldH + pad + foot > box.h ? pad : pad + (box.h - pad - foot - oldH) / 2;
+		const a = zoomAnchor ?? {
+			cx: box.w / 2, cy: box.h / 2,
+			sx: (el.scrollLeft + box.w / 2 - oldLeft) / old,
+			sy: (el.scrollTop + box.h / 2 - oldTop) / old,
+		};
+		if (scrollX) el.scrollLeft = pad + a.sx * scale - a.cx;
+		if (scrollY) el.scrollTop = pad + a.sy * scale - a.cy;
+	}, [scale]);
 
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
 	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
@@ -695,7 +713,11 @@ function Stage() {
 		// 슬라이드 창 위에서 굴린 휠 · 누른 넘김 키 (rt.js 가 넘겨준다) · 고른 것의 서식 · 넣는 중인 것
 		// 휠: Ctrl 이면 확대/축소, 확대해서 쪽이 무대보다 크면 무대를 굴린다, 아니면 쪽 넘기기
 		if (now && m.t === "wheel") {
-			if (m.ctrl) return zoomStep(m.dy < 0 ? 1 : -1, fitRef.current);
+			if (m.ctrl) {
+				const c = canvas.current?.getBoundingClientRect(), r = canvas.current?.querySelector(".sheet")?.getBoundingClientRect();
+				const at = c && r && typeof m.x === "number" ? { sx: m.x, sy: m.y, cx: r.left - c.left + m.x * scaleRef.current, cy: r.top - c.top + m.y * scaleRef.current } : null;
+				return zoomWheel(m.dy, m.mode || 0, fitRef.current, at);
+			}
 			if (scrolls.current && canvas.current) return void canvas.current.scrollBy({ left: m.dx || 0, top: m.dy });
 			return wheel(m.dy);
 		}
@@ -900,7 +922,11 @@ function Stage() {
 			</div>
 			<div className="stage-row">
 			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
-				onWheel={flow ? undefined : (e) => { if (e.ctrlKey) zoomStep(e.deltaY < 0 ? 1 : -1, fit); else if (!scrolls.current) wheel(e.deltaY); }}>
+				onWheel={flow ? undefined : (e) => {
+					if (!e.ctrlKey) return void (!scrolls.current && wheel(e.deltaY));
+					const c = e.currentTarget.getBoundingClientRect(), r = e.currentTarget.querySelector(".sheet")?.getBoundingClientRect();
+					zoomWheel(e.deltaY, e.deltaMode, fit, r ? { sx: (e.clientX - r.left) / scale, sy: (e.clientY - r.top) / scale, cx: e.clientX - c.left, cy: e.clientY - c.top } : null);
+				}}>
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
 				{scrolls.current && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad + foot, pointerEvents: "none" }} />}
 				{flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
