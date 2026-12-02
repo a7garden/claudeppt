@@ -24,24 +24,46 @@ vi.mock("../lib/store", async () => {
 vi.mock("../lib/i18n", () => ({ useT: () => (k: string) => k }));
 
 import { useDeck } from "../lib/store";
-import { SlideShow, startShow, useView, zoomStep } from "./Show";
+import { nextZoom, SlideShow, startShow, useView, wheelZoom, zoomStep } from "./Show";
 import { useShowTools } from "./ShowTools";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe("확대 걸음 (zoomStep)", () => {
-	afterEach(() => useView.getState().setZoom(null));
+describe("확대 걸음 (nextZoom · wheelZoom · zoomStep)", () => {
+	afterEach(() => { vi.useRealTimers(); useView.getState().setZoom(null); });
 
 	it("맞춤에서 한 걸음씩 오르내린다", () => {
-		zoomStep(1, 0.6);
-		expect(useView.getState().zoom).toBe(0.66);
-		zoomStep(1, 0.6);
-		expect(useView.getState().zoom).toBe(0.75);
+		expect(nextZoom(1, 0.6, 0.6)).toBe(0.66);
+		expect(nextZoom(1, 0.66, 0.6)).toBe(0.75);
 	});
 
 	it("맞춤 배율을 지나가면 맞춤에서 한 번 멈춘다", () => {
-		useView.getState().setZoom(0.66);
+		expect(nextZoom(-1, 0.66, 0.6)).toBeNull();
+		expect(wheelZoom(0.62, 0.6, 100)).toBeNull();
+		// 맞춤에서 다시 굴리면 그대로 지나간다
+		expect(wheelZoom(0.6, 0.6, 100)).toBeLessThan(0.6);
+	});
+
+	it("Ctrl+휠은 굴린 양만큼 잘게 옮긴다 — 터치패드의 작은 양은 한 걸음씩 뛰지 않는다", () => {
+		const small = wheelZoom(1, 0.6, -4)!;
+		expect(small).toBeGreaterThan(1);
+		expect(small).toBeLessThan(1.01);
+		expect(wheelZoom(1, 0.6, -100)).toBeCloseTo(Math.exp(0.18), 5);
+		expect(wheelZoom(4, 0.6, -100)).toBe(4);
+	});
+
+	it("단추 걸음은 몇 프레임에 걸쳐 미끄러져 목표에 닿는다", () => {
+		vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+		zoomStep(1, 0.6);
+		vi.advanceTimersByTime(16);
+		const mid = useView.getState().zoom!;
+		expect(mid).toBeGreaterThan(0.6);
+		expect(mid).toBeLessThan(0.66);
+		vi.advanceTimersByTime(1000);
+		expect(useView.getState().zoom).toBe(0.66);
+		// 맞춤으로 돌아가면 끝은 「맞춤」(null)이다
 		zoomStep(-1, 0.6);
+		vi.advanceTimersByTime(1000);
 		expect(useView.getState().zoom).toBeNull();
 	});
 });
