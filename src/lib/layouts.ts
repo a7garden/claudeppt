@@ -6,7 +6,7 @@
 //   layoutHtml     틀 → 쪽 HTML(<section class="slide" data-layout>). 개체 틀은 비어 있는 data-ph 요소다
 //   relayout       지금 쪽을 다른 틀로 — 개체 틀(data-ph)의 내용을 이름이 맞는 새 개체 틀로 옮긴다. 옮길 곳이 없는 내용이 있으면 null (Claude 에게 맡긴다).
 //                  같은 틀로 부르면 「다시 설정」이다: 개체 틀의 자리 · 크기 · 서식을 틀대로 되돌리고 내용 · 개체 틀 밖 요소는 그대로 둔다
-//   덱 레이아웃    DeckLayout · layoutList · layoutLabel — 덱마다 레이아웃을 새로 만들고 · 이름 바꾸고 · 지우고 · 복제한다 (deck.json layouts · 「보기 › 슬라이드 마스터」 · 2026.12.02).
+//   프레젠테이션 레이아웃    DeckLayout · layoutList · layoutLabel — 프레젠테이션마다 레이아웃을 새로 만들고 · 이름 바꾸고 · 지우고 · 복제한다 (deck.json layouts · 「보기 › 슬라이드 마스터」 · 2026.12.02).
 //                  고친 틀은 layouts/<id>.html 한 파일 — 쪽 파일과 같은 꼴이라 Claude 가 읽고 고치고, 마스터 보기가 쪽 편집기(rt.js)로 연다
 //   sectionOf · phsOf · newPlaceholder   파일에서 틀 꺼내기 · 개체 틀 자리(갤러리 그림) · 개체 틀 넣기(제목 · 내용 · 텍스트 · 그림)
 //   레이아웃 손보기  insertLayout · duplicateLayout · renameLayout · removeLayout · materialize — 다음 deck.json 과 쓸 파일을 셈한다 (store.editLayouts 가 한 걸음으로 쓴다)
@@ -16,7 +16,7 @@
 // 템플릿이 layouts 에 같은 id 로 HTML 을 주면 그것을 쓴다 (회사 양식의 표지처럼 틀이 정해진 경우)
 
 export type LayoutId = "title" | "titleContent" | "twoContent" | "section" | "titleOnly" | "blank" | "comparison" | "captionContent" | "captionPicture";
-/** 개체 틀 이름. 덱에서 넣은 개체 틀은 같은 갈래가 둘째부터 번호가 붙는다(body2) — 옮길 곳을 찾을 때는 번호를 떼고 본다 (baseName) */
+/** 개체 틀 이름. 프레젠테이션에서 넣은 개체 틀은 같은 갈래가 둘째부터 번호가 붙는다(body2) — 옮길 곳을 찾을 때는 번호를 떼고 본다 (baseName) */
 export type PhName = "title" | "subtitle" | "body" | "left" | "right" | "leftHead" | "rightHead" | "caption" | "picture" | "text";
 /** 개체 틀 하나 — 자리(쪽 %) · 글자 위계 클래스 · 세로 맞춤 */
 export interface Ph { name: PhName; x: number; y: number; w: number; h: number; cls: string; v?: "top" | "middle" | "bottom"; muted?: boolean }
@@ -71,8 +71,8 @@ const MOVE: Record<PhName, PhName[]> = {
 /**
  * 지금 쪽의 HTML 을 다른 틀로 — PowerPoint 처럼 개체 틀의 내용을 같은 갈래의 새 개체 틀로 옮기고, 개체 틀이 아닌 요소(그림 · 도형 …)는 그대로 둔다.
  * 틀로 만든 쪽이 아니거나(data-layout 이 없다) 옮길 곳이 없는 내용이 남으면 null — 그때는 Claude 에게 배치를 맡긴다.
- * target 은 덱 · 템플릿이 준 틀 HTML(<section>) — 주면 그 개체 틀을 그대로 쓰고, 없으면 기본 틀 (2026.12.02).
- * 틀의 개체 틀이 아닌 요소(덱에서 그려 넣은 도형)는 옮겨 오지 않는다 — 새 슬라이드에만 따라 들어간다
+ * target 은 프레젠테이션 · 템플릿이 준 틀 HTML(<section>) — 주면 그 개체 틀을 그대로 쓰고, 없으면 기본 틀 (2026.12.02).
+ * 틀의 개체 틀이 아닌 요소(프레젠테이션에서 그려 넣은 도형)는 옮겨 오지 않는다 — 새 슬라이드에만 따라 들어간다
  */
 export function relayout(src: string, id: string, prompt: (n: PhName) => string, target?: string): string | null {
 	const doc = new DOMParser().parseFromString(src, "text/html");
@@ -115,16 +115,16 @@ export function relayout(src: string, id: string, prompt: (n: PhName) => string,
 	return doctype + "\n" + doc.documentElement.outerHTML + "\n";
 }
 
-// ── 덱 레이아웃 (2026.12.02) ──────────────────────────────────────────────
+// ── 프레젠테이션 레이아웃 (2026.12.02) ──────────────────────────────────────────────
 // deck.json layouts 가 없으면 기본 아홉 틀 그대로다. 마스터 보기에서 레이아웃을 손보면 그때 목록 전체를 deck.json 에 적는다
 // (차례 · 이름 · 지운 것을 남기려고). 기본 틀은 file 없이 id 만 — 템플릿이 그 id 의 HTML 을 주면 그것, 아니면 layoutHtml 의 기본 자리다.
 // 고친 틀 · 새 틀은 layouts/<id>.html 에 쪽 파일과 같은 꼴(<link ../theme.css> · <section class="slide" data-layout>)로 둔다.
 
-/** 덱의 레이아웃 하나 — id 는 기본 틀이면 LayoutId, 새로 만든 것이면 "L" 로 시작한다. name 이 없으면 기본 틀 이름 */
+/** 프레젠테이션의 레이아웃 하나 — id 는 기본 틀이면 LayoutId, 새로 만든 것이면 "L" 로 시작한다. name 이 없으면 기본 틀 이름 */
 export interface DeckLayout { id: string; name?: string; file?: string }
 
 export const isBuiltIn = (id: string | undefined): id is LayoutId => !!layoutOf(id);
-/** 덱이 쓰는 레이아웃 목록 (차례대로) */
+/** 프레젠테이션이 쓰는 레이아웃 목록 (차례대로) */
 export const layoutList = (deck: { layouts?: DeckLayout[] }): DeckLayout[] => (deck.layouts?.length ? deck.layouts : LAYOUTS.map((l) => ({ id: l.id })));
 /** 레이아웃 이름 — 고친 이름, 기본 틀이면 i18n 이름(builtIn), 아니면 id */
 export const layoutLabel = (l: DeckLayout, builtIn: (id: LayoutId) => string) => l.name?.trim() || (isBuiltIn(l.id) ? builtIn(l.id) : l.id);

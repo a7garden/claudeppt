@@ -21,7 +21,7 @@
 //
 // 세션 id 는 「codex:<id>」 · 「gemini:<id>」 로 엔진을 붙여 화면에 넘긴다. Claude 세션은 지금처럼 id 만이다.
 // 다른 엔진의 세션을 이으려 하면 띄우지 않고 「No conversation found」로 돌려준다. 화면이 그 세션의 지난 대화를 요약해 새 세션으로 다시 돌린다
-// (store.ts 「세션 기록을 claude 쪽에서도 덱에서도 찾지 못했다」). 엔진을 바꾼 뒤에도 장표의 맥락이 끊기지 않는다.
+// (store.ts 「세션 기록을 claude 쪽에서도 프레젠테이션에서도 찾지 못했다」). 엔진을 바꾼 뒤에도 장표의 맥락이 끊기지 않는다.
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -190,7 +190,7 @@ pub fn system_text(engine: Engine, system: &str) -> String {
 	if engine == Engine::Claude { system.to_string() } else { format!("{system}\n\n{}", tool_note(engine)) }
 }
 
-/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 덱의 .claudeppt/run 에 써 둔 지침 파일이다
+/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 프레젠테이션의 .claudeppt/run 에 써 둔 지침 파일이다
 pub struct Prepared {
 	pub args: Vec<String>,
 	pub envs: Vec<(String, String)>,

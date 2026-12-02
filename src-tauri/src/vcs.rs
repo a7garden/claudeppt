@@ -3,7 +3,7 @@
 //   판(v<n>)      커밋 수. Claude 한 턴 · 직접 편집 한 묶음 · 되돌리기가 각각 한 판이 된다.
 //   릴리즈(r<k>)  사용자가 「릴리즈」로 확정한 판. git 태그 r<k> 와 releases/r<k>-v<n>.pptx 가 남는다.
 //   되돌리기      지난 판의 파일을 지금 위에 덮어 새 판으로 남긴다. 이력은 지우지 않는다 (앞으로만 간다).
-//   작업 사본     Claude 턴은 세션마다 둔 작업 사본(git worktree)에서 돌고, 끝나면 변경 한 묶음을 덱 위에 3방향으로 얹는다.
+//   작업 사본     Claude 턴은 세션마다 둔 작업 사본(git worktree)에서 돌고, 끝나면 변경 한 묶음을 프레젠테이션 위에 3방향으로 얹는다.
 //                 그 사이 남이 같은 곳을 고쳤으면 얹지 않고 보류 갈래로 남긴다 (아래 「작업 사본」)
 //
 // 사용자의 git 설정(이름 · 줄끝 변환)에 기대지 않도록 매번 -c 로 준다.
@@ -28,8 +28,8 @@ pub(crate) fn git(dir: &Path) -> Command {
 		"-c", "user.email=claudeppt@local",
 		"-c", "commit.gpgsign=false",
 		"-c", "tag.gpgsign=false",
-		// 사용자 전역 설정이 덱 저장소에 끼어들지 않게.
-		// 훅(전역 core.hooksPath · init 템플릿)이 판 남기기를 막거나 늦추고, fsmonitor 는 덱마다 상주 프로세스를 남기고,
+		// 사용자 전역 설정이 프레젠테이션 저장소에 끼어들지 않게.
+		// 훅(전역 core.hooksPath · init 템플릿)이 판 남기기를 막거나 늦추고, fsmonitor 는 프레젠테이션마다 상주 프로세스를 남기고,
 		// log.showSignature · color.ui 는 git log 출력에 줄을 끼워 판 목록 읽기를 깬다
 		"-c", "core.hooksPath=.git/claudeppt-no-hooks",
 		"-c", "core.fsmonitor=false",
@@ -111,7 +111,7 @@ pub(crate) fn sealed<T>(d: &Path, r: Res<T>) -> Res<T> {
 	r
 }
 
-/// 판 남기기 잠금 — 앱과 앱 밖 CLI(Claude Code 세션마다 프로세스가 따로 돈다)가 덱 하나의 git 색인을 함께 쓴다.
+/// 판 남기기 잠금 — 앱과 앱 밖 CLI(Claude Code 세션마다 프로세스가 따로 돈다)가 프레젠테이션 하나의 git 색인을 함께 쓴다.
 /// 잠그지 않으면 같은 때 판을 남길 때 한쪽이 git 의 index.lock 에 걸려 실패하고, 되돌리기(남기기 → 덮기 → 남기기) 사이에 다른 판이 끼어든다
 pub(crate) struct Lock(PathBuf);
 
@@ -121,8 +121,8 @@ impl Drop for Lock {
 	}
 }
 
-/// 이 작업 폴더의 git 폴더 — 덱이면 .git, 가지 · 작업 사본(worktree)이면 .git 파일이 가리키는 곳.
-/// 2026.11.27 : 가지 폴더를 덱으로 열게 되며 더했다 — .git 이 파일이라 그 안에 잠금 · 상태 파일을 둘 수 없다
+/// 이 작업 폴더의 git 폴더 — 프레젠테이션이면 .git, 가지 · 작업 사본(worktree)이면 .git 파일이 가리키는 곳.
+/// 2026.11.27 : 가지 폴더를 프레젠테이션으로 열게 되며 더했다 — .git 이 파일이라 그 안에 잠금 · 상태 파일을 둘 수 없다
 pub(crate) fn git_dir(d: &Path) -> PathBuf {
 	let g = d.join(".git");
 	if g.is_file() {
@@ -155,7 +155,7 @@ pub(crate) fn lock(d: &Path) -> Res<Lock> {
 	}
 }
 
-/// 덱 폴더 안 상대 경로인가
+/// 프레젠테이션 폴더 안 상대 경로인가
 fn safe_rel(p: &str) -> bool {
 	!p.is_empty() && !p.starts_with('/') && !p.contains(':') && !p.split('/').any(|c| c == "..")
 }
@@ -234,7 +234,7 @@ pub fn vcs_tag(dir: String, name: String) -> Res<()> {
 
 /// 지난 판으로 되돌린다 — 지금 남지 않은 변경을 먼저 한 판으로 남기고, 그 판 뒤에 생긴 파일은 지운 뒤
 /// 그 판의 파일을 덮어 새 판으로 남긴다.
-/// releases/ · source/ 는 덱 내용이 아니라 기록이다 — 되돌려도 지우거나 옛것으로 바꾸지 않는다.
+/// releases/ · source/ 는 프레젠테이션 내용이 아니라 기록이다 — 되돌려도 지우거나 옛것으로 바꾸지 않는다.
 /// (지우면 릴리즈 PPTX · 원본 쪽 그림이 사라지고, 다음 릴리즈가 같은 r<k> 를 다시 단다)
 #[tauri::command(async)]
 pub fn vcs_restore(dir: String, hash: String, message: String, author: Option<String>) -> Res<Option<Commit>> {
@@ -252,14 +252,14 @@ pub fn vcs_restore(dir: String, hash: String, message: String, author: Option<St
 }
 
 // ── 작업 사본 (2026.11.27) ──
-// Claude 턴은 덱 원본이 아니라 세션마다 둔 작업 사본(git worktree)에서 돈다. 끝나면 그 턴의 변경을 묶음(커밋) 하나로 만들어
-// 덱 위에 3방향으로 얹는다(cherry-pick). 그 사이 손 편집 · 다른 턴이 같은 곳을 고쳤으면 얹지 않고 보류 갈래로 남긴다.
+// Claude 턴은 프레젠테이션 원본이 아니라 세션마다 둔 작업 사본(git worktree)에서 돈다. 끝나면 그 턴의 변경을 묶음(커밋) 하나로 만들어
+// 프레젠테이션 위에 3방향으로 얹는다(cherry-pick). 그 사이 손 편집 · 다른 턴이 같은 곳을 고쳤으면 얹지 않고 보류 갈래로 남긴다.
 //   그래서   어떤 변경도 남의 변경을 모른 채 덮어쓰지 못한다 — 덮을 것 같으면 들어가지 않고, 들어가지 못한 것도 버리지 않는다
-//   전에는   여러 세션의 턴이 같은 덱 폴더에 바로 썼다. 같은 파일(테마 · 덱 목차 · 요청에 없던 쪽)을 둘이 고치면 늦게 쓴 쪽이 이겼고,
+//   전에는   여러 세션의 턴이 같은 프레젠테이션 폴더에 바로 썼다. 같은 파일(테마 · 프레젠테이션 목차 · 요청에 없던 쪽)을 둘이 고치면 늦게 쓴 쪽이 이겼고,
 //            그래서 손 편집은 턴이 도는 동안 아예 받지 않았다
-//   자리     앱 데이터 work/<덱 지문>/<세션> — 덱 폴더 밖이라 .cppt 묶음 · 폴더 감시에 들지 않는다. 같은 세션은 차례로 돌아 세션마다 하나면 되고,
+//   자리     앱 데이터 work/<프레젠테이션 지문>/<세션> — 프레젠테이션 폴더 밖이라 .cppt 묶음 · 폴더 감시에 들지 않는다. 같은 세션은 차례로 돌아 세션마다 하나면 되고,
 //            자리가 늘 같아 Claude 세션 기록(작업 폴더마다 따로 둔다)이 턴 사이에 이어진다
-//   보류     refs/heads/cppt/hold/<턴 id> — 보통 git 갈래라 앱 밖 git 으로도 보인다. 덱에 들어간 변경은 본 줄(main)에 곧게 쌓인다
+//   보류     refs/heads/cppt/hold/<턴 id> — 보통 git 갈래라 앱 밖 git 으로도 보인다. 프레젠테이션에 들어간 변경은 본 줄(main)에 곧게 쌓인다
 
 const HOLD: &str = "cppt/hold/";
 
@@ -279,7 +279,7 @@ pub struct Work {
 	base: String,
 }
 
-/// 그 세션의 작업 사본을 덱의 지금 판으로 맞춘다. 손 편집이 판으로 남지 않았으면 사본에 들지 않는다 — 화면이 먼저 남긴다
+/// 그 세션의 작업 사본을 프레젠테이션의 지금 판으로 맞춘다. 손 편집이 판으로 남지 않았으면 사본에 들지 않는다 — 화면이 먼저 남긴다
 #[tauri::command(async)]
 pub fn vcs_work_prepare(dir: String, key: String) -> Res<Work> {
 	vcs_init(dir.clone())?;
@@ -290,7 +290,7 @@ pub fn vcs_work_prepare(dir: String, key: String) -> Res<Work> {
 		commit_all(d, "새로 만듦", None)?;
 	}
 	let base = run(d, &["rev-parse", "HEAD"])?;
-	// 이 덱의 사본인가 — 덱을 옮겼거나 사본이 망가졌으면 새로 만든다. 지우는 곳은 앱 데이터 안 사본 자리뿐이다
+	// 이 프레젠테이션의 사본인가 — 프레젠테이션을 옮겼거나 사본이 망가졌으면 새로 만든다. 지우는 곳은 앱 데이터 안 사본 자리뿐이다
 	let common = |p: &Path| run(p, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).ok().and_then(|g| std::fs::canonicalize(g.trim()).ok());
 	let mine = w.join(".git").is_file() && common(&w).is_some() && common(&w) == common(d);
 	// 끝나지 않은 턴이 남긴 것(앱이 꺼졌다 · 얹기 전에 오류)이 있으면 지우기 전에 보류로 남긴다 — Claude 가 한 일을 소리 없이 잃지 않게
@@ -314,7 +314,7 @@ pub fn vcs_work_prepare(dir: String, key: String) -> Res<Work> {
 	Ok(Work { path: w.to_string_lossy().into(), base })
 }
 
-/// 턴이 읽을 앱 파일(첨부 · 표시 그림)을 덱에서 사본으로 — .claudeppt 는 판에 들지 않아 사본에 없다
+/// 턴이 읽을 앱 파일(첨부 · 표시 그림)을 프레젠테이션에서 사본으로 — .claudeppt 는 판에 들지 않아 사본에 없다
 #[tauri::command(async)]
 pub fn vcs_work_bring(dir: String, key: String, paths: Vec<String>) -> Res<()> {
 	let d = Path::new(&dir);
@@ -333,13 +333,13 @@ pub fn vcs_work_bring(dir: String, key: String, paths: Vec<String>) -> Res<()> {
 pub enum Landed {
 	/// 고친 것이 없다 (또는 이미 같은 내용이 들어가 있다)
 	None,
-	/// 덱에 들어가 판이 되었다
+	/// 프레젠테이션에 들어가 판이 되었다
 	Applied { commit: Commit, files: Vec<String> },
 	/// 그 사이 같은 곳을 남이 고쳐 얹지 않았다 — 보류 갈래로 남겼다
 	Held { hold: Hold },
 }
 
-/// 보류 갈래 하나 — 덱에 들어가지 못한 변경 묶음
+/// 보류 갈래 하나 — 프레젠테이션에 들어가지 못한 변경 묶음
 #[derive(Serialize)]
 pub struct Hold {
 	/// 턴 id (갈래 이름 cppt/hold/<name>)
@@ -354,7 +354,7 @@ pub struct Hold {
 	conflicts: Vec<String>,
 }
 
-/// 턴이 끝났다 — 사본의 변경을 묶음 하나로 만들어 덱에 얹는다
+/// 턴이 끝났다 — 사본의 변경을 묶음 하나로 만들어 프레젠테이션에 얹는다
 #[tauri::command(async)]
 pub fn vcs_work_finish(dir: String, key: String, turn: String, message: String, author: Option<String>) -> Res<Landed> {
 	let d = Path::new(&dir);
@@ -372,10 +372,10 @@ pub fn vcs_work_finish(dir: String, key: String, turn: String, message: String, 
 	sealed(d, land(d, &c, &turn))
 }
 
-/// 묶음 하나를 덱 위에 얹는다 (잠근 채로 부른다). 못 얹으면 덱은 그대로 두고 보류 갈래로 남긴다
+/// 묶음 하나를 프레젠테이션 위에 얹는다 (잠근 채로 부른다). 못 얹으면 프레젠테이션은 그대로 두고 보류 갈래로 남긴다
 fn land(d: &Path, c: &str, name: &str) -> Res<Landed> {
-	// 덱에 판으로 남지 않은 것(앱 밖에서 고친 것)이 있으면 먼저 — 얹기는 깨끗한 덱 위에서만 한다. 섞이면 되돌릴 때 함께 날아간다
-	commit_all(d, "덱에 남아 있던 변경", None)?;
+	// 프레젠테이션에 판으로 남지 않은 것(앱 밖에서 고친 것)이 있으면 먼저 — 얹기는 깨끗한 프레젠테이션 위에서만 한다. 섞이면 되돌릴 때 함께 날아간다
+	commit_all(d, "프레젠테이션에 남아 있던 변경", None)?;
 	let files = files_of(d, c)?;
 	let hold = format!("{HOLD}{name}");
 	match run(d, &["cherry-pick", c]) {
@@ -439,14 +439,14 @@ pub fn vcs_hold_retry(dir: String, name: String) -> Res<Landed> {
 	sealed(d, land(d, &c, &name))
 }
 
-/// 보류한 것으로 바꾼다 — 그 묶음이 고친 파일을 묶음의 내용 그대로 덱에 놓고 새 판으로. 덮인 지금 내용은 지난 판에 남는다
+/// 보류한 것으로 바꾼다 — 그 묶음이 고친 파일을 묶음의 내용 그대로 프레젠테이션에 놓고 새 판으로. 덮인 지금 내용은 지난 판에 남는다
 #[tauri::command(async)]
 pub fn vcs_hold_take(dir: String, name: String, message: String, author: Option<String>) -> Res<Option<Commit>> {
 	let d = Path::new(&dir);
 	let r = format!("{HOLD}{}", plain(&name)?);
 	let c = run(d, &["rev-parse", &r])?;
 	let _l = lock(d)?;
-	commit_all(d, "덱에 남아 있던 변경", None)?;
+	commit_all(d, "프레젠테이션에 남아 있던 변경", None)?;
 	for line in run(d, &["diff-tree", "--no-commit-id", "--name-status", "-r", &c])?.lines() {
 		let Some((st, rel)) = line.split_once('\t') else { continue };
 		if st.starts_with('D') {
@@ -507,7 +507,7 @@ mod tests {
 		let _ = std::fs::remove_dir_all(p);
 	}
 
-	/// 덱 하나 — 쪽 두 개, a 는 여러 줄 (줄이 다르면 겹치지 않는다)
+	/// 프레젠테이션 하나 — 쪽 두 개, a 는 여러 줄 (줄이 다르면 겹치지 않는다)
 	fn deck(name: &str) -> String {
 		let dir = tmp(name);
 		let p = Path::new(&dir);
@@ -518,7 +518,7 @@ mod tests {
 		dir
 	}
 	fn wipe(dir: &str) {
-		// 이 시험 덱의 사본 자리째 — 앱 데이터에 빈 폴더가 쌓이지 않게
+		// 이 시험 프레젠테이션의 사본 자리째 — 앱 데이터에 빈 폴더가 쌓이지 않게
 		let _ = std::fs::remove_dir_all(work_dir(Path::new(dir), "s1").unwrap().parent().unwrap());
 		let _ = std::fs::remove_dir_all(dir);
 	}
@@ -536,7 +536,7 @@ mod tests {
 		assert_eq!(w1.base, w2.base);
 		put(&w1, "slides/a.html", "a1\nA2\na3\na4\na5\n");
 		put(&w2, "slides/b.html", "B1\n");
-		assert_eq!(read(&dir, "slides/a.html"), "a1\na2\na3\na4\na5\n", "턴이 도는 동안 덱은 그대로다");
+		assert_eq!(read(&dir, "slides/a.html"), "a1\na2\na3\na4\na5\n", "턴이 도는 동안 프레젠테이션은 그대로다");
 		let Landed::Applied { commit, files } = vcs_work_finish(dir.clone(), "s1".into(), "t1".into(), "a 고침".into(), Some("민수".into())).unwrap() else { panic!("첫 턴이 들어가야 한다") };
 		assert_eq!((commit.author.as_str(), files), ("민수", vec!["slides/a.html".to_string()]));
 		// 둘째 턴은 옛 판에서 시작했지만 다른 파일이라 그대로 들어간다
@@ -574,7 +574,7 @@ mod tests {
 		put(&w, "slides/b.html", "B1\n");
 		let Landed::Held { hold } = vcs_work_finish(dir.clone(), "s1".into(), "t1".into(), "턴".into(), Some("민수".into())).unwrap() else { panic!("겹치면 보류") };
 		assert_eq!(hold.conflicts, ["slides/a.html"]);
-		// 덱은 손 편집 그대로 · 겹치지 않은 b 도 묶음째 보류 (반쯤 들어가지 않는다) · 얹다 만 흔적이 없다
+		// 프레젠테이션은 손 편집 그대로 · 겹치지 않은 b 도 묶음째 보류 (반쯤 들어가지 않는다) · 얹다 만 흔적이 없다
 		assert_eq!((read(&dir, "slides/a.html"), read(&dir, "slides/b.html")), ("a1\n손\na3\na4\na5\n".into(), "b1\n".into()));
 		assert!(!p.join(".git/CHERRY_PICK_HEAD").exists());
 		assert!(run(p, &["status", "--porcelain"]).unwrap().is_empty());

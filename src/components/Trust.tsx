@@ -13,8 +13,8 @@ import { copyText } from "./ContextMenu";
 
 const ROLES: TrustRole[] = ["edit", "assigned", "comment", "view", "approve"];
 
-/** 1분마다 주고받는다: 켜져 있는 명부 사람에게 iroh 로 묻고(peers.rs), 우편함을 정한 덱이면 우편함도 돈다(sync.rs).
- *  명부에 나 말고 아무도 없으면 둘 다 아무것도 하지 않는다. 앱 안 Claude 가 일하는 동안은 건너뛴다(우편함이 덱 폴더를 판으로 남기므로) */
+/** 1분마다 주고받는다: 켜져 있는 명부 사람에게 iroh 로 묻고(peers.rs), 우편함을 정한 프레젠테이션이면 우편함도 돈다(sync.rs).
+ *  명부에 나 말고 아무도 없으면 둘 다 아무것도 하지 않는다. 앱 안 Claude 가 일하는 동안은 건너뛴다(우편함이 프레젠테이션 폴더를 판으로 남기므로) */
 export function useSync(dir: string | null) {
 	// 앞 차례가 아직 도는 중이면 건너뛴다 : 꺼진 팀원 기다리기 · 큰 묶음 받기가 1분을 넘길 수 있다 (Rust 쪽도 sync.rs busy 로 막는다)
 	const going = useRef(false);

@@ -1,6 +1,6 @@
 // 변경 기록 — 제목 줄의 줄 이름(줄기 · 가지 · 변경 번호)을 누르면 편다. 줄기 · 가지 · 보류의 변경을 그래프 하나로 (branch.rs vcs_graph).
 //   갈래로 보기    세로 줄이 줄기 · 가지 · 보류. 갈라진 자리와 합친 자리가 선으로 보인다
-//   사람별로 보기  세로 줄이 사람. 담당이 나뉜 덱에서 누가 언제 무엇을 했는지
+//   사람별로 보기  세로 줄이 사람. 담당이 나뉜 프레젠테이션에서 누가 언제 무엇을 했는지
 //   점 색은 사람마다 — 아래 사람 목록을 누르면 그 사람 것만 진하게
 //   행을 누르면 그때를 무대에서 보고, 우클릭은 비교 · 되돌리기 · 여기서 가지 만들기 · (가지 · 보류의 끝이면) 그 줄 다루기
 //   브랜치 목록   메인에서 열면 그래프 위에 브랜치마다 한 줄 · 열기 · 병합 · 닫기
@@ -61,7 +61,7 @@ export function History({ onClose }: { onClose: () => void }) {
 
 	useEffect(() => {
 		let live = true;
-		// 공유 덱 창(팀원)은 그래프를 읽지 못한다 — 덱 주인이 올려 준 줄기의 변경 목록으로 한 줄만 그린다
+		// 공유 프레젠테이션 창(팀원)은 그래프를 읽지 못한다 — 소유자가 올려 준 줄기의 변경 목록으로 한 줄만 그린다
 		const flat = (): Graph => ({
 			nodes: versions.map((c, i) => ({ hash: c.hash, short: c.short, parents: versions[i + 1] ? [versions[i + 1].hash] : [], author: c.author, date: c.date, subject: c.subject, tags: c.tags })),
 			heads: head ? [{ kind: "main", id: "main", name: "main", hash: head.hash }] : [],

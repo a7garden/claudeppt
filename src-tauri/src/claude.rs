@@ -12,9 +12,9 @@
 //   --permission-prompts none 물어볼 일이 생기면 기다리지 않고 거절한다 (헤드리스라 답할 사람이 없다)
 // 구독 로그인(OAuth)은 그대로 쓴다. --bare 는 API 키만 받아 쓰지 않는다.
 //
-// 2026.12.01 : 격리를 끌 수 있다 (화면 「설정 › Claude › 격리」 · 덱 주인의 대화 요청만). 끄면 --safe-mode · --setting-sources · --strict-mcp-config ·
+// 2026.12.01 : 격리를 끌 수 있다 (화면 「설정 › Claude › 격리」 · 소유자의 대화 요청만). 끄면 --safe-mode · --setting-sources · --strict-mcp-config ·
 //              --disable-slash-commands 를 빼 사용자의 CLAUDE.md · 스킬 · 플러그인 · 훅 · MCP · 슬래시 명령을 그대로 쓰고, 스킬을 부를 수 있게 Skill 도구를 더한다.
-//              시스템 프롬프트 · 셸 · 웹 없음은 그대로다 — 내보내기 규칙이 빠지면 PPTX 가 깨지고, 셸이 있으면 덱 폴더 밖을 건드린다.
+//              시스템 프롬프트 · 셸 · 웹 없음은 그대로다 — 내보내기 규칙이 빠지면 PPTX 가 깨지고, 셸이 있으면 프레젠테이션 폴더 밖을 건드린다.
 //              팀원 PC 실행(runner.rs) · 글꼴 찾기 · 점검 검토는 늘 격리다 — 남의 요청이 내 설정(MCP · 훅)으로 돌거나, 앱이 기대한 답 꼴이 사용자 설정에 흔들리면 안 된다.
 // 2026.12.02 : 「설정 › Claude › 엔진」에서 Codex CLI · Gemini CLI 를 고르면 같은 자리(execute)에서 그 CLI 를 띄운다.
 //              인자 · 출력을 이 꼴(stream-json)로 옮기는 일은 engine.rs 가 한다. 팀원 PC 실행(runner.rs)은 그 PC 의 Claude 로만 돈다.
@@ -108,7 +108,7 @@ pub fn adopt(child: &tokio::process::Child) {
 
 /// 앱이 띄운 claude 를 앱의 job 에 넣는다. job 은 「손잡이가 닫히면 안의 프로세스를 모두 끈다」로 만들고 손잡이를 끝까지 쥐므로,
 /// 앱이 어떻게 꺼지든(창 닫기 · 업데이트 설치가 앱을 끝냄 · 강제 종료 · 죽음) OS 가 claude 와 그 자식까지 끈다.
-/// 전에는 앱을 닫아도 돌던 claude 가 남아 덱 파일을 계속 고치고 구독 사용량을 썼다
+/// 전에는 앱을 닫아도 돌던 claude 가 남아 프레젠테이션 파일을 계속 고치고 구독 사용량을 썼다
 #[cfg(windows)]
 mod job {
 	use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -183,7 +183,7 @@ pub fn engine_models(engine: Option<String>) -> Vec<serde_json::Value> {
 pub struct RunSpec {
 	turn: String,
 	dir: String,
-	/// 돌 자리 — 덱의 작업 사본 (vcs_work_prepare). 없으면 덱 폴더 (글꼴 찾기)
+	/// 돌 자리 — 프레젠테이션의 작업 사본 (vcs_work_prepare). 없으면 프레젠테이션 폴더 (글꼴 찾기)
 	cwd: Option<String>,
 	prompt: String,
 	system: String,
@@ -203,8 +203,8 @@ pub struct RunSpec {
 
 // ── 세션 기록 지키기 ──
 // Claude Code 는 세션 기록을 <설정 폴더>/projects/<작업 폴더 이름>/<세션 id>.jsonl 에 둔다. --resume 은 거기서만 찾는다.
-// 덱 폴더를 옮기거나(.cppt 로 다른 PC 에 풀거나) 기록을 지우면 「No conversation found」로 이어 쓰지 못하고, 장표에 붙은 세션의 맥락이 끊긴다.
-// 그래서 턴이 끝날 때마다 덱의 .claudeppt/sessions/<id>.jsonl 로 복사해 두고, 이어 쓰기 전에 claude 쪽에 없으면 되돌려 놓는다.
+// 프레젠테이션 폴더를 옮기거나(.cppt 로 다른 PC 에 풀거나) 기록을 지우면 「No conversation found」로 이어 쓰지 못하고, 장표에 붙은 세션의 맥락이 끊긴다.
+// 그래서 턴이 끝날 때마다 프레젠테이션의 .claudeppt/sessions/<id>.jsonl 로 복사해 두고, 이어 쓰기 전에 claude 쪽에 없으면 되돌려 놓는다.
 // (.claudeppt 는 판에 들지 않고 .cppt 에는 든다 — 대화 기록 talk.json 과 같은 자리)
 
 /// 세션 id 는 화면에서 온다 — 경로에 쓰므로 uuid 꼴만 받는다
@@ -226,7 +226,7 @@ fn backup_path(dir: &Path, sid: &str) -> PathBuf {
 	dir.join(".claudeppt").join("sessions").join(format!("{sid}.jsonl"))
 }
 
-/// claude 쪽의 그 세션 기록 — 이 작업 폴더 자리에 없으면 다른 폴더(덱을 옮기기 전 자리)에서도 찾는다
+/// claude 쪽의 그 세션 기록 — 이 작업 폴더 자리에 없으면 다른 폴더(프레젠테이션을 옮기기 전 자리)에서도 찾는다
 fn live_transcript(root: &Path, dir: &Path, sid: &str) -> Option<PathBuf> {
 	let here = root.join(project_key(dir)).join(format!("{sid}.jsonl"));
 	if here.is_file() {
@@ -235,8 +235,8 @@ fn live_transcript(root: &Path, dir: &Path, sid: &str) -> Option<PathBuf> {
 	std::fs::read_dir(root).ok()?.flatten().map(|e| e.path().join(format!("{sid}.jsonl"))).find(|p| p.is_file())
 }
 
-/// 이어 쓰기 전에 — 이 작업 폴더(cwd) 자리에 기록이 없으면 다른 자리의 것이나 덱(deck)에 남긴 것을 놓는다.
-/// 작업 폴더와 덱은 다르다 — 턴은 덱의 작업 사본(vcs.rs 「작업 사본」)에서 돌고, 기록은 덱에 남는다
+/// 이어 쓰기 전에 — 이 작업 폴더(cwd) 자리에 기록이 없으면 다른 자리의 것이나 프레젠테이션(deck)에 남긴 것을 놓는다.
+/// 작업 폴더와 프레젠테이션은 다르다 — 턴은 프레젠테이션의 작업 사본(vcs.rs 「작업 사본」)에서 돌고, 기록은 프레젠테이션에 남는다
 fn restore_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	let key = project_key(cwd);
 	// 아주 긴 경로는 Claude Code 가 이름을 줄이고 해시를 붙인다 — 그 이름을 모르므로 놓지 않는다 (claude 가 못 찾으면 화면이 요약으로 새로 잇는다)
@@ -245,7 +245,7 @@ fn restore_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	}
 	let here = root.join(&key).join(format!("{sid}.jsonl"));
 	let backup = backup_path(deck, sid);
-	// 2026.11.26 : 덱에 남긴 기록이 더 길면 그것으로 — 팀원 PC 에서 이어 쓴 턴(collab.rs)은 덱의 기록에만 붙는다. 기록은 뒤에 덧붙기만 한다
+	// 2026.11.26 : 프레젠테이션에 남긴 기록이 더 길면 그것으로 — 팀원 PC 에서 이어 쓴 턴(collab.rs)은 프레젠테이션의 기록에만 붙는다. 기록은 뒤에 덧붙기만 한다
 	let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
 	if here.is_file() {
 		if backup.is_file() && len(&backup) > len(&here) {
@@ -260,7 +260,7 @@ fn restore_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	}
 }
 
-/// 턴이 끝난 뒤 — 작업 폴더(cwd)에서 돈 claude 쪽 기록을 덱에 남긴다
+/// 턴이 끝난 뒤 — 작업 폴더(cwd)에서 돈 claude 쪽 기록을 프레젠테이션에 남긴다
 fn backup_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	if !valid_sid(sid) {
 		return;
@@ -272,7 +272,7 @@ fn backup_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	}
 }
 
-/// 그 세션의 기록 글 — claude 쪽 것과 덱에 남긴 것 중 긴 것. 팀원 PC 에 이어 쓸 기록을 보낼 때 쓴다
+/// 그 세션의 기록 글 — claude 쪽 것과 프레젠테이션에 남긴 것 중 긴 것. 팀원 PC 에 이어 쓸 기록을 보낼 때 쓴다
 pub fn transcript_text(dir: &Path, sid: &str) -> Option<String> {
 	if !valid_sid(sid) {
 		return None;
@@ -297,12 +297,12 @@ pub fn place_transcript(dir: &Path, sid: &str, text: &str) {
 	let _ = std::fs::write(here, text);
 }
 
-/// 덱에 남긴 기록 글
+/// 프레젠테이션에 남긴 기록 글
 pub fn saved_transcript(dir: &Path, sid: &str) -> Option<String> {
 	valid_sid(sid).then(|| std::fs::read_to_string(backup_path(dir, sid)).ok()).flatten()
 }
 
-/// 덱에 기록을 남긴다 — 팀원 PC 에서 이어 쓴 턴의 기록을 받았을 때. 다음에 누가 이어 쓰든 이것을 놓는다(restore_transcript)
+/// 프레젠테이션에 기록을 남긴다 — 팀원 PC 에서 이어 쓴 턴의 기록을 받았을 때. 다음에 누가 이어 쓰든 이것을 놓는다(restore_transcript)
 pub fn save_transcript(dir: &Path, sid: &str, text: &str) {
 	if !valid_sid(sid) {
 		return;
@@ -325,7 +325,7 @@ pub struct Done {
 	stderr: String,
 }
 
-/// claude 한 번 돌리기에 드는 것 — 덱 주인 실행(claude_run)과 팀원 PC 실행(runner.rs)이 같이 쓴다
+/// claude 한 번 돌리기에 드는 것 — 소유자 실행(claude_run)과 팀원 PC 실행(runner.rs)이 같이 쓴다
 pub struct Job<'a> {
 	pub exe: PathBuf,
 	/// exe 앞에 줄 인자. npm 으로 깐 codex · gemini 는 node 로 그 스크립트를 띄운다 (engine.rs Launch)
@@ -431,7 +431,7 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 			engine::remember_system(job.engine, id, job.system);
 		}
 	}
-	// 시스템 프롬프트를 덱 폴더에 남기지 않는다 — claude 는 시작할 때 한 번 읽고 끝이다
+	// 시스템 프롬프트를 프레젠테이션 폴더에 남기지 않는다 — claude 는 시작할 때 한 번 읽고 끝이다
 	let _ = std::fs::remove_file(&sys_file);
 	Ok(Ended { code, stderr, sid })
 }
@@ -598,23 +598,23 @@ mod tests {
 		let t = std::env::temp_dir().join(format!("cppt-claude-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&t);
 		let root = t.join("projects");
-		let deck = t.join("덱 하나");
-		let moved = t.join("옮긴 덱");
+		let deck = t.join("프레젠테이션 하나");
+		let moved = t.join("옮긴 프레젠테이션");
 		let sid = "0f8c2a6e-1b2c-4d5e-8f90-123456789abc";
 		std::fs::create_dir_all(root.join(project_key(&deck))).unwrap();
 		std::fs::create_dir_all(&deck).unwrap();
 		std::fs::write(root.join(project_key(&deck)).join(format!("{sid}.jsonl")), "{\"a\":1}\n").unwrap();
 
-		// 턴이 끝나면 덱에 남는다
+		// 턴이 끝나면 프레젠테이션에 남는다
 		backup_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(backup_path(&deck, sid)).unwrap(), "{\"a\":1}\n");
 
-		// 덱을 옮기면 (같은 PC) 옛 자리의 기록을 새 자리에 놓는다
+		// 프레젠테이션을 옮기면 (같은 PC) 옛 자리의 기록을 새 자리에 놓는다
 		std::fs::create_dir_all(&moved).unwrap();
 		restore_transcript(&root, &moved, &moved, sid);
 		assert!(root.join(project_key(&moved)).join(format!("{sid}.jsonl")).is_file());
 
-		// claude 쪽 기록이 모두 없어도 (다른 PC · 지움) 덱에 남긴 것으로 되돌린다
+		// claude 쪽 기록이 모두 없어도 (다른 PC · 지움) 프레젠테이션에 남긴 것으로 되돌린다
 		std::fs::remove_dir_all(&root).unwrap();
 		restore_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(root.join(project_key(&deck)).join(format!("{sid}.jsonl"))).unwrap(), "{\"a\":1}\n");
@@ -624,12 +624,12 @@ mod tests {
 		restore_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(root.join(project_key(&deck)).join(format!("{sid}.jsonl"))).unwrap(), "{\"a\":1}\n{\"b\":2}\n");
 
-		// 팀원 PC 에서 이어 써 덱의 기록이 더 길면 그것으로 (collab.rs 가 save_transcript 로 남긴다)
+		// 팀원 PC 에서 이어 써 프레젠테이션의 기록이 더 길면 그것으로 (collab.rs 가 save_transcript 로 남긴다)
 		save_transcript(&deck, sid, "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n");
 		restore_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(root.join(project_key(&deck)).join(format!("{sid}.jsonl"))).unwrap(), "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n");
 
-		// 덱의 작업 사본에서 돈다 — 기록은 사본 자리에 놓이고, 끝나면 늘어난 것이 덱에 남는다
+		// 프레젠테이션의 작업 사본에서 돈다 — 기록은 사본 자리에 놓이고, 끝나면 늘어난 것이 프레젠테이션에 남는다
 		let work = t.join("사본");
 		std::fs::create_dir_all(&work).unwrap();
 		restore_transcript(&root, &work, &deck, sid);

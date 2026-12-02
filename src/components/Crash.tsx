@@ -1,6 +1,6 @@
 // 화면 그리기 중 잡히지 않은 오류를 받는 자리.
 // React 19 는 렌더 오류가 경계에 걸리지 않으면 루트 전체를 걷어 낸다 — 창에 바탕색만 남아 「화면이 날아간」 것처럼 보인다.
-// 여기서 받아 오류 글을 보이고, 다시 그리기 · 처음 화면으로 돌아갈 길을 둔다. 덱 파일은 디스크에 있어 잃지 않는다.
+// 여기서 받아 오류 글을 보이고, 다시 그리기 · 처음 화면으로 돌아갈 길을 둔다. 프레젠테이션 파일은 디스크에 있어 잃지 않는다.
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { tNow } from "../lib/i18n";
 import { useDeck } from "../lib/store";

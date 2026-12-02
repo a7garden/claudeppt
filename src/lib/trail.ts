@@ -5,7 +5,7 @@
 
 /** 단계 하나. at · end 는 ms 시각 — end 가 없으면 아직 하는 중이다.
  *  think : 생각. text 는 Claude Code 가 주는 요약 글(모델 · 설정에 따라 비어 온다) · tokens 는 어림 토큰 수
- *  tool  : 도구. id 로 끝(tool_result)을 잇는다. file 은 덱 기준 경로 · note 는 고친 뒤 글의 앞부분 · query 는 찾은 말
+ *  tool  : 도구. id 로 끝(tool_result)을 잇는다. file 은 프레젠테이션 기준 경로 · note 는 고친 뒤 글의 앞부분 · query 는 찾은 말
  *  say   : 답 글 덩이. 글은 Turn.reply 에 있고 여기는 「답 쓰는 중」을 가리는 데만 쓴다 (줄로 그리지 않는다)
  *  phase : 앱이 하는 일 (표시 그림 · 그림 생성 · 반영 …). label 은 이미 화면 말이다 */
 export type Step =
@@ -30,7 +30,7 @@ export function plain(html: string | undefined, max = 48) {
 	return s.length > max ? s.slice(0, max - 1) + "…" : s;
 }
 
-/** 도구 입력 → 단계에 남길 것. rel 은 작업 사본 기준 경로를 덱 기준으로 바꾼다 (store.ts relOf) */
+/** 도구 입력 → 단계에 남길 것. rel 은 작업 사본 기준 경로를 프레젠테이션 기준으로 바꾼다 (store.ts relOf) */
 export function toolInfo(name: string, input: any, rel: (p?: string) => string | undefined): Pick<Extract<Step, { k: "tool" }>, "file" | "note" | "query"> {
 	const i = input || {};
 	if (name === "Glob" || name === "Grep") return { file: rel(i.path), query: i.pattern };

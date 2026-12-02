@@ -1,15 +1,15 @@
 // 쪽 목록 미리보기 그림 (2026.12.02) — 미리보기마다 슬라이드 창(iframe)을 늘 띄우던 것을, 한 번 그려 구운 그림으로 바꿨다.
 //
-//   까닭    쪽 목록은 보이는 언저리(위아래 한 화면)의 쪽마다 원본 크기 슬라이드 문서를 띄우고 런타임까지 돌렸다 — 덱 하나에 문서 20개 남짓.
-//           덱 · 창이 늘어날수록 메모리가 그만큼 늘었다. PowerPoint · Google 슬라이드처럼 미리보기는 그림이면 된다.
+//   까닭    쪽 목록은 보이는 언저리(위아래 한 화면)의 쪽마다 원본 크기 슬라이드 문서를 띄우고 런타임까지 돌렸다 — 프레젠테이션 하나에 문서 20개 남짓.
+//           프레젠테이션 · 창이 늘어날수록 메모리가 그만큼 늘었다. PowerPoint · Google 슬라이드처럼 미리보기는 그림이면 된다.
 //   굽기    미리보기 자리에 보이지 않게 슬라이드 창을 잠깐 띄워 다 그린 뒤(settle) 그 창에서 굽고(rt.js snapshot) 창을 내린다.
-//           동시에 굽는 창은 SLOTS 개 — 큰 덱을 열거나 목록을 빨리 굴려도 창이 한꺼번에 뜨지 않는다.
-//   열쇠    덱 · 쪽 파일 · 다시 그릴 표식(rev) · 지난 판 · 층(마스터 · 레이아웃) · 머리글/바닥글 · 굽는 폭. 하나라도 바뀌면 다시 굽고,
+//           동시에 굽는 창은 SLOTS 개 — 큰 프레젠테이션을 열거나 목록을 빨리 굴려도 창이 한꺼번에 뜨지 않는다.
+//   열쇠    프레젠테이션 · 쪽 파일 · 다시 그릴 표식(rev) · 지난 판 · 층(마스터 · 레이아웃) · 머리글/바닥글 · 굽는 폭. 하나라도 바뀌면 다시 굽고,
 //           다 구울 때까지는 그 쪽의 지난 그림을 그대로 보인다 — 고칠 때마다 미리보기가 하얗게 번쩍이지 않게.
-//   보관    쪽마다 마지막 그림 하나만 (blob 주소). 덱을 닫으면 모두 버린다
+//   보관    쪽마다 마지막 그림 하나만 (blob 주소). 프레젠테이션을 닫으면 모두 버린다
 import { create } from "zustand";
 
-/** 쪽마다 지금 그림 — 쪽 열쇠(덱|파일|지난 판) → { 열쇠, blob 주소 } */
+/** 쪽마다 지금 그림 — 쪽 열쇠(프레젠테이션|파일|지난 판) → { 열쇠, blob 주소 } */
 interface Shot { key: string; url: string }
 export const useThumbs = create<{ shots: Record<string, Shot> }>()(() => ({ shots: {} }));
 
@@ -42,7 +42,7 @@ export async function putShot(slot: string, key: string, dataUrl: string) {
 	if (old) URL.revokeObjectURL(old.url);
 }
 
-/** 덱을 바꾸거나 닫으면 그림을 모두 버린다 */
+/** 프레젠테이션을 바꾸거나 닫으면 그림을 모두 버린다 */
 export function dropShots() {
 	for (const v of Object.values(useThumbs.getState().shots)) URL.revokeObjectURL(v.url);
 	useThumbs.setState({ shots: {} });

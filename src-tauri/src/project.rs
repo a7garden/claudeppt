@@ -1,4 +1,4 @@
-// 앱 설정 · 프로젝트 열고 닫기 · 저장 폴더(덱 폴더 모음) · 한 파일 묶음(.cppt) 내보내기와 풀기.
+// 앱 설정 · 프로젝트 열고 닫기 · 저장 폴더(프레젠테이션 폴더 모음) · 한 파일 묶음(.cppt) 내보내기와 풀기.
 //
 // 프로젝트 = deck.json 이 있는 폴더 하나. 파일 꼴은 화면 쪽 src/lib/deck.ts 머리말에 적었다.
 // .cppt 는 그 폴더를 zip 으로 묶은 것 — 주고받거나 보관할 때 쓴다. 판 이력(.git)까지 함께 담긴다.
@@ -165,8 +165,8 @@ pub fn unpack_deck(file: String, dest: String) -> Res<String> {
 	if !target.join("deck.json").exists() {
 		return Err("묶음 안에 deck.json 이 없다".into());
 	}
-	// 풀어 낸 덱은 원본과 다른 덱이다 : 원본의 서명 기록 · 명부를 걷어, 첫 판에서 이 PC 를 승인자로 둔 새 기록을 시작하게 한다.
-	// 그대로 두면 같은 덱 id 로 원본 자리를 차지해 팀원에게 이 사본을 내줄 수 있다 (sync.rs register). 팀원과 함께 쓰는 덱은 .cpptb 로 받는다
+	// 풀어 낸 프레젠테이션은 원본과 다른 프레젠테이션이다 : 원본의 서명 기록 · 명부를 걷어, 첫 판에서 이 PC 를 승인자로 둔 새 기록을 시작하게 한다.
+	// 그대로 두면 같은 프레젠테이션 id 로 원본 자리를 차지해 팀원에게 이 사본을 내줄 수 있다 (sync.rs register). 팀원과 함께 쓰는 프레젠테이션은 .cpptb 로 받는다
 	if target.join(".git").is_dir() {
 		let refs = crate::vcs::run(&target, &["for-each-ref", "--format=%(refname)", "refs/cppt/chain", "refs/cppt/trunk", "refs/cppt/pending", "refs/cppt/props", "refs/cppt/join", "refs/cppt/sent", "refs/cppt/sent-file", "refs/cppt/given", "refs/cppt/peers"]).unwrap_or_default();
 		for r in refs.lines().filter(|l| !l.is_empty()) {
@@ -179,7 +179,7 @@ pub fn unpack_deck(file: String, dest: String) -> Res<String> {
 	Ok(target.to_string_lossy().into())
 }
 
-/// 덱 폴더를 휴지통으로 보낸다 (2026.11.27 홈 「최근 덱」 관리). 바로 지우지 않는 것은 잘못 눌러도 휴지통에서 판 이력째 되살리게.
+/// 프레젠테이션 폴더를 휴지통으로 보낸다 (2026.11.27 홈 「최근 프레젠테이션」 관리). 바로 지우지 않는 것은 잘못 눌러도 휴지통에서 판 이력째 되살리게.
 /// deck.json 이 있는 폴더만 받는다 — 화면이 다른 경로를 넘겨도 아무 폴더나 지우지 못하게
 #[tauri::command(async)]
 pub fn deck_trash(app: AppHandle, dir: String) -> Res<()> {
@@ -187,7 +187,7 @@ pub fn deck_trash(app: AppHandle, dir: String) -> Res<()> {
 	if !root.is_dir() || !root.join("deck.json").is_file() {
 		return Err("deck.json 이 없는 폴더다".into());
 	}
-	// 감시를 먼저 끈다 — 감시가 폴더 핸들을 쥐고 있으면 옮기기가 「사용 중」으로 막힌다 (미리보기 카드가 잠깐 연 덱도 id 는 남는다)
+	// 감시를 먼저 끈다 — 감시가 폴더 핸들을 쥐고 있으면 옮기기가 「사용 중」으로 막힌다 (미리보기 카드가 잠깐 연 프레젠테이션도 id 는 남는다)
 	let state = app.state::<AppState>();
 	let ids: Vec<String> = state.projects.lock().unwrap().iter().filter(|(_, p)| **p == root).map(|(id, _)| id.clone()).collect();
 	{

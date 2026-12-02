@@ -1,15 +1,15 @@
-// deck.json 합치기 (2026.11.27): 덱 목차 한 파일을 git 줄 합치기 대신 쪽 id · 칸 단위로 3방향 합친다.
+// deck.json 합치기 (2026.11.27): 프레젠테이션 목차 한 파일을 git 줄 합치기 대신 쪽 id · 칸 단위로 3방향 합친다.
 //
 // deck.json 은 쪽 순서의 유일한 정본이다. 줄 합치기로는 두 사람이 쪽을 하나씩 더하기만 해도 slides 배열의 같은 자리에서 겹친다.
 // 그래서 가지 넣기 · 턴 얹기 · 보류 다시 넣기가 겹침으로 멈췄다. 분산 협업(design/분산 협업)에서는 제안끼리 늘 이렇게 겹치게 된다.
 //
-//   걸기      덱의 .gitattributes 에 「deck.json merge=cpptdeck」 (vcs_init · 서명 사슬 창세에 쓴다)
+//   걸기      프레젠테이션의 .gitattributes 에 「deck.json merge=cpptdeck」 (vcs_init · 서명 사슬 창세에 쓴다)
 //             드라이버 명령은 vcs::git 이 매번 -c merge.cpptdeck.driver 로 준다: 사용자 git 설정에 기대지 않고,
 //             앱 밖 git 으로 합치면 드라이버가 없어 보통 줄 합치기로 돌아간다(깨지지 않는다)
 //   드라이버  같은 실행 파일의 CLI 「merge-deck <바탕> <내 것> <남의 것>」 (cli.rs): 결과를 <내 것> 에 쓰고, 겹치면 1 로 끝난다
 //   규칙      쪽은 id 집합으로 본다. 한쪽만 더한 쪽은 들어가고 한쪽만 뺀 쪽은 빠진다.
 //             순서는 한쪽만 옮겼으면 그쪽을, 둘 다 같게 옮겼으면 그것을 따른다. 둘이 다르게 옮기면 겹침이다.
-//             쪽 하나의 칸(title · notes · hidden …)과 덱 칸(title · size · theme · page …)은 칸마다 3방향으로 본다.
+//             쪽 하나의 칸(title · notes · hidden …)과 프레젠테이션 칸(title · size · theme · page …)은 칸마다 3방향으로 본다.
 //             한쪽이 뺀 쪽을 다른 쪽이 고쳤으면 겹침이다
 
 use serde_json::{Map, Value};
@@ -270,10 +270,10 @@ mod tests {
 		let o = deck(&[("a", "A"), ("b", "B")]);
 		let mut a = deck(&[("a", "가"), ("b", "B")]);
 		let mut b = deck(&[("a", "A"), ("b", "나")]);
-		a["title"] = json!("덱 이름");
+		a["title"] = json!("프레젠테이션 이름");
 		b["size"] = json!({ "w": 1280, "h": 720 });
 		let m = merge(&o, &a, &b).unwrap();
-		assert_eq!((m["title"].as_str(), m["slides"][0]["title"].as_str(), m["slides"][1]["title"].as_str()), (Some("덱 이름"), Some("가"), Some("나")));
+		assert_eq!((m["title"].as_str(), m["slides"][0]["title"].as_str(), m["slides"][1]["title"].as_str()), (Some("프레젠테이션 이름"), Some("가"), Some("나")));
 		assert_eq!(m["size"]["w"], 1280);
 		// 같은 칸을 둘이 다르게 · 고른 쪽이 있으면 그쪽 것으로
 		let b = deck(&[("a", "다"), ("b", "B")]);

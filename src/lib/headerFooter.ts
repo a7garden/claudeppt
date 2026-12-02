@@ -12,7 +12,7 @@
 //                   — 「메모 및 유인물」 값을 PowerPoint 메모 마스터 · 메모 쪽 · 유인물 마스터의 머리글/바닥글로 낸다 (2026.12.02)
 //
 // 왜 쪽 HTML 이 아니라 deck.json 인가: 번호는 쪽 차례에서 나온다. 쪽 HTML 에 「3」을 적으면 쪽을 옮길 때마다 모든 쪽을 고쳐야 하고,
-// PPTX 에서도 글이 되어 PowerPoint 에서 쪽을 옮기면 틀린다. 그래서 값은 덱에 두고, 화면은 rt.js 가 쪽 위에 따로 그리며(되쓰지 않는다),
+// PPTX 에서도 글이 되어 PowerPoint 에서 쪽을 옮기면 틀린다. 그래서 값은 프레젠테이션에 두고, 화면은 rt.js 가 쪽 위에 따로 그리며(되쓰지 않는다),
 // PPTX 에는 PowerPoint 필드(<a:fld type="slidenum"> · datetimeN)로 낸다 — PowerPoint 가 열 때 번호 · 날짜를 다시 채운다
 import type { Deck } from "./deck";
 
@@ -25,7 +25,7 @@ export interface HeaderFooter {
 	notTitle?: boolean;
 }
 
-/** 「메모 및 유인물」 — 덱에 하나(deck.hfNotes). PowerPoint 와 같이 「모두 적용」만 있다. 없으면 인쇄가 예전처럼 제목 · 날짜 · 장 번호를 쓴다 */
+/** 「메모 및 유인물」 — 프레젠테이션에 하나(deck.hfNotes). PowerPoint 와 같이 「모두 적용」만 있다. 없으면 인쇄가 예전처럼 제목 · 날짜 · 장 번호를 쓴다 */
 export interface NotesHF {
 	date?: { auto: boolean; fmt: number; lang: "ko-KR" | "en-US"; text?: string } | null;
 	header?: string | null;
@@ -91,7 +91,7 @@ export function dateText(fmt: number, d: Date, lang: string): string {
 	])[fmt - 1] ?? "";
 }
 
-/** 제목 슬라이드 — 표지 레이아웃인 쪽. 레이아웃을 적지 않은 덱(옛 덱 · 가져온 덱)은 첫 쪽을 제목 슬라이드로 본다 */
+/** 제목 슬라이드 — 표지 레이아웃인 쪽. 레이아웃을 적지 않은 프레젠테이션(옛 프레젠테이션 · 가져온 프레젠테이션)은 첫 쪽을 제목 슬라이드로 본다 */
 export function isTitleSlide(deck: Deck, i: number) {
 	const layout = deck.slides[i]?.layout;
 	return layout ? layout === "title" : i === 0;

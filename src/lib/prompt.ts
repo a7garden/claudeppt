@@ -1,5 +1,5 @@
 // 이 앱의 Claude 시스템 프롬프트. 사용자 전역 설정과 무관하게 이것만 실린다 (src-tauri/src/claude.rs 격리 인자).
-// 덱의 템플릿(「설정 › 템플릿」 — 글꼴 · 색 · 모양 · 화풍 · 스타일 지침)과 그림 규칙을 매번 덧붙인다 — 설정을 바꾸면 다음 턴부터 따른다.
+// 프레젠테이션의 템플릿(「설정 › 템플릿」 — 글꼴 · 색 · 모양 · 화풍 · 스타일 지침)과 그림 규칙을 매번 덧붙인다 — 설정을 바꾸면 다음 턴부터 따른다.
 // 2026.11.24 : 기본 프롬프트를 갈아 끼우는 칸 · 「추가 지침」 칸을 없앴다. 갈아 끼우면 내보내기 규칙이 빠져 PPTX 가 깨지고, 스타일 규칙은 템플릿 지침이 맡는다.
 
 import type { Deck, Margins } from "./deck";
@@ -76,10 +76,10 @@ A request may attach a sketch picture (.claudeppt/attach/sketch-*.png): a rough 
 # Replies
 Keep the reply to 1–3 short lines: what you changed, and a question only if something is truly ambiguous. The app already shows which files changed.`;
 
-/** 슬라이드 글 쓰는 법 — 템플릿과 무관하게 모든 덱(가져온 PPTX 포함)에 싣는다. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style · new 가 같은 글이다.
+/** 슬라이드 글 쓰는 법 — 템플릿과 무관하게 모든 프레젠테이션(가져온 PPTX 포함)에 싣는다. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style · new 가 같은 글이다.
  *  점검(review.ts REVIEW_GUIDE)이 같은 기준으로 짚는다 — 여기서 말하지 않은 것으로 짚으면 Claude 가 억울하다.
  *  2026.11.30 : 사내 「문서작성 요령」(보고서 작성 규칙)에서 발표 자료에도 맞는 것만 뽑았다. 분야 전용 용어(측량 · 지적재조사)와 회사 · 기관 이름 예시는 뺐다 —
- *               공개 앱이라 모든 사람의 덱에 실린다. 「데이터 → 자료」 같은 회사 선호는 표준 표기와 어긋나 넣지 않았다 */
+ *               공개 앱이라 모든 사람의 프레젠테이션에 실린다. 「데이터 → 자료」 같은 회사 선호는 표준 표기와 어긋나 넣지 않았다 */
 export const WRITING_RULES = `# Writing rules for slide text
 - Pick one sentence style per deck and keep it: noun or 「-함 · -임」 endings (개조식) or full sentences (서술식). Drop filler phrases in 개조식 lines; in full sentences make the subject and the predicate match.
 - Anything taken from another report, paper or organization (a figure, table, chart, quotation or picture) gets a source on the slide: a caption line at the bottom left under it, 「자료: 기관(연도), 문서명」, or in the sentence, 「OO(2025)에 따르면」. Never make up a document name or year: write only what the person gave (「자료: 싱가포르 공공사업청」) and ask for the rest in your reply. Your own numbers (a test the team ran, a figure you computed) get their own line (「자료: 자체 시험 운영(2025)」), not the source of other figures.
@@ -91,13 +91,13 @@ export const WRITING_RULES = `# Writing rules for slide text
 - Use an organization's official short name (국토부, not 국교부), or the full name on first use.
 - English text: lowercase common words (capitalize only proper nouns and a word standing alone as a label), abbreviations in capitals, active voice.`;
 
-/** 덱이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 덱(옛 덱)은 기본 템플릿 */
+/** 프레젠테이션이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 프레젠테이션(옛 프레젠테이션)은 기본 템플릿 */
 export function deckTemplate(s: Settings, deck: Deck): Template | null {
 	if (deck.source?.kind === "pptx" && !deck.template) return null;
 	return templateOf(s, deck.template);
 }
 
-/** 덱의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
+/** 프레젠테이션의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
 export function houseStyle(s: Settings, deck: Deck) {
 	const tpl = deckTemplate(s, deck);
 	return (tpl ? templateRules(tpl, deck.target === "web") : "# House style\nThis deck was imported from a PPTX. Keep its own fonts, colors and layout (theme.css and the existing slides); do not restyle it.") + pageRules(deck) + targetRules(deck);
@@ -105,7 +105,7 @@ export function houseStyle(s: Settings, deck: Deck) {
 
 /** 만들 방향이 웹일 때만 붙는 규칙 (2026.12.02 · 프레젠테이션 메뉴 「웹 표현 우선」) — 「Live elements」의 「움직임이 핵심일 때만」과
  *  「Design so the PPTX export …」보다 뒤에 와서 그것을 푼다.
- *  2026.12.02 : 처음에는 라이브 요소만 넓혀, 웹 우선 덱도 납작한 색 · 그림자 없음 · 그라데이션 금지(점검)에 묶여 PowerPoint 같은 쪽이 나왔다.
+ *  2026.12.02 : 처음에는 라이브 요소만 넓혀, 웹 우선 프레젠테이션도 납작한 색 · 그림자 없음 · 그라데이션 금지(점검)에 묶여 PowerPoint 같은 쪽이 나왔다.
  *               HTML 이 그리는 것(겹친 그라데이션 · 필터 · 섞기 · 마스크 · 변형 · CSS 움직임)을 모두 쓰게 하고 점검도 그것을 짚지 않는다 (audit.ts) */
 export function targetRules(deck: Deck) {
 	if (deck.target !== "web") return "";
@@ -118,7 +118,7 @@ This presentation is shown in the app or exported as one HTML file; it will not 
 - Do not warn about PPTX on each change. PPTX and PDF export still work: motion stops, live parts and baked CSS become pictures, and the app tells the person before they export.`;
 }
 
-/** 쪽 여백 — 쪽 설정(deck.page)이 있으면 그 값, 없으면 템플릿 여백을 네 변에. 가져온 덱에 쪽 설정도 없으면 null (점검이 여백을 보지 않는다) */
+/** 쪽 여백 — 쪽 설정(deck.page)이 있으면 그 값, 없으면 템플릿 여백을 네 변에. 가져온 프레젠테이션에 쪽 설정도 없으면 null (점검이 여백을 보지 않는다) */
 export function pageMargins(deck: Deck, tpl: Template | null): Margins | null {
 	if (deck.page) return deck.page.margin;
 	return tpl ? { t: tpl.margin, r: tpl.margin, b: tpl.margin, l: tpl.margin } : null;
@@ -194,8 +194,8 @@ export const pinLine = (p: PinNote) =>
 	(p.by ? ` (comment by ${p.by})` : "") + `\n   ${p.text.trim() || (p.shape ? "(no comment — look at what this mark shows)" : "(no comment — look at this spot)")}` +
 	(p.target?.html ? `\n   That element now: ${p.target.html}\n   This comment is about that element: change it (and what is inside it) only, and leave the rest of the slide as it is unless the comment clearly asks for more.` : "");
 
-/** 덱의 지금 모습 — 제목과 쪽 목록(번호 · 파일 · 제목). 쪽을 더하고 빼도 시스템 프롬프트가 바뀌지 않게 요청마다 싣는다.
- *  목록이 있으면 Claude 가 deck.json 을 읽으러 오가는 일도 준다. 아주 긴 덱은 앞 80쪽만 */
+/** 프레젠테이션의 지금 모습 — 제목과 쪽 목록(번호 · 파일 · 제목). 쪽을 더하고 빼도 시스템 프롬프트가 바뀌지 않게 요청마다 싣는다.
+ *  목록이 있으면 Claude 가 deck.json 을 읽으러 오가는 일도 준다. 아주 긴 프레젠테이션은 앞 80쪽만 */
 export function deckOutline(deck: Deck) {
 	const list = deck.slides.slice(0, 80).map((s, i) => `${i + 1}. ${s.file}${s.title ? ` "${s.title.replace(/\s+/g, " ").slice(0, 60)}"` : ""}`);
 	const more = deck.slides.length > 80 ? `\n… ${deck.slides.length - 80} more in deck.json` : "";
@@ -207,7 +207,7 @@ export function deckOutline(deck: Deck) {
  *               빈 2번 쪽 하나만 채우고 표지(「제목 없음」)는 그대로 두었다. 고칠 것 하나를 짚은 작은 요청은 그것만 고치게 남겨 둔다 */
 export const WHOLE_NOTE = "Scope: the whole presentation (the request box's scope is 「Whole presentation」). The request is about the presentation, not only the slide on screen. When it asks for content, a topic, a story or an improvement, deliver the whole presentation: add the slides it needs (cover, agenda, sections, closing), reorder, split or merge slides, fill empty or placeholder slides, and rework weak slides so the deck reads as one piece. When it names one small thing to change (a color, a word, one element), change just that.";
 
-/** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 범위 · 지금 보던 쪽 · 덱 목차. versions 는 versions.ts versionContext 가 만든 줄.
+/** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 범위 · 지금 보던 쪽 · 프레젠테이션 목차. versions 는 versions.ts versionContext 가 만든 줄.
  *  whole — 범위를 정하지 않은 요청(멘션 · 핀 · 담당 쪽 없음). 부르는 쪽이 정한다 */
 export function turnPrompt(text: string, pins: PinNote[], current: { id: string; no: number } | null, attachments: string[], mentions: Mention[] = [], versions: string[] = [], deck?: Deck, whole = false) {
 	const parts: string[] = [];
