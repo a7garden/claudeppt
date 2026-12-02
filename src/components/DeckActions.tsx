@@ -10,7 +10,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { api, join } from "../lib/api";
-import { onAppCmd } from "../lib/appCmd";
+import { appCmd, onAppCmd } from "../lib/appCmd";
 import { type Margins, repageCss, safeName } from "../lib/deck";
 import { AUDIT_KINDS, type AuditKind, type AuditReport, type Finding } from "../lib/audit";
 import { findingKey, focus, hideCheck, runCheck, toggleSkip, useCheck, useGuides } from "../lib/checkView";
@@ -44,9 +44,9 @@ export default function DeckActions() {
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === "e") { e.preventDefault(); setOpen("export"); } };
 		addEventListener("keydown", k);
-		// 리본 「파일 › 내보내기」 · 「검토 › 점검」도 이 상자를 연다
-		const un = [onAppCmd("export", () => setOpen("export")), onAppCmd("audit", () => setOpen("audit"))];
-		return () => { removeEventListener("keydown", k); un.forEach((f) => f()); };
+		// 리본 「검토 › 점검」도 이 상자를 연다
+		const un = onAppCmd("audit", () => setOpen("audit"));
+		return () => { removeEventListener("keydown", k); un(); };
 	}, []);
 	const busy = useDeck((s) => !!s.busy || !!s.running);
 	// 왜 막혔는지 — 2026.11.27 : 팀원 요청이 돌 때도 이유 없이 회색이었다
@@ -67,7 +67,7 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 	const { open, setOpen, ref, flip } = usePop<"menu" | "page">();
 	const dir = useDeck((s) => s.dir);
 	const busy = useDeck((s) => !!s.busy || !!s.running);
-	// 리본 「파일 › 페이지 설정」
+	// 리본 「디자인 › 페이지 설정」
 	useEffect(() => onAppCmd("pageSetup", () => setOpen("page")), []);
 	return (
 		<span ref={ref} className="deck-menu">
@@ -87,8 +87,10 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 	);
 }
 
-/** 내보내기 — 위는 버전으로 남기기(이름 · 설명을 붙여 PPTX 를 만들고 아래 목록에 남는다), 가운데는 파일만 내보내기.
+/** 내보내기 — 위는 버전으로 남기기(이름 · 설명을 붙여 PPTX 를 만들고 아래 목록에 남는다), 가운데는 파일만 내보내기, 그 아래 인쇄.
  *  두 PPTX 는 「무엇이 되는가」 한 줄로 가른다. 이름 뒤 작은 꼬리표만으로는 둘의 차이를 몰랐다.
+ *  2026.12.02 : 리본 「파일」을 걷으며 인쇄를 이리로 옮겼다. 종이로 뽑는 것도 덱을 밖으로 내는 길의 하나라, 끝낼 때 찾는 이 상자에 둔다.
+ *  파일이 아니라 PDF 프로그램을 거쳐 프린터로 가므로 「파일만 내보내기」 목록과 줄을 갈라 둔다.
  *  설명에는 지난 버전 뒤 보낸 요청을 미리 채운다 — 무엇이 묶여 나가는지 보이게. 사용자가 고쳐 쓴다 */
 /** 마지막 버전 뒤에 판(#n)을 남긴 요청들 — 버전 메모의 처음 글 */
 const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
@@ -96,8 +98,8 @@ const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
 	return s.turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
 };
 
-/** PDF 로 내보내기 — 저장할 곳을 묻고 만든다. 내보내기 상자와 리본 「파일」이 함께 쓴다 (2026.12.01) */
-export async function savePdf() {
+/** PDF 로 내보내기 — 저장할 곳을 묻고 만든다 */
+async function savePdf() {
 	const { deck, versions, exportPdf } = useDeck.getState();
 	if (!deck) return;
 	const p = await save({ defaultPath: `${safeName(deck.title)}_#${versions[0]?.n ?? 0}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
@@ -148,6 +150,9 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 				}}>
 					{t("cppt")}<span>{t("cpptHint")}</span>
 				</button>
+			</div>
+			<div className="list paper">
+				<button onClick={() => { onDone(); appCmd("print"); }}>{t("printTitle")}…<kbd>Ctrl+P</kbd><span>{t("printPick")}</span></button>
 			</div>
 			{releases.length > 0 && (
 				<div className="rels">

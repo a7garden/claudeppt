@@ -48,7 +48,7 @@ import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
-import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomAnchor, zoomWheel } from "./Show";
+import { NotesPane, SlideShow, StageStatus, stageAt, startShow, useLiveZoom, useView, useWheelNav, zoomAnchor, zoomWheel } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
@@ -64,10 +64,14 @@ import { useSync } from "./Trust";
 /** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
 type Bleed = { l: number; t: number; r: number; b: number };
 const NO_BLEED: Bleed = { l: 0, t: 0, r: 0, b: 0 };
+/** 작업 영역을 올려 잡는 단위 (쪽 픽셀) */
+const BLEED_STEP = 512;
 /** 무대 칸(cw × ch 화면 픽셀)에서 쪽이 (left, top) 에 scale 배로 놓였을 때 쪽 둘레에 남는 자리 — 창이 무대 칸을 꼭 덮게 한다.
- *  내림으로 잰다: 올리면 굴려 보는 무대(확대)에서 창이 칸보다 커져 스크롤 자리가 늘어난다 (2026.12.01) */
+ *  2026.12.02 : BLEED_STEP 단위로 올려 잡는다. 배율마다 꼭 맞추면 확대/축소할 때마다 창 크기 · 작업 영역이 바뀌어
+ *  슬라이드 창이 통째로 다시 배치되고(rt.js setBleed) 차트를 다시 그렸다. 칸보다 큰 몫은 무대가 잘라 낸다(bleed-clip) —
+ *  잘라 내지 않으면 굴려 보는 무대(확대)에서 스크롤 자리가 늘어난다 (2026.12.01 에 내림으로 잰 까닭) */
 export function bleedOf(cw: number, ch: number, left: number, top: number, w: number, h: number, scale: number): Bleed {
-	const k = (v: number) => Math.max(0, Math.floor(v / scale));
+	const k = (v: number) => Math.ceil(Math.max(0, v / scale) / BLEED_STEP) * BLEED_STEP;
 	return { l: k(left), t: k(top), r: k(cw - left - w * scale), b: k(ch - top - h * scale) };
 }
 
@@ -641,8 +645,6 @@ function Stage() {
 	const deck = preview && past ? past : live;
 	const current = useDeck((s) => s.current);
 	const mode = useDeck((s) => s.mode);
-	const rev = useDeck((s) => s.rev);
-	const frameRev = useDeck((s) => s.frameRev);
 	const applyDirect = useDeck((s) => s.applyDirect);
 	const restore = useDeck((s) => s.restore);
 	const setPreview = useDeck((s) => s.setPreview);
@@ -680,6 +682,9 @@ function Stage() {
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
+	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
+	// rev 맵 전체를 보면, 끌어 놓은 뒤 파일을 쓴 것만으로도 리본 · 무대가 통째로 다시 그려져 끝이 끊긴다 (2026.12.02)
+	const shownRev = useDeck((s) => (slide ? s.frameRev[slide.id] ?? s.rev[slide.id] ?? 0 : 0));
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 
@@ -693,32 +698,59 @@ function Stage() {
 	const fitRef = useRef(fit), scaleRef = useRef(scale);
 	fitRef.current = fit;
 	const W = deck.size.w * scale, H = deck.size.h * scale;
-	const scrollX = W + pad * 2 > box.w, scrollY = H + pad + foot > box.h;
+	const { left, top, sx: scrollX, sy: scrollY } = stageAt(scale, box.w, box.h, deck.size.w, deck.size.h, pad, foot, null);
 	const scrolls = useRef(false);
 	scrolls.current = !flow && (scrollX || scrollY);
-	const left = scrollX ? pad : (box.w - W) / 2, top = scrollY ? pad : pad + (box.h - pad - foot - H) / 2;
+	// 무대 내용의 넓이 — 굴려 보면 굴리는 넓이, 아니면 무대 칸
+	const cw = scrollX ? W + pad * 2 : box.w, ch = scrollY ? H + pad + foot : box.h;
 	// 작업 영역 — 슬라이드 창이 무대 칸(굴려 보면 굴리는 넓이)을 꼭 덮는다. 쪽 밖에 둔 개체가 보이고, 쪽 밖에서 시작한 범위 선택 · 끌기가 끊기지 않는다 (PowerPoint 와 같다)
 	// 왼 · 위는 넉넉히 두고 웬만해선 바꾸지 않는다 (steadyBleed)
 	const bleedRef = useRef(NO_BLEED);
-	const bleed = bleedRef.current = steadyBleed(bleedRef.current, bleedOf(scrollX ? W + pad * 2 : box.w, scrollY ? H + pad + foot : box.h, left, top, deck.size.w, deck.size.h, scale), scale);
-	// 배율이 바뀌면 기준점(Ctrl+휠의 커서 자리 · 없으면 무대 가운데)이 화면에서 제자리에 남도록 무대를 굴린다.
+	const bleed = bleedRef.current = steadyBleed(bleedRef.current, bleedOf(cw, ch, left, top, deck.size.w, deck.size.h, scale), scale);
+
+	// ── 확대/축소 ── 움직이는 동안은 쪽(.sheet)을 transform 으로만 키우고, 다 끝나면 실제 배율로 그린다 (Show.tsx useLiveZoom)
+	const sheet = useRef<HTMLDivElement>(null);
+	const geo = useRef({ bw: 0, bh: 0, w: 0, h: 0, foot: 0 });
+	geo.current = { bw: box.w, bh: box.h, w: deck.size.w, h: deck.size.h, foot };
+	// 화면에 보이는 그대로의 배율 · 쪽 자리 · 무대 굴림 (transform 을 빼고). 새 배율로 그릴 때 브라우저가 굴림을 먼저 끝으로 잘라 버리므로
+	// 그때 el.scrollLeft 를 읽으면 늦다 — 2026.12.02 : 단추로 줄여 굴림 끝이 당겨지면 정하는 순간 쪽이 60px 튀었다
+	const shown = useRef({ k: scale, left, top, sl: 0, st: 0 });
+	/** k 배에서 쪽 자리. 기준점이 없으면 지금 무대 가운데에 보이는 쪽 자리를 붙든다 */
+	const placeAt = (k: number) => {
+		const g = geo.current, v = shown.current;
+		const a = zoomAnchor ?? { cx: g.bw / 2, cy: g.bh / 2, sx: (v.sl + g.bw / 2 - v.left) / v.k, sy: (v.st + g.bh / 2 - v.top) / v.k };
+		return stageAt(k, g.bw, g.bh, g.w, g.h, pad, g.foot, a);
+	};
+	const unlive = () => {
+		const s = sheet.current;
+		if (s) { s.style.transform = ""; s.style.willChange = ""; }
+		canvas.current?.classList.remove("zooming");
+	};
+	useEffect(() => useLiveZoom.subscribe(({ k }) => {
+		const el = canvas.current, s = sheet.current, v = shown.current;
+		if (!el || !s) return;
+		// 다 끝났다 — 실제 배율이 그대로면 바로 걷고, 바뀌었으면 새 배율로 그린 프레임에 걷는다(아래 useLayoutEffect)
+		if (k == null) return void (Math.abs((useView.getState().zoom ?? fitRef.current) - v.k) < 1e-9 && unlive());
+		const p = placeAt(k);
+		const dx = p.left - p.sl - (v.left - v.sl), dy = p.top - p.st - (v.top - v.st);
+		s.style.willChange = "transform";
+		s.style.transform = `translate(${dx}px, ${dy}px) scale(${k / v.k})`;
+		el.classList.add("zooming");
+	}), []);
+	// 실제 배율이 바뀌었다 — 움직이던 transform 을 걷고, 기준점(Ctrl+휠의 커서 자리 · 없으면 무대 가운데)이 제자리에 남게 무대를 굴린다.
 	// 2026.12.02 : 전에는 굴림 자리를 그대로 두어 키울 때마다 보던 곳이 오른쪽 아래로 밀려 나갔다
 	useLayoutEffect(() => {
-		const el = canvas.current, old = scaleRef.current;
+		const el = canvas.current;
 		scaleRef.current = scale;
-		if (!el || flow || old === scale) return;
-		// 옛 배율에서 쪽의 왼쪽 · 위 끝 (위 left · top 과 같은 셈)
-		const oldW = deck.size.w * old, oldH = deck.size.h * old;
-		const oldLeft = oldW + pad * 2 > box.w ? pad : (box.w - oldW) / 2;
-		const oldTop = oldH + pad + foot > box.h ? pad : pad + (box.h - pad - foot - oldH) / 2;
-		const a = zoomAnchor ?? {
-			cx: box.w / 2, cy: box.h / 2,
-			sx: (el.scrollLeft + box.w / 2 - oldLeft) / old,
-			sy: (el.scrollTop + box.h / 2 - oldTop) / old,
-		};
-		if (scrollX) el.scrollLeft = pad + a.sx * scale - a.cx;
-		if (scrollY) el.scrollTop = pad + a.sy * scale - a.cy;
-	}, [scale]);
+		unlive();
+		if (!el) return;
+		if (!flow && shown.current.k !== scale) {
+			const p = placeAt(scale);
+			el.scrollLeft = p.sl;
+			el.scrollTop = p.st;
+		}
+		shown.current = { k: scale, left, top, sl: el.scrollLeft, st: el.scrollTop };
+	}, [scale, left, top]);
 
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
 	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
@@ -727,11 +759,11 @@ function Stage() {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
 		const sid = seen.id;
-		// 자리 · 크기 · 서식(style)만 바꾼 것은 이 창이 이미 그려 두었다 — 쓴 뒤 창을 다시 읽지 않는다 (store liveOut).
-		// 이 창이 그 쪽의 마지막 그림일 때만: 다시 읽을 창이 이미 오는 중이면 그 창은 이 편집 앞의 글을 읽었다
+		// 이 창이 이미 그려 둔 편집은 쓴 뒤 창을 다시 읽지 않는다 (store liveOut) — 자리 · 크기 · 서식(style), 그리고 rt.js 가 화면과 원본의
+		// 요소 짜임이 같다고 표시한(live) 글 고치기 · 새 글상자. 이 창이 그 쪽의 마지막 그림일 때만: 다시 읽을 창이 이미 오는 중이면 그 창은 이 편집 앞의 글을 읽었다
 		const edit = (path: number[] | null, op: Parameters<typeof applyDirect>[2]) => {
 			const st = useDeck.getState(), drawn = st.frameRev[sid] ?? st.rev[sid] ?? 0;
-			const live = src === win.current && seen.rev === drawn && (op.t === "patch" || (op.t === "batch" && op.ops.every((o) => o.op.t === "patch")));
+			const live = src === win.current && seen.rev === drawn && liveMsg(m);
 			return applyDirect(sid, path, op, undefined, seen.rev, live);
 		};
 		const now = src === win.current;
@@ -740,7 +772,9 @@ function Stage() {
 		if (now && m.t === "wheel") {
 			if (m.ctrl) {
 				const c = canvas.current?.getBoundingClientRect(), r = canvas.current?.querySelector(".sheet")?.getBoundingClientRect();
-				const at = c && r && typeof m.x === "number" ? { sx: m.x, sy: m.y, cx: r.left - c.left + m.x * scaleRef.current, cy: r.top - c.top + m.y * scaleRef.current } : null;
+				// 쪽이 지금 화면에 보이는 배율 — 움직이는 중이면 transform 으로 키운 배율이다
+				const k = useLiveZoom.getState().k ?? scaleRef.current;
+				const at = c && r && typeof m.x === "number" ? { sx: m.x, sy: m.y, cx: r.left - c.left + m.x * k, cy: r.top - c.top + m.y * k } : null;
 				return zoomWheel(m.dy, m.mode || 0, fitRef.current, at);
 			}
 			if (scrolls.current && canvas.current) return void canvas.current.scrollBy({ left: m.dx || 0, top: m.dy });
@@ -757,6 +791,11 @@ function Stage() {
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
 		if (now && m.t === "grab") return relay(src as Window, !!m.on);
+		// 범위로 고른 뒤 키보드(Delete)가 이 창으로 오게 — 슬라이드 창이 포커스를 달라고 한다
+		if (now && m.t === "focus") {
+			for (const el of document.querySelectorAll("iframe")) if (el.contentWindow === src) { el.focus(); break; }
+			return;
+		}
 		// 잉크 획 하나 — 다듬어서(ink.ts) 돌려준다. 「잉크를 도형으로」가 켜져 있으면 선 · 화살표 · 사각형 · 타원 · 삼각형으로 알아본다 (형광펜은 그대로)
 		if (now && m.t === "inkStroke" && Array.isArray(m.pts) && m.pts.length) {
 			const st = inkState(), pen = st.pen;
@@ -815,6 +854,19 @@ function Stage() {
 		addEventListener("keydown", k, true);
 		return () => removeEventListener("keydown", k, true);
 	}, [placing]);
+	// 범위로 여러 개를 고르면 포커스가 슬라이드 창 밖에 남는다. Delete · Backspace 는 그때도 고른 요소를 지운다 (2026.12.02)
+	useEffect(() => {
+		const k = (e: KeyboardEvent) => {
+			if ((e.key !== "Delete" && e.key !== "Backspace") || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+			const tgt = e.target as HTMLElement | null;
+			if (tgt?.closest?.("input, textarea, select, [contenteditable], .rail, .outline, dialog, [role='dialog']")) return;
+			if (preview || compare || flow || mode !== "edit" || !selNow.current) return;
+			cmd("remove");
+			e.preventDefault();
+		};
+		addEventListener("keydown", k);
+		return () => removeEventListener("keydown", k);
+	}, [preview, compare, flow, mode]);
 	/** 복사해 둔 요소를 지금 쪽에 붙인다. 같은 쪽이면 붙일 때마다 20px 씩 비껴 놓는다 — 원본 위에 겹치면 붙었는지 안 보인다 */
 	const paste = (sid: string) => { if (clip) tell(win.current, { t: "cmd", cmd: "paste", v: clip.html, dx: clip.slide === sid ? 20 * ++clip.n : 0 }); };
 
@@ -929,19 +981,23 @@ function Stage() {
 			</div>
 			<div className="stage-row">
 			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
+				onScroll={(e) => { shown.current.sl = e.currentTarget.scrollLeft; shown.current.st = e.currentTarget.scrollTop; }}
 				onWheel={flow ? undefined : (e) => {
 					if (!e.ctrlKey) return void (!scrolls.current && wheel(e.deltaY));
-					const c = e.currentTarget.getBoundingClientRect(), r = e.currentTarget.querySelector(".sheet")?.getBoundingClientRect();
-					zoomWheel(e.deltaY, e.deltaMode, fit, r ? { sx: (e.clientX - r.left) / scale, sy: (e.clientY - r.top) / scale, cx: e.clientX - c.left, cy: e.clientY - c.top } : null);
+					const c = e.currentTarget.getBoundingClientRect(), r = sheet.current?.getBoundingClientRect(), k = useLiveZoom.getState().k ?? scale;
+					zoomWheel(e.deltaY, e.deltaMode, fit, r ? { sx: (e.clientX - r.left) / k, sy: (e.clientY - r.top) / k, cx: e.clientX - c.left, cy: e.clientY - c.top } : null);
 				}}>
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
 				{scrolls.current && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad + foot, pointerEvents: "none" }} />}
 				{flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
-					<div className="sheet" style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
+					<div className="sheet" ref={sheet} style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
-							<div style={{ position: "absolute", left: 0, top: 0 }}>
-								<SwapFrame file={slide.file} rev={frameRev[slide.id] ?? rev[slide.id] ?? 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+							{/* 작업 영역을 무대 내용 넓이로 잘라 낸다 — 창은 BLEED_STEP 으로 올려 잡아 그보다 크다 (bleedOf) */}
+							<div className="bleed-clip" style={{ position: "absolute", left: -left, top: -top, width: cw, height: ch, overflow: "hidden" }}>
+							<div style={{ position: "absolute", left, top }}>
+								<SwapFrame file={slide.file} rev={shownRev} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
+							</div>
 							</div>
 						</div>
 						{!preview && !compare && <PageGuides w={deck.size.w} h={deck.size.h} scale={scale} />}
@@ -979,6 +1035,13 @@ function Stage() {
 
 /** 복사한 요소 (Ctrl+C · 우클릭 복사) — 앱을 켠 동안만. 다른 쪽에도 붙인다. n 은 같은 쪽에 붙인 횟수 */
 let clip: { html: string; slide: string; n: number } | null = null;
+
+/** 슬라이드 창이 이미 그려 둔 편집인가 — style 만 바꾼 것, 또는 rt.js 가 짜임이 같다고 표시한 글 고치기(edit) · 새 상자(append) */
+function liveMsg(x: any): boolean {
+	if (x?.t === "patch") return true;
+	if (x?.t === "edit" || x?.t === "append") return x.live === true;
+	return x?.t === "batch" && Array.isArray(x.ops) && x.ops.length > 0 && x.ops.every(liveMsg);
+}
 
 // ── 표시 ──
 /** 그 쪽 (x, y) 에 핀을 꽂고 id 를 돌려준다. 표시면 그 모양도 함께. 가리킨 자리의 요소는 슬라이드 창에 물어 붙인다.

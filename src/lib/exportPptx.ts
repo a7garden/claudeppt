@@ -8,10 +8,11 @@
 // 「메모 및 유인물」 머리글/바닥글은 메모 마스터 · 메모 쪽 · 유인물 마스터로, 슬라이드 시작 번호는 firstSlideNum 으로 낸다 (putNotesHf · 2026.12.02).
 // 슬라이드 마스터 · 덱 레이아웃에 그려 넣은 것(층)은 slideMaster1 · slideLayoutN 의 도형으로, 「배경 그래픽 숨기기」는 showMasterSp="0" 으로 낸다 (putLayers · layerPptx.ts · 2026.12.02).
 // 글상자의 텍스트 방향 · 안쪽 여백 · 단은 PowerPoint 글상자의 vert · lIns … · numCol 로 (textBox · putCols · 2026.12.02).
+// 차트의 추세선 · 오차 막대 · 차트 스타일 번호는 pptxgenjs 가 쓰지 못해 다 쓴 차트 XML 에 넣는다 (putCharts · chart.ts chartXml).
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
-import { chartPptx } from "./chart";
+import { type ChartLook, type ChartSpec, chartPptx, chartXml } from "./chart";
 import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, pathSegs, type Transition, TRANSITION_DIRS, trDir } from "./deck";
 import { putCustShows, putShowPr } from "./showSetup";
 import { installedNames } from "./fonts";
@@ -190,6 +191,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	const locked: Locked[][] = [];
 	// 쪽마다 PowerPoint 필드로 바꿀 것 (번호 · 자동 날짜) — 다 쓴 뒤 표지 글을 필드로 바꾼다 (putFields)
 	const fields: Fld[][] = [];
+	// 쪽마다 넣은 차트 (addChart 차례) — 다 쓴 차트 XML 에 추세선 · 오차 막대 · 스타일을 넣는다 (chart.ts chartXml)
+	const charts: { spec: ChartSpec; look: ChartLook }[][] = [];
 	// 링크 주소 → pptxgenjs 링크 — 이 문서의 슬라이드는 쪽 차례 번호로 (links.ts)
 	const lk = (href: string) => pptxLink(href, deck.slides);
 
@@ -225,6 +228,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		// 머리글/바닥글 — 쪽의 다른 도형을 다 둔 뒤 맨 위에 둔다. 번호 · 자동 날짜는 표지 글을 넣고 끝에 필드로 바꾼다
 		const flds: Fld[] = [];
 		fields.push(flds);
+		const chs: { spec: ChartSpec; look: ChartLook }[] = [];
+		charts.push(chs);
 		const addHf = () => {
 			const v = hfOf(deck, i);
 			const boxes = (data.hf || []) as { kind: string; text: string; x: number; y: number; w: number; h: number; size: number; color: string; alpha: number; font: string; align: string }[];
@@ -371,6 +376,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			} else if (it.type === "chart") {
 				// 차트 — PowerPoint 에서 「데이터 편집」으로 값을 고칠 수 있는 차트 (2026.12.01). 색 · 글꼴은 쪽에서 잰 테마 그대로
 				const c = chartPptx(it.spec, it.look);
+				chs.push({ spec: it.spec, look: it.look });
 				const box = { x: IN(it.x), y: IN(it.y), w: IN(it.w), h: IN(it.h), ...c.opts };
 				// 콤보(막대 + 보조 축 꺾은선)는 갈래 목록으로 부른다 (pptxgenjs addChart(types[], opts))
 				if (c.multi) slide.addChart(c.multi as any, box as any);
@@ -403,7 +409,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	const raw = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
 	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다. partial 이면 화면이 그 빠짐을 알린다
 	let partial = false;
-	const tidy = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck).catch((e) => { console.warn("tidy", e); partial = true; return raw; });
+	const tidy = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck, charts).catch((e) => { console.warn("tidy", e); partial = true; return raw; });
 	const out = await putLayers(tidy, deck, projectId, titles, exact).then((r) => { for (const f of r.missing) fonts.missing.add(f); return r.data; }).catch((e) => { console.warn("layer", e); partial = true; return tidy; });
 	return { data: out, missingFonts: [...fonts.missing], locked, partial };
 }
@@ -951,9 +957,34 @@ function boundsOf(el: Element) {
 	return { x, y, r: x + +ext.getAttribute("cx")!, b: y + +ext.getAttribute("cy")! };
 }
 
+/** 차트 XML 에 pptxgenjs 가 못 쓰는 것(추세선 · 오차 막대 · c:style)을 넣는다. 쪽의 차트 관계를 rId 차례(= addChart 차례)로 짝짓는다 —
+ *  차트 파일 번호는 pptxgenjs 가 내보내기를 거듭해도 이어 세므로(chart12.xml …) 쪽 차례로 셀 수 없다 */
+export async function putCharts(zip: JSZip, charts: { spec: ChartSpec; look: ChartLook }[][]): Promise<boolean> {
+	let changed = false;
+	for (let i = 0; i < charts.length; i++) {
+		if (!charts[i].length) continue;
+		const rels = await zip.file(`ppt/slides/_rels/slide${i + 1}.xml.rels`)?.async("string");
+		if (!rels) continue;
+		const targets = [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => m[0])
+			.filter((r) => /relationships\/chart"/.test(r))
+			.map((r) => ({ n: +(r.match(/Id="rId(\d+)"/)?.[1] ?? 0), to: r.match(/Target="([^"]+)"/)?.[1] ?? "" }))
+			.sort((a, b) => a.n - b.n);
+		for (let k = 0; k < Math.min(targets.length, charts[i].length); k++) {
+			const path = targets[k].to.startsWith("/") ? targets[k].to.slice(1) : `ppt/${targets[k].to.replace(/^\.\.\//, "")}`;
+			const f = zip.file(path);
+			if (!f) continue;
+			const xml = await f.async("string");
+			const out = chartXml(xml, charts[i][k].spec, charts[i][k].look);
+			if (out !== xml) { zip.file(path, out); changed = true; }
+		}
+	}
+	return changed;
+}
+
 /** 다 쓴 PPTX 손보기 — 도형 묶기 · 애니메이션 · 같은 그림 합치기 · 전환. 바꾼 것이 없으면 그대로 돌려준다 */
-async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[], fields: Fld[][] = [], secs: Range[] = [], guides?: { x: number[]; y: number[] }, ids: string[] = [], deck?: Deck): Promise<Uint8Array> {
+async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transition | undefined)[], fields: Fld[][] = [], secs: Range[] = [], guides?: { x: number[]; y: number[] }, ids: string[] = [], deck?: Deck, charts: { spec: ChartSpec; look: ChartLook }[][] = []): Promise<Uint8Array> {
 	const zip = await JSZip.loadAsync(data);
+	const charted = await putCharts(zip, charts).catch((e) => { console.warn("chart", e); return false; });
 	const grouped = await groupSlides(zip, plan, ids).catch((e) => { console.warn("group", e); return false; });
 	// 글 조각의 쇼 이동(#jump) — pptxgenjs 는 표지 주소로 넣었다. 관계를 걷고 PowerPoint 쇼 이동으로 (links.ts putJumps)
 	const jumped = (await Promise.all(plan.map(async (_, i) => {
@@ -1018,7 +1049,7 @@ async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transiti
 	}
 	// 슬라이드 시작 번호 · 「메모 및 유인물」 머리글/바닥글 (headerFooter.ts) — 메모 마스터 · 메모 쪽 · 유인물 마스터
 	if (deck && (firstNumOf(deck) !== 1 || deck.hfNotes)) { await putNotesHf(zip, deck); presChanged = true; }
-	if (!grouped && !merged && !moved && !fielded && !presChanged && !eqDone.some(Boolean) && !jumped) return data;
+	if (!grouped && !merged && !moved && !fielded && !presChanged && !eqDone.some(Boolean) && !jumped && !charted) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
 	for (const n of Object.keys(zip.files)) {
 		if (n.startsWith("ppt/media/") && !zip.files[n].dir) zip.file(n, await zip.file(n)!.async("uint8array"), { compression: "STORE" });

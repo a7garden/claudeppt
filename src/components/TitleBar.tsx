@@ -55,11 +55,8 @@ export default function TitleBar() {
 
 	const [max, setMax] = useState(false);
 	const [list, setList] = useState(false);
-	// 리본 「파일」의 처음 화면 · 버전 기록
-	useEffect(() => {
-		const un = [onAppCmd("history", () => setList(true)), onAppCmd("home", async () => { if (!remote && (await leaveOk("home"))) close(); })];
-		return () => un.forEach((f) => f());
-	}, []);
+	// 리본 「검토 › 변경 기록」
+	useEffect(() => onAppCmd("history", () => setList(true)), []);
 	useEffect(() => {
 		if (!win) return;
 		win.isMaximized().then(setMax);
