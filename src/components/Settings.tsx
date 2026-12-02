@@ -1,15 +1,16 @@
 // 설정 — 창 가운데 대화 상자(PowerPoint 「옵션」 꼴 · 2026.12.01 오른쪽 서랍에서 바꿨다). 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
-// 갈래: 일반 · 템플릿(프레젠테이션 만드는 스타일 한 벌) · Claude · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
+// 갈래: 일반 · 템플릿(프레젠테이션을 만드는 스타일 한 벌) · 에이전트(앱 안 요청을 처리할 CLI) · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
 // 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 프레젠테이션마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
 //              Claude 탭의 「프롬프트」 · 「추가 지침」 칸은 없앴다 (prompt.ts 머리말).
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
-import { api, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
+import { api, type Detected, type EngineModel, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
 import { themeVars } from "../lib/deck";
-import { type Engine, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
+import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
 import { freshPresets } from "../lib/presets";
 import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
@@ -23,7 +24,7 @@ import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
 
 export type SettingsTab = Tab;
-type Tab = "general" | "templates" | "claude" | "image" | "addins" | "connect" | "collab" | "update";
+type Tab = "general" | "templates" | "agent" | "image" | "addins" | "connect" | "collab" | "update";
 
 function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
 	return (
@@ -36,6 +37,13 @@ function Seg<T extends string | number>({ value, options, onChange }: { value: T
 function Row({ k, children }: { k: string; children: React.ReactNode }) {
 	return <div className="row"><div className="k">{k}</div><div className="v">{children}</div></div>;
 }
+
+/** 모델 드롭다운의 「직접 입력」 — 모델 이름과 겹치지 않는 값 */
+const CUSTOM = "\u0000custom";
+/** 「2.1.0 (Claude Code)」 · 「codex-cli 0.153.4」 → 판 번호만 */
+const versionOf = (v: string) => v.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "";
+/** 집 폴더는 ~ 로 — 줄이 짧아지고 끝(어느 프로그램인지)이 읽힌다 */
+const homeShort = (p: string) => p.replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+/i, "~").replace(/\\/g, "/");
 
 export default function Settings({ onClose, tab: first = "general" }: { onClose: () => void; tab?: Tab }) {
 	const t = useT();
@@ -53,8 +61,8 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 		addEventListener("mousedown", k);
 		return () => removeEventListener("mousedown", k);
 	}, [onClose]);
-	const tabs: Tab[] = ["general", "templates", "claude", "image", "addins", "connect", "collab", "update"];
-	const names: Record<Tab, Key> = { general: "general", templates: "templates", claude: "claude", image: "image", addins: "addins", connect: "agentSkills", collab: "collab", update: "update" };
+	const tabs: Tab[] = ["general", "templates", "agent", "image", "addins", "connect", "collab", "update"];
+	const names: Record<Tab, Key> = { general: "general", templates: "templates", agent: "agent", image: "image", addins: "addins", connect: "agentSkills", collab: "collab", update: "update" };
 	return (
 		<>
 		<div className="settings-scrim" aria-hidden />
@@ -63,11 +71,12 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 				{tabs.map((x) => <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{t(names[x])}</button>)}
 				<button className="close" onClick={onClose}>{t("close")} <span className="mono" style={{ fontSize: 10 }}>Esc</span></button>
 			</nav>
-			<div className="pane">
+			{/* 템플릿은 목록 · 편집 칸이 저마다 굴러야 해서 갈래 칸 전체가 굴리지 않는다 (2026.12.02) */}
+			<div className={"pane" + (tab === "templates" ? " fill" : "")}>
 				<h3>{t(names[tab])}</h3>
 				{tab === "general" && <General />}
 				{tab === "templates" && <Templates />}
-				{tab === "claude" && <Claude />}
+				{tab === "agent" && <Agent />}
 				{tab === "image" && <Images />}
 				{tab === "addins" && <ExtSettings />}
 				{tab === "connect" && <Connect />}
@@ -96,41 +105,85 @@ function General() {
 	);
 }
 
-// 2026.12.02 : 「엔진」을 더했다. Claude Code 말고 Codex CLI · Gemini CLI 로도 앱 안 요청을 돌린다 (engine.rs 머리말).
-//              경로 · 모델은 엔진마다 따로 둔다. 추론 강도 · 격리는 함께 쓴다 (Gemini CLI 에는 추론 강도 인자가 없어 감춘다)
-function Claude() {
+/** 에이전트 — 앱 안 요청(대화 · 점검 검토 · 글꼴 찾기 · 색 제안 …)을 처리할 CLI (engine.rs 머리말).
+ *  경로 · 모델은 에이전트마다 따로 둔다. 추론 강도 · 격리는 함께 쓴다 (Gemini CLI 에는 추론 강도 인자가 없어 감춘다).
+ *  2026.12.02 : 「Claude」 탭을 「에이전트」로 바꿨다. Codex CLI · Gemini CLI 도 돌리게 되어 이름이 맞지 않았고,
+ *    찾은 실행 파일은 비어 있는 「경로」 칸 옆의 작은 판 번호로만 보였으며, Claude 말고는 모델 이름을 손으로 쳐야 했다.
+ *    - 맨 위 목록이 에이전트마다 이 PC 에서 찾았는지와 판을 보이고, 거기서 고른다
+ *    - 실행 파일 줄은 찾은 경로를 그대로 보인다. 다른 파일을 쓸 때만 「찾아보기」
+ *    - 모델은 드롭다운 — Codex 는 그 CLI 가 받아 둔 목록(engine.rs models). 목록에 없는 이름은 「직접 입력」 */
+function Agent() {
 	const t = useT();
 	const { s, set } = useSettings();
 	const c = s.claude;
 	const e = c.engine;
 	const put = (p: Partial<typeof c>) => set((x) => ({ ...x, claude: { ...x.claude, ...p } }));
-	const cli = e === "claude" ? { path: c.path, model: c.model } : c[e];
+	const cliOf = (x: Engine) => (x === "claude" ? { path: c.path, model: c.model } : c[x]);
+	const cli = cliOf(e);
 	const putCli = (p: Partial<EngineCli>) => (e === "claude" ? put(p) : e === "codex" ? put({ codex: { ...c.codex, ...p } }) : put({ gemini: { ...c.gemini, ...p } }));
-	const [found, setFound] = useState<{ path: string; version: string } | null | undefined>(undefined);
-	// 경로 칸을 칠 때마다 찾지 않는다 — 멈춘 뒤에 한 번
+	// 에이전트마다 찾은 실행 파일 — 없는 키는 찾는 중, null 은 이 PC 에 없음
+	const [found, setFound] = useState<Partial<Record<Engine, Detected | null>>>({});
+	const paths = ENGINES.map((x) => cliOf(x).path).join("\n");
 	useEffect(() => {
-		setFound(undefined);
-		const t = setTimeout(() => api.claudeDetect(cli.path, e).then(setFound, () => setFound(null)), 400);
-		return () => clearTimeout(t);
-	}, [cli.path, e]);
+		setFound({});
+		for (const x of ENGINES) api.claudeDetect(cliOf(x).path, x).then((d) => setFound((f) => ({ ...f, [x]: d })), () => setFound((f) => ({ ...f, [x]: null })));
+	}, [paths]);
+	const [models, setModels] = useState<EngineModel[]>([]);
+	// 「직접 입력」을 고른 뒤 — 칸이 비어 있어도 드롭다운이 「기본 모델」로 돌아가지 않게
+	const [typing, setTyping] = useState(false);
+	useEffect(() => { setModels([]); setTyping(false); api.engineModels(e).then(setModels, () => {}); }, [e]);
+	const f = found[e];
 	const name = ENGINE_NAME[e];
+	const model = models.find((m) => m.id === cli.model);
+	const custom = typing || (!!cli.model && !model);
+	// Codex 는 모델마다 받는 추론 강도가 다르다. max 는 Codex 에 없어 engine.rs 가 xhigh 로 바꾸므로 내지 않는다
+	const efforts = ["low", "medium", "high", "xhigh", ...(e === "claude" ? ["max"] : [])].filter((v) => !model?.efforts?.length || model.efforts.includes(v));
+	const browse = async () => {
+		const p = await open({ title: name, defaultPath: f?.path, filters: [{ name, extensions: ["exe", "cmd", "bat", "js", "mjs"] }] });
+		if (typeof p === "string") putCli({ path: p });
+	};
 	return (
 		<>
-			<Row k={t("engine")}>
-				<Seg value={e} options={ENGINES.map((v) => ({ v, label: ENGINE_NAME[v] }))} onChange={(engine) => put({ engine })} />
-			</Row>
-			<Row k={t("path")}>
-				<input className="field mono" style={{ fontSize: 12 }} placeholder={t("auto")} value={cli.path} onChange={(ev) => putCli({ path: ev.target.value })} />
-				<span className={"note" + (found ? " ok" : "")} title={found?.path}>{found === undefined ? "…" : found ? found.version.replace(/^codex-cli\s*/, "").split(" ")[0] || t("detected") : t("noEngine").replace("{name}", name)}</span>
+			<div className="row" style={{ alignItems: "start" }}>
+				<div className="k" style={{ paddingTop: 8 }}>{t("agentUse")}</div>
+				<div className="v">
+					<div className="providers" role="radiogroup" aria-label={t("agentUse")}>
+						{ENGINES.map((x) => {
+							const d = found[x];
+							return (
+								<button key={x} className="provider" role="radio" aria-checked={e === x} aria-pressed={e === x} onClick={() => put({ engine: x })}>
+									<span className="r" /><span>{ENGINE_NAME[x]}</span>
+									<span className={"st" + (d ? " ok" : "")}>{d === undefined ? "…" : d ? versionOf(d.version) || t("detected") : t("engineNotFound")}</span>
+								</button>
+							);
+						})}
+					</div>
+				</div>
+			</div>
+			<Row k={t("exePath")}>
+				{f
+					? <span className="mono agent-exe" title={f.path}>{homeShort(f.path)}</span>
+					: <span className="note agent-exe">{f === undefined ? "…" : t("noEngine").replace("{name}", name)}</span>}
+				{f && <span className="note">{cli.path ? t("exeCustom") : t("exeAuto")}</span>}
+				{cli.path && <button className="ghost" onClick={() => putCli({ path: "" })}>{t("exeReset")}</button>}
+				<button className="ghost" onClick={() => void browse()}>{t("exeBrowse")}</button>
+				{f === null && <button className="ghost" onClick={() => void openUrl(ENGINE_INSTALL[e]).catch(() => {})}>{t("claudeInstall")} ↗</button>}
 			</Row>
 			<Row k={t("model")}>
-				{e === "claude"
-					? <Seg value={["", "opus", "sonnet", "haiku", "fable"].includes(c.model) ? c.model : "custom"} options={[{ v: "", label: t("auto") }, { v: "opus", label: "Opus" }, { v: "sonnet", label: "Sonnet" }, { v: "haiku", label: "Haiku" }, { v: "fable", label: "Fable" }]} onChange={(model) => put({ model })} />
-					: <input className="field mono" style={{ fontSize: 12 }} placeholder={t("engineModelAuto")} value={cli.model} onChange={(ev) => putCli({ model: ev.target.value.trim() })} />}
+				<select className="field agent-model" value={custom ? CUSTOM : cli.model} aria-label={t("model")} onChange={(ev) => {
+					const v = ev.target.value;
+					setTyping(v === CUSTOM);
+					if (v !== CUSTOM) putCli({ model: v });
+				}}>
+					<option value="">{t("modelDefault")}</option>
+					{models.map((m) => <option key={m.id} value={m.id}>{m.name.toLowerCase() === m.id ? m.name : `${m.name} · ${m.id}`}</option>)}
+					<option value={CUSTOM}>{t("modelCustom")}</option>
+				</select>
+				{custom && <input className="field mono" style={{ fontSize: 12 }} autoFocus={typing} placeholder={t("modelCustomPh")} value={cli.model} onChange={(ev) => putCli({ model: ev.target.value.trim() })} aria-label={t("modelCustom")} />}
 			</Row>
 			{e !== "gemini" && (
 				<Row k={t("effort")}>
-					<Seg value={c.effort} options={[{ v: "", label: t("auto") }, { v: "low", label: "low" }, { v: "medium", label: "medium" }, { v: "high", label: "high" }, { v: "xhigh", label: "xhigh" }, ...(e === "claude" ? [{ v: "max", label: "max" }] : [])]} onChange={(effort) => put({ effort })} />
+					<Seg value={c.effort} options={[{ v: "", label: t("auto") }, ...efforts.map((v) => ({ v, label: v }))]} onChange={(effort) => put({ effort })} />
 				</Row>
 			)}
 			{/* 2026.12.01 : 늘 격리였던 것을 고를 수 있게 했다. 끄면 대화 요청이 내 CLAUDE.md · 스킬 · MCP 를 쓴다 (claude.rs 머리말) */}
@@ -195,14 +248,17 @@ function Images() {
 
 const FONTS = ["Pretendard", "Malgun Gothic", "Noto Sans KR", "KoPubWorld돋움체 Medium", "Nanum Gothic", "Segoe UI"];
 
-/** 템플릿 — 위는 템플릿 표지 갤러리(고르기 · 새로 만들기), 아래는 고른 템플릿 한 벌의 편집.
+/** 템플릿 — 왼쪽은 템플릿 목록(고르기 · 새로 만들기), 오른쪽은 고른 템플릿 한 벌의 편집.
  *  2026.12.01 : 입력란 열다섯 줄을 위에서 아래로 늘어놓던 것을 다시 짰다. 삭제가 이름 칸 옆(내보내기와 나란히)에 있었고,
  *    목록 · 「복제」 · 「파일에서」 · 끌어 놓기 안내가 한 덩어리로 섞였으며, 바꾼 결과(견본)는 한참 아래에 있어 고치면서 볼 수 없었다.
- *    - 갤러리: 처음 화면과 같은 표지로 모양을 보고 고른다. 복제 · 내보내기 · 삭제는 표지의 ⋯(오른쪽 클릭)로 — 그 템플릿 하나에 하는 일이다.
- *      새로 만들기(복제 · 파일 · 열린 프레젠테이션에서)는 갤러리 끝 「새 템플릿」 한 곳에서 고른다.
- *    - 머리: 이름(바로 고친다) · 새 프레젠테이션에 쓰는지 · 열린 프레젠테이션에 적용. 적용은 가장 영향이 큰 일이라 맨 아래에서 올렸다.
- *    - 몸: 왼쪽은 글꼴 · 색 · 글자 위계 · 모양 · Claude 지침 묶음, 오른쪽은 따라다니는 견본(실제 크기 1280×720 을 줄여 그린다).
- *  프레젠테이션을 열어 두면 그 프레젠테이션의 템플릿부터 보인다. 템플릿을 고쳐도 열린 프레젠테이션은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
+ *    - 복제 · 내보내기 · 삭제는 목록 줄의 ⋯(오른쪽 클릭)로 — 그 템플릿 하나에 하는 일이다.
+ *      새로 만들기(복제 · 파일 · 열린 프레젠테이션에서)는 목록 위 「새 템플릿」 한 곳에서 고른다.
+ *    - 머리: 이름(바로 고친다) · 새 프레젠테이션에 쓰는지 · 열린 프레젠테이션에 적용.
+ *  2026.12.02 : 위쪽 표지 갤러리(한 줄 가로 넘김)를 왼쪽 세로 목록으로 바꿨다. 템플릿이 늘면 표지 몇 개만 보였고,
+ *    마우스 휠은 세로로만 굴러 옆 표지로 넘어가지 않았다. 목록은 편집 칸과 따로 세로로 굴리고, 많으면 이름으로 찾고, ↑↓ 로 옮긴다.
+ *    편집 칸은 머리(이름 · 견본 · 적용)를 붙박고 아래 묶음만 굴린다 — 무엇을 고치든 견본이 보인다.
+ *    묶음의 줄은 모두 같은 이름 칸 · 값 칸에 맞췄다. 글자 위계 · 지침 칸만 제 격자를 따로 써서 줄이 어긋나 보였다.
+ *  프레젠테이션을 열어 두면 그 템플릿부터 보인다. 템플릿을 고쳐도 열린 프레젠테이션은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
 function Templates() {
 	const t = useT();
 	const { s, set } = useSettings();
@@ -276,56 +332,75 @@ function Templates() {
 	]);
 	const isDef = sh.id === s.template;
 	const onDeck = deck?.template === sh.id;
+	// 목록 — 내 템플릿, 그 아래 아직 들이지 않은 샘플 (presets.ts · 처음 화면에는 내지 않는다). 여럿이면 이름으로 거른다
+	const [q, setQ] = useState("");
+	const listRef = useRef<HTMLDivElement>(null);
+	const hit = (x: Template) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase());
+	const mine = s.templates.filter(hit);
+	const samples = recs.filter(hit);
+	const order = [...mine, ...samples];
+	const focusPicked = () => requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
+	// 고른 줄이 목록 밖에 있으면 보이게 — 열린 프레젠테이션의 템플릿부터 보일 때 · ↑↓ 로 옮길 때
+	useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [edit]);
+	const step = (ev: React.KeyboardEvent) => {
+		if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+		ev.preventDefault();
+		const i = order.findIndex((x) => x.id === sh.id);
+		const n = order[Math.max(0, Math.min(order.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)))];
+		if (n) { setEdit(n.id); focusPicked(); }
+	};
+	const item = (x: Template, sample: boolean) => {
+		const meta = sample ? "" : [x.id === s.template ? t("forNewDecks") : "", deck?.template === x.id ? t("thisDeck") : ""].filter(Boolean).join(" · ");
+		return (
+			<div key={x.id} role="option" aria-selected={x.id === sh.id} tabIndex={x.id === sh.id ? 0 : -1} className={"tpl-item" + (sample ? " rec" : "")}
+				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
+				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
+				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={t("tplSampleTitle")} /></span></span>
+				<span className="txt">
+					<span className="nm">{x.name || t("untitled")}</span>
+					{meta && <span className="meta">{meta}</span>}
+				</span>
+				{!sample && (
+					<button className="more" tabIndex={-1} onClick={(e) => { e.stopPropagation(); tileMenu(below(e.currentTarget), x); }} aria-label={`${x.name} · ${t("tplMore")}`} title={t("tplMore")}>
+						<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
+					</button>
+				)}
+			</div>
+		);
+	};
 	return (
 		<div className="tpl-mgr">
-			<div className="tpl-gal" role="listbox" aria-label={t("templates")}>
-				{s.templates.map((x) => {
-					const meta = [x.id === s.template ? t("forNewDecks") : "", deck?.template === x.id ? t("thisDeck") : ""].filter(Boolean).join(" · ");
-					return (
-						<div key={x.id} className={"tpl-tile" + (x.id === sh.id ? " on" : "")} onContextMenu={(e) => tileMenu(e, x)}>
-							<button className="pick" role="option" aria-selected={x.id === sh.id} onClick={() => setEdit(x.id)} title={x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
-								<Cover tpl={x} title={t("tplSampleTitle")} />
-								<span className="nm">{x.name || t("untitled")}</span>
-								{meta && <span className="meta">{meta}</span>}
-							</button>
-							<button className="more" onClick={(e) => tileMenu(below(e.currentTarget), x)} aria-label={`${x.name} · ${t("tplMore")}`} title={t("tplMore")}>
-								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
-							</button>
-						</div>
-					);
-				})}
-				{/* 아직 들이지 않은 샘플 템플릿 (presets.ts · 2026.12.02) — 처음 화면에는 내지 않고 여기에만 둔다. 누르면 미리 보기 */}
-				{recs.map((x) => (
-					<div key={x.id} className={"tpl-tile rec" + (x.id === peek?.id ? " on" : "")}>
-						<button className="pick" role="option" aria-selected={x.id === peek?.id} onClick={() => setEdit(x.id)} title={`${x.name}\n${t("tplRecHint")}`}>
-							<Cover tpl={x} title={t("tplSampleTitle")} />
-							<span className="nm">{x.name}</span>
-							<span className="meta">{t("tplSample")}</span>
-						</button>
-					</div>
-				))}
-				<button className="tpl-tile add" onClick={(e) => newMenu(below(e.currentTarget.querySelector(".cover") || e.currentTarget))} title={t("tplDropHint")}>
-					<span className="cover">+</span>
-					<span className="nm">{t("tplNew")}</span>
-					<span className="meta">{t("tplNewMeta")}</span>
-				</button>
-			</div>
-
-			{/* 머리는 하나로 둔다 — 샘플 템플릿을 미리 보다 이름을 치면 첫 글자에 내 템플릿으로 들어가는데, 머리를 갈아 끼우면 이름 칸이 새로 그려져 커서가 빠진다 */}
-			<div className="tpl-top">
-				<div className="tpl-id">
-					<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
-					<div className="tpl-state">
-						{peek ? <span className="peek">{t("tplRecPeek")}</span>
-							: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
-						{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
-					</div>
+			<div className="tpl-list">
+				<button className="ghost tpl-new" onClick={(e) => newMenu(below(e.currentTarget))} title={t("tplDropHint")}>+ {t("tplNew")}</button>
+				{s.templates.length + recs.length > 8 && (
+					<input className="field tpl-find" type="search" placeholder={t("tplFind")} value={q} aria-label={t("tplFind")} onChange={(e) => setQ(e.target.value)}
+						onKeyDown={(e) => { if (e.key === "ArrowDown" && order[0]) { e.preventDefault(); setEdit(order[0].id); focusPicked(); } }} />
+				)}
+				<div className="tpl-items" role="listbox" aria-label={t("templates")} ref={listRef} onKeyDown={step}>
+					<div className="tpl-group" role="presentation">{t("tplMine")}<span>{s.templates.length}</span></div>
+					{mine.map((x) => item(x, false))}
+					{samples.length > 0 && <div className="tpl-group" role="presentation">{t("tplSample")}</div>}
+					{samples.map((x) => item(x, true))}
+					{!order.length && <p className="note tpl-none">{t("tplNoMatch")}</p>}
 				</div>
-				{peek ? <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>
-					: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
 			</div>
 
-			<div className="tpl-edit">
+			<div className="tpl-detail">
+				{/* 머리는 하나로 둔다 — 샘플 템플릿을 미리 보다 이름을 치면 첫 글자에 내 템플릿으로 들어가는데, 머리를 갈아 끼우면 이름 칸이 새로 그려져 커서가 빠진다 */}
+				<div className="tpl-top">
+					<div className="tpl-id">
+						<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
+						<div className="tpl-state">
+							{peek ? <span className="peek">{t("tplRecPeek")}</span>
+								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
+							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
+						</div>
+						{peek ? <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>
+							: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
+					</div>
+					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}><Specimen sh={sh} /></div>
+				</div>
+
 				<div className="tpl-form">
 					<section>
 						<h4>{t("font")}</h4>
@@ -363,19 +438,16 @@ function Templates() {
 					</section>
 					<section>
 						<h4>{t("typeScale")}</h4>
-						<div className="tscale">
-							{LEVELS.map((l) => (
-								<div key={l} className="lv">
-									<span className="n">{t(lvName[l])}</span>
-									<input className="field mono" type="number" min={8} max={200} value={sh.scale[l].size} onChange={(e) => +e.target.value > 0 && putLevel(l, { size: +e.target.value })} aria-label={`${t(lvName[l])} px`} />
-									<span className="note">px</span>
-									<select className="field" value={sh.scale[l].weight} onChange={(e) => putLevel(l, { weight: +e.target.value })} aria-label={t(lvName[l])}>
-										{[300, 400, 500, 600, 700, 800].map((w) => <option key={w} value={w}>{w}</option>)}
-									</select>
-									<span className="eg" style={{ fontFamily: `"${(l === "body" || l === "caption" ? sh.font : sh.headFont || sh.font)}", "Malgun Gothic", sans-serif`, fontWeight: sh.scale[l].weight, fontSize: Math.min(28, Math.max(11, sh.scale[l].size * 0.4)) }}>가나다</span>
-								</div>
-							))}
-						</div>
+						{LEVELS.map((l) => (
+							<Row key={l} k={t(lvName[l])}>
+								<input className="field mono tpl-num" type="number" min={8} max={200} value={sh.scale[l].size} onChange={(e) => +e.target.value > 0 && putLevel(l, { size: +e.target.value })} aria-label={`${t(lvName[l])} px`} />
+								<span className="note">px</span>
+								<select className="field tpl-weight" value={sh.scale[l].weight} onChange={(e) => putLevel(l, { weight: +e.target.value })} aria-label={t(lvName[l])}>
+									{[300, 400, 500, 600, 700, 800].map((w) => <option key={w} value={w}>{w}</option>)}
+								</select>
+								<span className="tpl-eg" style={{ fontFamily: `"${(l === "body" || l === "caption" ? sh.font : sh.headFont || sh.font)}", "Malgun Gothic", sans-serif`, fontWeight: sh.scale[l].weight, fontSize: Math.min(26, Math.max(11, sh.scale[l].size * 0.4)) }}>가나다</span>
+							</Row>
+						))}
 					</section>
 					<section>
 						<h4>{t("tplShape")}</h4>
@@ -387,18 +459,16 @@ function Templates() {
 					</section>
 					<section>
 						<h4>{t("tplClaude")}</h4>
-						<p className="note tpl-lead">{t("tplClaudeLead")}</p>
-						<textarea className="field" rows={5} placeholder={t("guideHint")} value={sh.guide} onChange={(e) => put({ guide: e.target.value })} aria-label={t("guide")} />
+						<Row k={t("guide")}>
+							<textarea className="field" rows={5} placeholder={t("guideHint")} value={sh.guide} onChange={(e) => put({ guide: e.target.value })} aria-label={t("guide")} />
+							<span className="note">{t("tplClaudeLead")}</span>
+						</Row>
 						<Row k={t("imageStyle")}>
-							<input className="field" placeholder="flat editorial illustration, muted palette" value={sh.imageStyle} onChange={(e) => put({ imageStyle: e.target.value })} />
+							<input className="field" placeholder="flat editorial illustration, muted palette" value={sh.imageStyle} onChange={(e) => put({ imageStyle: e.target.value })} aria-label={t("imageStyle")} />
 							{s.image.provider === "svg" && <span className="note">{t("imageStyleSvg")}</span>}
 						</Row>
 					</section>
 				</div>
-				<aside className="tpl-side" aria-label={t("tplPreview")}>
-					<Specimen sh={sh} />
-					<p className="note">{t("tplPreviewNote")}</p>
-				</aside>
 			</div>
 		</div>
 	);
@@ -443,7 +513,8 @@ function Specimen({ sh }: { sh: Template }) {
 /** 에이전트 스킬 — 앱 밖 에이전트(Claude Code · Codex CLI · Gemini CLI …)가 스킬 「claudeppt」와 CLI 로 이 앱을 부린다 (control.rs · cli.rs · remote.ts).
  *  2026.12.02 : 「Claude Code 연결」을 바꿨다. 스킬이 Claude Code 자리에만 깔렸고, 사용법 글 · CLI 경로가 설정 줄에 붙어 있었다.
  *    에이전트마다 자기 스킬 폴더를 읽으므로 줄마다 설치 · 업데이트 · 삭제한다. 목록에 없는 에이전트는 그 스킬 폴더를 더한다.
- *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다 — 그때 「업데이트」 */
+ *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다 — 2026.12.02 부터 앱이 뜰 때 저절로 맞춘다 (control.rs refresh_skills).
+ *  다른 자리에 둔 앱이 깐 스킬은 그대로 두므로 그때만 줄의 「업데이트」를 누른다 */
 function Connect() {
 	const t = useT();
 	const { s, set } = useSettings();
@@ -521,6 +592,7 @@ function Connect() {
 					{todo.length > 1 && <button className="ghost" disabled={busy} onClick={() => run(async () => { for (const x of todo) await api.skillInstall(x.dir); })}>{t("skillAll").replace("{n}", String(todo.length))}</button>}
 				</div>
 			</div>
+			<p className="note skill-note">{t("skillAutoNote")}</p>
 			<Row k={t("remoteControl")}>
 				<Seg value={s.remote.enabled ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => set((x) => ({ ...x, remote: { ...x.remote, enabled: !!v } }))} />
 				<span className={"note" + (s.remote.enabled ? " mono" : "")}>{s.remote.enabled ? `127.0.0.1:${info.port}` : t("remoteOffNote")}</span>

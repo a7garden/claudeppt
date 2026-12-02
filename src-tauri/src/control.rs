@@ -204,6 +204,28 @@ pub fn skill_remove(dir: String) -> Res<()> {
 	crate::cli::remove_skill(std::path::Path::new(&dir))
 }
 
+/// 앱이 뜰 때 깔린 에이전트 스킬을 이 판으로 맞춘다 (2026.12.02).
+/// 스킬은 실행 파일에 담긴 SKILL.md · 꾸러미의 사본이라 앱만 새 판으로 올리면 에이전트는 옛 판의 명령을 읽는다.
+/// 전에는 사용자가 「설정 › 에이전트 스킬」을 열어 「업데이트」를 눌러야 맞았다. 깔지 않은 자리에 새로 깔지는 않는다.
+/// 개발판(debug)은 하지 않는다 — 시험으로 띄울 때마다 설치한 앱의 스킬이 개발판 실행 파일을 부르게 바뀐다
+pub fn refresh_skills(app: &AppHandle) {
+	if cfg!(debug_assertions) {
+		return;
+	}
+	let extra: Vec<String> = crate::project::settings_load(app.clone())
+		.ok()
+		.and_then(|v| serde_json::from_value(v["remote"]["skillDirs"].clone()).ok())
+		.unwrap_or_default();
+	for st in skill_list(extra) {
+		if crate::cli::skill_refresh_wanted(&st, |p| std::path::Path::new(p).is_file()) {
+			let dir = st["dir"].as_str().unwrap_or_default();
+			if let Err(e) = crate::cli::install_skill(Some(PathBuf::from(dir))) {
+				eprintln!("스킬을 맞추지 못했다 ({dir}): {e}");
+			}
+		}
+	}
+}
+
 /// 끌 때 — 다른 창이 새로 쓴 control.json 은 남긴다 (pid 가 이 프로세스일 때만 지운다)
 pub fn forget() {
 	let f = control_file();
