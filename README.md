@@ -92,6 +92,20 @@ A Windows desktop app for building presentations by talking to Claude, then expo
 
 </td>
 </tr>
+<tr>
+<td valign="top">
+
+### 🌐 웹이 다 되는 장면도 넣는다
+움직임 · 3D · 조작이 핵심인 장면은 Claude 가 「라이브 요소」(캔버스 · WebGL · three.js · d3)로 넣는다. 앱 화면 · 쇼에서 그대로 돌고 만질 수 있다.
+
+</td>
+<td valign="top">
+
+### 🎞️ HTML 로도 낸다
+움직임까지 그대로 보내려면 브라우저로 여는 HTML 한 파일로 낸다. PPTX · PDF 로 낼 때는 무엇이 그림으로 바뀌는지 미리 알린다.
+
+</td>
+</tr>
 </table>
 
 ## 🔄 어떻게 도나
@@ -105,6 +119,7 @@ flowchart LR
     S <-->|핀 · 펜 · 직접 편집| U["🧑 무대에서 편집"]
     S -->|수정마다| G["🕓 변경 #n · 버전 vN<br/>(git)"]
     S -->|내보내기| P["📤 편집 가능한 PPTX"]
+    S -->|내보내기| H["🎞️ HTML 한 파일"]
 
     classDef accent fill:#E54B2F,stroke:#E54B2F,color:#fff
     classDef dark fill:#161616,stroke:#EBE9E4,color:#EBE9E4
@@ -170,6 +185,7 @@ claudeppt.exe help     # 명령 목록
 | [📖 사용 설명서](docs/guide.md) | 화면마다 할 수 있는 일 · 템플릿과 그림 설정 · 점검 · 페이지 설정 · 추가 기능 |
 | [🕓 변경 · 버전 · 브랜치](docs/history.md) | 변경 기록 · 버전 · 브랜치와 사본 · 변경 비교 |
 | [📤 PPTX 내보내기 · 가져오기](docs/pptx.md) | 웹과 같은 모양으로 내보내는 방식 · 내보낸 결과 확인 · 가져오기가 옮기는 것 |
+| [🌐 라이브 요소 · HTML 내보내기](docs/web.md) | 스크립트가 도는 장면 · 앱이 실은 라이브러리 · 만들 방향 · HTML 보기 화면 |
 | [👥 공유 프레젠테이션](docs/sharing.md) | 팀원과 함께 보고 고치기 |
 | [🤖 Claude Code 연동](docs/claude-code.md) | CLI + 스킬 · 프레젠테이션 파일 꼴 · 앱 안 Claude 의 격리 |
 | [🧩 추가 기능 만들기](docs/extensions.md) | 꾸러미 꼴 · 권한 · `cppt` API · 예제 |

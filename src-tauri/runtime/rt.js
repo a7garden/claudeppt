@@ -29,6 +29,8 @@
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh) · 「확대/축소」 서식 탭(zoomSet: 돌아가기 · 전환 시간 · 그림)
+//   라이브 요소           슬라이드 안 <iframe src="../live/…"> (live.js 가 도는 웹 문서) — 썸네일에서 멈추기(pace) · 편집 중 누름 막기 · 굽기 때 지금 모습(liveShot)
+//                         · HTML 내보내기용 그려진 문서(pageHtml)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -39,6 +41,7 @@
 //   snapshot {req}      슬라이드 전체 굽기     snapshot {req, data}
 //   audit {req}         감사용 서식 재기       audited {req, data}
 //   settle {req}        다 그려지면 답         settled {req}             글꼴 · 자동 맞춤까지 끝났다 (앱이 옛 쪽 창을 걷는다)
+//   html {req}          그려진 문서 (HTML 내보내기)  htmled {req, data: {html, base}}
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
@@ -201,7 +204,9 @@
 		#deck-ui .ab.em { border-color: #d4a017 } #deck-ui .ab.out { border-color: #c0392b }
 		#deck-ui .ab.on { background: #e5482d; border-color: #e5482d; color: #fff }
 		#deck-ui .ab.trig { background: #fff3c4; border-color: #c99a00; color: #7a5a00; }
-		#deck-ui .spin:active { cursor: grabbing }`;
+		#deck-ui .spin:active { cursor: grabbing }
+		.slide iframe { pointer-events: none }
+		[data-deck-live] .slide iframe { pointer-events: auto }`;
 	document.head.appendChild(style);
 	// 손잡이 · 그리는 틀은 .slide 밖(<html> 바로 밑)에 둔다 — 쪽 안에 두면 자식 번호 길이 원본과 어긋나고 굽기 · 뽑기에 섞인다
 	const ui = document.createElement("div");
@@ -248,6 +253,7 @@
 		zoomK = Math.min(8, Math.max(0.05, +k || 1));
 		zoomCss.textContent = `:root { --deck-z: ${zoomK} }`;
 		placeHandles();
+		liveSync();
 	};
 
 	const select = (el, others = []) => {
@@ -5387,6 +5393,7 @@
 			if (typeof m.badges === "boolean") { badges = m.badges; drawBadges(); }
 			if (typeof m.tblGrid === "boolean") tblGridOn = m.tblGrid;
 			document.documentElement.toggleAttribute("data-deck-edit", mode === "edit");
+			liveSync();
 			drawTblGrid();
 			if (mode !== "edit") { if (place) setPlace(null); if (tdraw) tdrawSet(null); select(null); }
 			else {
@@ -5532,6 +5539,9 @@
 			// 앱은 이 답을 받고서야 옛 쪽 창을 걷는다 (Workspace.tsx SwapFrame). 글꼴이 늦으면 1초만 기다린다 — 그동안 옛 쪽이 보인다
 			await within(document.fonts.ready, 1000);
 			requestAnimationFrame(() => requestAnimationFrame(() => post({ t: "settled", req: m.req })));
+		} else if (m.t === "html") {
+			try { await within(document.fonts.ready, 3000); post({ t: "htmled", req: m.req, data: pageHtml() }); }
+			catch (err) { post({ t: "htmled", req: m.req, error: String(err) }); }
 		}
 	});
 
@@ -5737,6 +5747,57 @@
 	const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 	const hasInlineOnly = (el) => [...el.children].every((c) => isMark(c) || INLINE.has(c.tagName) && !css(c).display.includes("block"));
 
+	// ── 라이브 요소 ── (2026.12.02)
+	// 슬라이드 안 <iframe src="../live/<이름>.html">. 그 문서는 스크립트 · 캔버스 · WebGL 이 도는 웹 페이지이고 live.js 가 함께 돈다 (lib.rs is_live).
+	// 이 창(슬라이드)은 그 창과만 말하고, 앱 창은 이 창이 아닌 곳에서 온 말을 버린다 (frames.ts).
+	//   pace      쪽 목록 썸네일처럼 작게(배율 0.25 미만) 그리는 창에서는 멈춘다 — 쪽마다 장면이 돌면 앱이 느려진다
+	//   누름      편집 · 핀 중에는 iframe 이 누름을 가져가지 않는다(위 style) — 둘러싼 상자를 골라 옮긴다. 보기 모드에서만 장면을 만진다
+	//   liveShot  굽기(PPTX · PDF · 쪽 그림)가 iframe 자리에 넣을 지금 모습. data-poster 가 있으면 그 그림
+	const liveWait = new Map(), liveHello = new WeakSet();
+	const liveFrames = () => [...root.querySelectorAll("iframe")];
+	const liveRun = () => zoomK >= 0.25;
+	function liveSync() {
+		document.documentElement.toggleAttribute("data-deck-live", mode === "view" && liveRun());
+		for (const f of liveFrames()) f.contentWindow?.postMessage({ __live: 1, t: "pace", run: liveRun() }, "*");
+	}
+	addEventListener("message", (e) => {
+		const m = e.data;
+		if (!m || !m.__live) return;
+		const f = liveFrames().find((x) => x.contentWindow === e.source);
+		if (!f) return;
+		if (m.t === "hello") {
+			liveHello.add(f);
+			f.contentWindow.postMessage({ __live: 1, t: "pace", run: liveRun() }, "*");
+		} else if (m.t === "snapped" && liveWait.has(m.req)) {
+			liveWait.get(m.req)(m);
+			liveWait.delete(m.req);
+		} else if (m.t === "key" && mode === "view" && typeof m.key === "string" && /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Escape)$/.test(m.key)) {
+			post({ t: "key", key: m.key });
+		}
+	});
+	/** 라이브 요소의 지금 모습 (data: PNG). 그 창이 아직 뜨지 않았으면 5초까지 기다린다. 끝내 답이 없으면 null — 빈 자리로 둔다 */
+	async function liveShot(f, scale = 2) {
+		const poster = f.getAttribute("data-poster");
+		if (poster) return toData(new URL(poster, location.href).href);
+		for (let i = 0; i < 50 && !liveHello.has(f); i++) await new Promise((r) => setTimeout(r, 100));
+		const win = f.contentWindow;
+		if (!win || !liveHello.has(f)) return null;
+		const req = Math.random().toString(36).slice(2);
+		const m = await within(new Promise((r) => { liveWait.set(req, r); win.postMessage({ __live: 1, t: "snap", req, scale }, "*"); }), 10000);
+		liveWait.delete(req);
+		return m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+	}
+	/** 그려진 문서 — 차트 · 머리글/바닥글 · 층 · 모양 도형처럼 이 런타임이 그린 것까지 담고, 편집 틀 · 스크립트는 뺀다.
+	 *  주소는 상대 주소 그대로다. 내보내는 쪽(exportHtml.ts)이 base 기준으로 그림 · 서식 · 라이브 문서를 읽어 한 파일에 담는다 */
+	function pageHtml() {
+		if (geoTick) paintGeo();
+		const doc = document.documentElement.cloneNode(true);
+		for (const el of doc.querySelectorAll("#deck-ui, #deck-bleed, script")) el.remove();
+		for (const el of doc.querySelectorAll("[data-deck-sel], [data-deck-tsel], [contenteditable]")) for (const a of ["data-deck-sel", "data-deck-tsel", "contenteditable"]) el.removeAttribute(a);
+		for (const a of ["data-deck-edit", "data-deck-cur", "data-deck-live", "data-deck-showall", "data-deck-place", "data-deck-paint", "data-deck-ink", "data-deck-tdraw"]) doc.removeAttribute(a);
+		return { html: "<!doctype html>\n" + doc.outerHTML, base: location.href.split(/[?#]/)[0] };
+	}
+
 	// ── 굽기 — 요소를 브라우저가 그린 그대로 PNG 로 ──
 	// PowerPoint 가 같은 모양으로 그릴 수 없는 것(그라데이션 · 그림자 · 변형 · 필터 · ::before/::after · 그림 · SVG)은
 	// 계산된 서식을 모두 박은 복제본을 SVG foreignObject 에 넣어 같은 엔진으로 그린다. 그림 · 글꼴은 data: 로 바꿔 넣는다
@@ -5821,6 +5882,15 @@
 			if (s.tagName === "image" || s.tagName === "use") {
 				const h = s.getAttribute("href") || s.getAttribute("xlink:href");
 				if (h && !h.startsWith("#")) d.setAttribute("href", await toData(new URL(h, location.href).href));
+			}
+			// 라이브 요소 — 복제본 안의 iframe 은 빈 칸으로 그려진다. 그 창이 준 지금 모습으로 바꾼다
+			if (s.tagName === "IFRAME") {
+				const im = document.createElement("img");
+				const data = await liveShot(s);
+				if (data) im.src = data;
+				im.setAttribute("style", d.getAttribute("style"));
+				d.replaceWith(im);
+				continue;
 			}
 			if (s.tagName === "CANVAS") {
 				const im = document.createElement("img");
@@ -5920,7 +5990,7 @@
 		return new Proxy(s, { get: (t, k) => (k === "boxShadow" ? fx.shadow || "none" : (k === "maskImage" || k === "webkitMaskImage") && fx.soft ? "none" : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
 	};
 	const needsDeep = (el, s) =>
-		["IMG", "CANVAS", "VIDEO", "PICTURE", "svg"].includes(el.tagName) ||
+		["IMG", "CANVAS", "VIDEO", "PICTURE", "IFRAME", "svg"].includes(el.tagName) ||
 		s.transform !== "none" || s.filter !== "none" || (s.backdropFilter && s.backdropFilter !== "none") || s.mixBlendMode !== "normal" ||
 		(s.clipPath !== "none" && !isGeom(el.getAttribute?.("data-shape"))) || (s.maskImage && s.maskImage !== "none") || (s.webkitMaskImage && s.webkitMaskImage !== "none") ||
 		(s.textShadow !== "none" && !simpleTextShadow(s)) || vertOf(s) === undefined || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
@@ -6335,7 +6405,8 @@
 			if (needsDeep(ch, s)) {
 				const pad = overflowOf(s), box = clipped(ch, { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 });
 				if (!box) return;
-				try { items.push({ type: "image", ...box, data: await cook(ch, box, true), alt: ch.getAttribute("alt") || "", baked: "whole", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
+				// 라이브 요소는 「live」 — 편집 가능하게 바꿀 길이 없고, PPTX 에서는 그 순간의 그림이 된다 (내보내기 안내 · inspect)
+				try { items.push({ type: "image", ...box, data: await cook(ch, box, true), alt: ch.getAttribute("alt") || ch.getAttribute("title") || "", baked: ch.tagName === "IFRAME" ? "live" : "whole", tag: ch.tagName.toLowerCase() }); } catch (e) { fails.push(`${ch.tagName} ${String(e)}`); }
 				return;
 			}
 			// 바탕 · 테두리만 굽기 — 글자 · 자식은 그 위에 그대로 편집할 수 있게 남는다
@@ -6450,7 +6521,17 @@
 			const cs = css(el), r = R(el.getBoundingClientRect()), c = color(cs.color);
 			return { kind: el.className, text: el.textContent, ...r, size: parseFloat(cs.fontSize), color: c ? c.hex : "888888", alpha: c ? c.alpha : 1, font: fontOf(cs), align: el.className === "ft" ? "center" : el.className === "sn" ? "right" : "left" };
 		});
-		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf, marks, links, alts };
+		// CSS 움직임(@keyframes · transition) — PowerPoint 로는 옮기지 못하고 멈춘 모습으로 나간다. 애니메이션 효과(data-anim)는 이 런타임이 Web Animations 로 돌려 여기 들지 않는다
+		const motion = [];
+		const moving = new Set();
+		for (const a of document.getAnimations?.() ?? []) {
+			if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) continue;
+			const t = a.effect?.target;
+			if (!t || !root.contains(t) || moving.has(t)) continue;
+			moving.add(t);
+			motion.push({ tag: t.tagName.toLowerCase(), name: a.animationName || a.transitionProperty || "", ...R(t.getBoundingClientRect()) });
+		}
+		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf, marks, links, alts, motion };
 	}
 
 	// 자동 맞춤 — 처음 그릴 때 · 글꼴이 다 읽힌 뒤 (글꼴이 바뀌면 글 폭이 달라진다). 뽑기(extract)도 글꼴을 기다리므로 그보다 먼저 맞춰진다
@@ -6462,5 +6543,7 @@
 	window.__rt = { bake, extract, styledClone };
 	// 차트는 준비를 알리기 전에 그린다 — 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다. 여기서야 color() 등이 다 섰다
 	drawCharts();
+	// 이 런타임보다 먼저 뜬 라이브 창은 인사(hello)를 놓쳤다 — 다시 묻는다
+	for (const f of liveFrames()) f.contentWindow?.postMessage({ __live: 1, t: "ask" }, "*");
 	post({ t: "ready", w: root.getBoundingClientRect().width, h: root.getBoundingClientRect().height });
 })();

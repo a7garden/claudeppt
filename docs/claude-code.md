@@ -18,7 +18,7 @@ claudeppt.exe help           # 명령 목록
 - **프레젠테이션 선택**: `--deck <폴더 | 저장 폴더 안 이름 | 제목>` · 프레젠테이션 폴더 안에서 부르기 · 앱에 열린 프레젠테이션 순서. 프레젠테이션을 바꾸는 명령(`commit` · `restore` · `add` · `remove` · `move` · `gen` · `release` · `pins --done`)은 앱에 열린 프레젠테이션으로 넘겨짚지 않는다.
   Claude Code 의 Bash 는 작업 폴더 밖으로 간 `cd` 를 되돌려서, 프레젠테이션 폴더에 `cd` 해 둔 줄 아는 Claude Code 가 앱에 띄운 다른 프레젠테이션에 변경을 남길 수 있었다.
 - **앱 없이 하는 일**: `list` · `info` · `log` · `commit` · `restore` · `pack` · `unpack` · `add` · `remove` · `move`(슬라이드 추가 · 삭제 · 옮기기). 파일과 git 만 본다.
-- **앱에 넘기는 일**: `new` · `import` · `open` · `shot`(슬라이드 PNG) · `inspect`(그림으로 굳는 것 · 넘친 것) · `export` · `check` · `release` · `style`(스타일 · 그림 규칙) · `pins`(핀 의견 · 표시 그림) · `gen`(그림 자리 채우기).
+- **앱에 넘기는 일**: `new` · `import` · `open` · `shot`(슬라이드 PNG · `--frames` 로 움직임) · `inspect`(그림으로 굳는 것 · 라이브 요소 · CSS 움직임 · 넘친 것) · `export`(`.pptx` · `.pdf` · `.html`) · `check` · `release` · `style`(스타일 · 그림 규칙) · `pins`(핀 의견 · 표시 그림) · `gen`(그림 자리 채우기).
   웹뷰가 슬라이드를 그려야 하거나 앱 설정 · 앱이 쥔 핀을 써야 해서 실행 중인 앱에 넘기고, 꺼져 있으면 띄운다(프레젠테이션을 다루는 명령이면 그 프레젠테이션을 화면에 연다).
   열려 있지 않은 프레젠테이션도 화면을 바꾸지 않고 처리한다. 오래 걸리는 일은 오른쪽 아래 진행 막대에 「CLI · …」 로 보인다.
 - **핀으로 일 시키기**: 사용자가 앱에서 핀 · 표시를 꽂고 바깥 Claude Code 에 「핀대로 고쳐」라고 한다. 바깥 Claude Code 는 `pins` 로 앱 안 요청과 같은 글 · 같은 표시 그림을 받고, 수정한 뒤 `pins --done` 으로 지운다.
@@ -41,6 +41,7 @@ claudeppt.exe help           # 명령 목록
   theme.css            모든 슬라이드가 함께 쓰는 서식 (색 · 글꼴 변수 · .slide 틀)
   slides/<id>.html     슬라이드 한 장에 한 파일, <section class="slide"> 하나 (기본 1280×720)
   assets/              그림 · 글꼴 (gen-*.png 는 그림 생성 도구가 만든 것)
+  live/                라이브 요소: 스크립트가 도는 웹 문서 (슬라이드에 <iframe src="../live/<이름>.html"> 로 들어간다 · ../_lib/ 은 앱이 실은 라이브러리)
   source/              가져온 원본: original.pptx · pages/<n>.png
   releases/            r<k>-v<n>.pptx · releases.json (버전마다 PPTX 하나)
   .claudeppt/          앱 상태 (핀 · 대화 · 임시): 변경 기록에 넣지 않는다

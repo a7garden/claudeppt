@@ -293,6 +293,8 @@ interface S {
 	exportTo: (path: string, exact?: boolean) => Promise<void>;
 	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
 	exportPdf: (path: string) => Promise<void>;
+	/** HTML — 브라우저로 여는 한 파일. 움직임 · 라이브 요소까지 그대로 (exportHtml.ts) */
+	exportHtml: (path: string) => Promise<void>;
 	release: (name: string, notes: string) => Promise<void>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
 	/** more — 단추가 둘 이상 필요한 알림 (글꼴: 대체 글꼴로 바꾸기 · 파일로 설치 · 받는 곳 열기) */
@@ -456,6 +458,12 @@ async function installPicked(get: () => S, set: Setter) {
 	} catch (e) {
 		get().notify(String(e), "err", { sticky: true });
 	}
+}
+
+/** 웹에서만 도는 것이 PPTX 에 멈춘 그림으로 들어갔다는 한 줄 (없으면 빈 글). 내보내기 창이 미리 알린 것을 끝난 뒤에도 남긴다 (2026.12.02) */
+function stillText(st: Built["still"]) {
+	if (!st.live && !st.motion) return "";
+	return tNow("pptxStill").replace("{live}", String(st.live)).replace("{motion}", String(st.motion)).replace("{s}", tNow("stillSlides").replace("{s}", st.slides.join(" · ")));
 }
 
 /**
@@ -1205,7 +1213,8 @@ export const useDeck = create<S>()((set, get) => ({
 				for (const p of paths) {
 					const s = deck.slides.find((s) => s.file === p);
 					if (s) { frameRev[s.id] = quiet.has(p) ? frameRev[s.id] ?? rev[s.id] ?? 0 : now; rev[s.id] = now; hit = true; }
-					else if (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) all = true;
+					// 라이브 요소(live/)도 그림처럼 여러 쪽이 쓸 수 있다 — 어느 쪽이 쓰는지 찾지 않고 모두 다시 그린다 (2026.12.02)
+					else if ((p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/")) all = true;
 				}
 				if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
 				// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
@@ -1914,7 +1923,7 @@ export const useDeck = create<S>()((set, get) => ({
 				}
 				// 깔리지 않은 글꼴은 PowerPoint 에서 다른 글꼴로 보인다 — 알린다
 				const extra = [b.missingFonts.length ? `${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : "", b.partial ? tNow("pptxPartial") : ""].filter(Boolean).join(" · ");
-				get().notify(extra ? `${name} · ${extra}` : name, extra ? "err" : "ok", { action: reveal, sticky: false });
+				get().notify([name, extra, stillText(b.still)].filter(Boolean).join(" · "), extra ? "err" : "ok", { action: reveal, sticky: false });
 				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다
 				if (!exact) verifyPptx(get, deck, b, reveal);
 			};
@@ -1932,13 +1941,14 @@ export const useDeck = create<S>()((set, get) => ({
 		const busy = (i: number, n: number) => set({ busy: `${tNow("exporting")} ${i}/${n}` });
 		set({ busy: tNow("exporting") });
 		try {
-			let pictures = false;
+			let pictures = false, still = "";
 			try {
 				// 공유 덱 창(남의 PC)에서는 호스트의 PowerPoint 를 부르지 않는다 — 바로 쪽 그림으로
 				if (remote) throw new Error("remote");
 				const { buildPptx } = await import("./exportPptx");
 				const b = await buildPptx(deck, id, busy);
 				if (b.partial) get().notify(tNow("pptxPartial"), "err");
+				still = stillText(b.still);
 				// 다리 놓는 PPTX 는 앱 상태 자리에 — 판(git)에 들지 않고, 다음 PDF 가 덮어쓴다
 				await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
 				await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), path);
@@ -1949,7 +1959,25 @@ export const useDeck = create<S>()((set, get) => ({
 				await api.absWriteBytes(path, await slidesPdf(deck, id, busy));
 			}
 			const name = path.split(/[\\/]/).pop()!;
-			get().notify(pictures ? `${name} · ${tNow("pdfAsImages")}` : name, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
+			get().notify([name, pictures ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
+		} catch (e) {
+			get().notify(String(e), "err");
+		} finally {
+			set({ busy: null });
+		}
+	},
+
+	exportHtml: async (path) => {
+		const { deck, id } = get();
+		if (!deck) return;
+		set({ busy: tNow("exporting") });
+		try {
+			const { buildHtml } = await import("./exportHtml");
+			const b = await buildHtml(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), useSettings.getState().s.lang);
+			await api.absWriteBytes(path, b.data);
+			const name = path.split(/[\\/]/).pop()!;
+			const msg = [tNow("htmlDone").replace("{name}", name).replace("{n}", String(b.slides)), b.live ? tNow("htmlLive").replace("{n}", String(b.live)) : ""].filter(Boolean).join(" · ");
+			get().notify(msg, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
 		} catch (e) {
 			get().notify(String(e), "err");
 		} finally {

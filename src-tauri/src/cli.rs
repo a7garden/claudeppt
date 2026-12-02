@@ -65,10 +65,11 @@ const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부�
   pins [--slides 1,3] [--no-marks]   사용자가 앱에서 쪽에 꽂은 핀 의견 · 그어 놓은 표시 (표시는 쪽 그림 위에 그려 PNG 로)
   pins --done <1,3 | all>            다 고친 핀을 지운다 (번호는 pins 가 준 n)
   gen                                <img data-gen=\"…\"> 그림 자리를 설정의 그림 생성 방식으로 채운다
-  export <out.pptx> [--exact]        PPTX 로 내보낸다. --exact 는 모양 그대로(그림 + 투명 글상자)
+  export <out.pptx|.pdf|.html> [--exact]  확장자대로 내보낸다. .html 은 브라우저로 여는 한 파일(움직임 · 라이브 요소 그대로),
+                                     .pptx · .pdf 는 라이브 요소 · CSS 움직임이 멈춘 그림이 된다(출력의 still). --exact 는 PPTX 모양 그대로
   shot [--slides 1,3-5] [--out <폴더>] [--scale 1]
                                      쪽을 브라우저가 그린 그대로 PNG 로 굽는다 (기본 .claudeppt/shots/<n>.png)
-  inspect [--slides 1,3-5]           PPTX 로 나갈 때 무엇이 편집 가능한 도형 · 글상자가 되고 무엇이 그림으로 굳는지, 쪽 밖으로 넘친 것
+  inspect [--slides 1,3-5]           PPTX 로 나갈 때 무엇이 편집 가능한 도형 · 글상자가 되고 무엇이 그림으로 굳는지(라이브 요소는 live), CSS 움직임(motion), 쪽 밖으로 넘친 것
   check                              PPTX 를 PowerPoint 로 그려 웹과 픽셀로 견준다 (PowerPoint 필요)
   audit                              점검: 쪽마다 서식 · 배치 · 표현 규칙에 걸린 곳을 짚는다
                                      prompt 는 그대로 고칠 거리로 쓸 수 있는 글
@@ -174,7 +175,7 @@ fn run(cmd: &str, a: &Args) -> R<Value> {
 		}
 		"export" => {
 			let dir = deck_dir(a)?;
-			let out = abs(a.pos(0).ok_or("내보낼 경로(<out.pptx>)가 필요하다")?);
+			let out = abs(a.pos(0).ok_or("내보낼 경로(<out.pptx | out.pdf | out.html>)가 필요하다")?);
 			app_on(&dir)?.call("export", json!({ "dir": dir, "out": out, "exact": a.has("exact") }))
 		}
 		"shot" => {

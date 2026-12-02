@@ -56,8 +56,8 @@ $CPPT help
 | `gen` | `<img data-gen="…">` 그림 자리를 앱 설정의 그림 생성 방식으로 채운다 (`filled` · `errors`) | 띄운다 |
 | `open [--slide 3]` | 프레젠테이션을 앱 화면에 열고 그 슬라이드로 간다 | 띄운다 |
 | `shot [--slides 1,3-5] [--scale 1] [--out <폴더>]` | 슬라이드를 브라우저가 그린 그대로 PNG 로 (기본 `.claudeppt/shots/<n>.png`) | 띄운다 |
-| `inspect [--slides …]` | PPTX 로 나갈 때 그림으로 굳는 것(`baked`) · 슬라이드 밖으로 넘친 것(`overflow`) | 띄운다 |
-| `export <out.pptx> [--exact]` | PPTX 로 내보낸다. `--exact` 는 모양 그대로(그림 + 투명 글상자, 편집 불가) | 띄운다 |
+| `inspect [--slides …]` | PPTX 로 나갈 때 그림으로 굳는 것(`baked`, 라이브 요소는 `live`) · CSS 움직임(`motion`) · 슬라이드 밖으로 넘친 것(`overflow`) | 띄운다 |
+| `export <out.pptx \| out.pdf \| out.html> [--exact]` | 확장자대로 내보낸다. `.html` 은 브라우저로 여는 한 파일(움직임 · 라이브 요소가 그대로 돈다). `.pptx` · `.pdf` 에서는 라이브 요소 · CSS 움직임이 그 순간의 멈춘 그림이 된다(출력의 `still`). `--exact` 는 PPTX 모양 그대로(그림 + 투명 글상자, 편집 불가) | 띄운다 |
 | `audit` | 규칙 점검: 슬라이드마다 서식(템플릿에 없는 글꼴 · 색 · 크기 · 모서리) · 배치(여백 · 넘침 · 제목 위치) · 표현(긴 줄표 · 이모지 · 상투적 표현 · 그라데이션 · 똑같은 카드 …)에 걸린 곳을 찾는다 · `prompt` 는 수정할 목록 글(프레젠테이션의 추가 지시 `.claudeppt/audit/note.md` 포함) · `guide` 는 규칙이 못 보는 것(메시지 · 흐름 · 숫자 · 글 · 보이는 위계 · 도표)을 볼 Claude 검토 지침 | 띄운다 |
 | `check` | PPTX 를 PowerPoint 로 그려 웹과 픽셀로 견준다 (PowerPoint 필요) · 슬라이드마다 차이 % 와 web/ppt/diff 그림 경로 · 그림으로 굳은 요소(`locked`)와 그 넓이 %(`stiff`) | 띄운다 |
 | `release [--name …] [--notes …]` | 버전 v<k> 를 만든다: `releases/r<k>-v<n>.pptx` + git 태그 `r<k>`. 출력의 `tag` 가 `r3` 이면 버전 v3, `n` 은 그 버전이 담은 변경 번호 (`--notes` 는 화면의 「설명」) | 띄운다 |
@@ -89,6 +89,7 @@ $CPPT help
   theme.css          모든 슬라이드가 함께 쓰는 서식: 템플릿 구획(/* @template start */ ~ /* @template end */: 변수 --ink --paper --accent --c1… --muted --line --soft --radius --stroke --margin --font --font-head 와 글자 위계 .t-display .t-title .t-subtitle .t-body .t-caption)과 .slide 틀. 템플릿 구획은 앱이 다시 쓰므로 수정하지 않는다
   slides/<id>.html   슬라이드 한 장에 한 파일. ../theme.css 를 잇고 <section class="slide"> 하나 (기본 1280×720px)
   assets/            그림 · 글꼴. 슬라이드에서는 "../assets/<이름>"
+  live/              라이브 요소: 스크립트가 도는 웹 문서 하나에 한 파일. 슬라이드에서는 <iframe src="../live/<이름>.html">
   source/            가져온 원본: original.pptx · pages/<n>.png
   releases/          버전마다 PPTX 하나 · releases.json     ← 손대지 않는다
   .claudeppt/        앱 상태(대화 · 핀 · 슬라이드 이미지 · 검사)  ← 손대지 않는다 (shots/ · attach/ 는 읽기만)
@@ -115,7 +116,7 @@ $CPPT help
 </html>
 ```
 
-- 오프라인 전용이다. 바깥 URL · CDN · 웹 글꼴 · `<script>` 를 넣지 않는다.
+- 오프라인 전용이다. 바깥 URL · CDN · 웹 글꼴을 넣지 않는다. 슬라이드 파일의 `<script>` 는 돌지 않는다. 스크립트는 라이브 요소에 둔다(아래).
 - 색 · 글꼴 · 모서리는 theme.css 변수로만 쓰고, 글자 크기 · 굵기는 .t-* 클래스로 준다. 되풀이되는 모양은 theme.css 의 템플릿 구획 아래에 작은 class 로 둔다.
 - 다 수정한 뒤 `audit` 으로 규칙에 걸린 곳이 남았는지 본다. 돌려준 `prompt` 가 수정할 목록이다. 이어서 `shot` 으로 슬라이드 이미지를 찍어 보며 돌려준 `guide` 대로 직접 검토한다(앱의 「Claude 검토」와 같은 지침). 규칙 결과 가운데 그림으로 보아 의도한 것(슬라이드 끝까지 깐 띠 · 로고 색)은 수정하지 않는다. 프레젠테이션에 페이지 설정(`deck.json` 의 `page.margin`)이 있으면 슬라이드 여백은 `var(--margin-t)` · `-r` · `-b` · `-l` 로 쓴다.
 
@@ -138,6 +139,29 @@ $CPPT help
 - PowerPoint 는 이 PC 에 깔린 글꼴만 쓴다. `var(--font)` 를 쓰고 다른 글꼴을 가져오지 않는다.
 - flex/grid 또는 `.slide` 안 절대 위치로 놓는다. 1280×720 밖으로 넘치거나 스크롤이 생기면 안 된다.
 - 글: 한 슬라이드에 한 메시지. 짧고 구체적으로. 위계는 상자가 아니라 크기 · 굵기로. 여백 64px 이상.
+
+## 라이브 요소: 웹이 다 되는 자리
+
+슬라이드 HTML 은 PowerPoint 로 편집 가능하게 나가는 것이 목표라 스크립트가 돌지 않는다. 움직임 · 조작이 핵심인 장면은 **라이브 요소**로 만든다.
+`live/<이름>.html` 에 웹 문서 하나를 쓰고 슬라이드에 iframe 으로 넣으면, 그 안에서는 캔버스 · WebGL · SVG/CSS 애니메이션 · 시뮬레이션 · 조작하는 차트가 앱 화면 · 쇼 · HTML 내보내기에서 그대로 돈다.
+
+- **쓸 때**: 사용자가 움직임 · 3D · 인터랙션을 원하거나, 발표를 HTML 로 낼 때. 정지한 내용(글 · 표 · 도표)은 지금처럼 슬라이드 HTML 로 쓴다. 그래야 PowerPoint 에서 편집된다.
+- **PPTX · PDF 에서는** 내보내는 순간의 그림 한 장이 된다. 앱은 내보내기 창에서 이것을 미리 알리고, `export` 출력의 `still` 에 수를 준다. 사용자가 편집 가능한 PPTX 를 바란다고 했으면 넣기 전에 한 줄로 알린다.
+- **슬라이드에 넣는 꼴** (둘러싼 상자를 사용자가 골라 옮긴다. 편집 중에는 iframe 이 누름을 받지 않는다):
+
+```html
+<div class="live" data-name="회전하는 지구" style="position:absolute;left:640px;top:120px;width:560px;height:480px">
+	<iframe src="../live/globe.html" title="회전하는 지구" style="width:100%;height:100%;border:0;display:block"></iframe>
+</div>
+```
+
+- `live/<이름>.html` 은 혼자 서는 HTML 문서다. `<script>` · `<style>` 은 안에 쓰고, 바깥 라이브러리 · CDN · 네트워크는 쓰지 않는다(앱이 막는다. 파일은 `../assets/…` 만 읽는다).
+  `html, body { margin:0; height:100%; overflow:hidden }` 으로 창을 채우고, 캔버스는 `innerWidth × devicePixelRatio` 로 잡고 `resize` 를 따른다. theme.css 를 읽지 않으니 테마 색은 값으로 쓴다.
+- 움직임은 `requestAnimationFrame` 으로 돌린다. 앱이 썸네일에서는 멈추고 내보낼 때 그 틀을 그림으로 뜬다.
+  WebGL 은 매 틀 그리거나 `preserveDrawingBuffer: true` 로 만든다(아니면 내보낸 그림이 빈다). 읽을 것이 많으면 `window.cpptReady = Promise` 로 첫 장면이 그려질 때를 알린다.
+  내보낼 그림을 직접 정하려면 iframe 에 `data-poster="../assets/<그림>.png"` 를 달거나 문서에 `window.cpptPoster = async () => dataURL` 을 둔다.
+- 확인: `shot` 은 라이브 요소를 그 순간의 그림으로 담는다. `inspect` 의 `baked` 에 `live` 로 보인다. 움직임은 사용자가 앱에서 본다.
+- 글은 라이브 요소 밖, 슬라이드 HTML 에 둔다. 그래야 PPTX 에서 편집 · 검색된다. 한 슬라이드에 라이브 요소는 하나만.
 
 ## 함정
 

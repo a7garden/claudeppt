@@ -1291,6 +1291,9 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .pop.export .paper button { grid-template-columns: 1fr auto; align-items: baseline; }
 .pop.export .paper button span { grid-column: 1 / -1; }
 .pop.export .paper kbd { font: 11px var(--mono); color: var(--faint); }
+/* PPTX · PDF 에서 달라지는 것 (2026.12.02) — 단추 위에 두어 누르기 전에 읽힌다 */
+.pop.export .still { display: grid; gap: 2px; margin: 0 4px 6px; padding: 8px 10px; border-radius: 6px; background: var(--hair); font-size: 12px; line-height: 1.45; color: var(--dim); }
+.pop.export .still b { color: var(--text); font-weight: 600; }
 .pop .list { display: grid; border-top: 1px solid var(--hair); padding-top: 6px; }
 .pop .list button { text-align: left; padding: 7px 10px; border-radius: 6px; display: flex; justify-content: space-between; gap: 10px; }
 .pop .list button:hover { background: var(--hair); }

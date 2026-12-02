@@ -21,6 +21,7 @@ import { useSettings } from "../lib/settings";
 import { me, useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
 import { tell } from "../lib/frames";
+import { type WebOnly, webOnlyOf } from "../lib/exportHtml";
 import { useFind } from "./Find";
 
 /** 띄움 상자 하나를 열고 닫는다 — 바깥을 누르거나 Esc 면 닫는다 */
@@ -106,6 +107,29 @@ async function savePdf() {
 	if (p) await exportPdf(p);
 }
 
+/** HTML 로 내보내기 — 브라우저로 여는 한 파일 (2026.12.02) */
+async function saveHtml() {
+	const { deck, versions, exportHtml } = useDeck.getState();
+	if (!deck) return;
+	const p = await save({ defaultPath: `${safeName(deck.title)}_#${versions[0]?.n ?? 0}.html`, filters: [{ name: "HTML", extensions: ["html"] }] });
+	if (p) await exportHtml(p);
+}
+
+/** PPTX · PDF 로 낼 때 달라지는 것 — 슬라이드 HTML 만 읽어 창이 열리자마자 보인다. 내보낸 뒤 알림이 실제로 굳힌 수를 다시 알린다 */
+function StillNote({ list }: { list: WebOnly[] }) {
+	const t = useT();
+	const nos = (xs: WebOnly[]) => t("stillSlides").replace("{s}", xs.map((x) => x.no).join(" · "));
+	const live = list.filter((x) => x.live), motion = list.filter((x) => x.motion);
+	return (
+		<div className="still" role="note">
+			<b>{t("stillHead")}</b>
+			{live.length > 0 && <span>{t("stillLive").replace("{n}", String(live.reduce((a, x) => a + x.live, 0))).replace("{s}", nos(live))}</span>}
+			{motion.length > 0 && <span>{t("stillMotion").replace("{s}", nos(motion))}</span>}
+			<span>{t("stillTail")}</span>
+		</div>
+	);
+}
+
 function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const { deck, dir, exportTo, notify } = useDeck.getState();
@@ -120,6 +144,13 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 	const next = `v${releases.length + 1}`;
 	const n = versions[0]?.n ?? 0;
 	const make = () => { onDone(); release(name, notes); };
+	// 라이브 요소 · CSS 움직임이 든 슬라이드 (2026.12.02)
+	const [still, setStill] = useState<WebOnly[]>([]);
+	useEffect(() => {
+		let on = true;
+		void webOnlyOf(deck!, (f) => api.readText(dir, f)).then((r) => { if (on) setStill(r); }, () => {});
+		return () => { on = false; };
+	}, [deck, dir]);
 	// 꼬리는 화면의 변경 번호와 같은 #n — 2026.11.30 : _v{n} 이었는데 v 는 이제 버전(v1 · v2)을 뜻한다
 	const base = `${safeName(deck!.title)}_#${n}`;
 	const pptx = async (exact: boolean) => {
@@ -140,9 +171,11 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 			</section>
 			<div className="list">
 				<span className="lbl">{t("exportFileOnly")}</span>
+				{still.length > 0 && <StillNote list={still} />}
 				<button onClick={() => pptx(false)}>{t("pptxEditable")}<span>{t("pptxEditableHint")}</span></button>
 				<button onClick={() => pptx(true)}>{t("pptxExact")}<span>{t("pptxExactHint")}</span></button>
 				<button onClick={() => { onDone(); void savePdf(); }}>{t("pdf")}<span>{t("pdfHint")}</span></button>
+				{!remote && <button onClick={() => { onDone(); void saveHtml(); }}>{t("html")}<span>{t("htmlHint")}</span></button>}
 				<button onClick={async () => {
 					onDone();
 					const p = await save({ defaultPath: base + ".cppt", filters: [{ name: "ClaudePPT", extensions: ["cppt"] }] });
