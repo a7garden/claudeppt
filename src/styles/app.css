@@ -1607,7 +1607,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .stagetools button[disabled] { opacity: 0.35; pointer-events: none; }
 .stagetools button.wide { width: auto; padding: 0 9px 0 7px; display: flex; gap: 5px; font-size: 12px; }
 .stagetools i { width: 1px; margin: 4px 3px; background: var(--hair); }
-.stagetools { align-items: center; }
+.stagetools { align-items: center; transition: opacity 0.18s, gap 0.18s; }
+/* 물린 띠 — 쪽이 띠 자리까지 들어온 동안(확대 · 이어 보기). 지금 도구 하나만 반투명하게 남아 그 아래 쪽이 비치고,
+   올리거나 Tab 으로 들어오면 펴지며 또렷해진다 (Workspace.tsx StageTools recede · 2026.12.02) */
+.stagetools button, .stagetools i { transition: width 0.18s ease, margin 0.18s ease, opacity 0.18s; }
+.stagetools.recede:not(:hover):not(:focus-within) { gap: 0; opacity: 0.45; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+.stagetools.recede:not(:hover):not(:focus-within) :is(button:not([aria-pressed="true"]), i) { width: 0; margin: 0; opacity: 0; overflow: hidden; }
 /* 스케치 판 — 쪽 위에 덮는다. 「쪽 위에」는 쪽을 옅게 덮어 잉크가 먼저 읽히고, 「빈 종이」는 쪽을 가린다 (Sketch.tsx) */
 /* 스케치 판 — 파란 테와 위쪽 이름표로 「지금은 스케치」를 보인다 (의견 표시는 빨강 · 도구 띠). 도구 띠가 서던 자리에 이름표가 선다 */
 .sketch { position: absolute; inset: 0; z-index: 2; background: rgba(255, 255, 255, 0.35); outline: 2px solid #2563eb; outline-offset: 0; }

@@ -820,7 +820,8 @@ function Stage() {
 			</div>
 			{/* 스케치 중에는 도구 띠를 걷는다 — 스케치 판이 제 도구 줄을 갖고, 두 줄이 같이 서면 어느 펜인지 헷갈린다 */}
 			{/* 도구 띠 — 무대 아래 가운데. 한 쪽 보기 · 이어 보기 모두 같은 자리다 (굴려도 남는다) */}
-			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={mine.length > 0} />}
+			{/* 쪽이 무대보다 커서(확대 · 이어 보기) 띠 자리까지 쪽이 들어오면 띠를 물린다 (recede) */}
+			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={mine.length > 0} recede={flow || scrollY} />}
 			{!preview && !flow && <FindBar win={win} info={selInfo} />}
 			<HeaderFooterDialog />
 			<SlideMaster />
@@ -977,8 +978,11 @@ const TOOLS_FOOT = 64;
  *  슬라이드에서 손이 멀리 가지 않고, 옆 여백(36px)보다 넓은 위아래 여백을 쓴다
  *  2026.12.01 : 슬라이드 왼쪽 위에 떠 있던 것을 무대 아래 가운데로 옮겼다. 떠 있어서 그 자리의 제목 · 로고를 가렸고,
  *    끌어 옮기고 접어야만 덜 가려 떠 있는 장점이 없었다. 맞춤 배율이 띠 자리(TOOLS_FOOT)를 비워 두어 맞춤 화면에서는 슬라이드를 가리지 않는다.
- *    끌기 · 접기 · 자리 기억은 걷었다 (Figma · Miro 의 아래 도구 띠와 같은 자리) */
-function StageTools({ x, y, onUndo, canUndo }: { x: number; y: number; onUndo: () => void; canUndo: boolean }) {
+ *    끌기 · 접기 · 자리 기억은 걷었다 (Figma · Miro 의 아래 도구 띠와 같은 자리)
+ *  2026.12.02 : 확대해 쪽이 무대보다 커지거나 이어 보기면 띠 자리(TOOLS_FOOT)에도 쪽이 들어와 띠가 쪽 아래쪽을 가렸다 —
+ *    그때는 띠를 물린다(recede): 지금 도구 단추 하나만 반투명하게 남고, 올리거나 Tab 으로 들어오면 모든 도구로 펴지며 또렷해진다.
+ *    지금 도구는 물린 동안에도 읽히고, 단축키(V · P …)는 늘 된다 */
+function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; onUndo: () => void; canUndo: boolean; recede: boolean }) {
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
@@ -987,7 +991,7 @@ function StageTools({ x, y, onUndo, canUndo }: { x: number; y: number; onUndo: (
 		...MARK_TOOLS.map(([k, label, key, icon]) => ({ k, key, label: t(label), icon })),
 	];
 	return (
-		<div className="stagetools" role="toolbar" aria-label={t("tools")} style={{ left: x, top: y }}>
+		<div className={"stagetools" + (recede ? " recede" : "")} role="toolbar" aria-label={t("tools")} style={{ left: x, top: y }}>
 			{tools.map((b) => (
 				<button key={b.k} aria-pressed={tool === b.k} onClick={() => setTool(b.k)} title={`${b.label} (${b.key})`} aria-label={b.label}>
 					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{b.icon}</svg>
@@ -1122,7 +1126,8 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.
- *  2026.12.01 : 빈 핀이 쌓여 요청칸 핀 띠와 슬라이드를 채웠다는 요청. 펜 · 화살표 표시는 그린 것 자체가 가리키는 말이라 남긴다.
+ *  2026.12.01 : 빈 핀이 쌓여 요청칸 핀 띠와 슬라이드를 채웠다는 요청.
+ *  2026.12.02 : 펜 · 화살표 표시도 의견 없이 닫으면 없앤다(사용자 요청) — 그린 것만으로 가리키는 말이 된다고 남겼더니 빈 표시가 쌓였다.
  *  내 핀만 — 다른 사람의 의견은 건드리지 않는다 */
 function useDropEmpty(active: string | null) {
 	const was = useRef<string | null>(null);
@@ -1132,7 +1137,7 @@ function useDropEmpty(active: string | null) {
 		if (!id || id === active) return;
 		const st = useDeck.getState();
 		const p = st.pins.find((x) => x.id === id);
-		if (p && !p.shape && !p.text.trim() && (!p.by || p.by === me())) st.discardPin(id);
+		if (p && !p.text.trim() && (!p.by || p.by === me())) st.discardPin(id);
 	}, [active]);
 }
 
