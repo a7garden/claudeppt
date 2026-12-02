@@ -647,7 +647,12 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .sp-bar button { display: inline-flex; align-items: center; height: 24px; padding: 0 7px; color: var(--dim); border-radius: var(--r-ctl); font-size: 12px; }
 .sp-bar button:hover:not([disabled]) { color: var(--text); background: var(--hair); }
 .sp-bar button[disabled] { opacity: 0.4; }
-.sp-list li { grid-template-columns: minmax(0, 1fr) 22px; }
+.sp-list li { grid-template-columns: 16px minmax(0, 1fr) 22px; gap: 2px; }
+.sp-list li.under { box-shadow: inset 0 -2px var(--accent); }
+.sp-list .tw { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 18px; padding: 0; color: var(--faint); border-radius: var(--r-ctl); }
+.sp-list .tw:hover { color: var(--text); background: var(--hair-2); }
+.sp-list .tw svg { width: 10px; height: 10px; transition: transform 0.12s; }
+.sp-list .tw.open svg { transform: rotate(90deg); }
 .sp-list li.off .lbl { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--hair-2); }
 .sp-list .lbl.named { color: var(--text); }
 .sp-list .eye { display: inline-flex; padding: 2px; color: var(--faint); border-radius: var(--r-ctl); visibility: hidden; }
@@ -1048,6 +1053,48 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .att .nm { font-size: 11.5px; line-height: 1.3; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
 .att .ext { font: 600 9.5px var(--mono); color: var(--faint); letter-spacing: 0.02em; }
 .att .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--raise-2); color: var(--dim); box-shadow: 0 0 0 1px var(--hair-2); font-size: 12px; line-height: 18px; opacity: 0; }
+/* 첨부 칩의 PDF 원본 ↔ 글자만 (Talk AttachTile · 2026.12.02) */
+.att .mode { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 4px; font-size: 10px; color: var(--dim); background: var(--raise-2); box-shadow: 0 0 0 1px var(--hair-2); }
+.att .mode:hover:not(:disabled) { color: var(--text); }
+/* 자료함 (MaterialBox.tsx · 2026.12.02) — 요청칸 위로 펴는 판 */
+.mat-box { position: fixed; z-index: 60; width: 320px; max-height: 360px; display: flex; flex-direction: column; padding: 10px; border-radius: var(--r-float); background: var(--raise); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); }
+.mat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.mat-head b { font-size: 13px; }
+.mat-head .ghost { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.mat-hint { margin: 2px 0 8px; font-size: 11.5px; line-height: 1.45; color: var(--faint); }
+.mat-box ul { margin: 0; padding: 0; list-style: none; overflow: auto; }
+.mat-box li button { width: 100%; display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 6px; padding: 6px 6px; border-radius: var(--r-ctl); text-align: left; }
+.mat-box li button:hover { background: var(--raise-2); }
+.mat-box li button.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mat-box .chk { width: 14px; height: 14px; border-radius: 3px; outline: 1px solid var(--hair-2); font-size: 10px; line-height: 14px; text-align: center; color: var(--accent); }
+.mat-box .nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-box .meta { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+/* 앱 안 자료함 창 (MaterialBox.tsx MaterialWindow · 2026.12.02) — 폴더처럼 미리보기 칸 */
+.mat-back { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.28); }
+.mat-win { width: min(760px, calc(100vw - 48px)); height: min(560px, calc(100vh - 80px)); display: flex; flex-direction: column; border-radius: var(--r-float); background: var(--raise); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); }
+.mat-win-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--hair); }
+.mat-win-head b { font-size: 14px; }
+.mat-win-head .grow { flex: 1; }
+.mat-n { font: 11px var(--mono); color: var(--faint); }
+.mat-x { width: 28px; height: 28px; border-radius: var(--r-ctl); font-size: 18px; color: var(--dim); }
+.mat-x:hover { background: var(--raise-2); color: var(--text); }
+.mat-grid { flex: 1; overflow: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; align-content: start; }
+.mat-tile { position: relative; }
+.mat-tile > button:first-child { width: 100%; display: grid; gap: 4px; padding: 6px; border-radius: 8px; text-align: left; outline: 1px solid var(--hair); outline-offset: -1px; }
+.mat-tile > button:first-child:hover { background: var(--raise-2); }
+.mat-tile.on > button:first-child { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.mat-tile .pv { height: 84px; border-radius: 5px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+.mat-tile .pv img { width: 100%; height: 100%; object-fit: cover; }
+.mat-tile .pv .ext { font: 600 13px var(--mono); color: var(--faint); letter-spacing: 0.04em; }
+.mat-tile .nm { font-size: 12px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+.mat-tile .meta { font-size: 10.5px; color: var(--faint); }
+.mat-tile .chk { position: absolute; top: 10px; left: 10px; width: 18px; height: 18px; border-radius: 4px; background: var(--raise); outline: 1px solid var(--hair-2); font-size: 12px; line-height: 18px; text-align: center; color: var(--accent); }
+.mat-tile .del { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--raise); box-shadow: 0 0 0 1px var(--hair-2); color: var(--dim); font-size: 13px; line-height: 20px; opacity: 0; }
+.mat-tile:hover .del, .mat-tile .del:focus-visible { opacity: 1; }
+.mat-tile .del:hover { color: var(--err); }
+.mat-hint.pad { padding: 20px; }
+.mat-win-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--hair); font-size: 12px; color: var(--dim); }
+.mat-win-foot .primary { height: 28px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
 .att:hover .x, .att .x:focus-visible { opacity: 1; }
 .att .x:hover { color: var(--text); }
 .scope-chip .x { width: 20px; height: 22px; color: var(--faint); font-size: 13px; }
@@ -1259,6 +1306,9 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .provider .st { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .provider .st.ok { color: var(--ok); }
 .provider-extra { display: grid; gap: 6px; padding: 0 0 8px 24px; }
+/* 설정 › 에이전트 (2026.12.02) — 찾은 실행 파일은 경로를 그대로, 모델은 드롭다운 */
+.agent-exe { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-model { flex: none; width: 240px; padding: 0 8px; }
 /* 에이전트 스킬 (2026.12.02) — 에이전트마다 한 줄: 이름 · 스킬 폴더 · 상태 · 설치 단추 · ⋯ */
 .skill-spots { display: grid; margin-bottom: 8px; border-radius: 8px; outline: 1px solid var(--hair); outline-offset: -1px; }
 .skill-spot { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 28px; gap: 10px; align-items: center; min-height: 52px; padding: 6px 8px 6px 14px; }
@@ -1268,6 +1318,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .skill-spot .who .mono { font-size: 11.5px; color: var(--faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .skill-spot .st { font-size: 12px; color: var(--faint); white-space: nowrap; }
 .skill-spot .st.ok { color: var(--ok); }
+.skill-note { margin: 0 0 6px; white-space: normal; }
 .skill-spot .st.stale { color: var(--err); }
 .skill-spot .send, .skill-spot .ghost { height: 26px; }
 .skill-spot .more { grid-column: 4; width: 28px; height: 26px; border-radius: var(--r-ctl); color: var(--faint); }
@@ -1662,11 +1713,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .page-fields .field { width: 100%; padding: 3px 6px; }
 .pop.page-set .seg { justify-self: start; }
 .pop.page-set .seg button { font-size: 12px; }
-/* 템플릿 글자 위계 — 단계마다 이름 · 크기 · 굵기 · 견본 한 줄 */
-.tscale { flex-direction: column; align-items: stretch; gap: 4px; }
-.tscale .lv { width: 100%; display: grid; grid-template-columns: 64px 58px 16px 68px minmax(0, 1fr); gap: 6px; align-items: center; }
-.tscale .lv .n { font-size: 12px; color: var(--dim); }
-.tscale .lv .eg { overflow: hidden; white-space: nowrap; line-height: 1.2; }
 /* 끌어 놓기 — PPTX 는 「새 프레젠테이션」 · 「템플릿」 두 칸 중 놓는 쪽 */
 .drop-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(640px, calc(100vw - 48px)); }
 .drop-split > div { padding: 22px 20px; border-radius: var(--r-float); background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; gap: 6px; align-content: start; transition: outline-color 0.1s, transform 0.1s; }
@@ -2420,24 +2466,43 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-tr .rb-check { justify-content: flex-start; }
 .rb-tr .rb-row input { flex: 1; min-width: 0; height: 26px; padding: 0 6px; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 
-/* 설정 › 템플릿 (Settings.tsx Templates) — 갤러리 · 머리 · 왼쪽 편집 | 오른쪽 견본.
-   2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다. 표지는 처음 화면의 .tpl-tile 을 그대로 쓴다 */
-.tpl-mgr { display: grid; gap: 22px; }
-/* 표지는 한 줄로 두고 가로로 넘긴다 — 여러 줄로 감기면 템플릿이 늘 때마다 편집 칸이 아래로 밀렸다 */
-.tpl-gal { display: flex; gap: 14px; overflow-x: auto; padding: 4px 4px 8px; margin: -4px -4px 0; scroll-snap-type: x proximity; }
-.tpl-gal .tpl-tile { position: relative; width: 150px; scroll-snap-align: start; }
-.tpl-gal .tpl-tile .pick { display: grid; gap: 3px; align-content: start; text-align: left; width: 100%; padding: 0; }
-.tpl-gal .tpl-tile .pick:focus-visible { outline: none; }
-.tpl-gal .tpl-tile .pick:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* ⋯ — 표지 오른쪽 위. 고른 표지와 올린 표지에만 보인다 */
-.tpl-gal .tpl-tile .more { position: absolute; top: 6px; right: 6px; width: 26px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: #fff; background: rgba(20, 20, 22, 0.62); backdrop-filter: blur(4px); opacity: 0; transition: opacity 0.12s; }
-.tpl-gal .tpl-tile .more svg { fill: currentColor; }
-.tpl-gal .tpl-tile:hover .more, .tpl-gal .tpl-tile.on .more, .tpl-gal .tpl-tile .more:focus-visible { opacity: 1; }
-.tpl-gal .tpl-tile .more:hover { background: rgba(20, 20, 22, 0.85); }
-@media (hover: none) { .tpl-gal .tpl-tile .more { opacity: 1; } }
-/* 머리 — 이름은 제목처럼 크게, 바로 고친다. 적용은 오른쪽 하나뿐인 채운 단추 */
-.tpl-top { display: flex; align-items: flex-end; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
-.tpl-id { flex: 1; min-width: 0; display: grid; gap: 4px; }
+/* 설정 › 템플릿 (Settings.tsx Templates) — 왼쪽 목록 | 오른쪽 편집(붙박은 머리 + 굴리는 묶음).
+   2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다.
+   2026.12.02 : 위쪽 표지 한 줄(가로 넘김)을 왼쪽 세로 목록으로 바꿨다 — 템플릿이 늘면 휠로 넘기기 어려웠다. 목록 · 편집이 저마다 세로로 구른다 */
+.settings .pane.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
+.pane.fill > .tpl-mgr { flex: 1; min-height: 0; }
+.tpl-mgr { display: grid; grid-template-columns: 208px minmax(0, 1fr); }
+.tpl-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-right: 12px; border-right: 1px solid var(--hair); }
+.tpl-new, .tpl-find { flex: none; }
+.tpl-new { text-align: left; }
+/* 굴림이 바깥 칸으로 번지지 않게 — 목록 끝에서 더 굴려도 설정 창이 같이 움직이지 않는다 */
+.tpl-items { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px 24px; }
+.tpl-group { display: flex; justify-content: space-between; padding: 10px 6px 4px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
+.tpl-group span { font-weight: 400; font-variant-numeric: tabular-nums; }
+.tpl-item { position: relative; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 30px 6px 6px; border-radius: 8px; cursor: pointer; }
+.tpl-item:hover { background: var(--raise); }
+.tpl-item[aria-selected="true"] { background: var(--raise-2); }
+.tpl-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 줄의 작은 표지 — 처음 화면 표지(.tpl-tile 184px)를 그대로 그려 줄인다 (72 / 184) */
+.tpl-thumb { width: 72px; height: 40.5px; overflow: hidden; border-radius: 4px; outline: 1px solid var(--hair); }
+.tpl-thumb > span { display: block; width: 184px; transform: scale(0.3913); transform-origin: 0 0; pointer-events: none; }
+.tpl-thumb .cover { margin: 0; outline: 0; border-radius: 0 !important; }
+.tpl-item .txt { display: grid; gap: 1px; min-width: 0; }
+.tpl-item .nm { font-size: 12.5px; line-height: 1.35; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.tpl-item:hover .nm, .tpl-item[aria-selected="true"] .nm { color: var(--text); }
+.tpl-item[aria-selected="true"] .nm { font-weight: 600; }
+.tpl-item .meta { font-size: 11px; color: var(--faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* ⋯ — 올린 줄 · 고른 줄에만 보인다 */
+.tpl-item .more { position: absolute; right: 4px; top: 50%; translate: 0 -50%; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--faint); opacity: 0; }
+.tpl-item .more svg { fill: currentColor; }
+.tpl-item:hover .more, .tpl-item[aria-selected="true"] .more { opacity: 1; }
+.tpl-item .more:hover { color: var(--text); background: var(--hair-2); }
+@media (hover: none) { .tpl-item .more { opacity: 1; } }
+.tpl-none { padding: 8px 6px; white-space: normal; }
+.tpl-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-left: 20px; }
+/* 머리 — 이름은 제목처럼 크게, 바로 고친다. 견본은 오른쪽에 붙박아 아래 묶음을 굴려도 보인다 */
+.tpl-top { flex: none; display: flex; align-items: flex-start; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
+.tpl-id { flex: 1; min-width: 0; display: grid; gap: 6px; justify-items: start; }
 .tpl-name { width: 100%; height: 34px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font-size: 20px; font-weight: 650; letter-spacing: -0.01em; outline: none; }
 .tpl-name:hover { background: var(--raise); }
 .tpl-name:focus { background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair-2); }
@@ -2445,33 +2510,33 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .tpl-state .on { color: var(--ok); }
 .tpl-state button { font-size: 12px; color: var(--dim); text-decoration: underline; text-decoration-color: var(--hair-2); text-underline-offset: 3px; }
 .tpl-state button:hover { color: var(--text); text-decoration-color: currentColor; }
-.tpl-state span:not(.on) { max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tpl-state span:not(.on) { max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* 샘플 템플릿 미리 보기 안내는 한 문장이라 자르지 않고 줄을 바꾼다 — 위 줄은 긴 파일 이름을 자르는 것 (2026.12.02) */
 .tpl-state span.peek { max-width: none; white-space: normal; overflow: visible; }
-.tpl-apply { flex: none; height: 32px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
+.tpl-apply { flex: none; height: 30px; margin-top: 4px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
 .tpl-apply:hover { opacity: 0.9; }
-/* 몸 — 왼쪽 편집(묶음마다 작은 머리), 오른쪽 견본은 굴려도 따라다닌다 */
-.tpl-edit { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
-.tpl-form { display: grid; gap: 26px; min-width: 0; }
-.tpl-form section { display: grid; gap: 2px; }
+.tpl-side { flex: none; }
+/* 몸 — 묶음마다 작은 머리. 줄은 모두 같은 이름 칸(84) · 값 칸 */
+.tpl-form { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 18px; padding: 14px 4px 48px 0; }
+.tpl-form section { display: grid; }
+.tpl-form section + section { padding-top: 14px; border-top: 1px solid var(--hair); }
 .tpl-form h4 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--faint); }
-.tpl-form .row { grid-template-columns: 84px 1fr; padding: 8px 0; border-bottom: 0; }
+.tpl-form .row { grid-template-columns: 84px minmax(0, 1fr); padding: 7px 0; border-bottom: 0; }
 .tpl-form .row > .k { padding-top: 0 !important; }
-.tpl-form textarea.field { width: 100%; resize: vertical; margin: 4px 0 6px; }
-.tpl-lead { margin: 0 0 2px; white-space: normal; }
+.tpl-form .row > .v > .note { white-space: normal; }
+/* 지침 칸은 여러 줄이라 이름을 칸 위쪽에 맞춘다. 글은 본문 글꼴로 — 고정폭 글꼴의 한글은 글자 사이가 벌어진다 */
+.tpl-form .row:has(> .v > textarea) { align-items: start; }
+.tpl-form .row:has(> .v > textarea) > .k { padding-top: 7px !important; }
+.tpl-form textarea.field { flex: none; width: 100%; resize: vertical; font: 12.5px/1.55 var(--ui); }
+.tpl-num { flex: none; width: 64px; }
+.tpl-weight { flex: none; width: 76px; padding: 0 6px; }
+.tpl-eg { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; line-height: 1.2; }
 .tpl-color { display: inline-flex; gap: 6px; align-items: center; margin-right: 10px; }
 .swatch.add { display: grid; place-items: center; background: transparent; border-style: dashed; color: var(--faint); font-size: 16px; }
 .swatch.add:hover { color: var(--text); border-color: var(--dim); }
-.tpl-side { position: sticky; top: 0; display: grid; gap: 8px; }
-.tpl-side .note { white-space: normal; line-height: 1.45; }
-/* 좁으면 견본을 위로 올려 한 줄로 */
-@container (max-width: 600px) {
-	.tpl-edit { grid-template-columns: minmax(0, 1fr); }
-	.tpl-side { position: static; order: -1; max-width: 280px; }
-}
-/* 견본 — 1280×720 쪽을 그대로 그려 줄인다(280 / 1280 = 0.21875). 크기 · 여백이 실제 비율로 보인다 */
-.specimen { position: relative; width: 280px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; outline: 1px solid var(--hair); }
-.sp-page { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; box-sizing: border-box; transform: scale(0.21875); transform-origin: 0 0; display: flex; flex-direction: column; }
+/* 견본 — 1280×720 쪽을 그대로 그려 줄인다(192 / 1280 = 0.15). 크기 · 여백이 실제 비율로 보인다 */
+.specimen { position: relative; width: 192px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; outline: 1px solid var(--hair); }
+.sp-page { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; box-sizing: border-box; transform: scale(0.15); transform-origin: 0 0; display: flex; flex-direction: column; }
 .sp-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
 .sp-li { display: flex; gap: 16px; align-items: center; margin-bottom: 18px; }
 .sp-li svg { flex: none; }

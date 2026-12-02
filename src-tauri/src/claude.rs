@@ -172,6 +172,12 @@ pub async fn claude_detect(path: String, engine: Option<String>) -> Res<Option<D
 	Ok(Some(Detected { path: shown.to_string_lossy().into(), version: String::from_utf8_lossy(&out.stdout).trim().to_string() }))
 }
 
+/// 「설정 › 에이전트 › 모델」 드롭다운 (engine.rs models)
+#[tauri::command]
+pub fn engine_models(engine: Option<String>) -> Vec<serde_json::Value> {
+	engine::models(Engine::parse(engine.as_deref()))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSpec {

@@ -8,7 +8,7 @@
 // 2026.11.25 : 붙여 넣기 그림만 받던 것을 넓혔다. 첨부 목록을 요청칸 안 상태에서 여기로 옮겨 끌어 놓기 판도 넣을 수 있게 했다.
 // 2026.11.30 : 문서 파일(글자만) · 처음 화면에 모아 두기(staged)를 더했다. 「이것저것 자료를 넣고 발표를 만들게」 해 달라는 요청.
 import { create } from "zustand";
-import { api } from "./api";
+import { api, join } from "./api";
 import { tNow } from "./i18n";
 import { useDeck } from "./store";
 
@@ -33,6 +33,21 @@ export const relFor = (name: string) => {
 /** 첨부 경로 → 사람이 읽는 이름 (붙인 때 앞머리를 뗀다) */
 export const attachName = (rel: string) => rel.split("/").pop()!.replace(/^(m[0-9a-f]{12}-)?[a-z0-9]{6,12}-/, "");
 
+export { isPdf, isPdfText, materialOf } from "./materials";
+
+/** 첨부한 PDF 를 글자만으로 — 뽑아 둔 것이 있으면 그것을, 없으면 뽑아 x.pdf.txt 로 둔다. 그림으로만 된 PDF 라 글자가 없으면 null.
+ *  Claude 는 PDF 를 쪽마다 그림으로도 읽어 토큰이 크게 든다. 내용만 필요하면 글자만 보낸다 (pdfText.ts) */
+export async function pdfAsText(dir: string, rel: string): Promise<string | null> {
+	const to = rel + ".txt";
+	if (await api.exists(dir, to).catch(() => false)) return to;
+	const { pdfText } = await import("./pdfText");
+	const { text, pages } = await pdfText(new Uint8Array(await api.absReadBytes(join(dir, rel))));
+	if (!text) return null;
+	// 첫 줄에 원래 파일 이름 — Claude 가 출처를 말할 수 있게 (문서 글자 뽑기와 같다)
+	await api.writeText(dir, to, `# ${attachName(rel)} (text only, extracted from a ${pages}-page PDF; images and layout are omitted)\n\n${text}\n`);
+	return to;
+}
+
 /** 처음 화면에 모아 둔 자료 — 디스크 파일은 경로, 붙여 넣은 것은 File 그대로 */
 interface Staged { name: string; path?: string; file?: File }
 
@@ -43,6 +58,10 @@ interface A {
 	/** 클립보드 · 끌어 놓은 브라우저 파일 */
 	addBlobs: (files: File[]) => Promise<void>;
 	remove: (rel: string) => void;
+	/** 붙인 첨부 하나를 다른 것으로 — PDF 원본 ↔ 글자만 (자리는 그대로) */
+	swap: (from: string, to: string) => void;
+	/** 자료함에서 고른 것을 붙인다. 이미 붙어 있으면 그대로 */
+	addRels: (rels: string[]) => void;
 	clear: () => void;
 	staged: Staged[];
 	/** 처음 화면에 자료를 모은다. 받지 않는 종류는 빼고 알린다 · 같은 경로는 한 번만 */
@@ -113,6 +132,8 @@ export const useAttach = create<A>()((set, get) => ({
 		refuse(bad);
 	},
 	remove: (rel) => set({ files: get().files.filter((x) => x !== rel) }),
+	swap: (from, to) => set({ files: get().files.map((x) => (x === from ? to : x)) }),
+	addRels: (rels) => set({ files: [...new Set([...get().files, ...rels])] }),
 	clear: () => set({ files: [] }),
 	staged: [],
 	stage: (items) => {
