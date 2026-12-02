@@ -97,6 +97,32 @@ pub struct Proposal {
 	pub by: String,
 	pub id: String,
 	pub tip: String,
+	/// 제안 서명을 다시 맞춰 볼 칸 (2026.12.02, sync.rs Prop 의 seq · at · sig) : 없는 옛 기록은 by 를 믿지 않는다 (apply)
+	#[serde(default, skip_serializing_if = "is_zero")]
+	pub seq: u64,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub at: String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub sig: String,
+}
+
+fn is_zero(n: &u64) -> bool {
+	*n == 0
+}
+
+/// 제안의 서명 바이트 : sync.rs 의 Prop 을 서명할 때와 같다 (머리 글 · 칸 · 정규 JSON)
+pub(crate) fn prop_bytes(deck: &str, p: &Proposal) -> Vec<u8> {
+	let v = serde_json::json!({ "v": 1, "deck": deck, "by": p.by, "id": p.id, "seq": p.seq, "tip": p.tip, "at": p.at });
+	let mut s = "claudeppt/prop/1\n".to_string();
+	canon(&v, &mut s);
+	s.into_bytes()
+}
+
+/// 승인 기록에 적힌 제안을 정말 그 사람이 냈는가
+fn proposed(deck: &str, p: &Proposal) -> bool {
+	let Ok(pk) = PublicKey::from_z32(&p.by) else { return false };
+	let Some(b) = base64::engine::general_purpose::STANDARD.decode(&p.sig).ok().and_then(|b| <[u8; 64]>::try_from(b).ok()) else { return false };
+	pk.verify(&prop_bytes(deck, p), &Signature::from_bytes(&b)).is_ok()
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -383,7 +409,21 @@ pub fn apply(st: Option<&State>, e: &Entry, repo: &dyn Repo) -> Result<State, St
 			if repo.tree(head).as_deref() != Some(tree.as_str()) {
 				return Err("줄기 커밋의 내용이 기록과 다르다".into());
 			}
-			let author = proposal.as_ref().map(|p| p.by.as_str()).unwrap_or(signed[0]);
+			// 작성자 (2026.12.02) : 제안 서명이 맞을 때만 proposal.by 를 믿는다. 전에는 적힌 by 를 그대로 믿어, 승인자가 남의 열쇠를 적으면
+			// 「다른 승인자 확인 받기」와 담당 범위 검사를 피해 자기 변경을 넣을 수 있었다. 서명이 없는 옛 기록은 서명한 승인자를 작성자로 본다(더 엄하다)
+			let prop = proposal.as_ref().filter(|p| proposed(&st.deck, p));
+			if let Some(p) = prop {
+				if !repo.is_ancestor(&p.tip, head) {
+					return Err("승인한 줄기에 그 제안이 들어 있지 않다".into());
+				}
+				// 합친 결과가 바꾼 파일은 제안 끝에서도 줄기와 달라야 한다 : 승인자가 제안에 없는 파일을 함께 넣지 못하게.
+				// 줄기에서만 바뀐 파일은 합쳐도 줄기 그대로라 걸리지 않는다
+				let theirs = repo.changed(base, &p.tip);
+				if let Some(f) = repo.changed(base, head).into_iter().find(|f| !theirs.contains(f)) {
+					return Err(format!("제안에 없는 파일을 함께 넣었다 ({f})"));
+				}
+			}
+			let author = prop.map(|p| p.by.as_str()).unwrap_or(signed[0]);
 			let who = st.roster.person_of(author);
 			if let Some(p) = who.filter(|p| p.role == Role::Assigned) {
 				if let Some(f) = repo.changed(base, head).into_iter().find(|f| !in_scope(p, f)) {
@@ -1290,7 +1330,12 @@ mod tests {
 		writer.slides = vec!["s1".into()];
 		let roster = Roster { people: vec![person("가", &a, Role::Approve), writer], review: false };
 		let st = apply(None, &signed(Entry { v: 1, deck: String::new(), n: 0, prev: None, at: "t".into(), body: Body::Roster { roster: roster.clone(), head: c.clone(), since: 0, base: String::new() }, sigs: vec![] }, &[&a]), &Git(&d)).unwrap();
-		let by = |h: &str| next(&st, Body::Approve { base: c.clone(), head: h.into(), tree: Git(&d).tree(h).unwrap(), proposal: Some(Proposal { by: key_id(&w), id: "p1".into(), tip: h.into() }), rewind: false });
+		let prop = |k: &SecretKey, tip: &str| {
+			let mut p = Proposal { by: key_id(k), id: "main".into(), tip: tip.into(), seq: 1, at: "t".into(), sig: String::new() };
+			p.sig = base64::engine::general_purpose::STANDARD.encode(k.sign(&prop_bytes(&st.deck, &p)).to_bytes());
+			p
+		};
+		let by = |h: &str| next(&st, Body::Approve { base: c.clone(), head: h.into(), tree: Git(&d).tree(h).unwrap(), proposal: Some(prop(&w, h)), rewind: false });
 		let ok = commit(&d, "slides/s1.html", "2");
 		assert!(apply(Some(&st), &signed(by(&ok), &[&a]), &Git(&d)).is_ok());
 		let out = commit(&d, "theme.css", "x");
@@ -1301,6 +1346,18 @@ mod tests {
 		let own = next(&st2, Body::Approve { base: c.clone(), head: ok.clone(), tree: Git(&d).tree(&ok).unwrap(), proposal: None, rewind: false });
 		assert!(apply(Some(&st2), &signed(own, &[&a]), &Git(&d)).unwrap_err().contains("스스로"));
 		assert!(apply(Some(&st2), &signed(by(&ok), &[&a]), &Git(&d)).is_ok(), "남의 제안은 된다");
+		// 남의 열쇠를 by 에 적기만 한 승인 : 서명이 없으니 작성자는 승인자 자신이다
+		let forged = |h: &str| next(&st2, Body::Approve { base: c.clone(), head: h.into(), tree: Git(&d).tree(h).unwrap(), proposal: Some(Proposal { by: key_id(&w), id: "main".into(), tip: h.into(), seq: 0, at: String::new(), sig: String::new() }), rewind: false });
+		assert!(apply(Some(&st2), &signed(forged(&ok), &[&a]), &Git(&d)).unwrap_err().contains("스스로"), "적힌 by 만으로 확인 받기를 피하지 못한다");
+		// 남의 서명을 다른 끝에 옮겨 붙이면 서명이 맞지 않는다
+		let mut moved = prop(&w, &ok);
+		moved.tip = out.clone();
+		let e = next(&st2, Body::Approve { base: c.clone(), head: out.clone(), tree: Git(&d).tree(&out).unwrap(), proposal: Some(moved), rewind: false });
+		assert!(apply(Some(&st2), &signed(e, &[&a]), &Git(&d)).unwrap_err().contains("스스로"));
+		// 제안(ok)에 승인자가 다른 파일을 얹어 함께 넣으면 받지 않는다
+		let extra = commit(&d, "theme.css", "y");
+		let e = next(&st2, Body::Approve { base: c.clone(), head: extra.clone(), tree: Git(&d).tree(&extra).unwrap(), proposal: Some(prop(&w, &ok)), rewind: false });
+		assert!(apply(Some(&st2), &signed(e, &[&a]), &Git(&d)).unwrap_err().contains("제안에 없는 파일"));
 		let _ = std::fs::remove_dir_all(&d);
 	}
 

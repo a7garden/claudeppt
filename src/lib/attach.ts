@@ -31,7 +31,7 @@ export const relFor = (name: string) => {
 	return `.claudeppt/attach/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}-${safe}`;
 };
 /** 첨부 경로 → 사람이 읽는 이름 (붙인 때 앞머리를 뗀다) */
-export const attachName = (rel: string) => rel.split("/").pop()!.replace(/^[a-z0-9]{6,12}-/, "");
+export const attachName = (rel: string) => rel.split("/").pop()!.replace(/^(m[0-9a-f]{12}-)?[a-z0-9]{6,12}-/, "");
 
 /** 처음 화면에 모아 둔 자료 — 디스크 파일은 경로, 붙여 넣은 것은 File 그대로 */
 interface Staged { name: string; path?: string; file?: File }

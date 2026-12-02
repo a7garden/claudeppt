@@ -1020,6 +1020,9 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 	await api.vcsInit(dir);
 	await embedFont(dir);
 	const deck: Deck = { format: FORMAT, title, size: { w: W, h: H }, slides: [], theme: "theme.css", source: { kind: "pptx", file: "source/original.pptx" }, created: new Date().toISOString() };
+	// 슬라이드 시작 번호 (2026.12.02) — 원본 번호를 이어 받는다. 1 은 적지 않는다(기본값)
+	const first = num(pres.documentElement.getAttribute("firstSlideNum"), 1);
+	if (first !== 1 && Number.isInteger(first) && first >= 0 && first <= 9999) deck.firstNum = first;
 	await api.absCopyIn(src, dir, "source/original.pptx");
 	const warnings = new Set<string>();
 	const media = new Map<string, string>();
