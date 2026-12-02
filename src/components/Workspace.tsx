@@ -5,6 +5,8 @@
 //                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //                 창 안쪽 왼 · 위 작업 영역은 넉넉히 두고 웬만해선 바꾸지 않는다(steadyBleed) · 무대 칸 크기는 그리기 전에 잰다(useBox) — 리본 · 대화 칸을 접고 펼 때 쪽이 튀지 않게
 //   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 쪽 목록 · 이어 보기가 쓴다 · 무대는 앞뒤 쪽을 미리 읽어 두어 휠로 넘기면 바로 바뀐다(warm)
+//                 처음 뜰 때는 다 그려질 때까지 쪽 크기의 빈 틀(스켈레톤)을 보인다
+//   useSlideRev · keepFrames   쪽 그림마다 제 rev 만 구독한다(쪽 목록은 잠잠해진 뒤) · 쪽 차례가 바뀌어도 쪽 그림 창을 다시 읽지 않고 옮긴다(moveBefore)
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
@@ -14,7 +16,7 @@
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
 //                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
@@ -30,7 +32,7 @@ import { type FrameEdit, opOf } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
-import { me, type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
+import { me, type Pin, setStageMorph, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
 import { FormatBar, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
@@ -269,10 +271,14 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size
 	const layers = list.sort((a, b) => born.current.get(a.k)! - born.current.get(b.k)!);
 	// 잠긴 쪽은 읽을 창이 없어 「다 그려지면 갈아 끼우기」가 끝나지 않는다 — 바로 보인다
 	if (!file) return <LockedSlide width={size.width} height={size.height ?? (size.width * size.h) / size.w} />;
+	// 아직 다 그려진 창이 하나도 없다(처음 뜰 때) — 읽는 창은 숨기고 쪽 크기의 빈 틀(스켈레톤)을 보인다.
+	// 전에는 읽는 동안의 빈 창이 그대로 보여, 덱을 열거나 쪽 목록을 굴리면 빈 칸에 글 · 그림이 조각조각 튀어나왔다 (2026.12.02)
+	const blank = !ready.current.has(v.k);
 	return (
 		<>
+			{blank && <div className="slide-skel" aria-hidden style={{ width: size.width, height: size.height ?? (size.width * size.h) / size.w }} />}
 			{layers.map((l) => {
-				const on = l.k === v.k;
+				const on = l.k === v.k && !blank;
 				return (
 					<div key={l.k} style={{ position: "absolute", left: 0, top: 0, opacity: on ? undefined : 0, pointerEvents: on ? undefined : "none" }}>
 						<SlideFrame file={l.file} rev={l.rev} revHash={l.revHash} {...size}
@@ -296,6 +302,33 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size
 			})}
 		</>
 	);
+}
+
+/** 쪽 하나의 다시 그릴 표식(rev) — 그 쪽 것만 구독한다. 목록이 rev 표를 통째로 받으면 쪽 하나가 바뀔 때마다 모든 항목이 다시 그려진다.
+ *  lag — 바뀐 뒤 그만큼 잠잠해지면 넘긴다. 쪽 목록 그림은 방향키로 요소를 한 칸씩 옮기는 동안 칸마다 창을 새로 읽지 않고, 멈춘 뒤 한 번 읽는다 (2026.12.02) */
+function useSlideRev(id: string, lag = 0): number {
+	const rev = useDeck((s) => s.rev[id] || 0);
+	const [late, setLate] = useState(rev);
+	useEffect(() => {
+		if (!lag) return;
+		const h = setTimeout(() => setLate(rev), lag);
+		return () => clearTimeout(h);
+	}, [rev, lag]);
+	return lag ? late : rev;
+}
+
+/** 쪽 그림 창(iframe)이 든 목록의 차례가 바뀌어도 창을 다시 읽지 않게 한다 — React 는 항목을 insertBefore · appendChild 로 옮기는데,
+ *  iframe 은 DOM 에서 옮기면 처음부터 다시 읽혀 쪽 그림이 비었다가 다시 그려졌다. 브라우저가 상태를 지키는 옮기기(moveBefore · Chromium 133~)를
+ *  주면 이 목록 안에서의 옮기기는 그것으로 한다. 없거나 거절하면 예전대로 옮긴다 (2026.12.02 · 쪽 목록 · 이어 보기에서 쪽을 끌어 옮길 때) */
+function keepFrames(el: HTMLElement | null) {
+	const mv = (el as (HTMLElement & { moveBefore?: (n: Node, r: Node | null) => void }) | null)?.moveBefore;
+	if (!el || !mv) return;
+	const move = <T extends Node>(node: T, ref: Node | null, plain: () => T): T => {
+		if (node.parentNode !== el || !el.isConnected) return plain();
+		try { mv.call(el, node, ref); return node; } catch { return plain(); }
+	};
+	el.insertBefore = <T extends Node>(node: T, ref: Node | null) => move(node, ref, () => Node.prototype.insertBefore.call(el, node, ref) as T);
+	el.appendChild = <T extends Node>(node: T) => move(node, null, () => Node.prototype.appendChild.call(el, node) as T);
 }
 
 /** 끌기 넘겨주기 — 슬라이드 창 안에서 시작한 끌기(범위 선택 · 옮기기 · 크기 · 넣기 · 잉크)가 창 밖으로 나가면 move · up 이 앱 창으로 온다.
@@ -562,7 +595,6 @@ function Rail() {
 	const preview = useDeck((s) => s.preview);
 	const past = usePreviewDeck();
 	const deck = preview && past ? past : live;
-	const rev = useDeck((s) => s.rev);
 	const current = useDeck((s) => s.current);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	// 핀 개수만 — 의견 글이 바뀌는 동안 쪽 그림(iframe)을 다시 그리지 않는다
@@ -673,6 +705,8 @@ function Rail() {
 	// 작업 과정(trail.ts)이 미리보기 위에 얹던 글 띠는 걷었다 — 작은 쪽 그림을 가렸다. 번호 칸의 ✻ 와 테두리로 보인다
 	const claudeAt = useClaudeRail();
 	const listRef = useRef<HTMLDivElement>(null);
+	// 쪽을 끌어 옮겨도 쪽 그림 창을 다시 읽지 않는다 (keepFrames)
+	useLayoutEffect(() => keepFrames(listRef.current), []);
 	// 구역 — 첫 쪽 자리마다 구역 머리. 접은 구역의 쪽은 목록에서 감춘다
 	const secs = useMemo(() => ranges(deck.slides, deck.sections), [deck.slides, deck.sections]);
 	const folded = useSections((s) => s.folded);
@@ -716,14 +750,16 @@ function Rail() {
 				const isMine = !!assign[sl.id]?.includes(me);
 				const sec = secs.find((r) => i >= r.from && i < r.to);
 				const head = sec && sec.from === i ? <SectionHead key={"sec-" + sec.start} r={sec} readOnly={!!preview} /> : null;
-				if (sec && folded.has(sec.start)) return head;
-				if (!shows(sl.id)) return head;
+				// 쪽마다 쪽 id 로 키를 준 묶음 하나 — 배열([머리, 항목])로 돌려주면 바깥 목록이 자리 번호로 키가 잡혀, 쪽 차례가 바뀌면
+				// 같은 자리에 온 다른 쪽 항목을 지우고 새로 만들었다(쪽 그림 창도 새로 읽혔다 · 2026.12.02). 묶음이면 항목을 옮기기만 한다 (keepFrames)
+				if (sec && folded.has(sec.start)) return <Fragment key={sl.id}>{head}</Fragment>;
+				if (!shows(sl.id)) return <Fragment key={sl.id}>{head}</Fragment>;
 				const n = pinN.get(sl.id)?.open ?? 0;
 				// 비교 차이는 숫자 대신 미리보기 테두리로 — 숫자는 비교 렌즈를 켰을 때만. 0.1% 차이에 모든 쪽이 빨간 글자로 칠해지면 무엇이 급한지 안 보인다
 				// 판 비교 중이면 고른 판과 다른 쪽에 점선 테두리 · 그 뒤에 생긴 쪽에 「새」 — 바뀐 쪽만 골라 넘겨 볼 수 있게
 				const vs = !preview ? vdiff?.slides[sl.id] : undefined;
-				return [head,
-					<div key={sl.id} data-i={i} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (drag === i ? " dragging" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
+				return <Fragment key={sl.id}>{head}
+					<div data-i={i} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (drag === i ? " dragging" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
 						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다
 						onContextMenu={(e) => { setCurrent(i); openMenu(e, preview ? previewItems(t) : [...slideItems(i, live.slides.length, t), "-", ...sectionItems(t, i), ...assignItems(sl.id, t)]); }}>
 						<div className="no">
@@ -739,13 +775,13 @@ function Rail() {
 						</div>
 						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={false} onPointerDown={(e) => railDrag(e, i)}
 							onClick={() => { if (!dragged.current) setCurrent(i); }} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
-							<ThumbFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
+							<ThumbFrame id={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
 						</button>
 						{/* 쪽 사이 틈에 손을 대면 「+」 줄이 뜬다 — 끝에만 있는 빈 쪽 상자보다 원하는 자리에 바로 끼운다 */}
 						{!preview && <button className="rail-ins" onClick={() => addSlide(i + 1)} title={t("addSlide")} aria-label={`${t("addSlide")} (${i + 1} ↓)`}><i /></button>}
-					</div>,
-				];
+					</div>
+				</Fragment>;
 			})}
 			{!preview && (
 				<div className={"rail-end" + (dropAt === deck.slides.length ? " drop-before" : "")}>
@@ -759,8 +795,9 @@ function Rail() {
 /** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 iframe 을 띄운다.
  *  쪽마다 늘 띄우면 큰 덱(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
  *  멀어지면 내린다 — 다시 오면 그때 새로 읽는다. 내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다. */
-function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHash?: string }) {
+function ThumbFrame({ id, ...p }: { id: string; file: string; w: number; h: number; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const rev = useSlideRev(id, 350);
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
 	useLayoutEffect(() => {
@@ -771,7 +808,7 @@ function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHas
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SwapFrame {...p} width={width} />}</div>;
+	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SwapFrame {...p} rev={rev} width={width} />}</div>;
 }
 
 // ── 무대 ──
@@ -997,6 +1034,18 @@ function Stage() {
 			if (one) edit(one.path, one.op);
 		}
 	}), [preview]);
+	// 되돌리기 · 다시 하기를 지금 무대 창에 바로 그려 넣는다 (store step · morph.ts). 이 쪽의 마지막 그림인 창일 때만 —
+	// 다시 읽을 창이 이미 오는 중이면 그 창은 되돌리기 앞의 글을 읽었을 수 있다
+	useEffect(() => {
+		if (preview) return;
+		setStageMorph((file, ops) => {
+			const w = win.current, seen = w && owner.current.get(w);
+			const st = useDeck.getState(), sl = st.deck?.slides.find((x) => x.file === file);
+			if (!w || !seen || !sl || seen.id !== sl.id || seen.rev !== (st.frameRev[sl.id] ?? st.rev[sl.id] ?? 0)) return null;
+			return ask<{ ok?: boolean }>(w, { t: "morph", ops }, 1500).then((r) => !!r.ok, () => false);
+		});
+		return () => setStageMorph(null);
+	}, [preview]);
 	// 쪽을 넘기거나 지난 판을 보면 옛 쪽의 고른 것을 내려놓는다 — 새 창이 다시 알린다
 	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); }, [slide?.id, preview]);
 	const cmd = (c: string, v?: unknown) => tell(win.current, { t: "cmd", cmd: c, v });
@@ -1402,7 +1451,6 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	const current = useDeck((s) => s.current);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const setFlow = useDeck((s) => s.setFlow);
-	const rev = useDeck((s) => s.rev);
 	const pinKey = useDeck((s) => pinCountKey(s.pins));
 	const pinN = useMemo(() => pinNums(pinKey), [pinKey]);
 	const mode = useDeck((s) => s.mode);
@@ -1452,7 +1500,7 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	return (
 		<div className="flow" ref={ref} onScroll={onScroll}>
 			{box.w > 0 && (
-				<div style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
+				<div ref={keepFrames} style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
 					{deck.slides.map((sl, i) => {
 						const n = pinN.get(sl.id)?.all ?? 0;
 						const pinHere = async (x: number, y: number, shape?: Shape) => {
@@ -1470,7 +1518,7 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 									openMenu(e, [{ label: t("openSingle"), run: () => setFlow(false) }, "-", ...slideItems(i, deck.slides.length, t)]);
 								}}>
 								<span className="flow-no mono">{i + 1}{n > 0 && <i title={`${t("pins")} ${n}`} />}</span>
-								<FlowFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} width={width} revHash={revHash}
+								<FlowFrame id={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} width={width} revHash={revHash}
 									onWin={(w) => { if (w) wins.current.set(sl.id, w); else wins.current.delete(sl.id); }} />
 								{!revHash && (
 									<SlideMarks slideId={sl.id} w={deck.size.w} h={deck.size.h} scale={width / deck.size.w} drawing={drawing} active={active} setActive={setActive}
@@ -1485,8 +1533,9 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	);
 }
 
-function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: number; revHash?: string; onWin?: (win: Window | null) => void }) {
+function FlowFrame({ id, ...p }: { id: string; file: string; w: number; h: number; width: number; revHash?: string; onWin?: (win: Window | null) => void }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const rev = useSlideRev(id);
 	const [near, setNear] = useState(false);
 	useLayoutEffect(() => {
 		const el = ref.current!;
@@ -1496,7 +1545,7 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 	}, []);
 	// 쪽 위의 덮개 — 누름 · 두 번 누름을 iframe 이 삼키지 않게 한다. 휠은 덮개를 지나 스크롤 상자로 간다
 	const { onWin, ...rest } = p;
-	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
+	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} rev={rev} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.

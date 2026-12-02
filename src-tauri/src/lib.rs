@@ -256,7 +256,7 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	};
 	if let Some(name) = rel.strip_prefix("_lib/") {
 		return match lib_of(name) {
-			Some(js) => ok("text/javascript", js.as_bytes().to_vec()),
+			Some(js) => keep(ok("text/javascript", js.as_bytes().to_vec())),
 			None => status(StatusCode::NOT_FOUND),
 		};
 	}
@@ -290,7 +290,16 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 		hd.insert("Referrer-Policy", tauri::http::HeaderValue::from_static("no-referrer"));
 		return r;
 	}
-	ok(mime, bytes)
+	if mime.starts_with("font/") { keep(ok(mime, bytes)) } else { ok(mime, bytes) }
+}
+
+/// 글꼴 · 내장 그래픽 라이브러리는 잠깐 캐시해도 된다 (2026.12.02).
+/// 모두 no-store 로 내주니 쪽 창을 새로 읽을 때마다(쪽 목록 그림 · 되돌리기 · 서식 다시 읽기) 2MB 한글 글꼴 · three.js 를 처음부터 다시 받아,
+/// 그동안 글이 대신 글꼴로 그려지고(서식을 바꿔 끼우면 1.7초 · WebView2 실측) 「다 그려졌다」 답이 늦었다.
+/// 글꼴 파일을 같은 이름으로 덮어쓰는 일은 드물고, 그래도 10분이면 새로 읽는다 — 쪽 HTML · CSS · 그림은 그대로 no-store
+fn keep(mut r: Response<Vec<u8>>) -> Response<Vec<u8>> {
+	r.headers_mut().insert("Cache-Control", tauri::http::HeaderValue::from_static("max-age=600"));
+	r
 }
 
 /// 슬라이드 문서 정책. connect 는 로컬 덱(`'self' data: blob:`)과 협업(`'none'`)만 다르다.

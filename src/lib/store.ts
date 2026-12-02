@@ -15,6 +15,7 @@
 //   가지 · 사본          newSian · openSian · openMain · mergeSian · updateSian · dropSian · forkDeck · sendToOrigin · fetchFork (branch.rs)
 //   바깥 작업            outside · OUTSIDE_MS — 앱 밖 Claude Code 가 방금 다룬 덱이면 send 가 보내기 전에 한 번 묻는다 (remote.ts touch)
 //   직접 편집            applyDirect → 원본 HTML 에 되쓰고 잠시 뒤 한 판으로 남김. 본 쪽 그림 이후 남이 고쳤으면 받지 않는다(base)
+//   되돌리기             undo · redo (step) — 무대에 보이는 쪽이면 창을 새로 읽지 않고 바뀐 곳만 그려 넣는다 (morph.ts · setStageMorph)
 //   판 · 릴리즈          refreshVersions · preview · restore · release (릴리즈 본체는 파일 끝 makeRelease — 바깥 CLI 도 쓴다)
 //   판 비교              startCompare · closeCompare · restoreSlide — 고른 판과 지금을 쪽마다 견주고 한 쪽만 되돌린다 (versions.ts)
 //   판 멘션              mentionVersion · send 의 @v<n> — 그 판 파일을 펼쳐 Claude 가 참고로 읽는다 (versions.ts versionContext)
@@ -26,6 +27,7 @@ import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, wri
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
+import { type Morph, morphOps } from "./morph";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { baseName, type DeckLayout, isBuiltIn, layoutHtml, layoutLabel, layoutList, type PhName, PH_PROMPT, relayout, sectionOf, withLayoutId } from "./layouts";
 import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
@@ -349,6 +351,9 @@ async function isLiveWrite(dir: string, file: string): Promise<boolean> {
 	liveOut.delete(file);
 	return false;
 }
+/** 무대가 단다 — 그 쪽 파일을 지금 무대 창이 보이고 있으면 고침을 그 창에 그려 넣고 됐는지 답한다. 그 창이 아니면 null (Workspace.tsx Stage) */
+let stageMorph: ((file: string, ops: Morph[]) => Promise<boolean> | null) | null = null;
+export const setStageMorph = (f: typeof stageMorph) => { stageMorph = f; };
 let undoStack: Snap[] = [];
 let redoStack: Snap[] = [];
 const UNDO_MAX = 100;
@@ -591,9 +596,21 @@ async function step(get: () => S, from: Snap[], to: Snap[], by: string) {
 		if (by !== me()) throw new Error(msg);
 		return get().notify(msg, "err");
 	}
+	// 무대에 보이는 쪽이면 창을 새로 읽지 않고 바뀐 곳만 그려 넣는다 (morph.ts · 2026.12.02) — 전에는 Ctrl+Z 마다 창을 통째로 새로 읽어
+	// 반 초쯤 뒤에야 바뀌고 고른 것이 풀렸다. 감시 사건이 창을 다시 읽지 않게 손 편집처럼 쓰기 전에 적어 둔다 (liveOut)
+	const ops = now != null && by === me() ? morphOps(now, snap.text) : null;
+	const put = ops?.length ? stageMorph?.(snap.file, ops) ?? null : null;
+	if (put) liveOut.set(snap.file, { text: snap.text, at: Date.now() });
 	await api.writeText(dir, snap.file, snap.text);
 	lastOut.set(snap.file, { text: snap.text, by });
 	findCache.delete(dir + "|" + snap.file);
+	// 창이 받지 못했으면(글을 고치는 중 · 길을 못 찾음) 예전처럼 창을 새로 읽는다
+	if (put) void put.then((ok) => {
+		if (ok) return;
+		liveOut.delete(snap.file);
+		const id = deck.slides.find((x) => x.file === snap.file)?.id;
+		if (id) useDeck.setState((st) => ({ frameRev: { ...st.frameRev, [id]: Date.now() } }));
+	});
 	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by, group: snap.group });
 	syncHist();
 	// 되돌린 쪽이 다른 쪽이면 그 쪽으로 간다 — 보이지 않는 곳에서 바뀌면 되돌렸는지 알 수 없다 (호스트 화면만 — 팀원의 되돌리기로 호스트가 보는 쪽이 넘어가지 않게)

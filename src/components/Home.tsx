@@ -53,7 +53,8 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	// 템플릿 줄 — null 이면 주제를 따라간다(적으면 펴짐). 칩 · Esc 로 정하면 그 값. 주제가 비거나 새로 적기 시작하면 다시 따라간다
 	const [fold, setFold] = useState<boolean | null>(null);
 	const shown = fold ?? ready;
-	const [items, setItems] = useState<LibItem[]>([]);
+	// null — 아직 읽는 중. 읽는 동안 「최근 프레젠테이션이 없습니다」가 잠깐 떴다가 카드로 바뀌며 아래가 밀렸다 — 그동안은 빈 카드 틀(스켈레톤)을 깐다 (2026.12.02)
+	const [items, setItems] = useState<LibItem[] | null>(null);
 	// 저장 폴더 안의 덱 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 빼기」를 주지 않는다 (치우려면 휴지통)
 	const [inLib, setInLib] = useState<Set<string>>(new Set());
 	// 이름 바꾸는 중인 덱 폴더 · 목록 다시 읽기 (이름을 바꾸거나 휴지통으로 보낸 뒤)
@@ -88,7 +89,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	const forget = (dir: string) => useSettings.getState().set((v) => ({ ...v, recent: v.recent.filter((d) => d.toLowerCase() !== dir.toLowerCase()) }));
 	// 템플릿마다 쓰는 프레젠테이션 수 — 표지 밑에 적어, 늘 쓰던 것을 알아보게 한다
 	const used = new Map<string, number>();
-	for (const it of items) if (it.deck?.template) used.set(it.deck.template, (used.get(it.deck.template) || 0) + 1);
+	for (const it of items ?? []) if (it.deck?.template) used.set(it.deck.template, (used.get(it.deck.template) || 0) + 1);
 	const titleOf = (it: LibItem): string => it.deck?.title || it.dir.split(/[\\/]/).pop()!;
 	const rename = async (dir: string, title: string) => {
 		setRenaming(null);
@@ -222,7 +223,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 				{/* 공유 프레젠테이션을 최근 머리 위에 둔다 — 아래에 두면 「최근 프레젠테이션」 제목 밑에 남의 덱이 끼어 보였다 */}
 				<SharedDecks />
 				<div className="open-head">
-					<div className="side-head">{t("recentDecks")}<span>{items.length || ""}</span></div>
+					<div className="side-head">{t("recentDecks")}<span>{items?.length || ""}</span></div>
 					<div className="home-acts">
 						<span className="import-wrap">
 							<button onClick={() => setImportOpen(!importOpen)} aria-haspopup="menu" aria-expanded={importOpen} title={t("importHint")}>{t("openPptx")}<kbd>Ctrl O</kbd><span className="caret" aria-hidden>▾</span></button>
@@ -236,7 +237,13 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 						</button>
 					</div>
 				</div>
-				{items.length === 0 ? (
+				{!items ? (
+					<div className="decks" aria-busy="true">
+						{Array.from({ length: Math.min(6, Math.max(1, s.recent.length)) }, (_, i) => (
+							<div className="deck-card skel-card" key={i} aria-hidden><span className="dthumb skel" /><span className="t skel-line" /></div>
+						))}
+					</div>
+				) : items.length === 0 ? (
 					<div className="decks-empty">{t("decksEmpty")}</div>
 				) : (
 					<div className="decks">
@@ -308,6 +315,8 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
 	const [id, setId] = useState<string | null>(null);
+	// 첫 쪽이 읽히기 전에는 빈 틀이 물결친다(스켈레톤) — 다 읽히면 살며시 드러난다. 전에는 빈 칸에 쪽이 툭 튀어나왔다 (2026.12.02)
+	const [shown, setShown] = useState(false);
 	const first = item.deck?.slides?.[0]?.file as string | undefined;
 	const size = item.deck?.size || { w: 1280, h: 720 };
 	useLayoutEffect(() => {
@@ -328,10 +337,10 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 	const boxH = (width * 9) / 16;
 	const k = Math.min(width / size.w, boxH / size.h);
 	return (
-		<span className="dthumb" ref={ref}>
+		<span className={"dthumb" + (first && !shown ? " skel" : "")} ref={ref}>
 			{id && first && width > 0 && (
-				<iframe src={deckUrl(id, first)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h}
-					style={{ transform: `translate(${(width - size.w * k) / 2}px, ${(boxH - size.h * k) / 2}px) scale(${k})` }} />
+				<iframe src={deckUrl(id, first)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} onLoad={() => setShown(true)}
+					style={{ transform: `translate(${(width - size.w * k) / 2}px, ${(boxH - size.h * k) / 2}px) scale(${k})`, opacity: shown ? 1 : 0, transition: "opacity 0.18s" }} />
 			)}
 		</span>
 	);

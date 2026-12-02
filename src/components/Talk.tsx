@@ -442,6 +442,12 @@ const slashList = (q: string) => {
 	return SLASH.filter((c) => !(remote && c.local)).filter((c) => !k || c.name.startsWith(k) || !!c.alias?.startsWith(k) || tNow(c.label).includes(q));
 };
 
+/** @쪽 고르기 목록의 작은 미리보기 — 그 쪽의 rev 만 구독한다. 요청칸(Composer)이 rev 표를 받으면 요소를 옮길 때마다 요청칸이 다시 그려졌다 (2026.12.02) */
+function PickThumb({ id, file, w, h }: { id: string; file: string; w: number; h: number }) {
+	const rev = useDeck((s) => s.rev[id] || 0);
+	return <SlideFrame file={file} rev={rev} w={w} h={h} width={64} />;
+}
+
 function Composer() {
 	const t = useT();
 	// 요청칸 위 초안은 내가 꽂은 열린 핀만 — 다른 사람의 의견은 무대 · 의견 목록에 (Collab.tsx)
@@ -458,7 +464,6 @@ function Composer() {
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const current = useDeck((s) => s.current);
 	const insertReq = useDeck((s) => s.insertReq);
-	const rev = useDeck((s) => s.rev);
 	const [text, setText] = useState("");
 	// 이 기기를 쓰는 팀원 — 정하기 전에는 요청칸 위에 이름 칸이 뜨고 보내기가 막힌다
 	const team = useSettings((x) => x.s.collab.on);
@@ -745,7 +750,7 @@ function Composer() {
 								onMouseEnter={() => setPick({ ...pick, sel: i })}>
 								<span className="mono">@{m.no}</span>
 								{/* 작은 미리보기 — 제목이 없는 쪽(가져온 덱에 흔하다)도 모양으로 가려 고르게 */}
-								<span className="pthumb" style={{ height: (64 * deck.size.h) / deck.size.w }}><SlideFrame file={m.file} rev={rev[m.id] || 0} w={deck.size.w} h={deck.size.h} width={64} /></span>
+								<span className="pthumb" style={{ height: (64 * deck.size.h) / deck.size.w }}><PickThumb id={m.id} file={m.file} w={deck.size.w} h={deck.size.h} /></span>
 								<span className="title">{m.title || t("untitled")}</span>
 								{m.no === current + 1 && <span className="here">{t("here")}</span>}
 							</button>
