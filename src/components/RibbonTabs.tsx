@@ -1,9 +1,9 @@
-// 리본의 덱 · 보기 탭 — 파일 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기 (PowerPoint 탭 차례).
+// 리본의 덱 · 보기 탭 — 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기 (PowerPoint 탭 차례).
 // 고른 요소의 서식을 다루는 탭(홈 · 삽입 · 도형 서식 · 표)과 단추 · 묶음 부품은 Ribbon.tsx 에 있다.
 // 여기 탭은 슬라이드 창(rt.js)에 명령을 보내지 않는다 — deck.json · theme.css · 앱의 다른 창을 다룬다. 애니메이션 탭만 다르다(아래).
+// 「파일」은 두지 않는다 (2026.12.02 걷었다) — Ribbon.tsx MAIN 주석.
 //
 // 목차
-//   FileTab         「파일」 — PowerPoint 의 Backstage 대신 메뉴 하나: 처음 화면 · 내보내기 · PDF · 인쇄 · 변경 기록 · 페이지 설정 · 폴더 · 옵션 (appCmd 로 제 자리의 창을 연다)
 //   DrawTab         그리기 — 그리기 도구(선택 · 올가미 · 지우개 · 펜 · 형광펜) · 변환(잉크를 도형으로): 쪽에 남는 잉크 (InkTools.tsx)
 //   MARK_TOOLS      의견 도구 목록(핀 · 펜 · 화살표) — 무대 도구 띠와 검토 탭이 같이 쓴다
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
@@ -18,7 +18,7 @@
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { api, join } from "../lib/api";
+import { api } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
 import { GRID_STEPS, useGrid } from "../lib/grid";
@@ -35,7 +35,6 @@ import { useFind } from "./Find";
 import { InkGroups } from "./InkTools";
 import { useInk } from "../lib/slideInk";
 import { setViewMode } from "./Sections";
-import { savePdf } from "./DeckActions";
 import { SlideSizeBtn, VariantsGrp } from "./DesignTools";
 import { useShowSetup } from "./ShowSetup";
 import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line, Pop } from "./Ribbon";
@@ -43,27 +42,6 @@ import { useOutline } from "./Outline";
 import { previewTransition, startReading, startShow, useView } from "./Show";
 
 const st = () => useDeck.getState();
-
-/** 「파일」 — 탭 줄 맨 왼쪽. PowerPoint 는 화면 전체를 덮는 Backstage 를 열지만, 여기서 할 일은 몇 개라 메뉴로 연다 */
-export function FileTab({ t }: Pick<Ctx, "t">) {
-	return (
-		<button className="rb-file" aria-haspopup="menu" title={t("rbFile")}
-			onClick={(e) => openMenu(e, [
-				...(remote ? [] : [{ label: t("rbFileHome"), run: () => appCmd("home") }, "-" as const]),
-				{ label: t("export"), kbd: "Ctrl+E", run: () => appCmd("export") },
-				{ label: t("pdfExport"), run: () => void savePdf() },
-				...(remote ? [] : [{ label: t("printTitle"), kbd: "Ctrl+P", run: () => appCmd("print") }]),
-				{ label: t("versions"), run: () => appCmd("history") },
-				"-",
-				...(remote ? [] : [
-					{ label: `${t("pageSetup")}…`, run: () => appCmd("pageSetup") },
-					{ label: t("openFolder"), run: () => api.reveal(join(st().dir, "deck.json")) },
-					"-" as const,
-					{ label: t("rbOptions"), kbd: "Ctrl+,", run: () => appCmd("settings") },
-				]),
-			])}>{t("rbFile")}</button>
-	);
-}
 
 /** 그리기 — 쪽에 남는 잉크만 (InkTools.tsx, PowerPoint 그리기 탭과 같다).
  *  2026.12.01 : Claude 의견 표시(펜 · 화살표 · 사각형 · 스케치)를 검토 탭으로 옮겼다 — 잉크 펜 · 의견 펜 · 스케치 펜이 한 탭에 있어

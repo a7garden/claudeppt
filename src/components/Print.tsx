@@ -1,4 +1,4 @@
-// 인쇄 창 — PowerPoint 「파일 › 인쇄」 (Ctrl+P). 왼쪽에 설정, 오른쪽에 장 미리 보기 (2026.12.01)
+// 인쇄 창 — PowerPoint 「파일 › 인쇄」와 같은 창. 제목 줄 「내보내기 › 인쇄」 · Ctrl+P 로 연다. 왼쪽에 설정, 오른쪽에 장 미리 보기 (2026.12.01)
 //   설정    슬라이드(모든 · 현재 · 범위) · 인쇄 모양(전체 페이지 슬라이드 · 슬라이드 노트 · 유인물 1~9) · 방향 · 슬라이드 테두리 · 숨겨진 슬라이드 인쇄
 //   인쇄    A4 PDF 를 만들어(print.ts) 이 PC 의 PDF 프로그램으로 연다 — 거기서 프린터 · 매수 · 양면을 고른다 (project.rs open_pdf 주석)
 //   PDF로 저장  같은 PDF 를 고른 곳에 쓴다
@@ -19,7 +19,7 @@ const OPTS_KEY = "claudeppt.print";
 const DEFAULT: PrintOpts = { kind: "full", per: 3, landscape: false, frame: true, hidden: false, range: null };
 type Which = "all" | "current" | "custom";
 
-/** 「파일 › 인쇄」 · Ctrl+P 로 연다. 공유 덱 창(남의 PC)에서는 열지 않는다 — 파일을 쓰고 여는 일이 호스트 PC 의 일이다 */
+/** 「내보내기 › 인쇄」 · Ctrl+P 로 연다. 공유 덱 창(남의 PC)에서는 열지 않는다 — 파일을 쓰고 여는 일이 호스트 PC 의 일이다 */
 export function PrintHost() {
 	const [open, setOpen] = useState(false);
 	useEffect(() => onAppCmd("print", () => { if (!remote) setOpen(true); }), []);
