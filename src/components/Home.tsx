@@ -12,6 +12,8 @@
 //   「PPTX 가져오기」를 「가져오기」 메뉴로 넓혔다 — PowerPoint · PDF · HTML · 문서 (flows.ts importAny). 「프레젠테이션 열기」는 무엇을 여는지 몰라 「ClaudePPT 파일 열기」.
 // 2026.11.30 : 주제 칸에 자료(그림 · PDF · 글 · Word · 엑셀 · PowerPoint · 한글)를 넣는다 — 「자료 넣기」 단추 · 붙여 넣기 · 창에 끌어 놓기.
 //   프레젠테이션 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
+// 2026.12.02 : 최근 프레젠테이션 여러 개 고르기 — 「선택」 단추 · Ctrl+누르기로 고르기 모드. 모두 선택(Ctrl+A) · 한꺼번에 휴지통(Delete) · 목록에서 빼기.
+//   전에는 카드 메뉴로 하나씩만 지울 수 있어, 쌓인 시험용 프레젠테이션을 치우려면 여러 번 묻고 답해야 했다.
 // 2026.12.02 : 카드 메뉴 「새 창에서 열기」 · 가운데 단추로 누르기 — 이 창의 프레젠테이션 · 도는 Claude 는 그대로 두고 다른 프레젠테이션을 새 창에 연다 (windows.ts)
 //
 //   Home         새로 만들기(주제 · 템플릿) · 열기(가져오기 · 초대 링크 · 공유 프레젠테이션 · 최근) · 카드 관리 메뉴
@@ -69,6 +71,10 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	const clip = useInviteClip();
 	useInvitePaste(setJoin);
 	const [importOpen, setImportOpen] = useState(false);
+	// 고른 카드(폴더 경로) — null 이면 고르기 모드가 아니다. 카드를 누르면 열지 않고 고르기만 한다
+	const [picked, setPicked] = useState<Set<string> | null>(null);
+	const pickOne = (dir: string) => setPicked((p) => { const n = new Set(p ?? []); if (n.has(dir)) n.delete(dir); else n.add(dir); return n; });
+	const allPicked = !!items?.length && !!picked && items.every((it) => picked.has(it.dir));
 
 	useEffect(() => {
 		(async () => {
@@ -85,7 +91,11 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	}, [s.library, s.recent, tick]);
 
 	// 최근 목록에서 뺀다 — 휴지통으로 보낸 프레젠테이션이 「최근」에 남으면 다음 실행에 없는 폴더를 읽으려 한다
-	const forget = (dir: string) => useSettings.getState().set((v) => ({ ...v, recent: v.recent.filter((d) => d.toLowerCase() !== dir.toLowerCase()) }));
+	const forget = (dir: string) => forgetAll([dir]);
+	const forgetAll = (dirs: string[]) => {
+		const out = new Set(dirs.map((d) => d.toLowerCase()));
+		useSettings.getState().set((v) => ({ ...v, recent: v.recent.filter((d) => !out.has(d.toLowerCase())) }));
+	};
 	// 템플릿마다 쓰는 프레젠테이션 수 — 표지 밑에 적어, 늘 쓰던 것을 알아보게 한다
 	const used = new Map<string, number>();
 	for (const it of items ?? []) if (it.deck?.template) used.set(it.deck.template, (used.get(it.deck.template) || 0) + 1);
@@ -116,10 +126,42 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 			useDeck.getState().notify(t("deckTrashed"));
 		} catch (e) { useDeck.getState().notify(String(e), "err"); }
 	};
+	// 고른 것을 한꺼번에 휴지통으로 — 한 번만 묻는다. 하나가 실패해도 나머지는 보내고, 실패한 것만 알린다
+	const trashPicked = async () => {
+		const list = (items ?? []).filter((it) => picked?.has(it.dir));
+		if (!list.length) return;
+		const msg = list.length === 1 ? t("deckTrashAsk").replace("{name}", titleOf(list[0])) : t("deckTrashManyAsk").replace("{n}", String(list.length));
+		if (!(await ask(msg, { title: t("deckTrash"), kind: "warning", okLabel: t("deckTrash"), cancelLabel: t("cancel") }))) return;
+		const gone: string[] = [];
+		const fail: string[] = [];
+		for (const it of list) {
+			try { await api.trashDeck(it.dir); gone.push(it.dir); } catch (e) { fail.push(titleOf(it) + ": " + String(e)); }
+		}
+		forgetAll(gone);
+		setPicked(null);
+		setTick((n) => n + 1);
+		const { notify } = useDeck.getState();
+		if (fail.length) notify(fail.join("\n"), "err");
+		else notify(t("deckTrashedMany").replace("{n}", String(gone.length)));
+	};
+	// 고르기 모드의 키 — Ctrl+A 모두 · Delete 휴지통 · Esc 끝내기. 입력칸(주제 · 이름 바꾸기) 안에서는 그대로 둔다
+	useEffect(() => {
+		if (!picked) return;
+		const key = (e: KeyboardEvent) => {
+			const el = e.target as HTMLElement;
+			if (el.closest("input, textarea, [contenteditable=true]")) return;
+			if (e.key === "Escape") { e.preventDefault(); setPicked(null); }
+			else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); setPicked(new Set((items ?? []).map((it) => it.dir))); }
+			else if (e.key === "Delete" && picked.size) { e.preventDefault(); void trashPicked(); }
+		};
+		addEventListener("keydown", key);
+		return () => removeEventListener("keydown", key);
+	});
 	const menu = (e: React.MouseEvent | MouseEvent, it: LibItem) => openMenu(e, [
 		{ label: t("open"), run: () => openAny(it.dir) },
 		{ label: t("winNewHome"), run: () => openWindow(it.dir) },
 		{ label: t("deckRename"), kbd: "F2", run: () => setRenaming(it.dir) },
+		{ label: t("deckSelect"), run: () => setPicked(new Set([it.dir])) },
 		"-",
 		{ label: t("deckReveal"), run: () => api.reveal(it.dir) },
 		{ label: t("deckPack"), run: () => pack(it) },
@@ -223,7 +265,9 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 				{/* 공유 프레젠테이션을 최근 머리 위에 둔다 — 아래에 두면 「최근 프레젠테이션」 제목 밑에 남의 프레젠테이션이 끼어 보였다 */}
 				<SharedDecks />
 				<div className="open-head">
-					<div className="side-head">{t("recentDecks")}<span>{items?.length || ""}</span></div>
+					<div className="side-head">{t("recentDecks")}<span>{items?.length || ""}</span>
+						{!!items?.length && !picked && <button className="ghost deck-select" onClick={() => setPicked(new Set())} title={t("deckSelectHint")}>{t("deckSelect")}</button>}
+					</div>
 					<div className="home-acts">
 						<span className="import-wrap">
 							<button onClick={() => setImportOpen(!importOpen)} aria-haspopup="menu" aria-expanded={importOpen} title={t("importHint")}>{t("openPptx")}<kbd>Ctrl O</kbd><span className="caret" aria-hidden>▾</span></button>
@@ -237,6 +281,18 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 						</button>
 					</div>
 				</div>
+				{picked && (
+					<div className="deck-pickbar" role="toolbar" aria-label={t("deckSelect")}>
+						<span className="cnt">{t("deckPicked").replace("{n}", String(picked.size))}</span>
+						<button className="ghost" onClick={() => setPicked(allPicked ? new Set() : new Set((items ?? []).map((it) => it.dir)))}>{allPicked ? t("deckPickNone") : t("deckPickAll")}<kbd>Ctrl A</kbd></button>
+						<span className="grow" />
+						{(items ?? []).some((it) => picked.has(it.dir) && !inLib.has(it.dir.toLowerCase())) && (
+							<button className="ghost" onClick={() => { forgetAll([...picked].filter((d) => !inLib.has(d.toLowerCase()))); setPicked(null); }} title={t("deckForgetManyHint")}>{t("deckForget")}</button>
+						)}
+						<button className="danger" disabled={!picked.size} onClick={() => void trashPicked()}>{t("deckTrash")}<kbd>Delete</kbd></button>
+						<button className="ghost" onClick={() => setPicked(null)}>{t("done")}</button>
+					</div>
+				)}
 				{!items ? (
 					<div className="decks" aria-busy="true">
 						{Array.from({ length: Math.min(6, Math.max(1, s.recent.length)) }, (_, i) => (
@@ -246,11 +302,11 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 				) : items.length === 0 ? (
 					<div className="decks-empty">{t("decksEmpty")}</div>
 				) : (
-					<div className="decks">
+					<div className={"decks" + (picked ? " picking" : "")}>
 						{items.map((it) => {
 							const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 							return (
-								<div className="deck-item" key={it.dir} onContextMenu={(e) => menu(e, it)}>
+								<div className={"deck-item" + (picked?.has(it.dir) ? " picked" : "")} key={it.dir} onContextMenu={(e) => menu(e, it)}>
 									{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 프레젠테이션을 연다 */}
 									{renaming === it.dir ? (
 										<div className="deck-card">
@@ -261,13 +317,15 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 											{n}
 										</div>
 									) : (
-										<button className="deck-card" onClick={() => openAny(it.dir)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); openWindow(it.dir); } }} title={it.dir}
+										<button className="deck-card" aria-pressed={picked ? picked.has(it.dir) : undefined}
+											onClick={(e) => { if (picked || e.ctrlKey || e.metaKey) pickOne(it.dir); else openAny(it.dir); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); openWindow(it.dir); } }} title={it.dir}
 											onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); setRenaming(it.dir); } }}>
 											<DeckThumb item={it} />
 											<span className="t">{titleOf(it)}</span>
 											{n}
 										</button>
 									)}
+									{picked && <span className="deck-chk" aria-hidden>{picked.has(it.dir) ? "✓" : ""}</span>}
 									<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => menu(below(e.currentTarget), it)}>⋯</button>
 								</div>
 							);

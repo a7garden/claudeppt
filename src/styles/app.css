@@ -1252,6 +1252,20 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-item:hover > .more, .deck-item > .more:focus-visible, .deck-item:focus-within > .more { opacity: 1; }
 .deck-item > .more:hover { color: var(--text); border-color: var(--hair-2); }
 .deck-card input.t { font-weight: 560; height: 24px; padding: 0 6px; }
+/* 최근 프레젠테이션 여러 개 고르기 (Home.tsx · 2026.12.02) */
+.side-head .deck-select { margin-left: 4px; height: 22px; padding: 0 8px; font-size: 12px; font-weight: 500; color: var(--dim); border-radius: var(--r-ctl); }
+.side-head .deck-select:hover { color: var(--text); background: var(--raise-2); }
+.deck-pickbar { display: flex; align-items: center; gap: 8px; margin-top: -4px; margin-bottom: 14px; box-sizing: border-box; padding: 6px 8px 6px 12px; border-radius: var(--r-ctl); background: var(--raise); outline: 1px solid var(--hair-2); font-size: 12px; }
+.deck-pickbar .cnt { font-weight: 600; }
+.deck-pickbar .grow { flex: 1; }
+.deck-pickbar button { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); display: inline-flex; align-items: center; gap: 6px; }
+.deck-pickbar button.danger { background: var(--err); color: #fff; font-weight: 600; }
+.deck-pickbar button.danger:disabled { opacity: 0.4; }
+.deck-pickbar kbd { font-size: 10px; opacity: 0.7; }
+.decks.picking .deck-item > .more { display: none; }
+.deck-chk { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 5px; background: var(--raise); outline: 1.5px solid var(--hair-2); text-align: center; line-height: 20px; font-size: 13px; color: #fff; pointer-events: none; }
+.deck-item.picked .deck-chk { background: var(--accent); outline-color: var(--accent); }
+.deck-item.picked .dthumb { outline: 2px solid var(--accent); }
 .decks-empty { display: grid; place-items: center; height: 220px; border: 1.5px dashed var(--hair-2); border-radius: 12px; color: var(--dim); padding: 0 24px; text-align: center; }
 /* 끌어 놓기 안내 판 (DropZone.tsx) — 제목 줄 아래 창 전체를 흐리게 덮고 가운데 판 하나. 강조색은 쓰지 않는다 */
 .dropzone { position: fixed; inset: 38px 0 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); z-index: 60; pointer-events: none; animation: in 0.12s ease-out; }
