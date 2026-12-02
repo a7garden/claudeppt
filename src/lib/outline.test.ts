@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // 개요 보기 — 쪽 HTML ↔ 개요 줄 (outline.ts)
 import { describe, expect, it } from "vitest";
-import { addLineAfter, appendBody, outlineOf, removeLine, setLine, titleOnlyBody } from "./outline";
+import { addLineAfter, appendBody, outlineOf, removeLine, setLevel, setLine, titleOnlyBody } from "./outline";
 
 const page = (body: string) => `<!doctype html>\n<html><head></head><body><section class="slide" data-layout="titleContent">${body}</section></body></html>`;
 const LAY = page(`<div data-ph="title" class="t-title">분기 실적</div><div data-ph="body" class="t-body"><ul><li>매출 12% 늘었다</li><li>비용 <b>3%</b> 줄었다</li><ul><li>인건비</li></ul></ul></div>`);
@@ -57,5 +57,52 @@ describe("개요 줄 쓰기", () => {
 		expect(titleOnlyBody(LAY)).toBe(true);
 		expect(titleOnlyBody(page(`<div data-ph="title">t</div><img src="a.png">`))).toBe(false);
 		expect(titleOnlyBody(`<section class="slide"><h1>t</h1></section>`)).toBe(false);
+	});
+});
+
+describe("글머리 수준 (Tab · Shift+Tab)", () => {
+	const lv = (html: string) => outlineOf(html).filter((x) => x.kind === "body").map((x) => [x.text, x.level]);
+	it("목록 항목 — 내리면 하위 목록, 올리면 밖으로. 줄 차례는 그대로", () => {
+		const L = page(`<div data-ph="title">t</div><div data-ph="body"><ul><li>가</li><li>나</li><li>다</li></ul></div>`);
+		const a = setLevel(L, 2, "나", 1)!;
+		expect(lv(a)).toEqual([["가", 0], ["나", 1], ["다", 0]]);
+		expect(a).toContain("<ul><li>가</li><ul><li>나</li></ul><li>다</li></ul>");
+		// 바로 앞 하위 목록에 붙는다
+		const b = setLevel(a, 3, "다", 1)!;
+		expect(lv(b)).toEqual([["가", 0], ["나", 1], ["다", 1]]);
+		expect(b).toContain("<ul><li>나</li><li>다</li></ul>");
+		// 가운데 줄을 올리면 뒤 줄은 제 수준 그대로
+		const c = setLevel(b, 2, "나", -1)!;
+		expect(lv(c)).toEqual([["가", 0], ["나", 0], ["다", 1]]);
+		expect(setLevel(c, 1, "가", -1)).toBeNull();
+		expect(setLevel(c, 1, "다른 글", 1)).toBeNull();
+	});
+	it("항목 안에 든 하위 목록도 올린다 · 뒤의 하위 목록은 내린 줄 아래로 합친다", () => {
+		const L = page(`<div data-ph="title">t</div><div data-ph="body"><ul><li>가<ul><li>나</li></ul></li></ul></div>`);
+		expect(lv(L)).toEqual([["나", 1]]);
+		// 꺼내면 「가」 항목에 하위 목록이 없어져 그 글도 줄로 보인다
+		const a = setLevel(L, 1, "나", -1)!;
+		expect(lv(a)).toEqual([["가", 0], ["나", 0]]);
+		const M = page(`<div data-ph="title">t</div><div data-ph="body"><ol><li>가</li><li>나</li><ol><li>다</li></ol></ol></div>`);
+		const b = setLevel(M, 2, "나", 1)!;
+		expect(lv(b)).toEqual([["가", 0], ["나", 1], ["다", 1]]);
+		expect(b).toContain("<ol><li>가</li><ol><li>나</li><li>다</li></ol></ol>");
+	});
+	it("문단 — 왼쪽 여백 1.5em 한 단계 · 개체 틀 하나뿐인 글은 문단으로 감싼다", () => {
+		const P = page(`<div data-ph="title">t</div><div data-ph="body"><p style="margin:0">가</p><p style="margin:0">나</p></div>`);
+		const a = setLevel(setLevel(P, 2, "나", 1)!, 2, "나", 1)!;
+		expect(lv(a)).toEqual([["가", 0], ["나", 2]]);
+		expect(a).toContain(`<p style="margin: 0px 0px 0px 3em;">나</p>`);
+		expect(lv(setLevel(a, 2, "나", -1)!)).toEqual([["가", 0], ["나", 1]]);
+		const one = page(`<div data-ph="title">t</div><div data-ph="body">한 줄</div>`);
+		const b = setLevel(one, 1, "한 줄", 1)!;
+		expect(lv(b)).toEqual([["한 줄", 1]]);
+		expect(b).toContain(`<div data-ph="body"><p style="margin: 0px 0px 0px 1.5em;">한 줄</p></div>`);
+	});
+	it("아홉째 수준 아래로는 내리지 않는다", () => {
+		let h = page(`<div data-ph="title">t</div><div data-ph="body"><p>가</p></div>`);
+		for (let k = 0; k < 8; k++) h = setLevel(h, 1, "가", 1)!;
+		expect(lv(h)).toEqual([["가", 8]]);
+		expect(setLevel(h, 1, "가", 1)).toBeNull();
 	});
 });

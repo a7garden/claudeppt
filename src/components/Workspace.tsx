@@ -10,7 +10,7 @@
 //                 둘의 명령은 슬라이드 창이 받아 고친 뒤 편집 메시지로 돌려보낸다
 //   MarkLayer     표시 층 — 그어 놓은 표시를 그리고, 긋는 도구일 때 긋기를 받는다 · StageTools 도구 띠
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
-//   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 — 메뉴 틀은 ContextMenu.tsx
+//   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, deckUrl } from "../lib/api";
 import { layerFor, useLayer } from "../lib/layer";
@@ -52,7 +52,8 @@ import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
-import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
+import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
+import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
 
 /** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
@@ -316,6 +317,30 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[
 		{ label: t("moveDown"), run: () => st.moveSlide(i, i + 2), disabled: i >= n - 1 },
 		"-",
 		{ label: t("removeSlide"), kbd: "Delete", danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
+	];
+}
+
+/** 점 편집 중 우클릭한 점(v) · 선분(s) — rt.js contextmenu 가 보낸다. k 는 점 종류(c 꼭짓점 · s 부드러운 점 · t 직선 점) */
+type PtHit = { kind: "v" | "s"; ri: number; pi: number; k?: string; t?: number; curved?: boolean };
+/** 점 편집 메뉴 — PowerPoint 의 점 · 세그먼트 우클릭 메뉴와 같은 차례. 고르면 rt.js ptOp 이 고친다 (2026.12.02) */
+function ptItems(pt: PtHit, t: ReturnType<typeof useT>, op: (v: Record<string, unknown>) => void): MenuItem[] {
+	const at = { ri: pt.ri, pi: pt.pi };
+	if (pt.kind === "s") return [
+		{ label: t("ptAdd"), run: () => op({ op: "add", ...at, t: pt.t }) },
+		"-",
+		{ label: t("ptSegLine"), checked: !pt.curved, run: () => op({ op: "line", ...at }) },
+		{ label: t("ptSegCurve"), checked: !!pt.curved, run: () => op({ op: "curve", ...at }) },
+		"-",
+		{ label: t("ptExit"), kbd: "Esc", run: () => op({ op: "exit" }) },
+	];
+	return [
+		{ label: t("ptDelete"), kbd: "Delete", run: () => op({ op: "del", ...at }) },
+		"-",
+		{ label: t("ptSmooth"), checked: pt.k === "s", run: () => op({ op: "smooth", ...at }) },
+		{ label: t("ptStraight"), checked: pt.k === "t", run: () => op({ op: "straight", ...at }) },
+		{ label: t("ptCorner"), checked: pt.k === "c", run: () => op({ op: "corner", ...at }) },
+		"-",
+		{ label: t("ptExit"), kbd: "Esc", run: () => op({ op: "exit" }) },
 	];
 }
 
@@ -681,8 +706,18 @@ function Stage() {
 			const st = inkState(), pen = st.pen;
 			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
 			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
-			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, kind: st.kind, ...msg }, "*");
 		}
+		// 점 지우개 — 지우개가 닿은 획마다 남은 토막을 다듬어 돌려준다 (slideInk.ts splitStroke · 2026.12.02). 토막이 없으면 그 획은 지운다
+		if (now && m.t === "inkErase" && Array.isArray(m.inks) && Array.isArray(m.er) && m.er.length) {
+			const inks = m.inks.map((k: { n: number; pts: [number, number][]; w: number }) => {
+				const runs = splitStroke(k.pts, m.er, (+m.r || 8) + (k.w || 2) / 2);
+				return { n: k.n, parts: runs ? runs.map((run) => smoothPath(run, k.w || 2)) : null };
+			});
+			return void (src as Window).postMessage({ __deck: 1, t: "inkSplit", id: m.id, inks }, "*");
+		}
+		// 잉크를 수식으로 — 고른 잉크를 그린 그림이 오면 수식 읽기 상자를 연다 (InkMath.tsx)
+		if (now && m.t === "inkImage" && typeof m.png === "string") return void useInkMath.getState().show(m.png);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
@@ -761,7 +796,9 @@ function Stage() {
 		if (!slide) return;
 		if (preview) return openMenu(e, previewItems(t));
 		const st = useDeck.getState();
-		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string } }).__deck;
+		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; pt?: PtHit | null } }).__deck;
+		// 점 편집 중 점 · 선분을 우클릭했다 — PowerPoint 처럼 점 편집 메뉴만 연다 (rt.js ptOp · 2026.12.02)
+		if (hit?.pt && mode === "edit" && !flow && !compare) return openMenu(e, ptItems(hit.pt, t, (v) => cmd("ptOp", v)));
 		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
 		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
 		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
