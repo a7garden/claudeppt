@@ -120,6 +120,8 @@ export async function linkFonts(dir: string, deck: Deck): Promise<{ missing: str
 // 이제 끝까지 가는 길이 셋이다 — ① 파일 주소 대신 배포 페이지를 받아도 앱이 그 안의 글꼴 링크를 따라간다 (Rust font_install)
 // ② 유료 · 라이선스 불명이면 비슷한 무료 글꼴을 깔고, 덱의 글꼴 이름을 그것으로 바꿀지 묻는다 (replaceFonts)
 // ③ 그래도 못 받은 것은 배포 페이지를 열어 주고, 사용자가 받은 파일을 앱이 깐다 (installFiles)
+// 2026.12.02 : ① 은 단추 · 스크립트가 여는 링크도 두 단계까지 따라간다 (서울서체). 받은 글꼴이 새 이름으로 깔리면(「08서울남산체 M」 → 「서울남산체 M」)
+// 그 이름으로, 무료 글꼴을 끝내 못 받으면 비슷한 무료 글꼴(fallback)로 바꾸는 단추를 준다 — 전에는 둘 다 「아직 없는 글꼴」로 끝났다
 
 const FONT_SYSTEM = `You find download links for fonts so a desktop app can install them on Windows.
 You only have web search and web fetch. Do not write files.
@@ -127,23 +129,28 @@ You only have web search and web fetch. Do not write files.
 For each requested font name (it may be a Korean or English family name as saved by PowerPoint, often with a weight in the name like "6 SemiBold"):
 1. Identify the font family and its official distributor (the type foundry, the company or public body that released it, Google Fonts, or the project's GitHub releases). Korean free-font listings such as noonnu.cc can help you find the official page.
 2. Only install fonts whose license allows free use (OFL, or an explicit free-for-commercial-use license).
-3. "url": the best link the app can download from, in this order: a direct HTTPS link to the file itself (.zip, .ttf or .otf); for GitHub a release asset or raw.githubusercontent.com link; otherwise the official HTTPS page whose <a href> links point to those files (the app follows .zip/.ttf/.otf links on that page). One archive may cover several requested names; repeat the same url for each.
+3. "url": the best link the app can download from, in this order: a direct HTTPS link to the file itself (.zip, .ttf or .otf); for GitHub a release asset or raw.githubusercontent.com link; otherwise the official HTTPS download page (the app follows .zip/.ttf/.otf links on that page, including links opened by buttons and scripts, up to two pages deep). One archive may cover several requested names; repeat the same url for each.
 4. "page": the official page a person would open to download it by hand.
-5. Prefer TTF or OTF desktop fonts over web fonts (woff/woff2 cannot be installed).
-6. If the font is paid or the license is unclear, put it in "unavailable" with a short Korean reason, and suggest the free font that looks closest (same style and weight; for Korean gothic fonts Pretendard, Noto Sans KR or Nanum Gothic are common choices). Give its exact Windows family name for that weight, as PowerPoint shows it, and a url following rule 3.
+5. "family": the exact Windows family name the downloaded file installs as for that weight. It can differ from the requested name when the font was renamed or re-released (e.g. "08서울남산체 M" is now distributed as "서울남산체 M"); the app then offers to rename the font in the deck.
+6. "fallback": the free font that looks closest (same style and weight), used only if the download fails. Same shape as "substitute" below.
+7. Prefer TTF or OTF desktop fonts over web fonts (woff/woff2 cannot be installed).
+8. If the font is paid or the license is unclear, put it in "unavailable" with a short Korean reason, and suggest the free font that looks closest (same style and weight; for Korean gothic fonts Pretendard, Noto Sans KR or Nanum Gothic are common choices). Give its exact Windows family name for that weight, as PowerPoint shows it, and a url following rule 3.
 
 Reply with only this JSON, no prose:
-{"fonts":[{"name":"<requested name>","url":"https://…","page":"https://…","license":"<short license name>"}],"unavailable":[{"name":"<requested name>","reason":"<one short Korean sentence>","page":"https://… or omit","substitute":{"family":"<free font family name>","url":"https://…"}}]}`;
+{"fonts":[{"name":"<requested name>","url":"https://…","page":"https://…","family":"<installed family name>","license":"<short license name>","fallback":{"family":"<free font family name>","url":"https://…"}}],"unavailable":[{"name":"<requested name>","reason":"<one short Korean sentence>","page":"https://… or omit","substitute":{"family":"<free font family name>","url":"https://…"}}]}`;
 
+type Sub = { family: string; url?: string };
 interface Found {
-	fonts?: { name: string; url: string; page?: string; license?: string }[];
-	unavailable?: { name: string; reason: string; page?: string; substitute?: { family: string; url?: string } }[];
+	fonts?: { name: string; url: string; page?: string; family?: string; license?: string; fallback?: Sub }[];
+	unavailable?: { name: string; reason: string; page?: string; substitute?: Sub }[];
 }
 
 /** 못 깐 글꼴 하나 — 까닭 · 손으로 받을 페이지 · 깔아 둔 대체 글꼴(덱 글꼴을 바꿀 때 쓴다) */
 export interface FontGap { name: string; reason: string; page?: string; substitute?: string }
 
 const https = (u?: string) => (u && /^https:\/\//.test(u) ? u : undefined);
+/** 새로 읽은 글꼴 목록의 이름들 (norm) — linkFonts 와 같은 맞춤 규칙이어야 「깔렸다」고 본 이름이 실제로 이어진다 */
+const installedSet = async () => new Set([...(await refreshIndex().then(() => installedNames()))].map(norm));
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
 
 /** 주소마다 받아 깔고 프로젝트에도 넣는다. 주소별 오류를 돌려준다 */
@@ -201,27 +208,34 @@ export async function askClaude(dir: string, deck: Deck, names: string[], step: 
 	// 첫 주소가 안 되면 배포 페이지로 한 번 더 — 앱이 페이지 안의 글꼴 링크를 따라간다
 	const retry = uniq(fonts.filter((f) => !https(f.url) || errors.has(f.url)).map((f) => https(f.page))).filter((u) => !errors.has(u));
 	for (const [u, e] of await install(dir, retry, installed)) errors.set(u, e);
-	const subs = uniq(unavailable.map((u) => (u.substitute?.family ? https(u.substitute.url) : undefined)));
+
+	// 대체 글꼴은 아직 없는 것만 받는다 — 받은 글꼴이 새 이름으로 깔렸으면 그 이름으로 바꾸면 된다.
+	// 2026.12.02 : 이미 깔린 Pretendard 를 또 받아 「글꼴 파일 19개를 설치했습니다」라고 알렸다 — 정작 필요한 글꼴은 하나도 못 깔았는데
+	let have = await installedSet();
+	const on = (n?: string) => !!n && have.has(norm(n));
+	const subs = uniq([
+		...unavailable.map((u) => u.substitute),
+		...fonts.filter((f) => !on(f.name) && !on(f.family)).map((f) => f.fallback),
+	].map((s) => (s?.family && !on(s.family) ? https(s.url) : undefined)));
 	if (subs.length) {
 		step("대체 글꼴 설치하는 중");
 		await install(dir, subs, installed);
+		have = await installedSet();
 	}
 
-	await refreshIndex();
 	const { missing } = await linkFonts(dir, deck);
-	const have = await installedNames();
 	const gaps = missing.map((name): FontGap => {
 		const f = fonts.find((x) => norm(x.name) === norm(name));
 		const u = unavailable.find((x) => norm(x.name) === norm(name));
 		const err = f && (errors.get(f.url) || (f.page ? errors.get(f.page) : undefined));
-		const sub = u?.substitute?.family?.trim();
-		return {
-			name,
-			reason: u?.reason || (err ? `자동으로 받지 못했습니다 (${err})` : f ? "받은 파일에 이 글꼴이 없습니다" : "받을 곳을 찾지 못했습니다"),
-			page: https(f?.page) || https(u?.page) || https(f?.url),
-			// 실제로 깔린 것만 — 깔리지 않은 이름으로 바꾸면 또 「없는 글꼴」이 된다
-			substitute: sub && have.has(sub.toLowerCase()) ? sub : undefined,
-		};
+		const page = https(f?.page) || https(u?.page) || https(f?.url);
+		// 바꿀 이름은 실제로 깔린 것만 — 깔리지 않은 이름으로 바꾸면 또 「없는 글꼴」이 된다
+		const renamed = f?.family?.trim(), paid = u?.substitute?.family?.trim(), fallback = f?.fallback?.family?.trim();
+		if (renamed && on(renamed) && norm(renamed) !== norm(name)) return { name, page, substitute: renamed, reason: `새 이름 ${renamed} 로 설치했습니다` };
+		if (paid && on(paid)) return { name, page, substitute: paid, reason: `유료 글꼴 · ${paid} 로 바꿀 수 있습니다` };
+		const reason = u?.reason || (err ? `자동으로 받지 못했습니다 (${err})` : f ? "받은 파일에 이 글꼴이 없습니다" : "받을 곳을 찾지 못했습니다");
+		if (fallback && on(fallback)) return { name, page, substitute: fallback, reason: `${err ? "자동으로 받지 못했습니다" : "받은 파일에 이 글꼴이 없습니다"} · 비슷한 ${fallback} 로 바꿀 수 있습니다` };
+		return { name, page, reason };
 	});
 	return { installed, missing, gaps };
 }

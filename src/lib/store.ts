@@ -412,7 +412,8 @@ const shortReason = (r: string) => {
 function fontGaps(get: () => S, set: Setter, head: string, gaps: FontGap[]) {
 	const subs = gaps.filter((g) => g.substitute);
 	const rest = gaps.filter((g) => !g.substitute);
-	const lines = gaps.map((g) => `${g.name}: ${g.substitute ? `유료 글꼴 · ${g.substitute} 로 바꿀 수 있습니다` : shortReason(g.reason)}`);
+	// 바꿀 글꼴이 있는 줄은 fonts.ts 가 지은 짧은 글이라 자르지 않는다 (유료 · 새 이름 · 못 받아 비슷한 글꼴)
+	const lines = gaps.map((g) => `${g.name}: ${g.substitute ? g.reason : shortReason(g.reason)}`);
 	const text = `${head}. 아직 없는 글꼴 ${gaps.length}개 · ${lines.join(" / ")}`;
 	const pages = [...new Set(rest.map((g) => g.page).filter((p): p is string => !!p))];
 	const action = subs.length
