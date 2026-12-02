@@ -107,3 +107,18 @@ function applyOne(root: Element, p: number[] | null, op: Op) {
 	} else return false;
 	return true;
 }
+
+/** 슬라이드 창이 보낸 손 편집 한 가지 (rt.js 의 edit · patch · remove · append · after · order · attr) — 무대(Workspace)와 마스터 보기(SlideMaster)가 같이 받는다 */
+export type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number; attrs?: Record<string, string | null> };
+/** 편집 메시지 → 원본에 쓸 op. 편집이 아니면 null */
+export function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
+	const path = m.path ?? null;
+	if (m.t === "edit") return { path, op: { t: "edit", html: String(m.html ?? "") } };
+	if (m.t === "patch") return { path, op: { t: "patch", style: m.style ?? {} } };
+	if (m.t === "remove") return { path, op: { t: "remove" } };
+	if (m.t === "append") return { path: [], op: { t: "append", html: String(m.html ?? "") } };
+	if (m.t === "after") return { path, op: { t: "after", html: String(m.html ?? "") } };
+	if (m.t === "order") return { path, op: { t: "order", to: Number(m.to) } };
+	if (m.t === "attr") return { path, op: { t: "attr", attrs: m.attrs ?? {} } };
+	return null;
+}

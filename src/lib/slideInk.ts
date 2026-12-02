@@ -3,16 +3,20 @@
 // 「Claude 의견 표시」(markup.ts · 쪽 위에 겹쳐 Claude 에게 가리키는 표시)와 다르다: 잉크는 쪽 HTML 에 <svg data-ink> 로 들어가 PPTX 까지 간다.
 //
 // 목차
-//   useInk        지금 쓰는 잉크 도구(펜 · 형광펜 · 지우개 · 올가미 · 없음) · 펜마다 색과 두께 · 「잉크를 도형으로」. 펜 설정은 이 PC 에 기억한다
+//   useInk        지금 쓰는 잉크 도구(펜 · 연필 · 형광펜 · 획 지우개 · 점 지우개 · 올가미 · 없음) · 펜마다 색과 두께 · 「잉크를 도형으로」. 펜 설정은 이 PC 에 기억한다
 //   thin          너무 촘촘한 점을 걷는다 (끌기 사건이 1px 마다 오면 경로가 쓸데없이 길어진다)
 //   smoothPath    점들 → 2차 곡선 경로(d) · 상자. 점 사이 가운데를 지나는 곡선이라 손떨림이 덜 보인다
 //   recognize     「잉크를 도형으로」 — 획 하나가 선 · 화살표 · 사각형 · 타원 · 삼각형으로 보이면 그 도형
 //   inkPoints     우리가 만든 경로(d) → pptxgenjs 자유형(custGeom) 점. PowerPoint 에서 고칠 수 있는 선으로 나간다
+//   splitStroke   점 지우개 — 획의 점들에서 지우개가 지나간 몫을 빼고 남은 토막들 (2026.12.02)
 //
 // 획은 슬라이드 창(rt.js)이 그리고, 다 그은 점들을 앱에 넘긴다(inkStroke). 다듬기 · 알아보기는 여기서 하고(시험할 수 있게) 결과를 돌려준다(inkPut)
 import { create } from "zustand";
 
-export type InkTool = "pen" | "highlighter" | "eraser" | "lasso";
+// 2026.12.02 : 연필(PowerPoint 「연필」 · 화면은 결이 있는 선) · 점 지우개(획의 지나간 몫만 지워 획을 나눈다)를 더했다
+export type InkTool = "pen" | "pencil" | "highlighter" | "eraser" | "pointEraser" | "lasso";
+/** 쪽에 남는 잉크의 갈래 — <svg data-ink> 값 */
+export type InkKind = "pen" | "pencil" | "highlighter";
 export interface Pen { color: string; width: number }
 type Pt = [number, number];
 
@@ -27,26 +31,35 @@ const KEY = "claudeppt.ink";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } })();
 
 export const useInk = create<{
-	tool: InkTool | null; pen: Pen; highlighter: Pen; shapes: boolean;
-	setTool: (t: InkTool | null) => void; setPen: (k: "pen" | "highlighter", p: Partial<Pen>) => void; setShapes: (on: boolean) => void;
+	tool: InkTool | null; pen: Pen; pencil: Pen; highlighter: Pen; shapes: boolean;
+	/** 지우개 단추가 쥘 지우개 — 마지막에 고른 것 (PowerPoint 처럼 단추 위는 그것을 쥐고, ▾ 로 갈래를 고른다) */
+	eraser: "eraser" | "pointEraser";
+	setTool: (t: InkTool | null) => void; setPen: (k: InkKind, p: Partial<Pen>) => void; setShapes: (on: boolean) => void;
 }>()((set, get) => ({
 	tool: null,
 	pen: saved.pen ?? { color: "#000000", width: 2 },
+	pencil: saved.pencil ?? { color: "#495057", width: 2 },
 	highlighter: saved.highlighter ?? { color: "#ffeb3b", width: 13 },
 	shapes: !!saved.shapes,
-	setTool: (tool) => set({ tool }),
+	eraser: saved.eraser === "pointEraser" ? "pointEraser" : "eraser",
+	setTool: (tool) => {
+		if (tool !== "eraser" && tool !== "pointEraser") return set({ tool });
+		set({ tool, eraser: tool });
+		keep();
+	},
 	setPen: (k, p) => { set({ [k]: { ...get()[k], ...p } } as any); keep(); },
 	setShapes: (shapes) => { set({ shapes }); keep(); },
 }));
 function keep() {
-	const { pen, highlighter, shapes } = useInk.getState();
-	try { localStorage.setItem(KEY, JSON.stringify({ pen, highlighter, shapes })); } catch {}
+	const { pen, pencil, highlighter, shapes, eraser } = useInk.getState();
+	try { localStorage.setItem(KEY, JSON.stringify({ pen, pencil, highlighter, shapes, eraser })); } catch {}
 }
 
 /** 슬라이드 창에 보낼 잉크 상태 — 쪽이 다시 읽혀도(고칠 때마다) 이어서 그리게 창이 뜰 때마다 보낸다 */
 export const inkState = () => {
 	const s = useInk.getState();
-	return { tool: s.tool, pen: s.tool === "highlighter" ? s.highlighter : s.pen, hl: s.tool === "highlighter" };
+	const kind: InkKind = s.tool === "highlighter" || s.tool === "pencil" ? s.tool : "pen";
+	return { tool: s.tool, pen: s[kind], hl: kind === "highlighter", kind };
 };
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -160,4 +173,26 @@ export function inkPoints(d: string, sx = 1, sy = 1, px = 96) {
 		else out.push({ x: X(n[2]), y: Y(n[3]), curve: { type: "quadratic", x1: X(n[0]), y1: Y(n[1]) } });
 	}
 	return out;
+}
+
+/** 점 p 가 지우개 길 er(꺾은선 · 점 하나면 그 점)의 r 안에 드는가 */
+const touched = (p: Pt, er: Pt[], r: number) => {
+	if (er.length === 1) return dist(p, er[0]) <= r;
+	for (let i = 1; i < er.length; i++) if (segDist(p, er[i - 1], er[i]) <= r) return true;
+	return false;
+};
+/** 점 지우개 — 획의 점들(쪽 좌표, 2px 안팎 간격)에서 지우개 길 er 의 r 안에 든 점을 빼고 남은 토막을 돌려준다.
+ *  닿은 점이 없으면 null (그 획은 그대로 둔다). 점 하나만 남은 토막은 버린다 — 점으로 남으면 지운 자리에 티가 남는다 */
+export function splitStroke(pts: Pt[], er: Pt[], r: number): Pt[][] | null {
+	if (!pts.length || !er.length) return null;
+	const out: Pt[][] = [];
+	let run: Pt[] = [], hit = false;
+	for (const p of pts) {
+		if (!touched(p, er, r)) { run.push(p); continue; }
+		hit = true;
+		if (run.length > 1) out.push(run);
+		run = [];
+	}
+	if (run.length > 1) out.push(run);
+	return hit ? out : null;
 }

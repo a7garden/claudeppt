@@ -5,18 +5,21 @@
 //   pathOf · label        요소 ↔ 자식 번호 길 (원본 HTML 에 되쓸 때 같은 요소를 찾는다)
 //   편집                  고르기 · 글자 고치기 · 옮기기 · 크기 손잡이 · 넣기 · 순서 · 맞춤 · 복제 · 복사 · 서식 (서식 띠 명령 cmd)
 //                         · 글머리 기호 · 번호 · 표 넣기와 행 · 열 · 서식 복사 · 서식 지우기 · 기호 · 수식(eq · 두 번 누르면 eqEdit)
+//                         · 도형 효과(fx: 그림자 · 네온 · 부드러운 가장자리 · 반사 · 입체 효과 --fx-bevel · 3차원 회전 --fx-3d)
 //                         · 표 디자인 · 레이아웃 (tableSet: 선택 범위 · 표 스타일 · 음영 · 테두리 · 맞춤 · 여백 · 텍스트 방향 · 크기 · 셀 분할)
 //                         · 표 그리기 · 지우개(tdraw: 끌어 칸 나누기 · 선 눌러 두 칸 합치기) · 눈금선 보기(drawTblGrid: 편집 화면에만 점선)
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
 //   자동 맞춤             data-fit — 넘칠 때 텍스트 크기 조정(shrink · 이 창에서만 줄인다) · 도형을 텍스트 크기에 맞춤(grow)
+//   텍스트 방향 · 단 · 여백  writing-mode(tdir) · column-count(cols) · padding(inset). 뽑기에서 글상자 vert · numCol · 안쪽 여백으로 (colText 는 단을 나눈 문단들을 글상자 하나로)
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
 //   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
-//   잉크                  리본 「그리기」 펜 · 형광펜 · 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
+//   잉크                  리본 「그리기」 펜 · 연필 · 형광펜 · 지우개 · 점 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
+//                         · 점 지우개(inkErase → inkSplit) · 잉크를 수식으로(inkImage → eq {ink})
 //   도형 병합 · 점 편집    사용자 지정 도형(data-shape="custom" · data-path) · 병합 요청(mergeGeo) · 결과 넣기(mergeApply) · 꼭짓점 끌기
 //                         · 곡선 점(베지어 손잡이) · 점 추가 · 삭제 · 점 종류(ptOp) · 돌린 도형의 점 편집 · 도형 모양 변경(shapeTo)
 //   모양 도형 그리기       윤곽선 · 그림자가 있는 모양 도형(data-deck-geo)을 ::before(바탕) · ::after(윤곽선 SVG) · drop-shadow 로 모양대로 그린다 (paintGeo)
@@ -151,8 +154,8 @@
 		[data-deck-edit][data-deck-cur=move] .slide *:hover { cursor: move }
 		[data-deck-place], [data-deck-place] * { cursor: crosshair !important }
 		[data-deck-paint], [data-deck-paint] * { cursor: copy !important }
-		[data-deck-ink=pen] .slide, [data-deck-ink=pen] .slide *, [data-deck-ink=highlighter] .slide, [data-deck-ink=highlighter] .slide * { cursor: crosshair !important }
-		[data-deck-ink=eraser] .slide, [data-deck-ink=eraser] .slide * { cursor: cell !important }
+		[data-deck-ink=pen] .slide, [data-deck-ink=pen] .slide *, [data-deck-ink=pencil] .slide, [data-deck-ink=pencil] .slide *, [data-deck-ink=highlighter] .slide, [data-deck-ink=highlighter] .slide * { cursor: crosshair !important }
+		[data-deck-ink=eraser] .slide, [data-deck-ink=eraser] .slide *, [data-deck-ink=pointEraser] .slide, [data-deck-ink=pointEraser] .slide * { cursor: cell !important }
 		[data-deck-ink] .slide *:hover { outline: none !important }
 		#deck-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none }
 		#deck-ui .h { position: absolute; width: calc(10px / var(--deck-z, 1)); height: calc(10px / var(--deck-z, 1)); margin: calc(-5px / var(--deck-z, 1)) 0 0 calc(-5px / var(--deck-z, 1)); box-sizing: border-box; background: #fff; border: calc(1.5px / var(--deck-z, 1)) solid #e5482d; border-radius: calc(2px / var(--deck-z, 1)); pointer-events: auto }
@@ -342,6 +345,9 @@
 		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
+		// 점 지우개가 긋는 동안 씌운 가림 — 화면에서만 쓴다 (eraseMask)
+		for (const g of c.querySelectorAll("mask[id^=erase]")) g.remove();
+		for (const g of c.querySelectorAll("[mask^='url(#erase']")) g.removeAttribute("mask");
 		return c;
 	};
 
@@ -397,6 +403,10 @@
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			// 자동 맞춤 — 그 상자의 data-fit 과 지금 줄인 비율
 			fit: b.getAttribute?.("data-fit") || null, fitScale: fitScale.get(b) ?? 1,
+			// 텍스트 방향 · 단 · 여백 — 리본의 눌린 칸과 값. 단은 단을 달 글 덩이가 없으면(표 · flex 여러 덩이) null (2026.12.02)
+			tdir: dirOf(css(textAt(el, null) || el)),
+			cols: (() => { const h = colHost(el); return h ? textCols(css(h)) || { n: 1, gap: 0 } : null; })(),
+			pad: padsOf(bs).map((x) => Math.round(x * 10) / 10),
 			// 링크 — 도형 링크 · 마우스를 위로 가져갈 때 (동작 설정), 고른 글의 링크 주소(링크 창이 채워 연다). 대체 텍스트 · 장식용
 			link: b.getAttribute?.("data-link") || null, linkHover: b.getAttribute?.("data-link-hover") || null,
 			textLink: (() => { const a = (edit && getSelection().anchorNode?.parentElement?.closest?.("a[href]")) || (textAt(el, null) || el).querySelector?.("a[href]"); return a && root.contains(a) ? a.getAttribute("href") : null; })(),
@@ -409,7 +419,7 @@
 			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
-			count: edit ? 1 : picks().length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
+			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
 			size: parseFloat(s.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", underline: s.textDecorationLine.includes("underline"),
@@ -850,24 +860,59 @@
 	// 무엇을 켰는지는 사용자 지정 속성(--fx-glow · --fx-soft · --fx-reflect)에 같이 적는다. --fx- 를 붙이는 까닭: 테마에 --soft 라는 색 변수가 있어 그 이름을 쓰면 요소 안 테마 색을 덮는다 — 내보낼 때 CSS 꼴을 거꾸로 짐작하지 않고 이것으로 PowerPoint 효과를 만든다 (exportPptx putEffects)
 	const REFLECT = { tight: { end: 35, a: 0.5, d: 0 }, half: { end: 55, a: 0.5, d: 5 }, full: { end: 90, a: 0.5, d: 0 } };
 	const glowLayer = (g) => `0 0 ${g.r}px ${Math.round(g.r / 3)}px ${g.color}`;
-	/** 지금 켠 효과 — 네온 { r, color } · 부드러운 가장자리 px · 반사 종류 · 그림자(box-shadow 의 네온 아닌 층) */
+	// 2026.12.02 : 입체 효과 · 3차원 회전 (PowerPoint 「도형 효과 › 입체 효과 · 3차원 회전 · 미리 설정」). 켠 것은 --fx-bevel · --fx-3d 에 PowerPoint 이름으로 적고,
+	//   내보낼 때 그 이름 그대로 sp3d › bevelT(prst) · scene3d › camera(prst) 가 된다 (exportPptx put3d).
+	// 입체 효과 — PowerPoint 는 빛을 받은 모서리 면을 그린다. 화면은 안쪽 그림자 층(밝은 위 · 왼쪽, 어두운 아래 · 오른쪽)으로 6pt 너비의 모서리를 흉내 낼 뿐이라
+	//   면의 굴곡 · 반짝임은 PowerPoint 와 같지 않다. 층은 box-shadow 의 그림자 층 뒤 · 네온 층 앞에 둔다 (fxOf 가 끝에서부터 걷어 낸다)
+	const BEVEL = {
+		circle: ["inset 2px 2px 3px rgba(255, 255, 255, 0.55)", "inset -3px -3px 6px rgba(0, 0, 0, 0.4)"],
+		relaxedInset: ["inset 0 0 0 1px rgba(255, 255, 255, 0.35)", "inset 3px 3px 5px rgba(0, 0, 0, 0.35)", "inset -2px -2px 3px rgba(255, 255, 255, 0.35)"],
+		angle: ["inset 8px 8px 0 -4px rgba(255, 255, 255, 0.25)", "inset -8px -8px 0 -4px rgba(0, 0, 0, 0.4)"],
+		softRound: ["inset 0 0 4px 3px rgba(0, 0, 0, 0.3)", "inset 0 0 0 1px rgba(255, 255, 255, 0.4)"],
+		convex: ["inset 0 10px 12px -6px rgba(255, 255, 255, 0.5)", "inset 0 -10px 12px -6px rgba(0, 0, 0, 0.4)"],
+		slope: ["inset 5px 5px 0 -1px rgba(0, 0, 0, 0.3)", "inset -5px -5px 0 -1px rgba(255, 255, 255, 0.3)"],
+	};
+	// 3차원 회전 — PowerPoint 카메라 미리 설정의 [X 회전(경도) · Y 회전(위도) · 원근]. PowerPoint 로 그려 본 모양에 맞춘 값이다 (2026.12.02 실측).
+	//   화면은 rotateX(-Y) rotateY(-X), 원근이면 perspective(1500px) 를 앞에 둔다. 1500px 는 PowerPoint 원근(시야 45°)이 그린 앞뒤 변 길이 비에 맞춘 값으로,
+	//   PowerPoint 처럼 도형 크기와 상관없이 같다. 빛에 따라 면이 밝아지고 어두워지는 것은 그리지 않는다
+	const CAM = {
+		isometricLeftDown: [45, 35.3, 0], isometricRightUp: [315, 35.3, 0],
+		isometricOffAxis1Left: [64, 18, 0], isometricOffAxis1Right: [334, 18, 0], isometricOffAxis2Left: [26, 18, 0], isometricOffAxis2Right: [296, 18, 0],
+		perspectiveLeft: [20, 0, 1], perspectiveRight: [340, 0, 1], perspectiveAbove: [0, 340, 1], perspectiveBelow: [0, 20, 1],
+		perspectiveRelaxed: [0, 309.6, 1], perspectiveRelaxedModerately: [0, 324.8, 1],
+	};
+	const signed = (d) => Math.round(((((d + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+	const camCss = (k) => { const c = CAM[k]; return c ? `${c[2] ? "perspective(1500px) " : ""}rotateX(${signed(-c[1])}deg) rotateY(${signed(-c[0])}deg)` : ""; };
+	const CAM_RE = /(perspective|rotateX|rotateY|rotateZ|rotate3d)\([^)]*\)\s*/g;
+	/** 지금 켠 효과 — 네온 { r, color } · 부드러운 가장자리 px · 반사 종류 · 입체 효과 · 3차원 회전 이름 · 그림자(box-shadow 의 네온 · 입체 아닌 층) */
 	const fxOf = (el) => {
 		if (!el?.style) return null;
 		const st = el.style, g = st.getPropertyValue("--fx-glow").trim(), soft = parseFloat(st.getPropertyValue("--fx-soft")) || 0, reflect = st.getPropertyValue("--fx-reflect").trim() || null;
+		const bv = st.getPropertyValue("--fx-bevel").trim(), cam = st.getPropertyValue("--fx-3d").trim();
 		const gm = /^([\d.]+)px\s+(.+)$/.exec(g);
 		const glow = gm ? { r: +gm[1], color: gm[2] } : null;
+		const bevel = bv in BEVEL ? bv : null;
 		const layers = splitTop(css(el).boxShadow === "none" ? "" : st.boxShadow || "");
 		if (glow) layers.pop();
-		return { glow, soft, reflect: reflect in REFLECT ? reflect : null, shadow: layers.join(", ") || null };
+		if (bevel) layers.splice(Math.max(0, layers.length - BEVEL[bevel].length));
+		return { glow, soft, reflect: reflect in REFLECT ? reflect : null, bevel, cam: cam in CAM ? cam : null, shadow: layers.join(", ") || null };
 	};
 	const setFx = (el, v) => {
 		const cur = fxOf(el) || {};
 		const next = { ...cur, ...v };
 		const shadow = "shadow" in v ? v.shadow : cur.shadow;
+		const bevel = next.bevel in BEVEL ? next.bevel : null;
 		const st = {
-			"box-shadow": [shadow, next.glow ? glowLayer(next.glow) : null].filter(Boolean).join(", ") || "none",
+			"box-shadow": [shadow, ...(bevel ? BEVEL[bevel] : []), next.glow ? glowLayer(next.glow) : null].filter(Boolean).join(", ") || "none",
 			"--fx-glow": next.glow ? `${next.glow.r}px ${next.glow.color}` : "",
+			"--fx-bevel": bevel || "",
 		};
+		if ("cam" in v) {
+			// 돌리기(rotate) · 뒤집기는 그대로 두고 3차원 회전 함수만 바꾼다
+			const p = tfOf(el), k = v.cam in CAM ? v.cam : null;
+			p.rest = [k ? camCss(k) : "", p.rest.replace(CAM_RE, "").trim()].filter(Boolean).join(" ");
+			Object.assign(st, { "--fx-3d": k || "", transform: tfText(p) });
+		}
 		if ("soft" in v) {
 			const r = v.soft || 0;
 			// 네 변에서 r 만큼 투명하게 — 가로 · 세로 띠를 겹친다(intersect)
@@ -1032,6 +1077,24 @@
 	const putEq = (v) => {
 		if (!v || typeof v.src !== "string" || typeof v.html !== "string") return;
 		if (edit) edit.el.blur();
+		// 잉크를 수식으로 (2026.12.02) — 고른 잉크 자리(왼쪽 위)에 잉크 높이에 맞는 글자 크기로 넣고 그 잉크를 지운다. 되돌리기 한 칸
+		const im = v.ink && inkMath ? inkMath : null;
+		inkMath = null;
+		if (im) {
+			const el = document.createElement("div");
+			el.setAttribute("data-eq", v.src);
+			el.setAttribute("style", `position:absolute;left:${P(Math.round(im.box.x))};top:${P(Math.round(im.box.y))};font-size:${Math.round(Math.max(20, Math.min(120, im.box.h * 0.6)))}px;color:var(--ink, #1a1a1a)`);
+			el.innerHTML = v.html;
+			flushInk(true);
+			together(() => {
+				for (const x of im.els) if (x.isConnected) { post({ t: "remove", path: pathOf(x) }); x.remove(); }
+				root.appendChild(el);
+				post({ t: "append", html: el.outerHTML });
+			});
+			keep(el);
+			select(el);
+			return;
+		}
 		const cur = sel?.closest?.("[data-eq]");
 		if (cur && root.contains(cur)) {
 			cur.setAttribute("data-eq", v.src);
@@ -1830,7 +1893,7 @@
 		keep(kids[0]);
 	};
 	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
-	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "shapeTo", "arrange", "fx", "qstyle", "tshadow", "tstroke"]);
+	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "shapeTo", "arrange", "fx", "qstyle", "tshadow", "tstroke", "tdir", "cols", "inset"]);
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
@@ -1840,6 +1903,7 @@
 		if (cmd === "pasteReq") return post({ t: "pasteReq" });
 		if (cmd === "table") return putTable(v);
 		if (cmd === "eq") return putEq(v);
+		if (cmd === "inkImage") return void inkImage();
 		if (cmd === "chart") return chartCmd(v);
 		if (cmd === "media") return putMedia(v);
 		if (cmd === "mediaSet") return mediaSet(v);
@@ -1921,7 +1985,7 @@
 		else if (cmd === "shadow") setFx(b, { shadow: v ? "0 4px 14px rgba(0,0,0,0.22)" : null });
 		// 도형 효과 · 빠른 스타일 · 글자 효과 (2026.12.01)
 		else if (cmd === "fx") setFx(b, v || {});
-		else if (cmd === "qstyle") setStyle(b, { background: v.fill, border: v.line ? `${v.line.w}px solid ${v.line.color}` : "none", color: v.text, "box-shadow": v.shadow ? "0 4px 14px rgba(0,0,0,0.22)" : "none", "--fx-glow": "", "--fx-soft": "", "--fx-reflect": "", "mask-image": "", "-webkit-mask-image": "", "-webkit-box-reflect": "" });
+		else if (cmd === "qstyle") setStyle(b, { background: v.fill, border: v.line ? `${v.line.w}px solid ${v.line.color}` : "none", color: v.text, "box-shadow": v.shadow ? "0 4px 14px rgba(0,0,0,0.22)" : "none", "--fx-glow": "", "--fx-bevel": "", "--fx-soft": "", "--fx-reflect": "", "mask-image": "", "-webkit-mask-image": "", "-webkit-box-reflect": "" });
 		else if (cmd === "tshadow") textStyle(el, { "text-shadow": v ? "1.5px 1.5px 2px rgba(0,0,0,0.4)" : "none" });
 		else if (cmd === "tstroke") textStyle(el, { "-webkit-text-stroke": v ? `${v.w}px ${v.color}` : "" });
 		else if (cmd === "script") setScript(el, v);
@@ -1940,6 +2004,10 @@
 		// 줄 간격 — 글자 크기의 배수로 쓴다 (단위 없는 line-height). 내보낼 때는 그린 줄 높이(px)를 잰다
 		else if (cmd === "lineHeight") setStyle(el, { "line-height": String(v) });
 		else if (cmd === "valign") setStyle(b, { "align-items": v });
+		// 텍스트 방향 · 단 · 여백 (2026.12.02)
+		else if (cmd === "tdir") setDir(b, v);
+		else if (cmd === "cols") setTextCols(el, v);
+		else if (cmd === "inset") setInset(b, v);
 		// 아이콘은 선 그림이라 채우기 색이 곧 아이콘 색이다 (currentColor)
 		else if (cmd === "fill") setStyle(b, b.matches?.("svg[data-icon]") ? { color: v === "transparent" ? "" : v } : { background: v });
 		else if (cmd === "line") setLine(b, v);
@@ -2070,18 +2138,24 @@
 	};
 
 	// ── 잉크 ── 리본 「그리기」의 펜 · 형광펜 · 지우개 · 올가미 (앱 ink.ts). 「Claude 의견 표시」(쪽 위에 겹친 표시)와 달리 쪽에 남는다
-	//   펜 · 형광펜   그은 점들을 앱에 넘긴다(inkStroke). 앱이 다듬거나 도형으로 알아본 것을 돌려주면(inkPut) 쪽에 넣는다
+	//   펜 · 연필 · 형광펜   그은 점들을 앱에 넘긴다(inkStroke). 앱이 다듬거나 도형으로 알아본 것을 돌려주면(inkPut) 쪽에 넣는다
 	//   지우개       누르고 지나간 잉크 획을 통째로 지운다 (PowerPoint 획 지우개). 놓을 때 한 번에 쓴다
+	//   점 지우개    지나간 몫만 지운다 — 긋는 동안은 가림(mask)으로 지운 듯 보이고, 놓으면 획을 점으로 펴서 앱이 남은 토막으로 나눈다(inkErase → inkSplit)
 	//   올가미       그은 고리 안에 가운데가 든 개체를 고른다. 고른 것을 누르면 보통처럼 끌어 옮긴다
+	//   잉크를 수식으로  고른 잉크를 흰 바탕 그림으로 앱에 넘긴다(inkImage). 앱이 Claude 로 읽어 고친 식을 보내면(eq · ink) 잉크 자리에 수식을 넣고 잉크를 지운다
 	// 2026.12.01 : 획마다 원본에 쓰면 쪽이 다시 읽혀(핫 리로드) 다음 획을 긋는 도중 창이 바뀐다 — 쉬는 틈(1.2초)에 모아서 쓴다
 	const SVGNS = "http://www.w3.org/2000/svg";
-	let ink = { tool: null, pen: null, hl: false }, stroke = null, inkSeq = 0, inkPending = [], inkTimer = 0;
-	const inkWait = new Map();
+	let ink = { tool: null, pen: null, hl: false, kind: "pen" }, stroke = null, inkSeq = 0, inkPending = [], inkTimer = 0;
+	const inkWait = new Map(), eraseWait = new Map();
+	/** 점 지우개의 반지름 (쪽 px) — 앱은 여기에 획 두께 반을 더해 지운다 */
+	const ERASE_R = 8;
+	/** 잉크를 수식으로 바꿀 때 고른 잉크 — 수식이 들어오면 지운다 */
+	let inkMath = null;
 	const inkLayer = document.createElementNS(SVGNS, "svg");
 	inkLayer.setAttribute("style", "position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none");
 	ui.appendChild(inkLayer);
 	const setInk = (v) => {
-		ink = { tool: v?.tool || null, pen: v?.pen || null, hl: !!v?.hl };
+		ink = { tool: v?.tool || null, pen: v?.pen || null, hl: !!v?.hl, kind: v?.kind || (v?.hl ? "highlighter" : "pen") };
 		document.documentElement.setAttribute("data-deck-ink", ink.tool || "");
 		if (!ink.tool) { document.documentElement.removeAttribute("data-deck-ink"); flushInk(true); return; }
 		if (edit) edit.el.blur();
@@ -2096,19 +2170,27 @@
 		p.setAttribute("stroke-linecap", "round");
 		p.setAttribute("stroke-linejoin", "round");
 		if (hl) p.setAttribute("stroke-opacity", "0.5");
+		// 연필은 긋는 동안 결 없이 조금 옅게 — 결 필터는 다 그은 뒤(inkEl) 단다
+		else if (pen && ink.kind === "pencil") p.setAttribute("stroke-opacity", "0.75");
 		if (dash) { p.setAttribute("stroke", "#e5482d"); p.setAttribute("stroke-width", "1.5"); p.setAttribute("stroke-dasharray", "5 4"); }
 		inkLayer.appendChild(p);
 		return p;
 	};
 	/** 쪽 좌표 점들 → 화면(창) 좌표 꺾은선 — 긋는 동안 보이는 것 */
 	const liveD = (pts) => { const S = root.getBoundingClientRect(); return pts.map(([x, y], i) => `${i ? "L" : "M"}${x + S.left} ${y + S.top}`).join(" "); };
-	/** 잉크 요소 — 쪽에 그대로 남는 svg. 크기를 바꾸면 경로가 늘고 줄며 선 두께는 그대로다 (non-scaling-stroke) */
+	/** 잉크 요소 — 쪽에 그대로 남는 svg. 크기를 바꾸면 경로가 늘고 줄며 선 두께는 그대로다 (non-scaling-stroke).
+	 *  2026.12.02 : 연필은 결(feTurbulence 잡음으로 획을 군데군데 비운다)을 svg 안 필터로 그린다. 필터 자리는 쪽 좌표로 넉넉히 —
+	 *  기본(도형 상자 기준)이면 곧은 가로선처럼 높이가 0 인 획은 필터 자리도 0 이라 사라진다 */
 	const inkEl = (v) => {
 		const t = document.createElement("template");
-		const p = v.pen || {};
-		t.innerHTML = `<svg data-ink="${v.hl ? "highlighter" : "pen"}" xmlns="${SVGNS}" viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="none" fill="none" style="position:absolute;left:${P(v.x)};top:${P(v.y)};width:${P(v.w)};height:${P(v.h)};overflow:visible"><path d="${v.d}" stroke="${p.color || "#000"}" stroke-width="${p.width || 2}"${v.hl ? ' stroke-opacity="0.5"' : ""} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+		const p = v.pen || {}, kind = v.kind === "pencil" || v.kind === "highlighter" ? v.kind : v.hl ? "highlighter" : "pen";
+		const fid = kind === "pencil" ? `pencil${Date.now().toString(36)}${++inkSeq}` : "";
+		const defs = fid ? `<defs><filter id="${fid}" filterUnits="userSpaceOnUse" x="-40" y="-40" width="${v.w + 80}" height="${v.h + 80}"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.2 0 0 0 -0.5" result="g"/><feComposite in="SourceGraphic" in2="g" operator="in"/></filter></defs>` : "";
+		t.innerHTML = `<svg data-ink="${kind}" xmlns="${SVGNS}" viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="none" fill="none" style="position:absolute;left:${P(v.x)};top:${P(v.y)};width:${P(v.w)};height:${P(v.h)};overflow:visible">${defs}<path d="${v.d}" stroke="${p.color || "#000"}" stroke-width="${p.width || 2}"${kind === "highlighter" ? ' stroke-opacity="0.5"' : ""}${fid ? ` filter="url(#${fid})"` : ""} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 		return t.content.firstElementChild;
 	};
+	/** 잉크 svg 의 획 — 맨 위 path 하나 (defs · 가림 안의 path 는 아니다) */
+	const inkPath = (svg) => svg.querySelector(":scope > path");
 	/** 알아본 도형 — 쪽의 보통 도형으로. 펜 색 · 두께를 윤곽선으로 두고 채우기는 비운다 (PowerPoint 「잉크를 도형으로」와 같다) */
 	const inkShape = (s, pen) => {
 		const c = pen?.color || "#000", w = Math.max(1, pen?.width || 2);
@@ -2143,17 +2225,18 @@
 		const live = inkWait.get(m.id);
 		inkWait.delete(m.id);
 		live?.remove();
-		const el = m.shape ? inkShape(m.shape, m.pen) : m.ink ? inkEl({ ...m.ink, pen: m.pen, hl: m.hl }) : null;
+		const el = m.shape ? inkShape(m.shape, m.pen) : m.ink ? inkEl({ ...m.ink, pen: m.pen, hl: m.hl, kind: m.kind }) : null;
 		if (!el) return;
 		root.appendChild(el);
 		inkPending.push(el);
 		inkLater();
 	};
-	/** 지우개 — 누른 자리를 지나는 잉크 획. 획 두께가 얇아도 잡히게 6px 넓혀 잰다 */
-	const inkAt = (x, y) => {
+	/** 지우개 — 누른 자리를 지나는 잉크 획. 획 두께가 얇아도 잡히게 6px 넓혀 잰다. all 이면 맨 위 하나가 아니라 겹친 획 모두 (점 지우개 · 엇갈린 획을 함께 지운다) */
+	const inkAt = (x, y, all) => {
+		const hits = [];
 		for (const svg of [...root.querySelectorAll("svg[data-ink]")].reverse()) {
 			if (svg.style.display === "none") continue;
-			const path = svg.querySelector("path"), ctm = path?.getScreenCTM();
+			const path = inkPath(svg), ctm = path?.getScreenCTM();
 			if (!ctm) continue;
 			const pt = new DOMPoint(x, y).matrixTransform(ctm.inverse());
 			const w0 = path.getAttribute("stroke-width");
@@ -2162,9 +2245,10 @@
 			const hit = path.isPointInStroke(pt);
 			path.setAttribute("stroke-width", w0);
 			path.setAttribute("vector-effect", "non-scaling-stroke");
-			if (hit) return svg;
+			if (hit && !all) return svg;
+			if (hit) hits.push(svg);
 		}
-		return null;
+		return all ? hits : null;
 	};
 	const inPoly = (poly, x, y) => {
 		let c = false;
@@ -2173,6 +2257,98 @@
 			if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
 		}
 		return c;
+	};
+	/** 점 지우개 가림 — 획 위에 지우개 길을 검게 그린 mask 를 씌워 지운 듯 보인다. 놓은 뒤 앱이 나눈 토막으로 바꾸면 걷는다 */
+	const eraseMask = (svg) => {
+		const path = inkPath(svg), id = `erase${++inkSeq}`;
+		const made = !svg.querySelector(":scope > defs");
+		const defs = made ? svg.insertBefore(document.createElementNS(SVGNS, "defs"), svg.firstChild) : svg.querySelector(":scope > defs");
+		const mask = document.createElementNS(SVGNS, "mask");
+		mask.setAttribute("id", id);
+		mask.setAttribute("maskUnits", "userSpaceOnUse");
+		for (const [k, v] of Object.entries({ x: "-100000", y: "-100000", width: "200000", height: "200000" })) mask.setAttribute(k, v);
+		mask.innerHTML = `<rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/><path fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round"/>`;
+		defs.appendChild(mask);
+		path?.setAttribute("mask", `url(#${id})`);
+		return {
+			/** 쪽 좌표 지우개 길 → 이 svg 안 좌표로 그린다. 두께는 앱이 지우는 너비(반지름 + 획 두께 반)와 같게 */
+			draw(pts) {
+				const ctm = svg.getScreenCTM();
+				if (!ctm || !path) return;
+				const S = root.getBoundingClientRect(), inv = ctm.inverse(), sc = Math.sqrt(Math.abs(ctm.a * ctm.d - ctm.b * ctm.c)) || 1;
+				const local = pts.map(([x, y]) => new DOMPoint(x + S.left, y + S.top).matrixTransform(inv));
+				const mp = mask.lastElementChild;
+				mp.setAttribute("d", local.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ") + (local.length === 1 ? " l0.01 0" : ""));
+				mp.setAttribute("stroke-width", String(((ERASE_R + (parseFloat(path.getAttribute("stroke-width")) || 2) / 2) * 2) / sc));
+			},
+			drop() { path?.removeAttribute("mask"); (made ? defs : mask).remove(); },
+		};
+	};
+	/** 잉크 획을 쪽 좌표 점들로 편다 — 2px 안팎 간격. 크기를 바꾸거나 돌린 잉크도 화면에 그려진 그대로 잰다 */
+	const inkSample = (svg) => {
+		const path = inkPath(svg), ctm = path?.getScreenCTM();
+		if (!path || !ctm) return [];
+		const S = root.getBoundingClientRect(), L = path.getTotalLength(), sc = Math.sqrt(Math.abs(ctm.a * ctm.d - ctm.b * ctm.c)) || 1;
+		const n = Math.max(1, Math.min(4000, Math.ceil((L * sc) / 2)));
+		const out = [];
+		for (let i = 0; i <= n; i++) {
+			const p = path.getPointAtLength((L * i) / n).matrixTransform(ctm);
+			out.push([Math.round((p.x - S.left) * 10) / 10, Math.round((p.y - S.top) * 10) / 10]);
+		}
+		return out;
+	};
+	/** 앱이 나눈 토막으로 획을 갈아 끼운다 (inkErase 의 답). 토막이 하나도 없으면 그 획은 지운다 · null 이면 닿지 않은 획이라 그대로 */
+	const inkSplit = (m) => {
+		const w = eraseWait.get(m.id);
+		eraseWait.delete(m.id);
+		if (!w) return;
+		for (const x of w.masks.values()) x.drop();
+		const jobs = [];
+		for (const k of m.inks || []) {
+			const old = w.list[k.n], path = old && inkPath(old);
+			if (!old?.isConnected || !path || !Array.isArray(k.parts)) continue;
+			const pen = { color: path.getAttribute("stroke") || "#000", width: parseFloat(path.getAttribute("stroke-width")) || 2 };
+			const kind = old.getAttribute("data-ink") || "pen";
+			jobs.push([old, k.parts.map((p) => inkEl({ ...p, pen, kind, hl: kind === "highlighter" }))]);
+		}
+		if (!jobs.length) return;
+		// 원본에도 같은 차례로 — 옛 획 바로 뒤에 토막을 넣고(겹침 차례를 지킨다) 옛 획을 지운다
+		together(() => {
+			for (const [old, els] of jobs) {
+				const at = pathOf(old);
+				for (const el of [...els].reverse()) post({ t: "after", path: at, html: clean(el).outerHTML });
+				post({ t: "remove", path: at });
+				old.after(...els);
+				old.remove();
+			}
+		});
+	};
+	/** 잉크를 수식으로 — 고른 잉크를 흰 바탕에 검은 선으로 그린 그림(PNG)을 앱에 보낸다. 긴 변이 900px 안팎이 되게 키운다 (Claude 가 작은 글씨를 잘 못 읽는다) */
+	const inkImage = async () => {
+		const els = picks().filter((x) => x.matches?.("svg[data-ink]"));
+		if (!els.length) return;
+		const S = root.getBoundingClientRect();
+		const rs = els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height }; });
+		const pad = 16, x0 = Math.min(...rs.map((r) => r.x)) - pad, y0 = Math.min(...rs.map((r) => r.y)) - pad;
+		const W = Math.max(...rs.map((r) => r.x + r.w)) - x0 + pad, H = Math.max(...rs.map((r) => r.y + r.h)) - y0 + pad;
+		const k = Math.min(4, Math.max(1, 900 / Math.max(W, H)));
+		const inner = els.map((el, i) => {
+			const c = el.cloneNode(true), path = inkPath(c);
+			c.removeAttribute("style");
+			for (const [a, v] of Object.entries({ x: rs[i].x - x0, y: rs[i].y - y0, width: rs[i].w, height: rs[i].h })) c.setAttribute(a, String(v));
+			c.querySelector(":scope > defs")?.remove();
+			if (path) { path.setAttribute("stroke", "#000"); path.removeAttribute("stroke-opacity"); path.removeAttribute("filter"); path.removeAttribute("mask"); path.setAttribute("stroke-width", String(Math.max(2, (parseFloat(path.getAttribute("stroke-width")) || 2) * k))); }
+			return new XMLSerializer().serializeToString(c);
+		}).join("");
+		const img = new Image();
+		img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="${SVGNS}" width="${Math.round(W * k)}" height="${Math.round(H * k)}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#fff"/>${inner}</svg>`);
+		await img.decode();
+		const cv = document.createElement("canvas");
+		cv.width = Math.round(W * k);
+		cv.height = Math.round(H * k);
+		cv.getContext("2d").drawImage(img, 0, 0);
+		inkMath = { els, box: { x: x0 + pad, y: y0 + pad, w: W - pad * 2, h: H - pad * 2 } };
+		post({ t: "inkImage", png: cv.toDataURL("image/png") });
 	};
 	/** 누르기 — 잉크 도구가 맡았으면 true */
 	const inkDown = (e) => {
@@ -2184,6 +2360,9 @@
 			stroke = { lasso: true, pts: [slideXY(e)], live: livePath(null, false, true) };
 		} else if (ink.tool === "eraser") {
 			stroke = { erase: new Set() };
+			inkMove(e);
+		} else if (ink.tool === "pointEraser") {
+			stroke = { perase: new Map(), pts: [] };
 			inkMove(e);
 		} else {
 			stroke = { pts: [slideXY(e)], live: livePath(ink.pen, ink.hl) };
@@ -2197,6 +2376,20 @@
 		if (stroke.erase) {
 			const hit = inkAt(e.clientX, e.clientY);
 			if (hit && !stroke.erase.has(hit)) { stroke.erase.add(hit); hit.style.display = "none"; }
+			return true;
+		}
+		if (stroke.perase) {
+			// 빠르게 끌면 사건 사이가 멀다 — 앞 점과의 사이를 4px 마다 짚어 닿은 획을 찾는다
+			const S = root.getBoundingClientRect();
+			for (const ev of e.getCoalescedEvents?.() || [e]) {
+				const p = slideXY(ev), q = stroke.pts[stroke.pts.length - 1] || p, n = Math.max(1, Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 4));
+				stroke.pts.push(p);
+				for (let i = 1; i <= n; i++) {
+					const x = q[0] + ((p[0] - q[0]) * i) / n, y = q[1] + ((p[1] - q[1]) * i) / n;
+					for (const hit of inkAt(x + S.left, y + S.top, true)) if (!stroke.perase.has(hit)) stroke.perase.set(hit, eraseMask(hit));
+				}
+			}
+			for (const m of stroke.perase.values()) m.draw(stroke.pts);
 			return true;
 		}
 		for (const ev of e.getCoalescedEvents?.() || [e]) stroke.pts.push(slideXY(ev));
@@ -2214,6 +2407,16 @@
 			const written = done.filter((el) => el.isConnected && !waiting.has(el));
 			for (const el of done) if (waiting.has(el)) el.remove();
 			if (written.length) { flushInk(true); together(() => { for (const el of written) { post({ t: "remove", path: pathOf(el) }); el.remove(); } }); }
+			return true;
+		}
+		if (s.perase) {
+			const list = [...s.perase.keys()];
+			if (!list.length) return true;
+			// 모아 둔 획을 먼저 원본에 쓴다 — 나눈 토막으로 갈아 끼울 때 옛 획의 자리(pathOf)가 원본에도 있어야 한다
+			flushInk(true);
+			const id = ++inkSeq;
+			eraseWait.set(id, { list, masks: s.perase });
+			post({ t: "inkErase", id, r: ERASE_R, er: s.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]), inks: list.map((svg, n) => ({ n, w: parseFloat(inkPath(svg)?.getAttribute("stroke-width")) || 2, pts: inkSample(svg) })) });
 			return true;
 		}
 		s.live.remove();
@@ -2866,7 +3069,9 @@
 		el.style.removeProperty("--deck-fit-fs");
 		el.removeAttribute("data-deck-fit");
 		if (el.getAttribute("data-fit") !== "shrink" || !visible(el)) return void fitScale.delete(el);
-		const over = () => el.scrollHeight > el.clientHeight + 1;
+		// 세로 글 · 단을 나눈 글은 넘친 글이 옆(새 줄 · 새 단)으로 간다 — 너비로도 잰다 (2026.12.02)
+		const tx = textAt(el, null) || el, side = !!vertOf(css(tx)) || !!textCols(css(tx));
+		const over = () => el.scrollHeight > el.clientHeight + 1 || (side && el.scrollWidth > el.clientWidth + 1);
 		if (!over()) return void fitScale.set(el, 1);
 		// 맨 글이 섞였으면 제 글자 크기를(자식 중 em 으로 쓴 것도 따라온다), 아니면 자식마다 zoom
 		const self = ![...el.children].some((c) => !["BR", "SCRIPT", "STYLE"].includes(c.tagName)) || [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
@@ -2912,6 +3117,75 @@
 			later = sel || targets[0];
 		});
 		fitAll();
+	};
+
+	// ── 텍스트 방향 · 단 · 여백 ── PowerPoint 「홈 › 단락 › 텍스트 방향 · 단」 · 「도형 서식 › 텍스트 상자 › 여백」 (2026.12.02)
+	//   텍스트 방향  상자(shapeOf)에 writing-mode · text-orientation — 표 칸과 같은 값 (tableStyle.ts TBL_DIRS). 내보내기는 글상자 bodyPr vert
+	//   단          글 덩이(colHost)에 column-count · column-gap. flex 상자에는 단이 먹지 않아 그 안 외동 글 덩이에 단다. 내보내기는 bodyPr numCol · spcCol
+	//   여백        상자의 padding — 내보내기는 글상자 안쪽 여백(lIns · tIns · rIns · bIns). 상자 크기는 그대로 두고 안쪽에서 덜어 낸다
+	// 2026.12.02 : 스택형은 vertical-lr — PowerPoint 스택형(wordArtVert)은 줄이 왼쪽에서 오른쪽으로 쌓인다 (쪽 그림으로 견주었다. vertical-rl 이면 웹은 오른쪽 끝에 선다).
+	//   표 칸의 스택형(vertical-rl)과 Claude 가 쓴 vertical-rl + upright 는 오른쪽부터 쌓는 wordArtVertRtl 로 그대로 나간다
+	const TDIRS = { horz: ["", ""], vert: ["vertical-rl", "sideways"], vert270: ["sideways-lr", ""], stack: ["vertical-lr", "upright"] };
+	/** 계산 서식 → PowerPoint bodyPr vert. 가로면 null, PowerPoint 에 없는 꼴(vertical-lr 의 옆으로 누운 글 …)이면 undefined — 그때는 전처럼 그림으로 굽는다 */
+	const vertOf = (s) => s.writingMode === "horizontal-tb" ? null : s.writingMode === "sideways-lr" ? "vert270"
+		: s.writingMode === "vertical-rl" ? (s.textOrientation === "sideways" ? "vert" : s.textOrientation === "upright" ? "wordArtVertRtl" : "eaVert")
+		: s.writingMode === "vertical-lr" && s.textOrientation === "upright" ? "wordArtVert" : undefined;
+	/** 리본의 텍스트 방향 칸 — 넷 중 하나가 아니면 null (눌린 칸 없음) */
+	const dirOf = (s) => ({ null: "horz", vert: "vert", vert270: "vert270", wordArtVert: "stack", wordArtVertRtl: "stack" })[String(vertOf(s))] || null;
+	/** 단 — 둘 이상일 때만 { n, gap(px) }. column-gap: normal 은 브라우저가 1em 으로 그린다 */
+	const textCols = (s) => { const n = parseInt(s.columnCount, 10) || 1; return n > 1 ? { n, gap: s.columnGap === "normal" ? parseFloat(s.fontSize) || 0 : parseFloat(s.columnGap) || 0 } : null; };
+	/** 안쪽 여백 [위, 오른쪽, 아래, 왼쪽] px */
+	const padsOf = (s) => ["Top", "Right", "Bottom", "Left"].map((k) => parseFloat(s["padding" + k]) || 0);
+	/** 단을 달 글 덩이 — 고른 것의 글 덩이(textAt). flex · grid · 표는 단이 먹지 않으므로 외동 자식으로 내려가고, 그래도 아니면 null */
+	const colHost = (el) => {
+		let t = textAt(el, null) || el;
+		if (t && /flex|grid/.test(css(t).display) && t.children.length === 1 && !ownText(t)) t = t.children[0];
+		return t && t !== root && root.contains(t) && !/flex|grid|table/.test(css(t).display) && !t.matches(NOTEXT) ? t : null;
+	};
+	// 여백 · 단 간격은 0.1px 까지 — cm 로 적은 값(0.25cm = 9.45px)이 정수로 깎이면 칸에 0.24cm 로 돌아온다
+	const P1 = (v) => Math.round(v * 10) / 10 + "px";
+	/** 테두리 · 안쪽 여백을 뺀 높이 (content-box 높이) */
+	const innerH = (el) => {
+		const s = css(el);
+		return s.boxSizing === "border-box" ? el.offsetHeight : el.offsetHeight - ["Top", "Bottom"].reduce((a, k) => a + (parseFloat(s["padding" + k]) || 0) + (parseFloat(s["border" + k + "Width"]) || 0), 0);
+	};
+	const setDir = (b, v) => {
+		const d = TDIRS[v];
+		if (!d || !b || b === root) return;
+		together(() => setDirIn(b, v, d));
+	};
+	const setDirIn = (b, v, d) => {
+		const st = { "writing-mode": d[0], "text-orientation": d[1] };
+		// 상자 크기는 그대로 두고 글 방향만 바꾼다 (PowerPoint 와 같다). 높이가 글을 따라가던 상자는 지금 높이로 굳힌다 —
+		// 세로 글은 줄이 높이 방향으로 뻗어, 높이가 정해지지 않으면 쪽 아래 끝까지 한 줄로 늘어진다
+		if (v !== "horz" && !b.style.height && b.getAttribute("data-fit") !== "grow") st.height = P(innerH(b));
+		setStyle(b, st);
+		// 도형 안 글 덩이(width: 100%)는 세로 글에서 너비가 줄 길이가 아니라 줄이 쌓이는 폭이 되어 글이 오른쪽 끝에 붙는다 —
+		// 줄 길이(세로)를 상자에 채우게 높이 100% 로 바꾼다. 그래야 도형의 가운데 맞춤이 PowerPoint 처럼 글을 가운데에 둔다
+		const k = b.children.length === 1 ? b.children[0] : null;
+		if (k && /flex/.test(css(b).display)) {
+			if (v !== "horz" && k.style.width === "100%") setStyle(k, { width: "", height: "100%" });
+			else if (v === "horz" && k.style.height === "100%" && !k.style.width) setStyle(k, { height: "", width: "100%" });
+		}
+	};
+	const setTextCols = (el, v) => {
+		const t = colHost(el);
+		if (!t || !v) return;
+		const n = Math.max(1, Math.min(16, Math.round(+v.n || 1)));
+		// PowerPoint 는 단을 열여섯까지 둔다. 간격은 늘 적는다 — 적지 않으면 브라우저는 1em, PowerPoint 는 0 으로 그려 서로 달라진다
+		// 높이가 정해진 상자는 PowerPoint 처럼 첫 단을 끝까지 채우고 다음 단으로 (column-fill: auto). 높이가 글을 따르는 상자는 auto 면 한 단에 다 들어가 고르게 나눈다(balance)
+		setStyle(t, n > 1 ? { "column-count": String(n), "column-gap": P1(Math.max(0, +v.gap || 0)), "column-fill": t.style.height ? "auto" : "" } : { "column-count": "", "column-gap": "", "column-fill": "" });
+	};
+	const setInset = (b, v) => {
+		if (!b || b === root || !Array.isArray(v) || v.length !== 4) return;
+		const st = { padding: v.map((x) => P1(Math.max(0, +x || 0))).join(" ") };
+		// 여백은 상자 안쪽에서 덜어 낸다 (PowerPoint 와 같다) — 안쪽 여백이 크기에 더해지는 상자(content-box)는 그린 크기 그대로 border-box 로 바꾼다
+		if (css(b).boxSizing !== "border-box" && (b.style.width || b.style.height)) {
+			st["box-sizing"] = "border-box";
+			if (b.style.width) st.width = P(b.offsetWidth);
+			if (b.style.height) st.height = P(b.offsetHeight);
+		}
+		setStyle(b, st);
 	};
 
 	// ── 그림 서식 ── PowerPoint 「그림 서식」 탭 (2026.12.01)
@@ -4728,6 +5002,8 @@
 			if (mode === "edit") setInk(m.ink);
 		} else if (m.t === "inkPut") {
 			if (mode === "edit") inkPut(m);
+		} else if (m.t === "inkSplit") {
+			if (mode === "edit") inkSplit(m);
 		} else if (m.t === "badges") {
 			badges = !!m.on;
 			drawBadges();
@@ -5135,16 +5411,16 @@
 		const n = (s.textShadow.replace(/rgba?\([^)]*\)|color\([^)]*\)/g, "").match(/-?[\d.]+px/g) || []).map(parseFloat);
 		return c && n.length >= 2 ? { x: n[0], y: n[1], blur: n[2] || 0, ...c } : null;
 	};
-	/** 내보낼 도형 효과 — 네온(반지름 px · 색) · 부드러운 가장자리(px) · 반사 종류. 없으면 null */
+	/** 내보낼 도형 효과 — 네온(반지름 px · 색) · 부드러운 가장자리(px) · 반사 종류 · 입체 효과 이름. 없으면 null (3차원 회전은 one 이 따로 단다) */
 	const fxItem = (el) => {
 		const fx = fxOf(el);
-		if (!fx || (!fx.glow && !fx.soft && !fx.reflect)) return null;
+		if (!fx || (!fx.glow && !fx.soft && !fx.reflect && !fx.bevel)) return null;
 		const gc = fx.glow ? color(fx.glow.color) : null;
-		return { glow: fx.glow && gc ? { r: fx.glow.r, hex: gc.hex, alpha: gc.alpha } : null, soft: fx.soft || 0, reflect: fx.reflect };
+		return { glow: fx.glow && gc ? { r: fx.glow.r, hex: gc.hex, alpha: gc.alpha } : null, soft: fx.soft || 0, reflect: fx.reflect, bevel: fx.bevel };
 	};
-	/** 도형 효과가 그린 것을 걷어 낸 계산 서식 — 네온 층 · 부드러운 가장자리 mask 는 내보낼 때 PowerPoint 효과로 따로 간다 (fxOf) */
+	/** 도형 효과가 그린 것을 걷어 낸 계산 서식 — 네온 · 입체 효과 층 · 부드러운 가장자리 mask 는 내보낼 때 PowerPoint 효과로 따로 간다 (fxOf) */
 	const plainStyle = (el, s) => {
-		const fx = el.style?.getPropertyValue("--fx-glow") || el.style?.getPropertyValue("--fx-soft") ? fxOf(el) : null;
+		const fx = el.style?.getPropertyValue("--fx-glow") || el.style?.getPropertyValue("--fx-soft") || el.style?.getPropertyValue("--fx-bevel") ? fxOf(el) : null;
 		if (!fx) return s;
 		return new Proxy(s, { get: (t, k) => (k === "boxShadow" ? fx.shadow || "none" : (k === "maskImage" || k === "webkitMaskImage") && fx.soft ? "none" : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
 	};
@@ -5152,8 +5428,25 @@
 		["IMG", "CANVAS", "VIDEO", "PICTURE", "svg"].includes(el.tagName) ||
 		s.transform !== "none" || s.filter !== "none" || (s.backdropFilter && s.backdropFilter !== "none") || s.mixBlendMode !== "normal" ||
 		(s.clipPath !== "none" && !isGeom(el.getAttribute?.("data-shape"))) || (s.maskImage && s.maskImage !== "none") || (s.webkitMaskImage && s.webkitMaskImage !== "none") ||
-		(s.textShadow !== "none" && !simpleTextShadow(s)) || s.writingMode !== "horizontal-tb" || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
-		(s.display === "list-item" && s.listStyleType !== "none");
+		(s.textShadow !== "none" && !simpleTextShadow(s)) || vertOf(s) === undefined || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
+		(s.display === "list-item" && s.listStyleType !== "none") ||
+		// 2026.12.02 : 세로 글(텍스트 방향 넷)은 PowerPoint 글상자 vert 로, 단을 나눈 글은 글상자 하나의 numCol 로 옮긴다. 그 밖의 세로쓰기 · 글 아닌 것이 든 단은 전처럼 굽는다
+		(!!textCols(s) && !(isTextBlock(el) && hasInlineOnly(el)) && !paraLeaves(el));
+	/** 단을 나눈 덩이의 문단 — 글 · 인라인만 든 맨 안쪽 덩이를 문서 차례로. 그림 · 표 · 맨 글이 섞였거나 문단이 없으면 null (통째로 굽는다).
+	 *  문단마다 글상자를 따로 두면 단 경계에서 잘린 문단의 자리를 잴 수 없어 글상자 하나에 모은다 (colText) */
+	const paraLeaves = (el) => {
+		const out = [];
+		const walk = (e) => {
+			for (const n of e.childNodes) {
+				if (n.nodeType === 3) { if (n.nodeValue.trim()) return false; continue; }
+				if (n.nodeType !== 1 || ["SCRIPT", "STYLE", "BR"].includes(n.tagName) || !visible(n)) continue;
+				if (n.matches(NOTEXT) || n.querySelector(NOTEXT)) return false;
+				if (isTextBlock(n) && hasInlineOnly(n)) out.push(n);
+				else if (n.children.length && walk(n) === false) return false;
+			}
+		};
+		return walk(el) === false || !out.length ? null : out;
+	};
 	/** 바깥 그림자 하나(안쪽 · 퍼짐 없음) — PowerPoint 도형 그림자로 그대로 옮긴다. 그 밖의 그림자는 null (상자를 굽는다).
 	 *  2026.11.24 : 가져온 PPTX 의 도형 그림자를 box-shadow 로 그리게 되어, 굽지 않고 도형 그림자로 내보낸다 */
 	const simpleShadow = (s) => {
@@ -5267,11 +5560,14 @@
 
 	// 글자 조각. 브라우저가 실제로 줄을 바꾼 자리에서 조각을 나누고 soft 를 단다 — PPT 에서 같은 자리에 줄 바꿈(<a:br>)을 넣어
 	// 한국어 낱말 끊기(keep-all)와 줄 수가 웹과 같게 된다. PowerPoint 는 한국어를 글자 단위로 끊는다.
-	function runsOf(el, noMark) {
+	// 2026.12.02 : 세로 글은 줄이 옆으로 넘어간다 — 글자의 왼쪽 좌표로 줄을 가른다 (90° 는 왼쪽으로, 270° · 스택형은 오른쪽으로).
+	//   단을 나눈 글(up · 제 단)은 다음 단 머리에서 줄이 위로 돌아간다 — 그것도 줄 바꿈이다
+	function runsOf(el, noMark, up) {
 		const runs = [];
 		const line = { top: null };
 		const range = document.createRange();
-		const topAt = (n, i) => { range.setStart(n, i); range.setEnd(n, i + 1); const r = range.getClientRects()[0]; return r ? Math.round(r.top) : null; };
+		const es = css(el), v = vertOf(es), wrapUp = !!up || !!textCols(es);
+		const topAt = (n, i) => { range.setStart(n, i); range.setEnd(n, i + 1); const r = range.getClientRects()[0]; return r ? Math.round(v ? (v === "vert270" || v === "wordArtVert" ? r.left : -r.left) : r.top) : null; };
 		const walk = (node) => {
 			for (const n of node.childNodes) {
 				if (n.nodeType === 3) {
@@ -5299,7 +5595,7 @@
 						if (/\s/.test(raw[i])) continue;
 						const top = topAt(n, i);
 						if (top == null) continue;
-						if (line.top != null && top > line.top + 2) {
+						if (line.top != null && (top > line.top + 2 || (wrapUp && top < line.top - 2))) {
 							if (i > start) runs.push({ ...style, text: raw.slice(start, i).replace(/\s+/g, " "), soft });
 							else if (!runs.length || runs[runs.length - 1].br) { /* 앞에 조각이 없으면 줄 바꿈만 */ }
 							start = i;
@@ -5390,6 +5686,53 @@
 			it.y = ny - it.h / 2;
 			it.rot = (((it.rot || 0) + deg) % 360 + 360) % 360;
 		};
+		/** 단을 나눈 글상자의 높이 — PowerPoint 는 첫 단을 글상자 끝까지 채우므로, 글상자를 웹의 첫 단 글 높이(+ 줄 반 칸)로 줄여야 같은 줄에서 다음 단으로 넘어간다.
+		 *  고르게 나눈 단(column-fill: balance)과, 첫 단부터 채워도 브라우저가 마지막 두 줄을 함께 넘기는 경우(widows)다 (2026.12.02 쪽 그림으로 견주었다) */
+		const balancedH = (ch, s, x, top, w, h, lh) => {
+			const c = textCols(s);
+			if (!c) return h;
+			const right = S.left + x + (w - c.gap * (c.n - 1)) / c.n + 1, rg = document.createRange();
+			rg.selectNodeContents(ch);
+			const bs = [...rg.getClientRects()].filter((q) => q.width > 0 && q.left < right).map((q) => q.bottom - S.top);
+			return bs.length ? Math.min(h, Math.max(...bs) - top + lh / 2) : h;
+		};
+		/** 단을 나눈 덩이 → 글상자 하나 (2026.12.02). 문단마다 맞춤 · 글머리 · 앞 여백 · 줄 높이 · 왼쪽 들여쓰기를 첫 조각(para)에 단다 (exportPptx toRuns).
+		 *  글상자는 덩이의 안쪽 여백 안(content box) — 단 사이 간격 · 단 수는 PowerPoint 가 그린다 */
+		const colText = (ch, s, r, op) => {
+			const paras = paraLeaves(ch);
+			if (!paras) return null;
+			const ALIGN = (a) => (a === "start" ? "left" : a === "end" ? "right" : a);
+			const runs = [];
+			paras.forEach((p, k) => {
+				const ps = css(p), mark = [...p.children].find(isMark);
+				// 단 경계에서 줄이 위로 돌아가도 줄 바꿈으로 본다 (runsOf up)
+				const pr = runsOf(p, !!mark, true);
+				if (!pr.length) return;
+				if (runs.length) runs.push({ text: "\n", br: true });
+				// 왼쪽 들여쓰기 — 덩이 안쪽 왼쪽에서 이 문단 글까지 (조상 목록의 여백 · 안쪽 여백까지). 단 안에서 같은 거리다
+				let lead = parseFloat(ps.paddingLeft) || 0;
+				for (let e = p; e && e !== ch; e = e.parentElement) { const es = css(e); lead += (parseFloat(es.marginLeft) || 0) + (e === p ? 0 : (parseFloat(es.paddingLeft) || 0)) + (parseFloat(es.borderLeftWidth) || 0); }
+				// 글머리 — 앱의 목록 문단(data-bu 표지)이나 목록 항목(li 의 disc · decimal)
+				const li = ps.display === "list-item" && ps.listStyleType !== "none";
+				const bullet = mark ? (/^\d+/.test(mark.getAttribute("data-bu")) ? { num: parseInt(mark.getAttribute("data-bu"), 10) } : { char: mark.getAttribute("data-bu") || "•" })
+					: li ? (/decimal|numeric/.test(ps.listStyleType) ? { num: [...p.parentElement.children].filter((x) => x.tagName === "LI").indexOf(p) + 1 } : { char: "•" }) : null;
+				const lhRaw = parseFloat(ps.lineHeight), fm = fontMetrics(ps);
+				// 앞 문단과의 사이 — 맞닿은 여백은 큰 쪽 하나 (CSS 여백 겹침)
+				const before = k ? Math.max(parseFloat(css(paras[k - 1]).marginBottom) || 0, parseFloat(ps.marginTop) || 0) : 0;
+				const para = { align: ALIGN(ps.textAlign), lh: isNaN(lhRaw) ? fm.asc + fm.desc : lhRaw, before, lead: bullet ? Math.max(lead, 1) : lead, bullet };
+				// 맞춤은 문단의 모든 조각에 — pptxgenjs 는 맞춤이 다른 조각에서 문단을 새로 연다
+				for (const x of pr) if (!x.br) x.align = para.align;
+				pr[0].para = para;
+				runs.push(...pr);
+			});
+			if (!runs.length) return null;
+			const pl = parseFloat(s.paddingLeft) + (parseFloat(s.borderLeftWidth) || 0), pr = parseFloat(s.paddingRight) + (parseFloat(s.borderRightWidth) || 0);
+			const pt = parseFloat(s.paddingTop) + (parseFloat(s.borderTopWidth) || 0), pb = parseFloat(s.paddingBottom) + (parseFloat(s.borderBottomWidth) || 0);
+			const top = r.y + pt, fb = firstBaseline(paras[0]), p0 = runs.find((x) => x.para).para;
+			return { type: "text", x: r.x + pl, y: top, w: r.w - pl - pr, h: balancedH(ch, s, r.x + pl, top, r.w - pl - pr, r.h - pt - pb, p0.lh), runs, align: p0.align, valign: "top", lineHeight: p0.lh,
+				baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(css(paras[0]).fontSize), alpha: op,
+				ins: padsOf(s), vert: vertOf(s) || undefined, cols: textCols(s) };
+		};
 		/** 돌리기만 한 요소의 각도 — 인라인 transform 이 rotate() 하나뿐이고 표가 없을 때. 아니면 0 (전처럼 굽는다) */
 		const spinOf = (ch) => {
 			if (!ch.style?.transform) return 0;
@@ -5431,7 +5774,18 @@
 				for (let k = start; k < items.length; k++) if (!items[k].g) items[k].g = me;
 			}
 		};
-		const one = async (ch, me, spun) => {
+		const one = async (ch, me, spun, flat) => {
+			// 3차원 회전 (--fx-3d · 2026.12.02) — 화면의 perspective · rotateX · rotateY 를 잠시 풀고 재어, 그 요소에서 나온 도형마다 PowerPoint 3차원 회전(scene3d camera)을 단다.
+			// 그림으로 굽지 않으니 PowerPoint 에서 3차원 서식으로 고칠 수 있다. PowerPoint 는 도형마다 제 가운데를 축으로 돌리므로,
+			// 자식이 여럿인 상자는 화면(상자 전체가 한 판으로 돈다)과 조금 다르게 보인다
+			const cam = flat ? "" : ch.style?.getPropertyValue?.("--fx-3d").trim();
+			if (cam && cam in CAM) {
+				const old = ch.style.transform, start = items.length;
+				ch.style.transform = old.replace(CAM_RE, "").trim();
+				try { await one(ch, me, spun, true); } finally { ch.style.transform = old; }
+				for (let k = start; k < items.length; k++) items[k].cam ??= cam;
+				return;
+			}
 			// 돌린 요소 (회전 손잡이 · 서식 띠가 단 rotate 하나) — 돌리기를 잠시 풀고 재어, 그 안에서 나온 도형을 가운데를 축으로 돌려 PowerPoint 회전으로 넘긴다.
 			// 그림으로 굽지 않으니 PowerPoint 에서도 글 · 도형을 고칠 수 있다. 뒤집기 · 다른 변형이 섞였거나 표가 들었으면 전처럼 통째로 굽는다 (2026.11.27)
 			const deg = spun ? 0 : spinOf(ch);
@@ -5439,7 +5793,7 @@
 				const old = ch.style.transform, c0 = ch.getBoundingClientRect(), cx = c0.left + c0.width / 2 - S.left, cy = c0.top + c0.height / 2 - S.top;
 				const start = items.length;
 				ch.style.transform = "none";
-				try { await one(ch, me, true); } finally { ch.style.transform = old; }
+				try { await one(ch, me, true, flat); } finally { ch.style.transform = old; }
 				for (let k = start; k < items.length; k++) turnItem(items[k], cx, cy, deg);
 				return;
 			}
@@ -5467,9 +5821,10 @@
 			}
 			// 잉크 — PowerPoint 자유형 선으로 (exportPptx.ts · ink.ts inkPoints). 그림으로 굽지 않아 PowerPoint 에서 점을 고칠 수 있다
 			if (ch.hasAttribute("data-ink") && ch.tagName.toLowerCase() === "svg") {
-				const path = ch.querySelector("path"), vb = ch.viewBox?.baseVal, c = color(path?.getAttribute("stroke") || "");
+				// 2026.12.02 : 연필은 결 필터(defs)가 앞에 있어 맨 위 path 를 찾는다. 결은 PowerPoint 선의 무늬 채우기로 나간다 (exportPptx pencilLine)
+				const path = ch.querySelector(":scope > path"), vb = ch.viewBox?.baseVal, c = color(path?.getAttribute("stroke") || "");
 				if (path && vb && vb.width && vb.height && c) {
-					items.push({ type: "ink", ...r, d: path.getAttribute("d") || "", sx: r.w / vb.width, sy: r.h / vb.height, color: c.hex, width: parseFloat(path.getAttribute("stroke-width")) || 2, alpha: (parseFloat(path.getAttribute("stroke-opacity") ?? "1") || 1) * op });
+					items.push({ type: "ink", ...r, d: path.getAttribute("d") || "", sx: r.w / vb.width, sy: r.h / vb.height, color: c.hex, width: parseFloat(path.getAttribute("stroke-width")) || 2, alpha: (parseFloat(path.getAttribute("stroke-opacity") ?? "1") || 1) * op, pencil: ch.getAttribute("data-ink") === "pencil" });
 					return;
 				}
 			}
@@ -5523,6 +5878,12 @@
 					items.push({ type: "line", x1: L[0], y1: L[1], x2: L[2], y2: L[3], color: c.hex, w, dash: s["border" + k + "Style"] });
 				});
 			}
+			// 단을 나눈 글 덩이 — 문단들을 글상자 하나로 모아 PowerPoint 단(numCol)으로 (2026.12.02). 글 덩이 하나뿐이면 아래 「글자」가 한다
+			if (textCols(s) && !(isTextBlock(ch) && hasInlineOnly(ch))) {
+				const t = colText(ch, s, r, op);
+				if (t) items.push(t);
+				return;
+			}
 			// 표
 			if (ch.tagName === "TABLE") {
 				const rows = [...ch.rows].map((tr) => [...tr.cells].map((td) => {
@@ -5573,7 +5934,9 @@
 					// 글머리 문단: 글상자를 표지 자리(내어쓰기만큼 왼쪽)에서 열고, 글머리와 글 사이를 내어쓰기 너비로 둔다
 					const ti = mark ? Math.min(0, parseFloat(s.textIndent) || 0) : 0;
 					const bullet = mark ? { ...(/^\d+/.test(mark.getAttribute("data-bu")) ? { num: parseInt(mark.getAttribute("data-bu"), 10) } : { char: mark.getAttribute("data-bu") || "•" }), indent: -ti || mark.getBoundingClientRect().width } : undefined;
-					items.push({ type: "text", x: r.x + pl + ti, y: top, w: r.w - pl - pr - ti, h: r.h - pt - pb, runs, bullet, align: align === "start" ? "left" : align === "end" ? "right" : align, valign, lineHeight: lh, baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(s.fontSize), alpha: op, tshadow: simpleTextShadow(s) });
+					items.push({ type: "text", x: r.x + pl + ti, y: top, w: r.w - pl - pr - ti, h: balancedH(ch, s, r.x + pl, top, r.w - pl - pr, r.h - pt - pb, lh), runs, bullet, align: align === "start" ? "left" : align === "end" ? "right" : align, valign, lineHeight: lh, baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(s.fontSize), alpha: op, tshadow: simpleTextShadow(s),
+						// 텍스트 상자 여백 · 텍스트 방향 · 단 (2026.12.02) — 내보내기가 글상자를 여백만큼 넓혀 PowerPoint 안쪽 여백으로 · bodyPr vert · numCol 로
+						ins: padsOf(s), vert: vertOf(s) || undefined, cols: textCols(s) || undefined });
 				}
 				return;
 			}
@@ -5582,7 +5945,7 @@
 				if (n.nodeType !== 3 || !n.nodeValue.trim()) continue;
 				const range = document.createRange(); range.selectNodeContents(n);
 				const rr = R(range.getBoundingClientRect()), c = color(s.color);
-				items.push({ type: "text", ...rr, runs: [{ text: n.nodeValue.trim(), size: parseFloat(s.fontSize), bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", color: c ? c.hex : "000000", font: fontOf(s) }], align: "left", valign: "top" });
+				items.push({ type: "text", ...rr, runs: [{ text: n.nodeValue.trim(), size: parseFloat(s.fontSize), bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", color: c ? c.hex : "000000", font: fontOf(s) }], align: "left", valign: "top", vert: vertOf(s) || undefined });
 			}
 			await visit(ch, me);
 		};

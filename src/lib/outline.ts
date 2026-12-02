@@ -5,6 +5,7 @@
 //   setLine       한 줄의 글을 바꾼다
 //   addLineAfter  본문 줄 뒤에 빈 문단을 넣는다 (Enter)
 //   removeLine    본문 줄을 뺀다 (빈 줄에서 Backspace · 줄을 새 쪽 제목으로 올리기)
+//   setLevel      본문 줄의 글머리 수준을 한 단계 내리기(Tab) · 올리기(Shift+Tab). 목록 항목(li)은 하위 목록으로, 그 밖의 문단은 왼쪽 여백(em)으로
 //   appendBody    쪽의 첫 본문 개체 틀 끝에 문단들을 붙인다 (제목을 앞 쪽 본문으로 내리기)
 //   titleOnlyBody 쪽이 제목 · 본문 개체 틀만 가진 틀 쪽인가 — 내리기(쪽을 앞 쪽에 합치기)는 이때만 한다. 그림 · 도형이 있으면 합치면 잃는다
 //
@@ -34,7 +35,16 @@ function parasOf(ph: Element): Element[] {
 	const leaves = [...ph.querySelectorAll(BLOCK)].filter((e) => !e.querySelector(BLOCK));
 	return leaves.length ? leaves : [ph];
 }
-const depth = (el: Element, ph: Element) => { let d = 0; for (let e = el.parentElement; e && e !== ph; e = e.parentElement) if (e.tagName === "UL" || e.tagName === "OL") d++; return Math.max(0, d - 1); };
+// 수준 — 목록 항목은 하위 목록 깊이, 그 밖의 문단은 왼쪽 여백 1.5em 한 단계 (setLevel 이 쓰는 꼴)
+const LVL_EM = 1.5;
+/** PowerPoint 글머리 수준은 아홉 단계(0~8) */
+const LVL_MAX = 8;
+const emLevel = (el: Element) => { const m = /^([\d.]+)em$/.exec((el as HTMLElement).style?.marginLeft || ""); return m ? Math.round(parseFloat(m[1]) / LVL_EM) : 0; };
+const depth = (el: Element, ph: Element) => {
+	let d = 0;
+	for (let e = el.parentElement; e && e !== ph; e = e.parentElement) if (e.tagName === "UL" || e.tagName === "OL") d++;
+	return Math.max(0, d - 1) + (el.tagName === "LI" ? 0 : emLevel(el));
+};
 
 interface Item { el: Element; kind: LineKind; level: number }
 function items(doc: Document): { list: Item[]; root: Element | null } {
@@ -97,6 +107,58 @@ export function removeLine(src: string, idx: number): string | null {
 	if (!it || it.kind !== "body") return null;
 	if (it.el.hasAttribute("data-ph")) it.el.innerHTML = "";
 	else it.el.remove();
+	return out(src, doc);
+}
+
+/**
+ * 본문 줄 idx 의 글머리 수준을 d(+1 내리기 · -1 올리기)만큼 — PowerPoint 개요의 Tab · Shift+Tab.
+ * 목록 항목(li)은 하위 목록으로 옮긴다: 내리면 바로 앞의 하위 목록에 붙이거나 새 하위 목록을 만들고, 올리면 하위 목록 밖 바로 뒤로 꺼낸다(뒤 항목은 그 수준 그대로 남는다).
+ * 하위 목록은 항목 옆(목록의 자식)에 둔다 — 항목 안에 넣으면 그 항목이 글 덩이가 아니게 되어 개요 줄에서 사라진다 (parasOf 는 맨 안쪽 덩이만 줄로 본다).
+ * 그 밖의 문단은 왼쪽 여백 1.5em 을 한 단계로 쓴다. 개체 틀 자체가 한 문단이면 먼저 문단으로 감싼다(개체 틀이 옮겨지지 않게).
+ * 이미 맨 위(0) · 맨 아래(8)이거나 그 사이 줄이 바뀌었으면 null — 맨 위에서 올리기는 부르는 쪽이 새 슬라이드 제목으로 올린다
+ */
+export function setLevel(src: string, idx: number, was: string, d: 1 | -1): string | null {
+	const doc = parse(src);
+	const it = items(doc).list[idx];
+	if (!it || it.kind !== "body" || textOf(it.el) !== was) return null;
+	const to = it.level + d;
+	if (to < 0 || to > LVL_MAX) return null;
+	let el = it.el as HTMLElement;
+	const list = el.parentElement;
+	if (el.tagName === "LI" && list && (list.tagName === "UL" || list.tagName === "OL")) {
+		if (d > 0) {
+			const prev = el.previousElementSibling, next = el.nextElementSibling;
+			let sub: Element;
+			if (prev && prev.tagName === list.tagName) sub = prev;
+			else { sub = doc.createElement(list.tagName.toLowerCase()); el.before(sub); }
+			sub.append(el);
+			// 바로 뒤의 하위 목록(이 항목 아래 수준 줄들)은 같은 수준 그대로 이어지게 합친다
+			if (next && next.tagName === list.tagName) { sub.append(...next.children); next.remove(); }
+		} else {
+			const up = list.parentElement;
+			if (!up) return null;
+			// 항목 안에 든 하위 목록(<li>글<ul>…</ul></li>)이면 그 항목 뒤, 목록 옆 하위 목록이면 그 하위 목록 뒤로
+			const anchor = up.tagName === "LI" ? up : list;
+			const rest: Element[] = [];
+			for (let n = el.nextElementSibling; n; n = n.nextElementSibling) rest.push(n);
+			anchor.after(el);
+			if (rest.length) { const sub = doc.createElement(list.tagName.toLowerCase()); sub.append(...rest); el.after(sub); }
+			if (!list.children.length) list.remove();
+		}
+		return out(src, doc);
+	}
+	if (el.hasAttribute("data-ph")) {
+		const p = doc.createElement("p");
+		p.setAttribute("style", "margin:0");
+		p.innerHTML = el.innerHTML.trim();
+		el.innerHTML = "";
+		el.append(p);
+		el = p;
+	}
+	const lv = emLevel(el) + d;
+	if (lv < 0) return null;
+	el.style.marginLeft = lv ? `${lv * LVL_EM}em` : "";
+	if (!el.getAttribute("style")) el.removeAttribute("style");
 	return out(src, doc);
 }
 

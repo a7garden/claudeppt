@@ -19,7 +19,7 @@ import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
 import { HeaderFooterDialog } from "./HeaderFooter";
 import { SlideMaster } from "./SlideMaster";
-import { type Op } from "../lib/edits";
+import { type FrameEdit, opOf } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
@@ -50,7 +50,8 @@ import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
-import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
+import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
+import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
 
 /** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
@@ -677,8 +678,18 @@ function Stage() {
 			const st = inkState(), pen = st.pen;
 			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
 			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
-			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, kind: st.kind, ...msg }, "*");
 		}
+		// 점 지우개 — 지우개가 닿은 획마다 남은 토막을 다듬어 돌려준다 (slideInk.ts splitStroke · 2026.12.02). 토막이 없으면 그 획은 지운다
+		if (now && m.t === "inkErase" && Array.isArray(m.inks) && Array.isArray(m.er) && m.er.length) {
+			const inks = m.inks.map((k: { n: number; pts: [number, number][]; w: number }) => {
+				const runs = splitStroke(k.pts, m.er, (+m.r || 8) + (k.w || 2) / 2);
+				return { n: k.n, parts: runs ? runs.map((run) => smoothPath(run, k.w || 2)) : null };
+			});
+			return void (src as Window).postMessage({ __deck: 1, t: "inkSplit", id: m.id, inks }, "*");
+		}
+		// 잉크를 수식으로 — 고른 잉크를 그린 그림이 오면 수식 읽기 상자를 연다 (InkMath.tsx)
+		if (now && m.t === "inkImage" && typeof m.png === "string") return void useInkMath.getState().show(m.png);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
@@ -876,21 +887,6 @@ function Stage() {
 
 /** 복사한 요소 (Ctrl+C · 우클릭 복사) — 앱을 켠 동안만. 다른 쪽에도 붙인다. n 은 같은 쪽에 붙인 횟수 */
 let clip: { html: string; slide: string; n: number } | null = null;
-
-/** 슬라이드 창이 보낸 손 편집 한 가지 (rt.js 의 edit · patch · remove · append · after · order) */
-type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number; attrs?: Record<string, string | null> };
-/** 편집 메시지 → 원본에 쓸 op. 편집이 아니면 null */
-function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
-	const path = m.path ?? null;
-	if (m.t === "edit") return { path, op: { t: "edit", html: String(m.html ?? "") } };
-	if (m.t === "patch") return { path, op: { t: "patch", style: m.style ?? {} } };
-	if (m.t === "remove") return { path, op: { t: "remove" } };
-	if (m.t === "append") return { path: [], op: { t: "append", html: String(m.html ?? "") } };
-	if (m.t === "after") return { path, op: { t: "after", html: String(m.html ?? "") } };
-	if (m.t === "order") return { path, op: { t: "order", to: Number(m.to) } };
-	if (m.t === "attr") return { path, op: { t: "attr", attrs: m.attrs ?? {} } };
-	return null;
-}
 
 // ── 표시 ──
 /** 그 쪽 (x, y) 에 핀을 꽂고 id 를 돌려준다. 표시면 그 모양도 함께. 가리킨 자리의 요소는 슬라이드 창에 물어 붙인다.

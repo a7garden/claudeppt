@@ -3,8 +3,10 @@
 // 한 요소(카드 · 행 · 목록 칸)에서 나온 도형은 다 만든 뒤 PowerPoint 그룹으로 묶는다 (groupSlides).
 // 애니메이션(data-anim)은 그 요소에서 나온 도형 · 그룹에 PowerPoint 나타내기 효과(<p:timing>)로 붙인다 (animTiming).
 // 그림은 서식(자르기 · 밝기 · 대비 · 회색조 · 테두리 · 모서리 · 그림자 · 투명도)을 옮길 수 있으면 원본 그림에 PowerPoint 그림 서식으로 단다 (picParts).
+// 도형 효과(네온 · 부드러운 가장자리 · 반사 · 입체 효과 · 3차원 회전)는 다 쓴 뒤 도형의 spPr 에 PowerPoint 효과로 넣는다 (putEffects · put3d).
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
 // 「메모 및 유인물」 머리글/바닥글은 메모 마스터 · 메모 쪽 · 유인물 마스터로, 슬라이드 시작 번호는 firstSlideNum 으로 낸다 (putNotesHf · 2026.12.02).
+// 글상자의 텍스트 방향 · 안쪽 여백 · 단은 PowerPoint 글상자의 vert · lIns … · numCol 로 (textBox · putCols · 2026.12.02).
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
@@ -84,6 +86,39 @@ function faceOf(list: string, weight: number, f: FontCtx): { face: string | unde
 	return { face: family, bold: w >= 600 };
 }
 
+/** 글머리 — 번호면 시작 번호, 아니면 기호. indent 는 글이 시작하는 자리(pt) · 기호는 그 왼쪽 내어쓰기 자리에 선다 */
+function bulletOpt(b: { num?: number; char?: string }, indentPx: number) {
+	return b.num
+		? { type: "number", numberStartAt: b.num, indent: PT(indentPx) }
+		: { characterCode: ((b.char || "•").codePointAt(0) ?? 0x2022).toString(16).toUpperCase().padStart(4, "0"), indent: PT(indentPx) };
+}
+
+/** 문단 서식 (rt.js colText 의 para) → pptxgenjs 문단 옵션. 글머리 없는 문단의 왼쪽 들여쓰기는 pptxgenjs 가 쓰지 못해 옮기지 않는다 */
+export function paraOpts(p: { lh?: number; before?: number; lead?: number; bullet?: { num?: number; char?: string } | null }) {
+	return {
+		lineSpacing: p.lh ? PT(p.lh) : undefined,
+		paraSpaceBefore: p.before ? PT(p.before) : undefined,
+		bullet: p.bullet ? bulletOpt(p.bullet, p.lead || 0) : undefined,
+	};
+}
+
+/** 텍스트 방향 · 여백 · 단을 단 글상자의 자리 (rt.js 가 잰 글 자리 · px) — 글상자를 여백만큼 넓히고 그 몫을 PowerPoint 안쪽 여백으로 둔다 (2026.12.02).
+ *  PowerPoint 는 같은 글꼴도 브라우저보다 조금 넓게 그려 줄 방향으로 4% 넓힌다 — 가로 글은 너비, 세로 글은 높이를 글이 시작하는 쪽 반대로.
+ *  세로 90° · 스택형은 위에서, 270° 는 아래에서 시작한다. 기준선 맞춤(shift)은 가로 글의 위 맞춤에만 쓴다
+ *  돌린 글은 여백을 넓히지 않는다 — 넓힌 상자의 가운데가 돌린 축과 어긋난다 */
+export function textBox(it: { x: number; y: number; w: number; h: number; align?: string; vert?: string; ins?: number[]; rot?: number }, shift = 0) {
+	const side = !!it.vert;
+	const extra = (side ? it.h : it.w) * 0.04;
+	const back = it.align === "center" ? extra / 2 : (it.align === "right") !== (it.vert === "vert270") ? extra : 0;
+	const [t, r, b, l] = it.ins && !it.rot ? it.ins : [0, 0, 0, 0];
+	return {
+		x: (side ? it.x : it.x - back) - l, y: (side ? it.y - back : it.y + shift) - t,
+		w: it.w + (side ? 0 : extra) + l + r, h: Math.max(it.h + (side ? extra : 0), 1) + t + b,
+		// pptxgenjs 의 margin 은 [왼쪽, 오른쪽, 아래, 위] pt 차례다
+		margin: [l, r, b, t].map((v) => v * 0.75),
+	};
+}
+
 /** 런타임이 잰 글자 조각 → pptxgenjs 글 조각. <br> 은 앞 조각의 줄바꿈이 된다.
  *  lk 는 링크 주소 → pptxgenjs 링크 (이 문서의 슬라이드 · 쇼 이동까지, links.ts pptxLink). 없으면 웹 · 메일 주소만 */
 function toRuns(runs: any[], f: FontCtx, lk?: (href: string) => ReturnType<typeof pptxLink>) {
@@ -106,6 +141,10 @@ function toRuns(runs: any[], f: FontCtx, lk?: (href: string) => ReturnType<typeo
 					hyperlink: r.link ? (lk ? lk(r.link) : /^(https?:|mailto:)/i.test(r.link) ? { url: r.link } : undefined) : undefined,
 					underline: r.underline ? { style: "sng" } : undefined, strike: r.strike ? "sngStrike" : undefined,
 					transparency: r.alpha != null && r.alpha < 1 ? Math.round((1 - r.alpha) * 100) : undefined,
+					// 단을 나눈 글(rt.js colText)은 문단 여럿이 글상자 하나에 든다 — 문단마다 맞춤 · 줄 간격 · 앞 간격 · 글머리 (2026.12.02).
+					// 맞춤은 문단의 모든 조각에 단다: pptxgenjs 는 맞춤이 앞 조각과 다르면 문단을 새로 연다
+					...(r.align ? { align: r.align === "justify" ? "justify" : r.align } : {}),
+					...(r.para ? paraOpts(r.para) : {}),
 					breakLine: !!next?.br,
 					// 브라우저가 줄을 바꾼 자리 — 같은 문단 안 줄 바꿈
 					softBreakBefore: !!r.soft && j > 0 && !runs[j - 1]?.br,
@@ -200,7 +239,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			if (ref.notes) slide.addNotes(ref.notes);
 			for (const it of data.items) {
 				if (it.type !== "text") continue;
-				slide.addText(toRuns(it.runs, fonts, lk).map((r: any) => ({ ...r, options: { ...r.options, transparency: 100 } })) as any, { x: IN(it.x), y: IN(it.y), w: IN(it.w * 1.04), h: IN(Math.max(it.h, 1)), margin: 0, valign: it.valign, fit: "none", wrap: true } as any);
+				slide.addText(toRuns(it.runs, fonts, lk).map((r: any) => ({ ...r, options: { ...r.options, transparency: 100 } })) as any, { x: IN(it.x), y: IN(it.y), w: IN(it.w * 1.04), h: IN(Math.max(it.h, 1)), margin: 0, vert: it.vert || undefined, valign: it.valign, fit: "none", wrap: true } as any);
 			}
 			// 쪽 그림에는 머리글/바닥글이 없다(쪽 밖에 그린다) — 보이는 글상자로 얹는다
 			addHf();
@@ -213,18 +252,25 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		// 한 요소의 효과 여럿(첫 효과 · data-anim-more)을 효과 하나씩으로 편다
 		const anims = ((data.anims || []) as { g: number; attrs: Record<string, string>; paras?: number[] }[])
 			.flatMap((a) => animsOf((k) => a.attrs[k]).map((anim) => ({ g: a.g, anim, paras: a.paras || [] })));
-		const pics: Plan["pics"] = [], fits: Plan["fits"] = [], tbls: Plan["tbls"] = [];
+		const pics: Plan["pics"] = [], fits: Plan["fits"] = [], tbls: Plan["tbls"] = [], cols: Plan["cols"] = [];
 		// 수식 — 이름표를 단 글상자로 먼저 만들고, 다 쓴 뒤 PowerPoint 수식(OMML)으로 바꾼다 (putEquations)
 		const eqs: Plan["eqs"] = [];
 		// 비디오 · 오디오 — 이름표로 PowerPoint 미디어 도형을 찾아 재생 설정(시작 · 반복 · 볼륨 · 숨기기)을 타이밍에 붙인다
 		const medias: Plan["medias"] = [];
 		// 그라데이션 · 그림 채우기 · 화살촉 크기 — pptxgenjs 가 못 쓰는 것을 다 쓴 뒤 도형 순번으로 찾아 넣는다 (putFill · putHeadSize)
 		const fills: Plan["fills"] = [], heads: Plan["heads"] = [], fxs: Plan["fxs"] = [];
+		// 입체 효과 · 3차원 회전 — 다 쓴 뒤 도형의 spPr 에 scene3d · sp3d 로 넣는다 (put3d · 2026.12.02)
+		const s3ds: Plan["s3ds"] = [];
+		// 연필 잉크 — 선을 무늬 채우기로 바꿔 결을 낸다 (pencilLine · 2026.12.02)
+		const pencils: Plan["pencils"] = [];
 		// 도형 링크 · 동작 설정 · 대체 텍스트 — rt.js 가 그 요소의 번호(g)와 값을 준다. 다 쓴 뒤 도형의 cNvPr 에 넣는다 (groupSlides)
-		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads, fxs, links: data.links || [], alts: data.alts || [], tbls });
+		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads, fxs, s3ds, pencils, links: data.links || [], alts: data.alts || [], tbls, cols });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table", "chart", "eq", "media", "ink"].includes(it.type)) chains.push(it.g || []);
+			// rt.js 가 단 3차원 회전(it.cam) · 상자의 입체 효과(it.fx.bevel). 표 · 차트(graphicFrame)는 put3d 가 건너뛴다
+			const bevel = it.type === "box" ? it.fx?.bevel || null : null;
+			if (it.cam || bevel) s3ds.push({ i: chains.length - 1, cam: it.cam || null, bevel });
 			if (it.type === "box") {
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
@@ -265,21 +311,20 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				slide.addImage({ data: it.data.replace(/^data:/, ""), x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(1, it.w - g * 2)), h: IN(Math.max(1, it.h - g * 2)), altText: it.alt || undefined, rotate: it.rot || undefined });
 				if (it.pic) pics.push({ i: chains.length - 1, fmt: it.pic, w: it.w - g * 2, h: it.h - g * 2 });
 			} else if (it.type === "text") {
-				// PowerPoint 는 같은 글꼴도 브라우저보다 조금 넓게 그린다 — 줄바꿈이 달라지지 않게 너비를 4% 넓힌다 (정렬 방향 반대쪽으로)
-				const extra = it.w * 0.04;
-				const x = it.align === "center" ? it.x - extra / 2 : it.align === "right" ? it.x - extra : it.x;
-				// 위 맞춤일 때만 옮긴다 — 가운데 · 아래 맞춤은 PowerPoint 가 줄 묶음 전체를 상자 안에서 다시 놓는다
-				const shift = it.baseline != null && it.lineHeight && it.valign === "top" ? it.baseline - (PPT_BASE_LH * it.lineHeight + PPT_BASE_SZ * it.size0 + PPT_BASE_PX) : 0;
+				// PowerPoint 는 같은 글꼴도 브라우저보다 조금 넓게 그린다 — 줄바꿈이 달라지지 않게 줄 방향으로 4% 넓힌다 (정렬 방향 반대쪽으로 · textBox)
+				// 위 맞춤일 때만 옮긴다 — 가운데 · 아래 맞춤은 PowerPoint 가 줄 묶음 전체를 상자 안에서 다시 놓는다. 세로 글은 기준선이 세로라 옮기지 않는다
+				const shift = !it.vert && it.baseline != null && it.lineHeight && it.valign === "top" ? it.baseline - (PPT_BASE_LH * it.lineHeight + PPT_BASE_SZ * it.size0 + PPT_BASE_PX) : 0;
+				const tb = textBox(it, shift);
 				const runs = toRuns(it.runs, fonts, lk);
 				// 글머리 문단 (서식 띠의 글머리 기호 · 번호): 내어쓰기는 rt.js 가 잰 표지 너비. 번호는 문단마다 글상자가 따로라 시작 번호를 준다
-				if (it.bullet && runs[0]) (runs[0] as any).options.bullet = it.bullet.num
-					? { type: "number", numberStartAt: it.bullet.num, indent: PT(it.bullet.indent) }
-					: { characterCode: (it.bullet.char.codePointAt(0) ?? 0x2022).toString(16).toUpperCase().padStart(4, "0"), indent: PT(it.bullet.indent) };
+				if (it.bullet && runs[0]) (runs[0] as any).options.bullet = bulletOpt(it.bullet, it.bullet.indent);
 				// 자동 맞춤 — 글자는 원래 크기로 쓰고 fontScale 을 달아 PowerPoint 가 같은 비율로 줄여 그리게 한다 (fitXml)
 				if (it.fit) fits.push({ i: chains.length - 1, mode: it.fit.mode, scale: it.fit.scale });
+				// 단 — pptxgenjs 가 numCol 을 쓰지 못해 다 쓴 뒤 넣는다 (putCols)
+				if (it.cols) cols.push({ i: chains.length - 1, n: it.cols.n, gap: it.cols.gap });
 				slide.addText(runs as any, {
-					x: IN(x), y: IN(it.y + shift), w: IN(it.w + extra), h: IN(Math.max(it.h, 1)),
-					margin: 0, valign: it.valign, align: it.align === "justify" ? "justify" : it.align, fit: "none", wrap: true,
+					x: IN(tb.x), y: IN(tb.y), w: IN(tb.w), h: IN(tb.h),
+					margin: tb.margin, vert: it.vert || undefined, valign: it.valign, align: it.align === "justify" ? "justify" : it.align, fit: "none", wrap: true,
 					lineSpacing: it.lineHeight ? PT(it.lineHeight) : undefined,
 					// 글자 그림자 — 채우기 없는 글상자의 도형 그림자는 PowerPoint 가 글자 그림자로 그린다
 					shadow: it.tshadow ? shadowOf(it.tshadow) : undefined,
@@ -311,6 +356,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					points: inkPoints(it.d, it.sx, it.sy), fill: { type: "none" },
 					line: { color: it.color, width: PT(it.width), transparency: Math.round((1 - Math.min(1, it.alpha)) * 100), cap: "round" },
 				} as any);
+				if (it.pencil) pencils.push({ i: chains.length - 1, hex: it.color, alpha: Math.min(1, it.alpha) });
 			} else if (it.type === "chart") {
 				// 차트 — PowerPoint 에서 「데이터 편집」으로 값을 고칠 수 있는 차트 (2026.12.01). 색 · 글꼴은 쪽에서 잰 테마 그대로
 				const c = chartPptx(it.spec, it.look);
@@ -593,6 +639,14 @@ export function fitXml(mode: string, scale: number) {
 	return fs >= 100000 ? "<a:normAutofit/>" : `<a:normAutofit fontScale="${fs}"/>`;
 }
 
+/** 단 — 글상자 bodyPr 의 numCol(단 수) · spcCol(단 사이 간격 EMU). PowerPoint 「홈 › 단락 › 단」과 같은 값 (2026.12.02) */
+export function putCols(sp: Element, n: number, gapPx: number) {
+	const body = kid(sp, "txBody"), pr = body && kid(body, "bodyPr");
+	if (!pr || !(n > 1)) return;
+	pr.setAttribute("numCol", String(Math.min(16, Math.round(n))));
+	pr.setAttribute("spcCol", String(Math.round(Math.max(0, gapPx) * 9525)));
+}
+
 /** 글상자(<p:sp>)의 bodyPr 에 자동 맞춤을 넣는다 — 있던 자동 맞춤은 바꾼다 */
 function putAutofit(sp: Element, xml: string) {
 	const body = kid(sp, "txBody"), pr = body && kid(body, "bodyPr");
@@ -678,7 +732,7 @@ const shadowOf = (sh: { x: number; y: number; blur: number; hex: string; alpha: 
 // ── 도형 효과 (2026.12.01) ── 네온 · 부드러운 가장자리 · 반사. 그림자는 pptxgenjs 가 쓴 outerShdw 를 그대로 둔다.
 // effectLst 안 차례는 스키마대로 glow · outerShdw · reflection · softEdge
 /** rt.js fxItem — 네온(반지름 px · 색) · 부드러운 가장자리(px) · 반사 종류 */
-export interface Fx { glow: { r: number; hex: string; alpha: number } | null; soft: number; reflect: "tight" | "half" | "full" | null }
+export interface Fx { glow: { r: number; hex: string; alpha: number } | null; soft: number; reflect: "tight" | "half" | "full" | null; bevel?: string | null }
 /** 반사 — PowerPoint 갤러리의 근접 반사(터치) · 4pt 오프셋 절반 반사 · 전체 반사 (rt.js REFLECT 와 같은 몫) */
 const REFLECTS = { tight: { end: 35000, dist: 0 }, half: { end: 55000, dist: 50800 }, full: { end: 90000, dist: 0 } };
 export function fxXml(fx: Fx) {
@@ -700,6 +754,40 @@ function putEffects(sp: Element, parts: ReturnType<typeof fxXml>) {
 	// 스키마 차례: ln 뒤 · scene3d · sp3d · extLst 앞
 	const before = [...pr.children].find((c) => ["scene3d", "sp3d", "extLst"].includes(c.localName)) || null;
 	pr.insertBefore(sp.ownerDocument.importNode(e, true), before);
+}
+
+// ── 입체 효과 · 3차원 회전 (2026.12.02) ── rt.js BEVEL · CAM 의 이름이 곧 PowerPoint 미리 설정 이름이다 (bevelT prst · camera prst).
+// 입체 효과만 켰으면 카메라는 정면(orthographicFront). 빛은 PowerPoint 기본(3점 · 위). 입체 효과 너비 · 높이는 갤러리 기본 6pt
+const BEVELS = new Set(["circle", "relaxedInset", "angle", "softRound", "convex", "slope"]);
+const CAMS = new Set(["isometricLeftDown", "isometricRightUp", "isometricOffAxis1Left", "isometricOffAxis1Right", "isometricOffAxis2Left", "isometricOffAxis2Right", "perspectiveLeft", "perspectiveRight", "perspectiveAbove", "perspectiveBelow", "perspectiveRelaxed", "perspectiveRelaxedModerately"]);
+export function s3dXml(cam: string | null, bevel: string | null) {
+	const c = cam && CAMS.has(cam) ? cam : null, b = bevel && BEVELS.has(bevel) ? bevel : null;
+	if (!c && !b) return "";
+	const scene = `<a:scene3d><a:camera prst="${c || "orthographicFront"}"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>`;
+	return scene + (b ? `<a:sp3d><a:bevelT w="76200" h="76200" prst="${b}"/></a:sp3d>` : "");
+}
+/** 도형의 spPr 에 scene3d · sp3d 를 넣는다 — 스키마 차례: effectLst 뒤 · extLst 앞 */
+function put3d(sp: Element, cam: string | null, bevel: string | null) {
+	const pr = kid(sp, "spPr"), xml = s3dXml(cam, bevel);
+	if (!pr || !xml) return;
+	for (const c of [...pr.children]) if (c.localName === "scene3d" || c.localName === "sp3d") c.remove();
+	const before = kid(pr, "extLst") || null;
+	for (const e of [...new DOMParser().parseFromString(`<w xmlns:a="${NS_A}">${xml}</w>`, "application/xml").documentElement.children]) pr.insertBefore(sp.ownerDocument.importNode(e, true), before);
+}
+
+/** 연필 잉크의 선 — PowerPoint 선의 무늬 채우기(60%) · 무늬 사이는 같은 색 25% 로 비친다. 화면의 결(잡음 필터)과 무늬는 다르지만
+ *  PowerPoint 에서도 연필처럼 거친 선으로 보인다 (2026.12.02 PowerPoint 로 그려 보고 고른 무늬). 고칠 때는 PowerPoint 「선 › 무늬」 */
+export function pencilXml(hex: string, alpha: number) {
+	const a = (v: number) => (v < 1 ? `<a:alpha val="${Math.round(v * 100000)}"/>` : "");
+	return `<a:pattFill prst="pct60"><a:fgClr><a:srgbClr val="${hex}">${a(alpha)}</a:srgbClr></a:fgClr><a:bgClr><a:srgbClr val="${hex}">${a(alpha * 0.25)}</a:srgbClr></a:bgClr></a:pattFill>`;
+}
+function pencilLine(sp: Element, hex: string, alpha: number) {
+	const ln = kid(sp, "spPr") && kid(kid(sp, "spPr")!, "ln");
+	if (!ln) return;
+	for (const c of [...ln.children]) if (["noFill", "solidFill", "gradFill", "pattFill"].includes(c.localName)) c.remove();
+	const [e] = [...new DOMParser().parseFromString(`<w xmlns:a="${NS_A}">${pencilXml(hex, alpha)}</w>`, "application/xml").documentElement.children];
+	// 스키마 차례: 채우기가 ln 의 맨 앞 (prstDash · 이음 · 끝 모양보다 앞)
+	ln.insertBefore(sp.ownerDocument.importNode(e, true), ln.firstElementChild);
 }
 
 /** 화살촉 크기 — 선의 ln 안 headEnd · tailEnd 에 w · len */
@@ -963,7 +1051,7 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
 /** marks — 선택 창의 숨기기 · 이름을 단 요소 (rt.js extract) · links · alts — 도형 링크 · 동작 설정 · 대체 텍스트를 단 요소 */
-interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string; id?: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[]; fxs: { i: number; fx: Fx }[]; links: { g: number; click: string | null; hover: string | null }[]; alts: { g: number; alt: string; deco: boolean }[]; tbls: TblFx[] }
+interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string; id?: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[]; fxs: { i: number; fx: Fx }[]; s3ds: { i: number; cam: string | null; bevel: string | null }[]; pencils: { i: number; hex: string; alpha: number }[]; links: { g: number; click: string | null; hover: string | null }[]; alts: { g: number; alt: string; deco: boolean }[]; tbls: TblFx[]; cols: { i: number; n: number; gap: number }[] }
 /** 표 하나에 pptxgenjs 가 못 쓰는 것 — 칸마다 텍스트 방향(합친 칸이 덮은 자리는 빼고 행 차례) · 표 그림자 (2026.12.01 표 디자인 · 레이아웃) */
 interface TblFx { i: number; vert: (string | null)[]; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null }
 /** 미디어 하나 — 도형 이름 · 재생 설정 · 길이(ms) */
@@ -1118,14 +1206,14 @@ function putAlt(doc: Document, c: Element, alt: string, deco: boolean) {
 
 /** ids — 쪽 차례대로의 쪽 id. 링크의 이 문서의 슬라이드(#slide:id)를 slideN.xml 로 바꾼다 */
 async function groupSlides(zip: JSZip, plan: (Plan | null)[], ids: string[] = []): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.links.length || p.alts.length || p.marks.length || p.fills.length || p.heads.length || p.fxs.length || p.tbls.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.links.length || p.alts.length || p.marks.length || p.fills.length || p.heads.length || p.fxs.length || p.s3ds.length || p.pencils.length || p.tbls.length || p.cols.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length && !p.fills.length && !p.heads.length && !p.fxs.length && !p.links.length && !p.alts.length && !p.tbls.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length && !p.fills.length && !p.heads.length && !p.fxs.length && !p.s3ds.length && !p.pencils.length && !p.links.length && !p.alts.length && !p.tbls.length && !p.cols.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -1166,6 +1254,7 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[], ids: string[] = []
 		if (grouping) for (const n of tree) tbl.insertBefore(build(n), tail);
 		for (const pc of p.pics) if (shapes[pc.i]?.localName === "pic") stylePic(shapes[pc.i], picParts(pc.fmt, pc.w, pc.h));
 		for (const f of p.fits) if (shapes[f.i]) putAutofit(shapes[f.i], fitXml(f.mode, f.scale));
+		for (const c of p.cols) if (shapes[c.i]) putCols(shapes[c.i], c.n, c.gap);
 		for (const f of p.fills) {
 			if (shapes[f.i]?.localName !== "sp") continue;
 			const g = f.bg.grad, pc = f.bg.pic;
@@ -1174,6 +1263,8 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[], ids: string[] = []
 		}
 		for (const h of p.heads) if (shapes[h.i]) putHeadSize(shapes[h.i], h.size);
 		for (const f of p.fxs) if (shapes[f.i]?.localName === "sp") putEffects(shapes[f.i], fxXml(f.fx));
+		for (const f of p.s3ds) if (shapes[f.i]?.localName === "sp" || shapes[f.i]?.localName === "pic") put3d(shapes[f.i], f.cam, f.bevel);
+		for (const f of p.pencils) if (shapes[f.i]?.localName === "sp") pencilLine(shapes[f.i], f.hex, f.alpha);
 		for (const t of p.tbls) if (shapes[t.i]) putTblFx(shapes[t.i], t);
 		// 도형 번호를 처음부터 다시 매긴다 — pptxgenjs 는 표(graphicFrame) 번호를 도형 번호와 겹쳐 쓴다 (2026.11.23 실측 · 58쪽 중 7쪽)
 		[...doc.getElementsByTagNameNS(NS_P, "cNvPr")].forEach((e, k) => e.setAttribute("id", String(k + 1)));
