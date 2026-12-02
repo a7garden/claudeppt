@@ -1048,6 +1048,48 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .att .nm { font-size: 11.5px; line-height: 1.3; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
 .att .ext { font: 600 9.5px var(--mono); color: var(--faint); letter-spacing: 0.02em; }
 .att .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--raise-2); color: var(--dim); box-shadow: 0 0 0 1px var(--hair-2); font-size: 12px; line-height: 18px; opacity: 0; }
+/* 첨부 칩의 PDF 원본 ↔ 글자만 (Talk AttachTile · 2026.12.02) */
+.att .mode { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 4px; font-size: 10px; color: var(--dim); background: var(--raise-2); box-shadow: 0 0 0 1px var(--hair-2); }
+.att .mode:hover:not(:disabled) { color: var(--text); }
+/* 자료함 (MaterialBox.tsx · 2026.12.02) — 요청칸 위로 펴는 판 */
+.mat-box { position: fixed; z-index: 60; width: 320px; max-height: 360px; display: flex; flex-direction: column; padding: 10px; border-radius: var(--r-float); background: var(--raise); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); }
+.mat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.mat-head b { font-size: 13px; }
+.mat-head .ghost { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.mat-hint { margin: 2px 0 8px; font-size: 11.5px; line-height: 1.45; color: var(--faint); }
+.mat-box ul { margin: 0; padding: 0; list-style: none; overflow: auto; }
+.mat-box li button { width: 100%; display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 6px; padding: 6px 6px; border-radius: var(--r-ctl); text-align: left; }
+.mat-box li button:hover { background: var(--raise-2); }
+.mat-box li button.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mat-box .chk { width: 14px; height: 14px; border-radius: 3px; outline: 1px solid var(--hair-2); font-size: 10px; line-height: 14px; text-align: center; color: var(--accent); }
+.mat-box .nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-box .meta { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+/* 앱 안 자료함 창 (MaterialBox.tsx MaterialWindow · 2026.12.02) — 폴더처럼 미리보기 칸 */
+.mat-back { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.28); }
+.mat-win { width: min(760px, calc(100vw - 48px)); height: min(560px, calc(100vh - 80px)); display: flex; flex-direction: column; border-radius: var(--r-float); background: var(--raise); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); }
+.mat-win-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--hair); }
+.mat-win-head b { font-size: 14px; }
+.mat-win-head .grow { flex: 1; }
+.mat-n { font: 11px var(--mono); color: var(--faint); }
+.mat-x { width: 28px; height: 28px; border-radius: var(--r-ctl); font-size: 18px; color: var(--dim); }
+.mat-x:hover { background: var(--raise-2); color: var(--text); }
+.mat-grid { flex: 1; overflow: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; align-content: start; }
+.mat-tile { position: relative; }
+.mat-tile > button:first-child { width: 100%; display: grid; gap: 4px; padding: 6px; border-radius: 8px; text-align: left; outline: 1px solid var(--hair); outline-offset: -1px; }
+.mat-tile > button:first-child:hover { background: var(--raise-2); }
+.mat-tile.on > button:first-child { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.mat-tile .pv { height: 84px; border-radius: 5px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+.mat-tile .pv img { width: 100%; height: 100%; object-fit: cover; }
+.mat-tile .pv .ext { font: 600 13px var(--mono); color: var(--faint); letter-spacing: 0.04em; }
+.mat-tile .nm { font-size: 12px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+.mat-tile .meta { font-size: 10.5px; color: var(--faint); }
+.mat-tile .chk { position: absolute; top: 10px; left: 10px; width: 18px; height: 18px; border-radius: 4px; background: var(--raise); outline: 1px solid var(--hair-2); font-size: 12px; line-height: 18px; text-align: center; color: var(--accent); }
+.mat-tile .del { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--raise); box-shadow: 0 0 0 1px var(--hair-2); color: var(--dim); font-size: 13px; line-height: 20px; opacity: 0; }
+.mat-tile:hover .del, .mat-tile .del:focus-visible { opacity: 1; }
+.mat-tile .del:hover { color: var(--err); }
+.mat-hint.pad { padding: 20px; }
+.mat-win-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--hair); font-size: 12px; color: var(--dim); }
+.mat-win-foot .primary { height: 28px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
 .att:hover .x, .att .x:focus-visible { opacity: 1; }
 .att .x:hover { color: var(--text); }
 .scope-chip .x { width: 20px; height: 22px; color: var(--faint); font-size: 13px; }

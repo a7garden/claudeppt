@@ -17,7 +17,8 @@ import { create } from "zustand";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { api, deckUrl, join } from "../lib/api";
 import { type AppCmd, appCmd } from "../lib/appCmd";
-import { TAKE_EXT, attachName, isImage, useAttach } from "../lib/attach";
+import { TAKE_EXT, attachName, isImage, isPdf, isPdfText, materialOf, pdfAsText, useAttach } from "../lib/attach";
+import { MaterialBox } from "./MaterialBox";
 import { type Key, tNow, useT } from "../lib/i18n";
 import { isVersionQuery, mentionCandidates, mentionTokens, typingMention, versionCandidates, versionTokens } from "../lib/mention";
 import { CommentsButton } from "./Collab";
@@ -895,6 +896,8 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 			{!remote && <button className="scope-btn clip" onClick={choose} title={t("attachAdd")} aria-label={t("attachAdd")}>
 				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M10.5 4.5 5.4 9.6a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.3 7.7a4.4 4.4 0 0 0 6.2 6.2l4-4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 			</button>}
+			{/* 자료함 (2026.12.02) — 이 프레젠테이션에 붙였던 자료를 골라 이번 요청에 넣는다. 다시 끌어 오지 않고, 필요한 것만 보낸다 */}
+			{!remote && <MaterialBox />}
 			{/* 스케치로 요청 (2026.12.01) — 그린 배치를 그림으로 붙여 보내는 일이라 첨부 곁에 둔다 (Sketch.tsx). 무대 도구 띠에서 옮겨 왔다 */}
 			<button className={"scope-btn clip" + (sketching ? " on" : "")} aria-pressed={sketching} onClick={() => useDeck.getState().setTool(sketching ? "select" : "sketch")} title={t("sketchOpen")} aria-label={t("sketchOpen")}>
 				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">{SKETCH_ICON}</svg>
@@ -941,14 +944,36 @@ function AttachTile({ rel, onRemove }: { rel: string; onRemove?: () => void }) {
 	const t = useT();
 	const id = useDeck((s) => s.id);
 	const dir = useDeck((s) => s.dir);
-	const name = attachName(rel);
-	const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toUpperCase();
+	// PDF 의 글자만 짝(x.pdf.txt)은 그 PDF 이름으로 보이고 확장자 자리에 「PDF · 글자」 (2026.12.02)
+	const textOnly = isPdfText(rel);
+	const name = attachName(materialOf(rel));
+	const ext = textOnly ? `PDF · ${t("attTextOnly")}` : (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toUpperCase();
 	const stem = name.replace(/\.[a-z0-9]+$/i, "");
+	const [busy, setBusy] = useState(false);
+	// 보낼 첨부(onRemove 가 있는 것)의 PDF 만 — 원본 ↔ 글자만. 글자만은 처음 누를 때 뽑아 x.pdf.txt 로 둔다(pdfAsText)
+	const flip = async () => {
+		if (textOnly) return useAttach.getState().swap(rel, materialOf(rel));
+		setBusy(true);
+		try {
+			const to = await pdfAsText(dir, rel);
+			if (to) useAttach.getState().swap(rel, to);
+			else useDeck.getState().notify(`${stem}: ${t("attNoPdfText")}`, "err");
+		} catch (e) {
+			useDeck.getState().notify(`${stem}: ${e instanceof Error ? e.message : String(e)}`, "err");
+		} finally {
+			setBusy(false);
+		}
+	};
 	return (
 		<span className={"att" + (isImage(rel) ? " img" : "")}>
 			<button onClick={() => api.reveal(join(dir, rel))} title={name} aria-label={name}>
 				{isImage(rel) ? <img src={deckUrl(id, rel)} alt="" /> : <><span className="nm">{stem}</span><span className="ext">{ext}</span></>}
 			</button>
+			{onRemove && (isPdf(rel) || textOnly) && (
+				<button className="mode" disabled={busy} onClick={flip} title={textOnly ? t("attOriginalHint") : t("attTextOnlyHint")}>
+					{busy ? "…" : textOnly ? t("attOriginal") : t("attTextOnly")}
+				</button>
+			)}
 			{onRemove && <button className="x" onClick={onRemove} aria-label={`${name} ${t("delete")}`}>×</button>}
 		</span>
 	);
