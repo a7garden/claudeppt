@@ -52,6 +52,10 @@ export interface RemoteInfo {
 /** 에이전트 스킬 한 자리 (cli.rs skill_state). agent 는 claude · codex · gemini, 사용자가 더한 폴더면 "" */
 export interface SkillSpot { dir: string; agent: string; installed: boolean; current: boolean; exe: string; linked: string | null }
 export interface Tool { name: string; path: string | null; version: string }
+/** 찾은 에이전트 CLI — 실행 파일(npm 꾸러미면 그 스크립트)과 --version 이 찍은 글 */
+export interface Detected { path: string; version: string }
+/** efforts — 그 모델이 받는 추론 강도 (Codex 만 알려 준다). 비면 가리지 않는다 */
+export interface EngineModel { id: string; name: string; efforts?: string[] }
 /** Claude 구독 한도 (usage.rs) — used 는 0~100 %. state: ok · none(구독 로그인 없음) · expired(토큰 만료) · error */
 export interface UsageWindow { key: string; model: string | null; used: number; resets_at: string | null }
 export interface ClaudeUsage { state: "ok" | "none" | "expired" | "error"; plan: string | null; windows: UsageWindow[]; error: string | null; at: number }
@@ -144,7 +148,9 @@ export const api = {
 	restore: (dir: string, hash: string, message: string, author?: string) => invoke<Commit | null>("vcs_restore", { dir, hash, message, author: author || null }),
 
 	/** engine 을 주지 않으면 Claude Code. codex · gemini 는 그 CLI 를 찾는다 (engine.rs) */
-	claudeDetect: (path: string, engine?: string) => invoke<{ path: string; version: string } | null>("claude_detect", { path, engine: engine ?? null }),
+	claudeDetect: (path: string, engine?: string) => invoke<Detected | null>("claude_detect", { path, engine: engine ?? null }),
+	/** 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (engine.rs models) */
+	engineModels: (engine: string) => invoke<EngineModel[]>("engine_models", { engine }),
 	/** engine — 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다 */
 	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
 	claudeStop: (turn: string) => invoke<void>("claude_stop", { turn }),

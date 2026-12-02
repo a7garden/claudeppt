@@ -99,6 +99,9 @@ pub fn run() {
 			if let Err(e) = control::start(app.handle()) {
 				eprintln!("제어 통로를 열지 못했다: {e}");
 			}
+			// 앱을 새 판으로 올렸으면 깔린 에이전트 스킬도 이 판으로 맞춘다 — 파일 몇 개를 쓰는 일이라 창이 뜨는 것을 막지 않게 따로
+			let h = app.handle().clone();
+			std::thread::spawn(move || control::refresh_skills(&h));
 			Ok(())
 		})
 		.register_asynchronous_uri_scheme_protocol("deck", |ctx, req, responder| {
@@ -177,6 +180,7 @@ pub fn run() {
 			sync::sync_open,
 			peers::sync_peers_run,
 			claude::claude_detect,
+			claude::engine_models,
 			claude::claude_run,
 			claude::claude_stop,
 			usage::claude_usage,

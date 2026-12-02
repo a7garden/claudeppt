@@ -25,7 +25,7 @@ import { readDeck, safeName, writeDeck } from "../lib/deck";
 import { SLIDE_SANDBOX } from "../lib/frames";
 import { IMPORT_EXT, type ImportKind, importAny, openAny, startNew } from "../lib/flows";
 import { useT } from "../lib/i18n";
-import { ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
+import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openWindow } from "../lib/windows";
 import { TAKE_EXT, useAttach } from "../lib/attach";
@@ -33,9 +33,6 @@ import { below, openMenu } from "./ContextMenu";
 import type { SettingsTab } from "./Settings";
 import SharedDecks, { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { TplChip } from "./TplPick";
-
-/** 엔진마다 설치 안내 */
-const INSTALL = { claude: "https://claude.com/claude-code", codex: "https://developers.openai.com/codex/cli", gemini: "https://github.com/google-gemini/gemini-cli" } as const;
 
 export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
@@ -173,8 +170,8 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 				{noClaude && (
 					<div className="home-warn" role="alert">
 						<span>{engine === "claude" ? t("claudeMissing") : t("engineMissing").replace("{name}", ENGINE_NAME[engine])}</span>
-						<button className="ghost" onClick={() => void openUrl(INSTALL[engine]).catch(() => {})}>{t("claudeInstall")}</button>
-						{onSettings && <button className="ghost" onClick={() => onSettings("claude")}>{t("settings")}</button>}
+						<button className="ghost" onClick={() => void openUrl(ENGINE_INSTALL[engine]).catch(() => {})}>{t("claudeInstall")}</button>
+						{onSettings && <button className="ghost" onClick={() => onSettings("agent")}>{t("settings")}</button>}
 					</div>
 				)}
 				<div className="brief">

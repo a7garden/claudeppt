@@ -136,7 +136,7 @@ flowchart LR
 | 필요한 것 | |
 | - | - |
 | 💻 **Windows 10 · 11** (64비트) | 화면은 WebView2 로 그린다. Windows 11 에는 들어 있고, 없으면 설치 파일이 받는다 |
-| 🤖 **[Claude Code](https://claude.com/claude-code) CLI** | 로그인해 둔 것을 그대로 쓴다(구독 · API 키). 앱이 경로를 찾고, 못 찾으면 「설정」에서 선택한다. [Codex CLI](https://developers.openai.com/codex/cli) · [Gemini CLI](https://github.com/google-gemini/gemini-cli) 로 바꿔 쓸 수도 있다(「설정 › Claude › 엔진」) |
+| 🤖 **[Claude Code](https://claude.com/claude-code) CLI** | 로그인해 둔 것을 그대로 쓴다(구독 · API 키). 앱이 경로를 찾고, 못 찾으면 「설정」에서 선택한다. [Codex CLI](https://developers.openai.com/codex/cli) · [Gemini CLI](https://github.com/google-gemini/gemini-cli) 로 바꿔 쓸 수도 있다(「설정 › 에이전트」) |
 | 🌿 **Git** | 변경 기록 · 브랜치 · 사본을 git 으로 남긴다 |
 | 📊 PowerPoint (선택) | 가져온 PPTX 의 원본 슬라이드 이미지 · 내보낸 PPTX 확인에 쓴다. 없어도 만들기 · 내보내기는 된다 |
 
@@ -203,7 +203,7 @@ claudeppt.exe help     # 명령 목록
 이 PC 의 Claude Code 에 로그인해 둔 것을 그대로 쓴다. 구독 로그인도 API 키도 된다.
 
 **내 CLAUDE.md · 스킬 · MCP 설정이 섞이나요?**
-기본은 격리다. 앱 안 Claude 는 사용자의 다른 Claude 설정을 읽지 않고, 셸 · 웹 도구도 쓰지 않는다. 「설정 › Claude › 격리」에서 「내 Claude 설정 사용」을 고르면 내 설정을 쓴다. 자세한 것은 [Claude 격리](docs/claude-code.md#claude-격리).
+기본은 격리다. 앱 안 Claude 는 사용자의 다른 Claude 설정을 읽지 않고, 셸 · 웹 도구도 쓰지 않는다. 「설정 › 에이전트 › 격리」에서 「내 Claude 설정 사용」을 고르면 내 설정을 쓴다. 자세한 것은 [Claude 격리](docs/claude-code.md#claude-격리).
 
 **업데이트는 어떻게 받나요?**
 켤 때와 1시간마다 새 버전을 확인하고, 하던 일이 없을 때 저절로 설치하고 다시 켠다. 다시 켜면 열어 두었던 프레젠테이션을 다시 연다. 「설정 › 업데이트」에서 끌 수 있다.

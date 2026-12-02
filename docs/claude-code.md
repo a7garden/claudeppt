@@ -30,7 +30,7 @@ claudeppt.exe help           # 명령 목록
 - 스킬 본문의 정본은 저장소 `skill/SKILL.md` 다: 빌드할 때 실행 파일에 담긴다.
 - **「설정 › 에이전트 스킬」** 에서 관리한다 (2026.12.02 「Claude Code 연결」에서 이름을 바꿨다):
   - 에이전트마다 한 줄: Claude Code(`~/.claude/skills`) · Codex CLI(`~/.agents/skills`, Agent Skills 표준 자리) · Gemini CLI(`~/.gemini/skills`). 줄마다 상태(설치 안 됨 · 최신 · 업데이트 필요 · 이 PC 에 없음)와 「설치 · 업데이트」, ⋯ 에 폴더 열기 · 스킬 삭제.
-    목록에 없는 에이전트는 「다른 에이전트 폴더에 설치」로 그 스킬 폴더를 더한다. 두 곳 넘게 손볼 것이 있으면 「모두 설치」. 앱을 새 버전으로 올리거나 실행 파일이 옮겨지면 「업데이트 필요」가 된다.
+    목록에 없는 에이전트는 「다른 에이전트 폴더에 설치」로 그 스킬 폴더를 더한다. 두 곳 넘게 손볼 것이 있으면 「모두 설치」. 앱을 새 버전으로 올리거나 옮기면 앱이 뜰 때 깔린 스킬을 저절로 이 판으로 맞춘다(2026.12.02). 다른 자리에 둔 앱이 깐 스킬은 건드리지 않아 「업데이트 필요」로 남고, 그때는 줄의 「업데이트」를 누른다.
     SKILL.md 의 꾸러미 경로(`CPPT=…/cppt`)는 깐 자리에 맞춰 적힌다. CLI 로는 `claudeppt skill --for claude|codex|gemini|all` · `--to <폴더>`.
   - 명령 받기 켜기/끄기: 끄면 앱에 넘기는 명령을 거절한다. 통로는 열어 두고 ping 에만 답한다. 닫으면 CLI 가 앱이 꺼진 줄 알고 하나 더 띄운다.
   - 최근 바깥 명령(시각 · 명령 · 프레젠테이션 · 걸린 시간 · 실패 까닭). `commit` · `restore` 처럼 앱 없이 한 일도 앱이 켜져 있으면 남는다.
@@ -56,7 +56,7 @@ claudeppt.exe help           # 명령 목록
 ## Claude 격리
 
 기본은 격리다. 이 앱의 Claude 는 사용자의 다른 Claude 설정에 영향을 받지 않는다. 인자는 `src-tauri/src/claude.rs` 한 곳에 있다.
-「설정 › Claude › 격리」에서 「내 Claude 설정 사용」을 고르면 대화 요청만 아래 처음 두 인자와 `--strict-mcp-config` · `--disable-slash-commands` 를 빼고 돌아,
+「설정 › 에이전트 › 격리」에서 「내 Claude 설정 사용」을 고르면 대화 요청만 아래 처음 두 인자와 `--strict-mcp-config` · `--disable-slash-commands` 를 빼고 돌아,
 이 PC 의 CLAUDE.md · 스킬 · 플러그인 · 훅 · MCP · 슬래시 명령을 쓴다(도구에 `Skill` 이 더해진다). 시스템 프롬프트 · 셸과 웹 없음은 그대로다.
 팀원 PC 에서 도는 요청 · 글꼴 찾기 · 점검의 Claude 검토는 이 설정과 상관없이 늘 격리다.
 
@@ -69,7 +69,7 @@ claudeppt.exe help           # 명령 목록
 
 ## 다른 엔진: Codex CLI · Gemini CLI
 
-「설정 › Claude › 엔진」에서 앱 안 요청(대화 · 점검 검토 · 글꼴 찾기 · 색 제안 · 수식 읽기 · 추가 기능 만들기)을 돌릴 CLI 를 고른다. 경로 · 모델은 엔진마다 따로 둔다.
+「설정 › 에이전트」에서 앱 안 요청(대화 · 점검 검토 · 글꼴 찾기 · 색 제안 · 수식 읽기 · 추가 기능 만들기)을 돌릴 CLI 를 고른다. 목록에 에이전트마다 이 PC 에서 찾았는지와 판이 보이고, 실행 파일 줄은 찾은 경로를 보인다(다른 파일은 「찾아보기」). 모델은 드롭다운으로 고른다 — Claude 는 Opus · Sonnet · Haiku · Fable, Codex 는 Codex CLI 가 받아 둔 모델 목록(`~/.codex/models_cache.json`), Gemini 는 널리 쓰는 이름. 목록에 없는 이름은 「직접 입력」. 실행 파일 · 모델은 에이전트마다 따로 둔다.
 화면은 Claude Code 의 출력 꼴 하나만 읽으므로, 다른 엔진의 출력은 앱이 그 꼴로 옮겨 넘긴다(`src-tauri/src/engine.rs`). 답 · 작업 과정 · 고치는 자리 표시가 Claude 와 같게 보인다.
 
 | | Codex CLI | Gemini CLI |

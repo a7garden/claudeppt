@@ -1,4 +1,4 @@
-// Claude 남은 사용량 — 대화 머리의 칩(UsageChip)과 「설정 › Claude」의 줄(UsageRows). 값은 lib/usage.ts 가 묻는다.
+// Claude 남은 사용량 — 대화 머리의 칩(UsageChip)과 「설정 › 에이전트」의 줄(UsageRows). 값은 lib/usage.ts 가 묻는다.
 // 칩은 가장 많이 쓴 한도 하나의 남은 % 만 보인다 — 실제로 먼저 막히는 것이 그것이다. 누르면 한도마다 펼친다.
 import { useEffect, useRef, useState } from "react";
 import type { UsageWindow } from "../lib/api";
@@ -98,7 +98,7 @@ export function UsageChip() {
 	);
 }
 
-/** 「설정 › Claude」의 사용량 줄 */
+/** 「설정 › 에이전트」의 사용량 줄 (Claude Code 일 때) */
 export function UsageRows({ Row }: { Row: (p: { k: string; children: React.ReactNode }) => React.ReactElement }) {
 	useUsagePoll();
 	const { t } = useLabels();
