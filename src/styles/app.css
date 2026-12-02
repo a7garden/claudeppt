@@ -93,8 +93,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .app { height: 100%; display: grid; grid-template-rows: 38px 1fr; }
 
 /* ── 제목 줄 ── */
-/* 2026.11.25 : 오른쪽 칸은 단추 폭 아래로 줄지 않는다. 좁은 창에서 오른쪽 단추가 가운데 「한 쪽 · 이어 보기」를 덮었다. 모자란 폭은 왼쪽(덱 이름이 말줄임)이 감당한다 */
-/* 2026.12.01 : 왼쪽 빠른 실행 · 가운데 덱 이름 · 오른쪽 덱 일 | 앱 일 | 창 단추 (TitleBar.tsx 머리말). 가운데 칸도 줄 수 있게 해 긴 이름은 말줄임이 감당한다.
+/* 2026.11.25 : 오른쪽 칸은 단추 폭 아래로 줄지 않는다. 좁은 창에서 오른쪽 단추가 가운데 「한 쪽 · 이어 보기」를 덮었다. 모자란 폭은 왼쪽(프레젠테이션 이름이 말줄임)이 감당한다 */
+/* 2026.12.01 : 왼쪽 빠른 실행 · 가운데 프레젠테이션 이름 · 오른쪽 프레젠테이션 일 | 앱 일 | 창 단추 (TitleBar.tsx 머리말). 가운데 칸도 줄 수 있게 해 긴 이름은 말줄임이 감당한다.
    세 칸 모두 높이를 채운다 — 빈 칸이 0 높이면 그 자리를 누른 것이 머리 자신에 닿았다 */
 .titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: stretch; height: 38px; padding-left: 6px; border-bottom: 1px solid var(--hair); }
 .titlebar .left, .titlebar .right { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -132,7 +132,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .tour-acts { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .tour-acts > span { flex: 1; }
 .tour-acts .primary { height: 28px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
-/* 덱 일 | 앱 일 가름 · 설정이 열려 있으면 설정 단추를 눌린 꼴로 */
+/* 프레젠테이션 일 | 앱 일 가름 · 설정이 열려 있으면 설정 단추를 눌린 꼴로 */
 .tb-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--hair-2); flex: none; }
 .app:has(.settings) [data-settings-toggle] { color: var(--text); background: var(--raise-2); }
 .undoredo { display: inline-flex; gap: 2px; }
@@ -189,7 +189,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-line button.x { width: 24px; padding: 0; outline: none; color: var(--faint); }
 .hist-line button.x:hover { color: var(--text); background: var(--hair); }
 .hist-line button:disabled { opacity: 0.4; }
-/* 명부 · 승인 기록 (Trust.tsx): 접힌 한 줄. 이 PC 를 잃으면 줄기가 멈추는 덱이면 경고색 */
+/* 명부 · 승인 기록 (Trust.tsx): 접힌 한 줄. 이 PC 를 잃으면 줄기가 멈추는 프레젠테이션이면 경고색 */
 .hist-trust { display: grid; gap: 6px; font-size: 12px; border-radius: 8px; outline: 1px solid var(--hair); outline-offset: -1px; }
 .hist-trust.warn { outline-color: var(--err); }
 .hist-trust .sum { display: flex; gap: 8px; align-items: center; padding: 4px 6px 4px 0; }
@@ -365,7 +365,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .rail-end.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-select: none; }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
-/* 구운 미리보기 (2026.12.02 thumbs.ts) — 처음 굽기 전에는 흰 쪽 바탕만 (대개 쪽 바탕이 희다. 바탕이 어두운 덱은 잠깐 희게 보인다) */
+/* 구운 미리보기 (2026.12.02 thumbs.ts) — 처음 굽기 전에는 흰 쪽 바탕만 (대개 쪽 바탕이 희다. 바탕이 어두운 프레젠테이션은 잠깐 희게 보인다) */
 .thumb .thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; user-select: none; }
 /* 첫 그림을 굽는 동안 — 흰 상자 대신 스켈레톤 (2026.12.02 · 어두운 화면에서 쪽 목록이 하얗게 번쩍였다) */
 .thumb .thumb-wait { position: absolute; inset: 0; }
@@ -826,7 +826,7 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .turn .req-pins i { font: normal 600 10px var(--mono); color: var(--accent); padding-top: 2px; }
 .turn .reply { margin-top: 8px; padding: 0 2px; line-height: 1.62; color: color-mix(in srgb, var(--text) 88%, var(--bg)); word-break: keep-all; overflow-wrap: anywhere; }
 .turn .err { margin-top: 8px; padding: 0 2px; color: var(--err); font-size: 12px; white-space: pre-wrap; }
-/* 보류한 변경 (Talk.tsx HeldBox) — 덱에 들어가지 않았다는 것이 먼저 보이게 붉은 테두리. 고르기 단추는 덱 주인 화면만 */
+/* 보류한 변경 (Talk.tsx HeldBox) — 프레젠테이션에 들어가지 않았다는 것이 먼저 보이게 붉은 테두리. 고르기 단추는 소유자 화면만 */
 .turn .held { margin-top: 8px; padding: 8px 10px; border-radius: 8px; outline: 1px solid var(--err); outline-offset: -1px; display: grid; gap: 4px; font-size: 12px; }
 .turn .held b { color: var(--err); font-size: 12px; }
 .turn .held p { margin: 0; color: var(--dim); line-height: 1.5; }
@@ -943,7 +943,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .spine { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 12px; min-height: 0; }
 .sp-thread { position: relative; flex: 1; min-height: 0; width: 100%; margin: 0; padding: 8px 0; list-style: none; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; }
 .sp-thread li { position: relative; display: grid; place-items: center; }
-/* 마디 사이만 잇는다 — 판이 없는 덱에서 빈 실이 등뼈 끝까지 늘어지지 않게 */
+/* 마디 사이만 잇는다 — 판이 없는 프레젠테이션에서 빈 실이 등뼈 끝까지 늘어지지 않게 */
 .sp-thread li + li::before { content: ""; position: absolute; left: 50%; bottom: 100%; height: 8px; width: 1px; background: var(--hair-2); }
 .sp-node { min-width: 28px; height: 18px; padding: 0 4px; border-radius: 9px; font: 600 10px/18px var(--mono); color: var(--dim); background: var(--bg); box-shadow: 0 0 0 1px var(--hair-2); }
 .sp-node:hover { color: var(--text); box-shadow: 0 0 0 1px var(--text); }
@@ -1024,7 +1024,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .scope-all { color: var(--faint); padding-right: 2px; }
 .scope-btn { height: 22px; padding: 0 7px; border-radius: 6px; color: var(--dim); }
 .scope-btn:hover { color: var(--text); background: var(--hair); }
-/* 범위 고르기 — 「덱 전체 ▾」 하나. 누르면 위로 메뉴 (요청칸이 창 아래쪽이라) */
+/* 범위 고르기 — 「프레젠테이션 전체 ▾」 하나. 누르면 위로 메뉴 (요청칸이 창 아래쪽이라) */
 .scope-wrap { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .scope-btn.pick { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; overflow: hidden; }
 .scope-btn.pick .caret { flex: none; color: var(--faint); }
@@ -1147,7 +1147,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-tile .meta { font-size: 11px; color: var(--faint); }
 .tpl-tile.add .cover { justify-content: center; align-items: center; font-size: 22px; font-weight: 300; color: var(--faint); background: transparent; border-radius: 6px; outline: 1.5px dashed var(--hair-2); outline-offset: -1.5px; }
 .tpl-tile.add:hover .cover { color: var(--text); outline-color: var(--dim); }
-/* 공유 프레젠테이션 (SharedDecks.tsx · 2026.11.30) — 최근 카드와 같은 열 폭의 카드 줄. 미리보기가 없으므로(남의 PC 덱) 그림 대신 제목을 크게 세운다.
+/* 공유 프레젠테이션 (SharedDecks.tsx · 2026.11.30) — 최근 카드와 같은 열 폭의 카드 줄. 미리보기가 없으므로(남의 PC 프레젠테이션) 그림 대신 제목을 크게 세운다.
    카드 차례: 복사해 둔 초대 링크(강조색 테두리) · 참여했던 곳 · 링크 붙여 넣기 칸(점선). 최근 카드와 헷갈리지 않게 낮고 글로만 된 판이다 */
 .shared-band { padding-bottom: 30px; }
 .shared-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 22px; }
@@ -1180,8 +1180,8 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .shared-card .mine.running span::before { animation: blink 1s ease-in-out infinite; }
 .shared-card .mine.error span { color: var(--err); }
 @keyframes blink { 50% { opacity: 0.25; } }
-/* 요청칸 — 내 PC 의 Claude · 덱 주인의 Claude 고르기 */
-/* 어느 Claude 로 보내나 — 점 색이 상태(켜짐 · 연결 중 · 끊김). 고를 수 있으면 단추 테, 정해져 있으면(공유 덱 창 · 세션 공유 꺼짐) 점과 글만 (2026.12.02) */
+/* 요청칸 — 내 PC 의 Claude · 소유자의 Claude 고르기 */
+/* 어느 Claude 로 보내나 — 점 색이 상태(켜짐 · 연결 중 · 끊김). 고를 수 있으면 단추 테, 정해져 있으면(공유 프레젠테이션 창 · 세션 공유 꺼짐) 점과 글만 (2026.12.02) */
 .runner-pick { flex: none; height: 24px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 11.5px; color: var(--faint); outline: 1px solid var(--hair-2); outline-offset: -1px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .runner-pick i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
 .runner-pick.on { color: var(--text); background: var(--hair); }
@@ -1317,7 +1317,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 내보내기 — 제목 줄에서 하나만 테를 둘러 작업을 끝내는 자리로 둔다. 채움(주홍)은 요청 보내기 몫이라 쓰지 않는다 */
 .tb-btn.out { color: var(--text); box-shadow: inset 0 0 0 1px var(--hair-2); margin-left: 4px; }
 .tb-btn.out:hover, .tb-btn.out.on { background: var(--raise-2); box-shadow: inset 0 0 0 1px var(--dim); }
-/* 덱 이름 옆 메뉴 — 이름 바로 아래로 편다 */
+/* 프레젠테이션 이름 옆 메뉴 — 이름 바로 아래로 편다 */
 .deck-menu { position: relative; display: inline-flex; }
 .deck-menu .tb-btn.icon { width: 20px; padding: 0; justify-content: center; }
 .deck-menu .pop { left: 0; right: auto; }
@@ -1418,7 +1418,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .note.warn { color: var(--err); }
 .upd-notes { max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 1.55; color: var(--dim); white-space: pre-wrap; user-select: text; }
 .upd-queued { font-size: 12px; color: var(--dim); }
-/* 점검 — 2026.11.30 : 한 장의 판정표처럼 다시 짰다. 머리는 큰 숫자 하나(몇 건이 남았나), 그 아래 덱 띠와 갈래 범례(어디에 몰렸나),
+/* 점검 — 2026.11.30 : 한 장의 판정표처럼 다시 짰다. 머리는 큰 숫자 하나(몇 건이 남았나), 그 아래 프레젠테이션 띠와 갈래 범례(어디에 몰렸나),
    목록은 메시지가 줄 머리에 오고 갈래 이름 · 넣기 체크는 끝으로 물렸다(무엇이 걸렸나). 바닥에는 결정(수정 요청) 하나만 둔다.
    전에는 체크 두 줄 · 갈래 이름 칸이 줄마다 메시지보다 먼저 읽혔고, 띠 · 갈래 탭 · 머리 한 줄이 같은 갈래를 세 번 말했다.
    갈래는 배지 대신 작은 색 점 — 점 색은 무대 위 표시 테두리와 같아, 목록에서 고른 것을 무대에서 바로 찾는다. 색을 빼도 갈래 이름 글자로 갈린다 */
@@ -1437,7 +1437,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-verdict .meta, .audit-noted, .audit-err { grid-column: 1 / -1; font-size: 12px; color: var(--faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .audit-noted b { font-weight: 600; color: var(--dim); margin-right: 6px; }
 .audit-err { color: var(--accent); }
-/* 덱 띠 — 2026.11.30 : 쪽 차례대로 칸 하나씩. 칸 높이 = 걸린 건수(가장 많은 쪽이 꽉 참), 색 = 갈래. 칸 아래 쪽 번호를 달아 띠에서 바로 쪽을 짚는다.
+/* 프레젠테이션 띠 — 2026.11.30 : 쪽 차례대로 칸 하나씩. 칸 높이 = 걸린 건수(가장 많은 쪽이 꽉 참), 색 = 갈래. 칸 아래 쪽 번호를 달아 띠에서 바로 쪽을 짚는다.
    지금 보는 쪽은 번호를 진하게 · 밑줄, 점검 뒤 고친 쪽은 막대를 옅게 */
 .audit-deck { display: grid; gap: 8px; padding: 10px 14px; background: color-mix(in srgb, var(--well) 22%, transparent); border-block: 1px solid var(--hair); }
 .audit-strip { display: flex; align-items: stretch; gap: 3px; height: 50px; }
@@ -1548,7 +1548,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* Claude 검토 중 — 쪽 수로 잴 수 없어 막대가 천천히 숨 쉰다 */
 .audit-bar.wait i { animation: audit-wait 1.6s ease-in-out infinite; }
 @keyframes audit-wait { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
-/* 시작 화면 — 갈래는 결과의 덱 띠와 같은 띠 안에 한 줄씩: 갈래 색 체크 · 이름과 무엇을 보는지. 뺀 갈래는 글을 흐리게 */
+/* 시작 화면 — 갈래는 결과의 프레젠테이션 띠와 같은 띠 안에 한 줄씩: 갈래 색 체크 · 이름과 무엇을 보는지. 뺀 갈래는 글을 흐리게 */
 .audit-verdict .big.title { font-size: 15px; font-weight: 600; color: var(--text); }
 .audit-verdict .meta.wrap { white-space: normal; line-height: 1.5; }
 .audit-pick { display: grid; padding: 6px 8px; background: color-mix(in srgb, var(--well) 22%, transparent); border-block: 1px solid var(--hair); }
@@ -1616,7 +1616,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .claude-marks .cl-note.loose { left: 10px; top: 10px; max-width: 60%; }
 .claude-marks .cl-note em { margin-right: 6px; color: var(--claude); font-style: normal; font-weight: 700; }
 .cl-caret { display: inline-block; width: 1.5px; height: 12px; margin-left: 2px; vertical-align: -1px; background: var(--claude); animation: cl-blink 0.9s steps(1) infinite; }
-/* 새로 쓰는 쪽 · 덱 전체를 다시 씀 */
+/* 새로 쓰는 쪽 · 프레젠테이션 전체를 다시 씀 */
 .claude-marks .cl-whole { position: absolute; inset: -3px; border-radius: 4px; }
 .claude-marks .cl-whole.on { border: 1.5px dashed var(--claude); }
 .claude-marks .cl-whole.done { border: 1.5px solid color-mix(in srgb, var(--claude) 70%, transparent); }
@@ -1672,7 +1672,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .tscale .lv { width: 100%; display: grid; grid-template-columns: 64px 58px 16px 68px minmax(0, 1fr); gap: 6px; align-items: center; }
 .tscale .lv .n { font-size: 12px; color: var(--dim); }
 .tscale .lv .eg { overflow: hidden; white-space: nowrap; line-height: 1.2; }
-/* 끌어 놓기 — PPTX 는 「새 덱」 · 「템플릿」 두 칸 중 놓는 쪽 */
+/* 끌어 놓기 — PPTX 는 「새 프레젠테이션」 · 「템플릿」 두 칸 중 놓는 쪽 */
 .drop-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(640px, calc(100vw - 48px)); }
 .drop-split > div { padding: 22px 20px; border-radius: var(--r-float); background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; gap: 6px; align-content: start; transition: outline-color 0.1s, transform 0.1s; }
 .drop-split > div.on { outline: 2px solid var(--text); transform: translateY(-2px); }
@@ -1802,7 +1802,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rail-item.skip .thumb { opacity: 0.4; }
 .rail-item.skip .no > span:first-child { text-decoration: line-through; }
 .rail-item.notmine:hover .thumb, .rail-item.notmine.on .thumb { opacity: 0.8; }
-/* 담당 거르기 · 담당표 (2026.11.27) — 쪽 목록 머리. 담당이 있거나 덱 주인이 공유 중일 때만 */
+/* 담당 거르기 · 담당표 (2026.11.27) — 쪽 목록 머리. 담당이 있거나 소유자가 공유 중일 때만 */
 .rail-filter { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px 24px; }
 .rail-board { padding: 3px 8px; border-radius: 12px; font-size: 11.5px; color: var(--dim); }
 .rail-board:hover, .rail-board.on { color: var(--text); background: var(--raise-2); }
@@ -1868,11 +1868,11 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 
 .collab-members { display: grid; gap: 6px; }
 
-/* 협업 브라우저 — 호스트가 덱을 열기 전 · 끊긴 동안 */
+/* 협업 브라우저 — 호스트가 프레젠테이션을 열기 전 · 끊긴 동안 */
 .remote-wait { flex: 1; display: grid; place-items: center; color: var(--dim); font-size: 14px; }
 .collab-sec { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hair); }
 /* 공유 창 (Collab.tsx SharePanel) — 제목 줄 「공유」.
-   2026.12.01 : 글을 덜고 짜임을 다시 했다. 맨 위 덱 제목과 상태 → 여는 곳 세 갈래(붙은 탭) → 그 밑 초대 링크(움푹한 띠) → 사실 한 줄 → 사람 한 줄씩.
+   2026.12.01 : 글을 덜고 짜임을 다시 했다. 맨 위 프레젠테이션 제목과 상태 → 여는 곳 세 갈래(붙은 탭) → 그 밑 초대 링크(움푹한 띠) → 사실 한 줄 → 사람 한 줄씩.
    설명은 툴팁으로 갔다. 판 경계는 선 두 개(사람 위 · 맨 아래)만 둔다 */
 .pop.share { width: 384px; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; max-height: calc(100vh - 80px); overflow-y: auto; }
 .share-set { flex: 1; display: grid; gap: 14px; max-width: 460px; padding: 14px; border-radius: 8px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
@@ -2403,7 +2403,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ext-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .ext-row .ghost, .ext-acts .ghost { height: 26px; padding: 0 10px; font-size: 12px; }
 .ext-row .ghost.dim, .ext-acts .ghost.dim { color: var(--dim); }
-/* 테이블 디자인 · 레이아웃 (TableTabs.tsx) — 표 스타일 미리 보기는 작은 5×4 표. 판에 테마 변수를 깔아 덱 색으로 그린다 (2026.12.01) */
+/* 테이블 디자인 · 레이아웃 (TableTabs.tsx) — 표 스타일 미리 보기는 작은 5×4 표. 판에 테마 변수를 깔아 프레젠테이션 색으로 그린다 (2026.12.01) */
 .tbl-tiles { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ribbon .tbl-tile { display: flex; flex-direction: column; align-items: stretch; justify-content: stretch; width: 44px; height: 34px; min-width: 0; padding: 2px; gap: 0; border-radius: 3px; background: #fff; outline: 1px solid var(--hair); }
 .ribbon .tbl-tile.on { outline: 2px solid var(--accent); }

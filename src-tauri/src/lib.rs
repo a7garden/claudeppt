@@ -7,7 +7,7 @@
 //   팀 협업              collab.rs — 「설정 › 협업」을 켜면 브라우저 팀원에게 화면 · 슬라이드 · 상태를 내주는 서버 (기본 꺼짐)
 //   추가 기능            extension.rs: 확장 꾸러미(.cppx) 받기 · 깔기 · 지우기 · 묶기. 코드는 화면이 격리해서 돌린다 (src/lib/extHost.ts)
 //   바깥 제어            control.rs — 앱 밖 Claude Code 가 CLI(cli.rs · 같은 실행 파일에 인자를 주어 부른다)로 앱을 부리는 통로
-//   덱 창 여러 개        windows.rs — 덱마다 창 하나 · 한 덱은 한 창에만 · 마지막 창이 닫히면 끈다
+//   프레젠테이션 창 여러 개        windows.rs — 프레젠테이션마다 창 하나 · 한 프레젠테이션은 한 창에만 · 마지막 창이 닫히면 끈다
 
 mod audience;
 mod branch;
@@ -83,7 +83,7 @@ pub fn run() {
 		.manage(p2p::P2p::default())
 		.manage(collab::JoinLinks::default())
 		.manage(windows::Windows::default())
-		// 앱 창이 닫히면 — 쥔 덱을 놓고, 그 창이 띄운 보는 사람 화면을 닫고(남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다), 마지막 창이면 앱을 끈다
+		// 앱 창이 닫히면 — 쥔 프레젠테이션을 놓고, 그 창이 띄운 보는 사람 화면을 닫고(남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다), 마지막 창이면 앱을 끈다
 		.on_window_event(windows::on_event)
 		.setup(|app| {
 			// 초대 링크(claudeppt://…)로 켜졌거나, 떠 있는 동안 링크가 눌렸다 — 설치 프로그램이 Windows 에 claudeppt: 를 이 앱으로 적어 둔다 (tauri.conf.json)
@@ -280,7 +280,7 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 		let mut r = ok(mime, bytes);
 		let hd = r.headers_mut();
 		hd.insert("Content-Security-Policy", tauri::http::HeaderValue::from_str(&slide_csp("'self' data: blob:", &nonce)).unwrap());
-		// 쪽 주소(협업에서는 덱 열쇠가 들어 있다)가 바깥 그림 요청의 Referer 로 나가지 않게
+		// 쪽 주소(협업에서는 프레젠테이션 열쇠가 들어 있다)가 바깥 그림 요청의 Referer 로 나가지 않게
 		hd.insert("Referrer-Policy", tauri::http::HeaderValue::from_static("no-referrer"));
 		return r;
 	}
@@ -296,7 +296,7 @@ fn keep(mut r: Response<Vec<u8>>) -> Response<Vec<u8>> {
 	r
 }
 
-/// 슬라이드 문서 정책. connect 는 로컬 덱(`'self' data: blob:`)과 협업(`'none'`)만 다르다.
+/// 슬라이드 문서 정책. connect 는 로컬 프레젠테이션(`'self' data: blob:`)과 협업(`'none'`)만 다르다.
 /// script-src 는 이번에 붙인 런타임만 — 쪽 HTML 의 스크립트 · 이벤트 속성은 앱으로 편집 메시지를 보내지 못한다.
 pub(crate) fn slide_csp(connect: &str, nonce: &str) -> String {
 	format!("script-src 'nonce-{nonce}'; connect-src {connect}; form-action 'none'; object-src 'none'; base-uri 'self'")
@@ -307,7 +307,7 @@ pub(crate) fn lib_of(name: &str) -> Option<&'static str> {
 	LIBS.iter().find(|(n, _)| *n == name).map(|(_, js)| *js)
 }
 
-/// 라이브 요소 문서인지 — 덱 폴더 맨 위 live/ 아래 HTML 만. 슬라이드(slides/)는 늘 스크립트가 막힌다
+/// 라이브 요소 문서인지 — 프레젠테이션 폴더 맨 위 live/ 아래 HTML 만. 슬라이드(slides/)는 늘 스크립트가 막힌다
 pub(crate) fn is_live(rel: &str) -> bool {
 	let rel = rel.trim_start_matches('/').replace('\\', "/");
 	rel.starts_with("live/") && !rel.contains("..")
@@ -315,9 +315,9 @@ pub(crate) fn is_live(rel: &str) -> bool {
 
 /// 라이브 요소 문서 정책. 스크립트는 돌되(인라인 · eval 포함 — 셰이더 · 그래픽 라이브러리를 한 파일에 담는다)
 /// - sandbox: 앱 창 이름 없는 출처로 돈다 (iframe 속성이 빠져도 이 머리가 건다)
-/// - default-src: 그림 · 글꼴 · 미디어도 덱 안 파일과 data: · blob: 만 — 바깥 주소로 덱 내용을 흘리지 못한다
+/// - default-src: 그림 · 글꼴 · 미디어도 프레젠테이션 안 파일과 data: · blob: 만 — 바깥 주소로 프레젠테이션 내용을 흘리지 못한다
 /// - frame-src 'none': 더 안쪽 창을 띄우지 못한다
-/// connect 는 슬라이드와 같이 로컬 덱(`'self' data: blob:`) · 협업(`'none'`, collab.rs 가 바꾼다)만 다르다.
+/// connect 는 슬라이드와 같이 로컬 프레젠테이션(`'self' data: blob:`) · 협업(`'none'`, collab.rs 가 바꾼다)만 다르다.
 pub(crate) fn live_csp(connect: &str) -> String {
 	format!(
 		"sandbox allow-scripts; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'self' 'unsafe-inline' data:; worker-src 'self' blob:; connect-src {connect}; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'"
@@ -494,7 +494,7 @@ pub fn err<E: std::fmt::Display>(e: E) -> String {
 	e.to_string()
 }
 
-/// 앱 명령은 main 창만 부른다 (build.rs · capabilities/default.json) — 공유 덱 창이 앱 자신의 주소로 옮겨 가도 막힌다
+/// 앱 명령은 main 창만 부른다 (build.rs · capabilities/default.json) — 공유 프레젠테이션 창이 앱 자신의 주소로 옮겨 가도 막힌다
 #[cfg(test)]
 mod acl_tests {
 	use tauri::ipc::{CallbackFn, InvokeBody};
@@ -523,8 +523,8 @@ mod acl_tests {
 		let local = "http://tauri.localhost/";
 		assert!(get_ipc_response(&main, call("runner_list", local)).is_ok(), "main 창의 앱 화면은 부른다");
 		let deck = tauri::WebviewWindowBuilder::new(&app, "deck-1", Default::default()).build().unwrap();
-		assert!(get_ipc_response(&deck, call("runner_list", local)).is_ok(), "「새 창」으로 연 덱 창도 부른다 (windows.rs)");
-		assert!(get_ipc_response(&join, call("runner_list", local)).is_err(), "공유 덱 창은 앱 주소로 옮겨 가도 못 부른다");
+		assert!(get_ipc_response(&deck, call("runner_list", local)).is_ok(), "「새 창」으로 연 프레젠테이션 창도 부른다 (windows.rs)");
+		assert!(get_ipc_response(&join, call("runner_list", local)).is_err(), "공유 프레젠테이션 창은 앱 주소로 옮겨 가도 못 부른다");
 		assert!(get_ipc_response(&audience, call("runner_list", local)).is_err(), "보는 사람 화면은 앱 화면이어도 앱 명령을 못 부른다 (사건만)");
 		assert!(get_ipc_response(&join, call("runner_list", "http://abcdefghij0123456789.localhost:23456/")).is_err(), "출입구 주소에서도 못 부른다");
 		assert!(get_ipc_response(&main, call("runner_list", "http://10.0.0.5:47815/")).is_err(), "main 창이라도 남의 주소면 못 부른다");

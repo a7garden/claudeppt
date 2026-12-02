@@ -23,10 +23,10 @@ import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
 
-/** hidden — 공유 덱 창에서 담당이 아니라 내용 없이 자리만 받은 쪽 (collab.rs limit_view). file 이 빈 글이다 */
+/** hidden — 공유 프레젠테이션 창에서 담당이 아니라 내용 없이 자리만 받은 쪽 (collab.rs limit_view). file 이 빈 글이다 */
 /** skip — 숨긴 슬라이드 (PowerPoint 「슬라이드 숨기기」): 쇼에서 건너뛰고 PPTX 에서도 숨긴다 */
 /** transition — 이 쪽으로 들어올 때의 화면 전환 (PowerPoint 「전환」 탭). 슬라이드 쇼가 그리고 PPTX 의 <p:transition> 으로 나간다 */
-/** hf — 이 쪽만 다른 머리글/바닥글 (「머리글/바닥글 › 적용」). 없으면 덱의 hf 를 따른다 (headerFooter.ts) */
+/** hf — 이 쪽만 다른 머리글/바닥글 (「머리글/바닥글 › 적용」). 없으면 프레젠테이션의 hf 를 따른다 (headerFooter.ts) */
 /** layout — 이 쪽을 만든 슬라이드 레이아웃 (layouts.ts). 제목 슬라이드(머리글/바닥글의 「제목 슬라이드에는 표시 안 함」) · 새 슬라이드의 틀을 정한다 */
 /** hideBg — 「배경 그래픽 숨기기」: 마스터 · 레이아웃 그림을 이 쪽 뒤에 깔지 않는다 (layer.ts · PPTX showMasterSp="0") · 2026.12.02 */
 export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean }
@@ -225,7 +225,7 @@ export interface Deck {
 	source?: { kind: "new" | "pptx"; file?: string; pages?: number };
 	/** 만들 때 쓴 템플릿 id (settings.templates) — 매 턴 그 템플릿의 스타일 규칙이 실린다. 가져온 PPTX 는 없다 */
 	template?: string;
-	/** 쪽 설정 — 이 덱의 쪽 여백(px). 없으면 템플릿 여백을 네 변에 똑같이 쓴다 (2026.11.26) */
+	/** 쪽 설정 — 이 프레젠테이션의 쪽 여백(px). 없으면 템플릿 여백을 네 변에 똑같이 쓴다 (2026.11.26) */
 	page?: { margin: Margins };
 	/** 구역 (PowerPoint 「구역」) — 구역마다 이름과 첫 슬라이드 id. 다음 구역 앞까지가 한 구역이다 (sections.ts) · 2026.12.01 */
 	sections?: Section[];
@@ -235,12 +235,12 @@ export interface Deck {
 	hfNotes?: NotesHF;
 	/** 슬라이드 시작 번호 (PowerPoint 「슬라이드 크기 › 사용자 지정」) — 첫 쪽의 번호. 없으면 1. PPTX presentation.xml 의 firstSlideNum (headerFooter.ts firstNumOf) · 2026.12.02 */
 	firstNum?: number;
-	/** 이 덱의 슬라이드 레이아웃 (「보기 › 슬라이드 마스터」에서 새로 만들기 · 이름 바꾸기 · 삭제 · 복제) — 차례 · 이름과, 고친 틀이면 그 파일 layouts/<id>.html.
+	/** 이 프레젠테이션의 슬라이드 레이아웃 (「보기 › 슬라이드 마스터」에서 새로 만들기 · 이름 바꾸기 · 삭제 · 복제) — 차례 · 이름과, 고친 틀이면 그 파일 layouts/<id>.html.
 	 *  없으면 기본 아홉 틀 (layouts.ts DeckLayout) · 2026.12.02 */
 	layouts?: DeckLayout[];
 	/** 슬라이드 마스터 파일 (layouts/master.html) — 개체 틀이 아닌 요소가 모든 쪽 뒤에 깔린다 (layer.ts) · 2026.12.02 */
 	master?: string;
-	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
+	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 프레젠테이션에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
 	show?: ShowSettings;
@@ -250,14 +250,14 @@ export interface Deck {
 	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
 	customShows?: CustomShow[];
 	created: string;
-	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
+	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 프레젠테이션에 남은 값은 저장할 때 지운다 */
 	updated?: string;
 }
 
 /** 쪽 여백 — 위 · 오른쪽 · 아래 · 왼쪽 (CSS padding 차례) */
 export interface Margins { t: number; r: number; b: number; l: number }
 
-/** 쪽 설정 구획 — 템플릿 구획 뒤에 둔다. 「이 덱에 적용」(rethemeCss)은 템플릿 구획만 갈아 끼우므로 쪽 설정이 남는다 */
+/** 쪽 설정 구획 — 템플릿 구획 뒤에 둔다. 「이 프레젠테이션에 적용」(rethemeCss)은 템플릿 구획만 갈아 끼우므로 쪽 설정이 남는다 */
 const PAGE_START = "/* @page start";
 const PAGE_END = "/* @page end */";
 
@@ -304,7 +304,7 @@ ${body}
 
 const family = (f: string) => `"${f}", "Malgun Gothic", sans-serif`;
 
-// 템플릿 구획 — theme.css 안에서 템플릿이 쓰는 곳. 「이 덱에 적용」은 이 구획만 갈아 끼운다 (rethemeCss).
+// 템플릿 구획 — theme.css 안에서 템플릿이 쓰는 곳. 「이 프레젠테이션에 적용」은 이 구획만 갈아 끼운다 (rethemeCss).
 // 2026.11.26 : 글자 위계(.t-*) · 제목 글꼴 · 보조 색 · 여백을 더하며 구획을 표시로 둘렀다. 전에는 :root 변수 여섯 개만 바꿨다
 const TPL_START = "/* @template start";
 const TPL_END = "/* @template end */";
@@ -314,7 +314,7 @@ export function templateBlock(sh: Template) {
 	const s = sh.scale;
 	const step = (l: keyof Template["scale"], extra: string) =>
 		`.t-${l} { font-size: var(--fs-${l}); font-weight: var(--fw-${l}); ${extra} }`;
-	return `${TPL_START} 「${sh.name.replace(/\*\//g, "")}」 · 설정 › 템플릿이 쓰는 구획. 고치려면 템플릿을 바꾸고 「이 덱에 적용」 */
+	return `${TPL_START} 「${sh.name.replace(/\*\//g, "")}」 · 설정 › 템플릿이 쓰는 구획. 고치려면 템플릿을 바꾸고 「이 프레젠테이션에 적용」 */
 :root {
 	--ink: ${sh.ink};
 	--paper: ${sh.paper};
@@ -361,8 +361,8 @@ html, body { margin: 0; padding: 0; background: var(--paper); }
 `;
 }
 
-/** 덱의 theme.css 에서 템플릿 구획만 갈아 끼운다 — 쪽마다 쓴 클래스 · 글자 틀 같은 나머지 서식은 그대로 둔다.
- *  구획 표시가 없는 옛 덱은 첫 :root 규칙 바로 뒤에 구획을 넣는다. 같은 :root 라 뒤에 온 구획의 값이 이긴다 —
+/** 프레젠테이션의 theme.css 에서 템플릿 구획만 갈아 끼운다 — 쪽마다 쓴 클래스 · 글자 틀 같은 나머지 서식은 그대로 둔다.
+ *  구획 표시가 없는 옛 프레젠테이션은 첫 :root 규칙 바로 뒤에 구획을 넣는다. 같은 :root 라 뒤에 온 구획의 값이 이긴다 —
  *  옛 :root 를 지우지 않는 것은 Claude 가 거기 더해 둔 변수를 살리려고 */
 export function rethemeCss(css: string, tpl: Template) {
 	const block = templateBlock(tpl);
@@ -373,7 +373,7 @@ export function rethemeCss(css: string, tpl: Template) {
 	return block + "\n\n" + css;
 }
 
-/** theme.css 의 :root 변수 → 템플릿 값. 「지금 덱에서 가져오기」가 쓴다 — 가져온 PPTX 의 글꼴 · 색을 템플릿으로 남겨 다음 덱에 다시 쓰려고.
+/** theme.css 의 :root 변수 → 템플릿 값. 「지금 프레젠테이션에서 가져오기」가 쓴다 — 가져온 PPTX 의 글꼴 · 색을 템플릿으로 남겨 다음 프레젠테이션에 다시 쓰려고.
  *  색 칸이 #RRGGBB 만 받으므로 그 꼴이 아닌 값(color-mix · rgb)은 건너뛴다. 같은 변수가 여러 번 있으면 뒤의 것(템플릿 구획)이 이긴다 */
 export function themeVars(css: string): Partial<Template> {
 	const get = (k: string) => [...css.matchAll(new RegExp(`(?<![\\w-])${k}\\s*:\\s*([^;]+);`, "g"))].pop()?.[1].trim();
@@ -421,8 +421,8 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
 	<h1 style="font-size:64px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 </section>`, s.lang));
-	// 템플릿이 레이아웃 목록을 주면 덱 레이아웃으로 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀은 파일로 옮겨 둔다 —
-	// 템플릿을 지우거나 고쳐도 이 덱의 틀은 그대로 남아야 한다. 기본 틀을 고친 HTML 은 템플릿에서 읽는다(지금까지와 같다)
+	// 템플릿이 레이아웃 목록을 주면 프레젠테이션 레이아웃으로 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀은 파일로 옮겨 둔다 —
+	// 템플릿을 지우거나 고쳐도 이 프레젠테이션의 틀은 그대로 남아야 한다. 기본 틀을 고친 HTML 은 템플릿에서 읽는다(지금까지와 같다)
 	if (tpl.layoutList?.length) {
 		const layouts: DeckLayout[] = [];
 		for (const l of tpl.layoutList) {

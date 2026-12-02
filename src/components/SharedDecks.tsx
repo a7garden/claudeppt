@@ -1,6 +1,6 @@
 // 처음 화면 「공유 프레젠테이션」 (2026.11.30) — 팀원이 공유한 프레젠테이션에 참여하고, 참여했던 것을 다시 여는 곳.
 //   전에는 「최근 프레젠테이션」 머리의 「공유 프레젠테이션 열기」 단추가 링크 칸을 폈고, 참여했던 곳은 주소 글자 칩 한 줄이었다.
-//   칩은 덱 주인 PC 주소(mono 글자)로 읽혀 무엇을 여는지 몰랐고, 복사해 둔 링크는 단추 글자 색만 바뀌어 지나치기 쉬웠다.
+//   칩은 소유자 PC 주소(mono 글자)로 읽혀 무엇을 여는지 몰랐고, 복사해 둔 링크는 단추 글자 색만 바뀌어 지나치기 쉬웠다.
 // 2026.12.02 : 초대 링크 넣기를 카드 줄에서 떼어 가운데 대화 상자(JoinDialog)로 옮겼다. 머리 단추를 누르면 카드 줄이 새로 펴지며
 //   아래 최근 목록을 밀어냈고, 펴진 칸을 닫는 단추가 없었다. 복사해 둔 링크도 카드로 끼어들지 않고 머리 단추의 점 · 대화 상자 안 제안으로 알린다.
 //   카드 줄은 참여했던 프레젠테이션만 보인다 (없으면 숨긴다).
@@ -34,7 +34,7 @@ export function useInviteClip(): string | null {
 	return clip && clip !== skip ? clip : null;
 }
 
-/** 입력칸 밖에서 붙여 넣은 초대 링크 — 덱 이름 · 요청 칸에 붙여 넣은 것은 그 칸의 글이다 */
+/** 입력칸 밖에서 붙여 넣은 초대 링크 — 프레젠테이션 이름 · 요청 칸에 붙여 넣은 것은 그 칸의 글이다 */
 export function useInvitePaste(on: (link: string) => void) {
 	const ref = useRef(on);
 	ref.current = on;
@@ -124,7 +124,7 @@ export function JoinDialog({ initial = "", onClose }: { initial?: string; onClos
 						<button className="ghost" disabled={busy} onClick={() => skipClip(clip)}>{t("joinClipSkip")}</button>
 					</div>
 				)}
-				{/* 링크를 붙여 넣으면 바로 참여 · 손으로 적었으면 Enter. 초대 링크 꼴이 아니어도 보낸다 — 덱 주인 주소만으로도 들어간다(collab.rs collab_join) */}
+				{/* 링크를 붙여 넣으면 바로 참여 · 손으로 적었으면 Enter. 초대 링크 꼴이 아니어도 보낸다 — 소유자 주소만으로도 들어간다(collab.rs collab_join) */}
 				<form onSubmit={(e) => { e.preventDefault(); if (typed) enter(typed, "dlg"); }}>
 					<input className="field" autoFocus value={link} disabled={busy} placeholder={t("joinPh")} spellCheck={false} aria-label={t("joinPh")}
 						onChange={(e) => { setLink(e.target.value); setFail(null); if (isInvite(e.target.value)) enter(e.target.value.trim(), "dlg"); }} />
@@ -142,7 +142,7 @@ export function JoinDialog({ initial = "", onClose }: { initial?: string; onClos
 	);
 }
 
-/** 덱 주인 — 앱 링크는 열쇠 대신 「앱끼리 연결」, 브라우저 링크는 주소 */
+/** 소유자 — 앱 링크는 열쇠 대신 「앱끼리 연결」, 브라우저 링크는 주소 */
 const where = (u: string, t: ReturnType<typeof useT>) => (u.startsWith("claudeppt:") ? t("sharedViaApp") : u.replace(/^https?:\/\//, "").replace(/\/$/, ""));
 
 /** 「오늘 · 어제 · 3일 전」 — 날짜보다 언제 들어갔는지가 빨리 읽힌다. 일주일이 넘으면 날짜 */
@@ -165,7 +165,7 @@ function SharedCard({ x, busy, disabled, fail, onOpen }: { x: SharedDeck; busy: 
 	]);
 	return (
 		<div className={"shared-card" + (fail ? " failed" : "")} onContextMenu={menu}>
-			{/* 덱 제목은 「내 Claude」가 붙었을 때 덱 주인이 알려 준다 — 모르면 덱 주인 PC 주소 */}
+			{/* 프레젠테이션 제목은 「내 Claude」가 붙었을 때 소유자가 알려 준다 — 모르면 소유자 PC 주소 */}
 			<button className="body" onClick={onOpen} disabled={disabled} title={x.url}>
 				{/* 제목을 모르면 제목 자리에 주소가 서므로 위 줄은 비운다 (같은 주소가 두 번 보였다) */}
 				{x.title && <span className="from">{where(x.url, t)}</span>}
@@ -182,7 +182,7 @@ function SharedCard({ x, busy, disabled, fail, onOpen }: { x: SharedDeck; busy: 
 	);
 }
 
-/** 「내 Claude 쓰기」 — 이 덱 주인에게 내 PC 의 Claude 를 붙인다 (runner.ts). 켜면 지금 상태(기다림 · 연결 · 일하는 중)를 함께.
+/** 「내 Claude 쓰기」 — 이 소유자에게 내 PC 의 Claude 를 붙인다 (runner.ts). 켜면 지금 상태(기다림 · 연결 · 일하는 중)를 함께.
  *  2026.11.30 : 체크칸 대신 스위치 — 카드 아래 한 줄에서 켜짐과 상태가 같이 읽힌다 */
 const RUNNER_LABEL: Record<RunnerState, "runnerWaiting" | "runnerConnected" | "runnerRunning" | "runnerError" | "runnerUse"> = {
 	waiting: "runnerWaiting", connected: "runnerConnected", running: "runnerRunning", error: "runnerError", off: "runnerUse",

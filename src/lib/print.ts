@@ -79,7 +79,7 @@ export function layout(o: PrintOpts, aspect: number): { page: { w: number; h: nu
 	return { page, cells, notes: null, lines };
 }
 
-/** 인쇄할 쪽 — 범위(1 부터) 안, 숨긴 슬라이드는 o.hidden 일 때만. 자리만 받은 쪽(공유 덱의 남 담당)은 늘 뺀다 */
+/** 인쇄할 쪽 — 범위(1 부터) 안, 숨긴 슬라이드는 o.hidden 일 때만. 자리만 받은 쪽(공유 프레젠테이션의 남 담당)은 늘 뺀다 */
 export function pickSlides(slides: SlideRef[], o: Pick<PrintOpts, "hidden" | "range">): SlideRef[] {
 	return slides.filter((s, i) => !!s.file && (o.hidden || !s.skip) && (!o.range || o.range.includes(i + 1)));
 }

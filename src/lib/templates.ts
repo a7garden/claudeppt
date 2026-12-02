@@ -3,7 +3,7 @@
 //   claudeppt-template/1 (.ctpl)   JSON 한 파일. { format, template } — template 은 settings.Template 에서 id 를 뺀 것
 //   들이기                          .ctpl · .json 은 그대로 읽고, .pptx · .potx 는 슬라이드 마스터에서 뽑는다 (importPptx.pptxTemplate)
 //
-// 들인 템플릿은 설정(settings.json)의 템플릿 목록에 더한다. 같은 이름이 있으면 뒤에 번호를 붙인다 — 덮어쓰면 그 템플릿으로 만든 덱의 스타일이 바뀐다.
+// 들인 템플릿은 설정(settings.json)의 템플릿 목록에 더한다. 같은 이름이 있으면 뒤에 번호를 붙인다 — 덮어쓰면 그 템플릿으로 만든 프레젠테이션의 스타일이 바뀐다.
 // 끌어 놓기(DropZone) · 「설정 › 템플릿」의 단추가 같이 쓴다.
 import { api } from "./api";
 import { tNow } from "./i18n";

@@ -15,7 +15,7 @@ describe("만들 방향", () => {
 		expect(web).toContain("Live elements");
 	});
 
-	it("웹 우선 덱은 PPTX 맞춤 제약을 풀고 CSS 표현 · 움직임을 쓰라고 이른다", () => {
+	it("웹 우선 프레젠테이션은 PPTX 맞춤 제약을 풀고 CSS 표현 · 움직임을 쓰라고 이른다", () => {
 		const web = targetRules({ ...deck, target: "web" });
 		expect(web).toContain("do not apply here");
 		expect(web).toContain("conic gradients");
@@ -24,12 +24,12 @@ describe("만들 방향", () => {
 		expect(web).toContain("slide text in slide HTML");
 	});
 
-	it("웹 우선 덱의 템플릿 규칙은 그라데이션을 점검한다고 말하지 않는다", () => {
+	it("웹 우선 프레젠테이션의 템플릿 규칙은 그라데이션을 점검한다고 말하지 않는다", () => {
 		expect(templateRules(BASIC)).toContain("em dashes and gradients");
 		expect(templateRules(BASIC, true)).not.toContain("gradients");
 	});
 
-	it("웹 우선 덱의 점검은 그라데이션 · 글자 효과를 짚지 않는다", () => {
+	it("웹 우선 프레젠테이션의 점검은 그라데이션 · 글자 효과를 짚지 않는다", () => {
 		const node = (over: Partial<Node>): Node => ({
 			path: [0, 1], tag: "div", cls: "", x: 100, y: 100, w: 200, h: 40, text: "", tbox: null, line: "",
 			font: BASIC.font, size: BASIC.scale.body.size, weight: 400, color: null, fill: null, border: null,
@@ -44,7 +44,7 @@ describe("만들 방향", () => {
 		expect(web).not.toContain("glow");
 	});
 
-	it("웹 우선 덱의 점검 고치기 요청은 납작한 색으로 되돌리라고 하지 않는다", () => {
+	it("웹 우선 프레젠테이션의 점검 고치기 요청은 납작한 색으로 되돌리라고 하지 않는다", () => {
 		const f = [{ rule: "size", kind: "template" as const, msg: "", fix: "font sizes off the type scale.", boxes: [] }];
 		const r: AuditReport = { at: "", template: "기본", kinds: ["template"], note: "", margins: null, slides: [{ id: "s1", no: 1, findings: f }] };
 		expect(auditFixPrompt(r)).toContain("flat colors");
@@ -54,7 +54,7 @@ describe("만들 방향", () => {
 
 describe("범위 「프레젠테이션 전체」", () => {
 	const cur = { id: "s2", no: 2 };
-	it("범위를 정하지 않은 요청은 보던 쪽에 묶이지 않고 덱 전체를 맡는다", () => {
+	it("범위를 정하지 않은 요청은 보던 쪽에 묶이지 않고 프레젠테이션 전체를 맡는다", () => {
 		const p = turnPrompt("자랑하는 슬라이드를 만들어봐", [], cur, [], [], [], undefined, true);
 		expect(p).toContain(WHOLE_NOTE);
 		expect(p).toContain("add the slides it needs");

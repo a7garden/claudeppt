@@ -1,7 +1,7 @@
 // 앱 명령 권한 (2026.11.26) — lib.rs 의 generate_handler! 목록을 그대로 앱 명령 목록(app manifest)으로 넘긴다.
 //
 // 목록이 없으면 Tauri 는 앱 자신의 주소(http://tauri.localhost)로 열린 화면이면 창이 어느 것이든 모든 앱 명령을 허락한다.
-// 공유 덱 창(collab.rs collab_join)은 남의 PC 가 내준 화면이라, 그 화면이 창 주소를 앱 주소로 바꾸면 그 창에서 파일 · claude 명령을 부를 길이 생긴다.
+// 공유 프레젠테이션 창(collab.rs collab_join)은 남의 PC 가 내준 화면이라, 그 화면이 창 주소를 앱 주소로 바꾸면 그 창에서 파일 · claude 명령을 부를 길이 생긴다.
 // 목록이 있으면 명령마다 권한(allow-<명령>)이 생기고, capabilities/default.json 이 그 묶음(app-commands)을 main 창에만 준다.
 // 목록은 lib.rs 에서 읽는다 — 명령을 더하고 여기를 잊으면 main 창에서도 막혀 바로 드러나지만, 애초에 잊을 일이 없게
 use std::fs;

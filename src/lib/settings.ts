@@ -14,8 +14,8 @@ export const LEVELS = ["display", "title", "subtitle", "body", "caption"] as con
 export type Level = (typeof LEVELS)[number];
 export interface TypeStep { size: number; weight: number }
 
-/** 템플릿 — 덱 만드는 스타일 한 벌. 새 덱의 theme.css 와 매 턴 Claude 에게 실리는 스타일 규칙이 여기서 나온다.
- *  덱은 deck.json 의 template 에 어느 템플릿으로 만들었는지 남겨, 기본 템플릿을 바꿔도 지난 덱은 제 스타일을 따른다.
+/** 템플릿 — 프레젠테이션 만드는 스타일 한 벌. 새 프레젠테이션의 theme.css 와 매 턴 Claude 에게 실리는 스타일 규칙이 여기서 나온다.
+ *  프레젠테이션은 deck.json 의 template 에 어느 템플릿으로 만들었는지 남겨, 기본 템플릿을 바꿔도 지난 프레젠테이션은 제 스타일을 따른다.
  *  파일로 주고받을 때는 templates.ts 의 claudeppt-template/1 (.ctpl) 꼴이다.
  *  2026.11.26 : 제목 글꼴 · 보조 색 · 글자 위계 · 여백을 더했다. 점검(audit.ts)이 이 값으로 쪽이 템플릿을 벗어났는지 잰다 */
 export interface Template {
@@ -47,9 +47,9 @@ export interface Template {
 	/** 슬라이드 레이아웃을 이 템플릿의 HTML 로 (layouts.ts LayoutId → <section class="slide" data-layout> HTML). 없는 틀은 기본 틀 (2026.12.01) */
 	layouts?: Partial<Record<string, string>>;
 	/** 레이아웃 목록 — 차례 · 이름 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀(id 가 L…)의 HTML 은 layouts 에 같은 id 로 있다.
-	 *  이 템플릿으로 새 덱을 만들면 deck.json layouts 가 된다. 없으면 기본 아홉 틀 */
+	 *  이 템플릿으로 새 프레젠테이션을 만들면 deck.json layouts 가 된다. 없으면 기본 아홉 틀 */
 	layoutList?: { id: string; name?: string }[];
-	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 덱의 layouts/master.html 이 된다 */
+	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 프레젠테이션의 layouts/master.html 이 된다 */
 	master?: string;
 }
 
@@ -59,7 +59,7 @@ export type ShareVia = "app" | "office" | "internet";
 export interface Settings {
 	lang: "ko" | "en";
 	theme: "system" | "dark" | "light";
-	/** 덱 폴더들이 쌓이는 저장 폴더 */
+	/** 프레젠테이션 폴더들이 쌓이는 저장 폴더 */
 	library: string;
 	recent: string[];
 	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리
@@ -68,7 +68,7 @@ export interface Settings {
 	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli };
 	image: { provider: ImageProvider; openaiKey: string; geminiKey: string; openaiModel: string; geminiModel: string };
 	templates: Template[];
-	/** 새 덱에 쓰는 템플릿 id */
+	/** 새 프레젠테이션에 쓰는 템플릿 id */
 	template: string;
 	/** auto — 새 판을 저절로 확인 · install — 찾으면 내려받아 쉬는 틈에 저절로 설치 (2026.11.25~ 기본 켬) */
 	update: { auto: boolean; install: boolean };
@@ -78,11 +78,11 @@ export interface Settings {
 	/** 「설정 › 협업」(기본 꺼짐). on 이면 팀원 세션 — 쪽마다 처음 고친 세션을 이어 쓰고, 요청 · 판에 보낸 사람이 남는다.
 	 *  꺼져 있으면 전처럼 대화 세션 하나 · 이름 없이 돈다 */
 	/** via — 초대 링크를 어떻게 내줄지 (2026.11.27, 공유 창 맨 위). 다음 공유도 이것으로 연다 (collab.ts setVia).
-	 *  shareClaude — 덱 주인이 자기 Claude 와 세션을 팀원과 함께 쓴다 (2026.11.27, 기본 꺼짐). 끄면 앱 팀원은 자기 PC 의 Claude · 자기 세션 (store Session.owner) */
+	 *  shareClaude — 소유자가 자기 Claude 와 세션을 팀원과 함께 쓴다 (2026.11.27, 기본 꺼짐). 끄면 앱 팀원은 자기 PC 의 Claude · 자기 세션 (store Session.owner) */
 	collab: { on: boolean; via: ShareVia; shareClaude: boolean };
 	/** 이 기기를 쓰는 팀원 이름 — 협업을 켰을 때 대화의 요청과 판(git 작성자)에 남는다. 기기마다 한 번 정한다 */
 	me: string;
-	/** 앱으로 들어간 공유 덱 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
+	/** 앱으로 들어간 공유 프레젠테이션 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
 	shared: SharedDeck[];
 }
 export type Engine = "claude" | "codex" | "gemini";
@@ -98,7 +98,7 @@ export function engineRun(s: Settings): { engine: Engine; claudePath: string; mo
 	return c.engine === "claude" ? { engine: "claude", claudePath: c.path, model: c.model } : { engine: c.engine, claudePath: c[c.engine].path, model: c[c.engine].model };
 }
 
-/** mine — 이 덱 주인에게 내 PC 의 Claude 를 쓰게 한다 (runner.rs). 앱으로 들어가면 켜진다(2026.11.27, join.ts) · 사람이 끈 것(false)은 그대로. 없으면 아직 정하지 않았다 */
+/** mine — 이 소유자에게 내 PC 의 Claude 를 쓰게 한다 (runner.rs). 앱으로 들어가면 켜진다(2026.11.27, join.ts) · 사람이 끈 것(false)은 그대로. 없으면 아직 정하지 않았다 */
 export interface SharedDeck { url: string; at: number; mine?: boolean; title?: string }
 
 export const SCALE: Record<Level, TypeStep> = {
@@ -152,7 +152,7 @@ export const DEFAULTS: Settings = {
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
 
-/** id 의 템플릿 — 없으면(지운 템플릿 · 옛 덱) 기본 템플릿 */
+/** id 의 템플릿 — 없으면(지운 템플릿 · 옛 프레젠테이션) 기본 템플릿 */
 export function templateOf(s: Settings, id?: string): Template {
 	return s.templates.find((x) => x.id === id) || s.templates.find((x) => x.id === s.template) || s.templates[0] || BASIC;
 }
@@ -196,7 +196,7 @@ interface Store {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-/** 덱 창끼리 설정을 맞추는 사건 · 보낸 창 표시 — 제가 보낸 것은 받지 않는다 */
+/** 프레젠테이션 창끼리 설정을 맞추는 사건 · 보낸 창 표시 — 제가 보낸 것은 받지 않는다 */
 const SETTINGS_EVENT = "settings-changed";
 const WINDOW_KEY = Math.random().toString(36).slice(2);
 
@@ -216,8 +216,8 @@ export const useSettings = create<Store>()((set, get) => ({
 		const s = merge(raw);
 		if (!s.library) s.library = (await api.paths()).library;
 		set({ s, loaded: true });
-		// 다른 덱 창이 바꾼 설정을 받는다 (2026.12.02 · windows.ts) — 받기만 하고 다시 저장하지 않는다.
-		// 받지 않으면 이 창이 다음에 저장할 때 옛 설정으로 다른 창의 변경(최근 덱 · 템플릿 · 테마)을 덮는다
+		// 다른 프레젠테이션 창이 바꾼 설정을 받는다 (2026.12.02 · windows.ts) — 받기만 하고 다시 저장하지 않는다.
+		// 받지 않으면 이 창이 다음에 저장할 때 옛 설정으로 다른 창의 변경(최근 프레젠테이션 · 템플릿 · 테마)을 덮는다
 		listen<{ from: string; s: Settings }>(SETTINGS_EVENT, (e) => { if (e.payload.from !== WINDOW_KEY) set({ s: merge(e.payload.s) }); }).catch(() => {});
 	},
 	set: (fn) => {

@@ -19,7 +19,7 @@ n0 공개 릴레이는 공식적으로 「개발 · 취미용」이고 SLA 가 �
 - 말이 다른 출처: 예전 n0 페이지는 「성능이 괜찮으면 공개 릴레이로 운영 시스템을 돌려도 된다」고 했다. 현재 문서는 운영에 쓰지 말라는 쪽이다(옛 정보). — [iroh FAQ (old)](https://www.iroh.computer/docs/faq), [public relays (current)](https://docs.iroh.computer/iroh-services/relays/public)
 
 ### Inferences
-- 덱 하나는 수 MB에서 수십 MB 다. 공개 릴레이로 중계되는 최악의 경우에도 첫 복제 한 번은 대개 견딜 만하다고 본다. 다만 한도 수치가 공개되지 않아 몇 초가 걸릴지는 확정할 수 없다. 그 뒤의 증분 fetch 는 KB 단위라 릴레이 한도가 문제 될 일이 적다.
+- 프레젠테이션 하나는 수 MB에서 수십 MB 다. 공개 릴레이로 중계되는 최악의 경우에도 첫 복제 한 번은 대개 견딜 만하다고 본다. 다만 한도 수치가 공개되지 않아 몇 초가 걸릴지는 확정할 수 없다. 그 뒤의 증분 fetch 는 KB 단위라 릴레이 한도가 문제 될 일이 적다.
 - 「공개 릴레이 + 직접 연결 우선」은 작은 팀 데스크톱 앱에 현실적인 기본값이다. 다만 SLA 가 없고 「최신 안정판만 지원」이므로, 앱이 iroh 판을 오래 묵히면 릴레이에서 밀려날 위험이 있다. iroh 갱신을 정기 작업으로 둘 것.
 - 사용자 설정에서 「Shared relay API key」나 「사용자 릴레이 URL」로 바꿀 수 있게 열어 두면, 앞으로 유료로 옮기는 길이 막히지 않는다.
 
@@ -47,7 +47,7 @@ iroh-relay 직접 운영은 TOML 하나와 80/443 포트, Let's Encrypt 로 되�
 ### Inferences
 - 서버를 못 두는 사용자라면 현실적인 구성은 이렇다. (a) 같은 사무실이면 mDNS lookup 으로 완전 무서버. (b) 그 밖에는 n0 공개 릴레이 + n0 DNS(pkarr). 이미 `portmapper` feature 를 켜 두었으니 UPnP/NAT-PMP 로 직접 연결률을 조금 더 올릴 수 있다(#2317 의 관찰과 맞는다).
 - 디스커버리를 완전히 없애려면 상대의 주소(direct addr)를 앱 밖에서 미리 받아야 한다. 티켓에 주소를 담아 메신저로 주고받는 식이다. 하지만 가정 · 사무실 IP 는 바뀌므로 원격 협업에서는 오래 버티지 못한다.
-- 10~30% 의 연결은 릴레이로만 흐른다고 보고, 그 경로에서도 덱 동기화가 끝나도록 증분 전송(git fetch 의 have/want 협상)을 쓰는 것이 중요하다.
+- 10~30% 의 연결은 릴레이로만 흐른다고 보고, 그 경로에서도 프레젠테이션 동기화가 끝나도록 증분 전송(git fetch 의 have/want 협상)을 쓰는 것이 중요하다.
 - 로컬 lookup 두 crate 는 호환되지 않으므로 앱 안에서 하나로 정해야 한다(나중에 바꾸면 옛 판과 서로 못 찾는다).
 
 ### Gaps
@@ -70,9 +70,9 @@ iroh-relay 직접 운영은 TOML 하나와 80/443 포트, Let's Encrypt 로 되�
 
 ### Inferences
 - iroh-docs 는 「여러 사람이 쓰는 키-값」이라 겉보기에 맞아 보인다. 하지만 같은 key 를 여러 사람이 쓰면 last-writer-wins(타임스탬프)이고, 3-way merge · 이력 · 되돌리기 같은 git 의 장점이 없다. 게다가 앱은 이미 git 판 관리에 기대고 있다. 갈아타면 득보다 실이 크고, 1.0 밖 crate 라 와이어 호환 약속도 없다.
-- iroh-blobs 로 git packfile 이나 bundle 을 BLAKE3 해시로 옮기는 방법은 가능하다(이어받기 · 검증 덕분). 다만 git 의 have/want 협상이 이미 증분을 해결하므로 덱 크기에서는 복잡도만 는다.
-- iroh-gossip 은 「덱 ID 에서 만든 TopicId」로 같은 덱의 온라인 피어끼리 「refs 가 바뀌었다(브랜치 → 커밋 해시)」를 알리는 데 알맞다. 다만 bootstrap 피어가 적어도 하나 필요하므로 디스커버리 문제를 대신 풀어 주지는 않는다(4절).
-- gossip 도 0.x crate 이므로 판을 고정하고, 덱 동기화의 「정본 경로」는 git fetch 가 맡게 한다. gossip 이 깨져도 다음 연결 때 fetch 로 따라잡는 구조가 안전하다.
+- iroh-blobs 로 git packfile 이나 bundle 을 BLAKE3 해시로 옮기는 방법은 가능하다(이어받기 · 검증 덕분). 다만 git 의 have/want 협상이 이미 증분을 해결하므로 프레젠테이션 크기에서는 복잡도만 는다.
+- iroh-gossip 은 「프레젠테이션 ID 에서 만든 TopicId」로 같은 프레젠테이션의 온라인 피어끼리 「refs 가 바뀌었다(브랜치 → 커밋 해시)」를 알리는 데 알맞다. 다만 bootstrap 피어가 적어도 하나 필요하므로 디스커버리 문제를 대신 풀어 주지는 않는다(4절).
+- gossip 도 0.x crate 이므로 판을 고정하고, 프레젠테이션 동기화의 「정본 경로」는 git fetch 가 맡게 한다. gossip 이 깨져도 다음 연결 때 fetch 로 따라잡는 구조가 안전하다.
 
 ### Gaps
 - iroh-docs 가 공식적으로 maintenance-only 인지, iroh 1.4/1.5 에 맞춘 새 판이 나올지는 공식 출처에서 확인하지 못했다(0.101.0 이 2026-06-15 이후 마지막으로 보이는 것은 docs.rs 기준 관찰이다).
@@ -99,7 +99,7 @@ iroh-relay 직접 운영은 TOML 하나와 80/443 포트, Let's Encrypt 로 되�
 
 ### Inferences
 - **추천 설계(CLI 방식).** 앱 안에 전용 ALPN(예: `claudeppt/git/1`)을 둔다.
-  - 받는 쪽: 연결을 받고 상대 키가 그 덱의 허용 목록에 있는지 본다. 첫 줄로 「덱 ID + 서비스(upload-pack)」를 읽은 뒤 `git upload-pack --stateless-rpc` 가 아닌 일반 `git upload-pack <repo>` 를 띄워 stdin/stdout ↔ iroh SendStream/RecvStream 을 잇는다.
+  - 받는 쪽: 연결을 받고 상대 키가 그 프레젠테이션의 허용 목록에 있는지 본다. 첫 줄로 「프레젠테이션 ID + 서비스(upload-pack)」를 읽은 뒤 `git upload-pack --stateless-rpc` 가 아닌 일반 `git upload-pack <repo>` 를 띄워 stdin/stdout ↔ iroh SendStream/RecvStream 을 잇는다.
   - 가져오는 쪽: 별도 helper 바이너리 없이 앱이 직접 `git fetch-pack` 을 같은 방식으로 이을 수 있다. 또는 앱 실행 파일을 `git-remote-claudeppt` 로도 부를 수 있게 해 `connect` capability 를 구현하면, 평소의 `git fetch peer-<key>` 가 그대로 된다.
   - 버전 협상 · have/want · 증분 · thin pack 은 git 이 다 해 준다. 이것이 Radicle 이 이미 검증한 모양이다.
 - **push 는 쓰지 않는 것을 권한다.** 모든 피어가 완전 사본을 가지므로 「각자 상대에게서 fetch 만」 하면 receive-pack 의 쓰기 권한 문제(남의 ref 를 덮어쓰기)를 통째로 피한다. 상대의 ref 는 `refs/remotes/<peer-key>/*` 같은 이름 공간에 받아 두고, 합치기는 로컬에서 한다.
@@ -114,36 +114,36 @@ iroh-relay 직접 운영은 TOML 하나와 80/443 포트, Let's Encrypt 로 되�
 - gitoxide 의 upload-pack 서버 구현이 지금 쓸 수 있는 수준인지는 crate-status 에서 체크 상태를 읽지 못해 확인하지 못했다.
 - Windows 에서 `git upload-pack` stdio 를 tokio 로 이을 때의 구체적 함정에 대한 공개 사례는 찾지 못했다.
 
-## 5. 「호스트」 없이 같은 덱을 가진 피어 찾기: gossip topic · pkarr/DNS · 키 교환
+## 5. 「호스트」 없이 같은 프레젠테이션을 가진 피어 찾기: gossip topic · pkarr/DNS · 키 교환
 
 ### Takeaway
-iroh 의 디스커버리는 「키를 이미 알 때 주소를 찾아 주는 것」(pkarr/DNS, mDNS)이지, 「이 덱을 가진 사람이 누구인지」를 찾아 주지는 않는다. 덱 멤버의 키 목록은 덱 저장소 안(git 에 담긴 멤버 파일)에 두고, 처음 한 번만 초대 티켓으로 키를 건넨다. 그다음부터는 멤버 키마다 pkarr 로 주소를 찾아 아무나 온라인인 사람에게 붙는 구조가 맞다. gossip topic 은 그 위에서 「바뀜 알림」 통로가 된다.
+iroh 의 디스커버리는 「키를 이미 알 때 주소를 찾아 주는 것」(pkarr/DNS, mDNS)이지, 「이 프레젠테이션을 가진 사람이 누구인지」를 찾아 주지는 않는다. 프레젠테이션 멤버의 키 목록은 프레젠테이션 저장소 안(git 에 담긴 멤버 파일)에 두고, 처음 한 번만 초대 티켓으로 키를 건넨다. 그다음부터는 멤버 키마다 pkarr 로 주소를 찾아 아무나 온라인인 사람에게 붙는 구조가 맞다. gossip topic 은 그 위에서 「바뀜 알림」 통로가 된다.
 
 ### Cited Findings
 - pkarr/DNS lookup: endpoint 가 서명한 레코드를 Pkarr 서버(기본은 n0 가 운영하는 `iroh-dns-server`)에 올린다. 레코드에는 endpoint ID 와 home relay URL 이 기본이고 직접 주소도 담을 수 있다. TXT 속성은 `relay=<url>`, `addr=<addr> ...`. 조회 이름은 `_iroh.<z32-endpoint-id>.dns.iroh.link`(TXT)이고, 시스템 DNS resolver 를 쓴다. 서명이 있어 그 ID 의 주인이 올린 것인지 검증된다. 「others must already know your endpoint ID」. — [discovery concepts](https://docs.iroh.computer/concepts/discovery)
 - gossip 은 32바이트 TopicId 와 bootstrap 피어가 있어야 swarm 에 들어간다. — [docs.rs iroh-gossip](https://docs.rs/iroh-gossip/latest/iroh_gossip/)
 - iroh-git(wronex)는 티켓(NODE_ID + relay URL)을 URL 에 넣어 건네고, 티켓에 relay 힌트가 없으면 DNS lookup 으로 넘어간다. — [wronex/iroh-git](https://github.com/wronex/iroh-git)
-- iroh-docs 는 namespace 공개키(NamespaceId)가 replica 를 가리키고, 쓰기 권한은 namespace 비밀키로 증명한다. 「덱 = namespace」 식의 초대 모델 참고가 된다. — [n0-computer/iroh-docs](https://github.com/n0-computer/iroh-docs)
+- iroh-docs 는 namespace 공개키(NamespaceId)가 replica 를 가리키고, 쓰기 권한은 namespace 비밀키로 증명한다. 「프레젠테이션 = namespace」 식의 초대 모델 참고가 된다. — [n0-computer/iroh-docs](https://github.com/n0-computer/iroh-docs)
 
 ### Inferences
 - 제안 흐름:
-  1. 덱을 만들 때 덱 ID(무작위 32바이트 또는 첫 커밋 해시)를 정한다.
-  2. 초대할 때 「덱 ID + 초대한 사람의 EndpointAddr(키 + relay + 주소)」를 티켓으로 건넨다.
-  3. 받은 사람이 처음 fetch 하면 덱 저장소 안의 `members` 파일(키 · 이름 · 권한)이 함께 온다.
+  1. 프레젠테이션을 만들 때 프레젠테이션 ID(무작위 32바이트 또는 첫 커밋 해시)를 정한다.
+  2. 초대할 때 「프레젠테이션 ID + 초대한 사람의 EndpointAddr(키 + relay + 주소)」를 티켓으로 건넨다.
+  3. 받은 사람이 처음 fetch 하면 프레젠테이션 저장소 안의 `members` 파일(키 · 이름 · 권한)이 함께 온다.
   4. 그 뒤로는 members 의 키마다 pkarr/mDNS 로 주소를 찾아 온라인인 누구에게서든 fetch 한다.
-  5. `TopicId = hash("claudeppt-deck" ‖ 덱 ID)` 인 gossip 에 members 를 bootstrap 으로 넣어 들어가고, 「내 refs 가 X 로 바뀌었다」를 알린다.
-- 덱 ID 에서 만든 TopicId 는 짐작할 수 있다. 그래도 gossip 에 들어오는 연결도 키 허용 목록으로 거르면 남이 끼어들 수 없다. gossip 메시지는 「알림」일 뿐이고 실제 데이터는 인증된 fetch 로만 받으므로, 알림이 위조돼도 피해는 헛 fetch 한 번이다.
+  5. `TopicId = hash("claudeppt-deck" ‖ 프레젠테이션 ID)` 인 gossip 에 members 를 bootstrap 으로 넣어 들어가고, 「내 refs 가 X 로 바뀌었다」를 알린다.
+- 프레젠테이션 ID 에서 만든 TopicId 는 짐작할 수 있다. 그래도 gossip 에 들어오는 연결도 키 허용 목록으로 거르면 남이 끼어들 수 없다. gossip 메시지는 「알림」일 뿐이고 실제 데이터는 인증된 fetch 로만 받으므로, 알림이 위조돼도 피해는 헛 fetch 한 번이다.
 - 멤버 전원이 오프라인이면 동기화는 멈춘다. 무서버 설계의 본질적 한계로, 「마지막으로 본 시각」을 화면에 보여 주는 정도로 다룬다. 저장 · 중계만 하는 「상시 피어」는 사용자가 원할 때만 더하는 선택지로 둔다.
 - pkarr 레코드는 n0 DNS 서버에 기대므로 그 서버가 죽으면 원격 피어를 못 찾는다. 마지막으로 성공한 상대 주소를 로컬에 캐시해 두고 먼저 시도하면 그 의존을 줄일 수 있다.
 
 ### Gaps
 - pkarr 레코드 TTL · 재게시 주기, n0 DNS 서버의 운영 약속(SLA)은 문서에서 찾지 못했다.
-- 공개 「DHT 로 덱 ID → 피어」를 찾는 iroh 1.x 공식 기능(예전 pkarr mainline DHT 옵션)이 지금도 있는지 확인하지 못했다.
+- 공개 「DHT 로 프레젠테이션 ID → 피어」를 찾는 iroh 1.x 공식 기능(예전 pkarr mainline DHT 옵션)이 지금도 있는지 확인하지 못했다.
 
 ## 6. 보안: ALPN · 키로 피어 인증 · fetch 할 수 있는 피어 제한
 
 ### Takeaway
-iroh 연결은 TLS 1.3 위 QUIC 이고 상대 EndpointId(ed25519 공개키)가 handshake 에서 검증된다. 그래서 「키 = 신원」이 공짜로 따라온다. 앱이 할 일은 받을 ALPN 을 정하고, 받은 연결의 원격 ID 를 덱별 허용 목록과 비교해 거절하는 것이다. 1.x 의 `EndpointHooks` 로 연결 설정 단계에서 거절할 수 있다.
+iroh 연결은 TLS 1.3 위 QUIC 이고 상대 EndpointId(ed25519 공개키)가 handshake 에서 검증된다. 그래서 「키 = 신원」이 공짜로 따라온다. 앱이 할 일은 받을 ALPN 을 정하고, 받은 연결의 원격 ID 를 프레젠테이션별 허용 목록과 비교해 거절하는 것이다. 1.x 의 `EndpointHooks` 로 연결 설정 단계에서 거절할 수 있다.
 
 ### Cited Findings
 - `Builder::alpns(Vec<Vec<u8>>)`: 들어오는 연결에서 받을 ALPN 을 정한다. 받으려면 ALPN 이 적어도 하나 있어야 하고, 상대가 여럿을 내면 내 목록의 첫 일치가 고른다. — [docs.rs iroh endpoint Builder](https://docs.rs/iroh/latest/iroh/endpoint/struct.Builder.html)
@@ -156,8 +156,8 @@ iroh 연결은 TLS 1.3 위 QUIC 이고 상대 EndpointId(ed25519 공개키)가 h
 ### Inferences
 - 점검 목록:
   1. 기능마다 ALPN 을 나눈다(`.../git/1`, `.../gossip`, 옛 HTTP/WS 용). 와이어를 바꾸면 ALPN 숫자를 올려 옛 판과 섞이지 않게 한다.
-  2. 연결을 받으면 `remote_id` 를 덱 members 와 비교한다. 서비스 요청 첫 줄의 덱 ID 가 그 키에 허용된 덱인지 한 번 더 본다. 키가 여러 덱에 걸쳐 있어도 남의 덱을 받아 가지 못하게 하기 위해서다.
-  3. upload-pack 에 넘기는 저장소 경로는 덱 ID 로 앱이 정한다. 상대가 준 경로 문자열을 그대로 쓰지 않는다(경로 탈출 방지).
+  2. 연결을 받으면 `remote_id` 를 프레젠테이션 members 와 비교한다. 서비스 요청 첫 줄의 프레젠테이션 ID 가 그 키에 허용된 프레젠테이션인지 한 번 더 본다. 키가 여러 프레젠테이션에 걸쳐 있어도 남의 프레젠테이션을 받아 가지 못하게 하기 위해서다.
+  3. upload-pack 에 넘기는 저장소 경로는 프레젠테이션 ID 로 앱이 정한다. 상대가 준 경로 문자열을 그대로 쓰지 않는다(경로 탈출 방지).
   4. upload-pack 만 열고 receive-pack 은 열지 않는다(남이 내 ref 를 쓰지 못하게).
   5. git 쪽 설정은 `uploadpack.allowAnySHA1InWant` 등을 끈 기본값으로 둔다. 숨길 ref(개인 작업 ref)가 있으면 `uploadpack.hideRefs` 를 쓴다.
   6. 비밀키는 OS 키 저장소(Windows DPAPI/Credential Manager)에 둔다. cmars 판의 평문 저장을 되풀이하지 않는다.

@@ -16,7 +16,7 @@ pub fn inside(root: &str, rel: &str) -> Res<PathBuf> {
 	let Ok(root_canon) = root_path.canonicalize() else {
 		return Ok(root_path.join(rel));
 	};
-	// 있는 곳까지 풀어, 덱 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
+	// 있는 곳까지 풀어, 프레젠테이션 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
 	let joined = root_canon.join(rel);
 	let mut tail = Vec::new();
 	let mut cur = joined.as_path();

@@ -40,7 +40,7 @@ describe("표시의 한살이", () => {
 	const rel = (p?: string) => p?.replace(/^C:\/w\//, "");
 	beforeEach(() => { vi.useFakeTimers(); useLive.setState({ marks: [], fresh: [] }); });
 
-	it("고침: 흘러오는 입력 → 끝 → 덱에 얹히면 반영 빛", () => {
+	it("고침: 흘러오는 입력 → 끝 → 프레젠테이션에 얹히면 반영 빛", () => {
 		liveStart("t1", 1, "u1", "Edit");
 		liveDelta("t1", 1, '{"file_path":"C:/w/slides/03.html","old_string":"<h1>옛 제목</h1>","new_string":"<h1>새', rel);
 		vi.advanceTimersByTime(130);

@@ -1,8 +1,8 @@
-// 처음 화면 — 위에 주제 한 줄(쓰면 바로 Claude 가 짓기 시작) · 가져오기 · 열기, 그 아래 최근 덱을 첫 쪽 미리보기 카드로 깐다.
+// 처음 화면 — 위에 주제 한 줄(쓰면 바로 Claude 가 짓기 시작) · 가져오기 · 열기, 그 아래 최근 프레젠테이션을 첫 쪽 미리보기 카드로 깐다.
 // 창에 끌어 놓기는 DropZone(App 에 하나)이 받는다.
-// 2026.11.18 : 최근 목록을 오른쪽 글자 줄에서 화면 대부분을 쓰는 카드로 바꿨다 — 가장 잦은 일이 지난 덱을 여는 것이고, 덱은 모양으로 알아본다.
-// 2026.11.26 : 「공유 덱 열기」 — 팀원이 보낸 초대 링크를 브라우저 대신 이 앱의 새 창으로 연다 (collab.rs collab_join). 들어간 곳은 아래 「공유 덱」에 남는다.
-// 2026.11.27 : 최근 덱 카드에 관리 메뉴(우클릭 · 카드 위 「⋯」) — 이름 바꾸기 · 탐색기 · CPPT 내보내기 · 목록에서 빼기 · 휴지통. 전에는 열기밖에 없어 지우려면 탐색기로 가야 했다.
+// 2026.11.18 : 최근 목록을 오른쪽 글자 줄에서 화면 대부분을 쓰는 카드로 바꿨다 — 가장 잦은 일이 지난 프레젠테이션을 여는 것이고, 프레젠테이션은 모양으로 알아본다.
+// 2026.11.26 : 「공유 프레젠테이션 열기」 — 팀원이 보낸 초대 링크를 브라우저 대신 이 앱의 새 창으로 연다 (collab.rs collab_join). 들어간 곳은 아래 「공유 프레젠테이션」에 남는다.
+// 2026.11.27 : 최근 프레젠테이션 카드에 관리 메뉴(우클릭 · 카드 위 「⋯」) — 이름 바꾸기 · 탐색기 · CPPT 내보내기 · 목록에서 빼기 · 휴지통. 전에는 열기밖에 없어 지우려면 탐색기로 가야 했다.
 // 2026.11.30 : 화면을 「새로 만들기」(위)와 「열기」(아래) 두 덩어리로 나눴다. 가져오기 · 열기 · 공유 단추가 주제 칸 밑 템플릿 고르기와 한 줄에 섞여 있었다.
 //   템플릿은 드롭다운 대신 표지 그림으로 고른다 (TplPick.tsx).
 // 2026.11.30 : 공유 프레젠테이션(초대 링크 참여 · 참여했던 곳)을 SharedDecks.tsx 의 카드 줄로 옮겼다. 머리 단추는 그 줄의 링크 칸을 펴고 초점을 준다.
@@ -11,8 +11,8 @@
 // 2026.12.02 : 「초대 링크로 참여」를 가운데 대화 상자로(SharedDecks.tsx JoinDialog). 카드 줄을 새로 펴 최근 목록을 밀었고 닫을 길이 없었다.
 //   「PPTX 가져오기」를 「가져오기」 메뉴로 넓혔다 — PowerPoint · PDF · HTML · 문서 (flows.ts importAny). 「프레젠테이션 열기」는 무엇을 여는지 몰라 「ClaudePPT 파일 열기」.
 // 2026.11.30 : 주제 칸에 자료(그림 · PDF · 글 · Word · 엑셀 · PowerPoint · 한글)를 넣는다 — 「자료 넣기」 단추 · 붙여 넣기 · 창에 끌어 놓기.
-//   덱 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
-// 2026.12.02 : 카드 메뉴 「새 창에서 열기」 · 가운데 단추로 누르기 — 이 창의 덱 · 도는 Claude 는 그대로 두고 다른 덱을 새 창에 연다 (windows.ts)
+//   프레젠테이션 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
+// 2026.12.02 : 카드 메뉴 「새 창에서 열기」 · 가운데 단추로 누르기 — 이 창의 프레젠테이션 · 도는 Claude 는 그대로 두고 다른 프레젠테이션을 새 창에 연다 (windows.ts)
 //
 //   Home         새로 만들기(주제 · 템플릿) · 열기(가져오기 · 초대 링크 · 공유 프레젠테이션 · 최근) · 카드 관리 메뉴
 //   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
@@ -57,13 +57,13 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	const shown = fold ?? ready;
 	// null — 아직 읽는 중. 읽는 동안 「최근 프레젠테이션이 없습니다」가 잠깐 떴다가 카드로 바뀌며 아래가 밀렸다 — 그동안은 빈 카드 틀(스켈레톤)을 깐다 (2026.12.02)
 	const [items, setItems] = useState<LibItem[] | null>(null);
-	// 저장 폴더 안의 덱 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 빼기」를 주지 않는다 (치우려면 휴지통)
+	// 저장 폴더 안의 프레젠테이션 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 빼기」를 주지 않는다 (치우려면 휴지통)
 	const [inLib, setInLib] = useState<Set<string>>(new Set());
-	// 이름 바꾸는 중인 덱 폴더 · 목록 다시 읽기 (이름을 바꾸거나 휴지통으로 보낸 뒤)
+	// 이름 바꾸는 중인 프레젠테이션 폴더 · 목록 다시 읽기 (이름을 바꾸거나 휴지통으로 보낸 뒤)
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const [tick, setTick] = useState(0);
 	const [working, setWorking] = useState(false);
-	// 이번에 만들 덱의 템플릿 — 처음엔 설정의 「새 덱」 템플릿. 여기서 바꿔도 설정은 그대로 둔다
+	// 이번에 만들 프레젠테이션의 템플릿 — 처음엔 설정의 「새 프레젠테이션」 템플릿. 여기서 바꿔도 설정은 그대로 둔다
 	const [tpl, setTpl] = useState(s.template);
 	// 지운 템플릿을 골라 두었으면 설정의 것으로
 	const pick = s.templates.some((x) => x.id === tpl) ? tpl : s.template;
@@ -87,7 +87,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		})();
 	}, [s.library, s.recent, tick]);
 
-	// 최근 목록에서 뺀다 — 휴지통으로 보낸 덱이 「최근」에 남으면 다음 실행에 없는 폴더를 읽으려 한다
+	// 최근 목록에서 뺀다 — 휴지통으로 보낸 프레젠테이션이 「최근」에 남으면 다음 실행에 없는 폴더를 읽으려 한다
 	const forget = (dir: string) => useSettings.getState().set((v) => ({ ...v, recent: v.recent.filter((d) => d.toLowerCase() !== dir.toLowerCase()) }));
 	// 템플릿마다 쓰는 프레젠테이션 수 — 표지 밑에 적어, 늘 쓰던 것을 알아보게 한다
 	const used = new Map<string, number>();
@@ -169,7 +169,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		<main className="home">
 			{(working || busy) && <div className="progress-line" />}
 			<section className="home-top">
-				{/* Claude Code 를 못 찾으면 처음부터 알린다 — 2026.11.27 : 첫 요청을 보내 덱이 만들어진 뒤에야 실패로 알았다 */}
+				{/* Claude Code 를 못 찾으면 처음부터 알린다 — 2026.11.27 : 첫 요청을 보내 프레젠테이션이 만들어진 뒤에야 실패로 알았다 */}
 				{noClaude && (
 					<div className="home-warn" role="alert">
 						<span>{engine === "claude" ? t("claudeMissing") : t("engineMissing").replace("{name}", ENGINE_NAME[engine])}</span>
@@ -223,7 +223,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 			</section>
 			<section className="home-decks" aria-label={t("recentDecks")}>
 				{/* 이미 있는 것을 여는 일은 여기에 모은다 — 위는 새로 만들기, 아래는 열기 */}
-				{/* 공유 프레젠테이션을 최근 머리 위에 둔다 — 아래에 두면 「최근 프레젠테이션」 제목 밑에 남의 덱이 끼어 보였다 */}
+				{/* 공유 프레젠테이션을 최근 머리 위에 둔다 — 아래에 두면 「최근 프레젠테이션」 제목 밑에 남의 프레젠테이션이 끼어 보였다 */}
 				<SharedDecks />
 				<div className="open-head">
 					<div className="side-head">{t("recentDecks")}<span>{items?.length || ""}</span></div>
@@ -254,7 +254,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 							const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 							return (
 								<div className="deck-item" key={it.dir} onContextMenu={(e) => menu(e, it)}>
-									{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 덱을 연다 */}
+									{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 프레젠테이션을 연다 */}
 									{renaming === it.dir ? (
 										<div className="deck-card">
 											<DeckThumb item={it} />
@@ -310,8 +310,8 @@ function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: I
 	);
 }
 
-/** 최근 덱 카드의 첫 쪽 미리보기. deck:// 은 열어 둔 프로젝트만 내주므로 잠깐 열어 id 를 받고 감시는 바로 끈다
- *  (project_close 는 감시만 끄고 id 는 남긴다). 화면 언저리에 올 때만 띄운다 — 덱이 많으면 iframe 이 쌓인다 */
+/** 최근 프레젠테이션 카드의 첫 쪽 미리보기. deck:// 은 열어 둔 프로젝트만 내주므로 잠깐 열어 id 를 받고 감시는 바로 끈다
+ *  (project_close 는 감시만 끄고 id 는 남긴다). 화면 언저리에 올 때만 띄운다 — 프레젠테이션이 많으면 iframe 이 쌓인다 */
 // 2026.11.30 : memo — 주제 칸에 글자를 칠 때마다 최근 카드의 미리보기가 모두 다시 그려졌다. item 은 목록을 다시 읽을 때만 바뀐다
 const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 	const ref = useRef<HTMLSpanElement>(null);
@@ -336,7 +336,7 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 		api.open(item.dir).then((x) => { api.close(x).catch(() => {}); if (!gone) setId(x); }, () => {});
 		return () => { gone = true; };
 	}, [near, first, item.dir]);
-	// 카드 틀은 16:9 로 고정하고 쪽은 그 안에 맞춰 넣는다 — 4:3 덱이 섞여도 카드 줄이 고르다
+	// 카드 틀은 16:9 로 고정하고 쪽은 그 안에 맞춰 넣는다 — 4:3 프레젠테이션이 섞여도 카드 줄이 고르다
 	const boxH = (width * 9) / 16;
 	const k = Math.min(width / size.w, boxH / size.h);
 	return (

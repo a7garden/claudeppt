@@ -1,4 +1,4 @@
-// 협업 초대 장부 — 링크 · 들어온 기기 · 잠금. 앱 데이터 폴더의 collab.json 에 둔다 (덱 폴더 · .cppt 에는 들지 않는다).
+// 협업 초대 장부 — 링크 · 들어온 기기 · 잠금. 앱 데이터 폴더의 collab.json 에 둔다 (프레젠테이션 폴더 · .cppt 에는 들지 않는다).
 //
 //   링크   공용: 들어올 때 이름을 한 번 적는다(여럿이 같이 쓴다) · 개인: 만들 때 정한 이름으로 바로 들어온다.
 //          만료를 둘 수 있다. 호스트가 다음 날에도 같은 링크를 다시 복사할 수 있게 링크 열쇠는 그대로 둔다 — 이 PC 앱 데이터에만 있다
@@ -39,21 +39,21 @@ pub struct Device {
 	pub link: String,
 	pub created: i64,
 	pub seen: i64,
-	/// 「내 Claude」 전용 열쇠의 해시 (runner.rs) — 공유 덱 창 없이 앱을 켜자마자 붙는다. 기기를 내보내면 함께 사라진다
+	/// 「내 Claude」 전용 열쇠의 해시 (runner.rs) — 공유 프레젠테이션 창 없이 앱을 켜자마자 붙는다. 기기를 내보내면 함께 사라진다
 	#[serde(default)]
 	pub runner: Option<String>,
-	/// 덱 주인이 정한 권한 (2026.11.27) — 없는 장부(옛 collab.json)는 「편집」이라 지금까지처럼 다 한다
+	/// 소유자가 정한 권한 (2026.11.27) — 없는 장부(옛 collab.json)는 「편집」이라 지금까지처럼 다 한다
 	#[serde(default)]
 	pub role: Role,
-	/// 담당 쪽만 보인다 (2026.11.27) — 덱 주인이 켜면 맡지 않은 쪽은 내용 없이 자리만 간다(collab.rs limit_view).
+	/// 담당 쪽만 보인다 (2026.11.27) — 소유자가 켜면 맡지 않은 쪽은 내용 없이 자리만 간다(collab.rs limit_view).
 	/// 권한(무엇을 하나)과 따로다 — 「편집」이면서 남의 쪽은 못 볼 수도, 「보기만」이면서 맡은 쪽만 볼 수도 있다
 	#[serde(default)]
 	pub limit: bool,
 }
 
-/// 팀원 권한 — 덱 주인이 공유 창 「들어온 사람」에서 사람마다 고른다. 막는 곳은 collab.rs(의도 이름) · collab.ts(어느 쪽인가)
+/// 팀원 권한 — 소유자가 공유 창 「들어온 사람」에서 사람마다 고른다. 막는 곳은 collab.rs(의도 이름) · collab.ts(어느 쪽인가)
 ///   edit      모든 쪽을 고치고 Claude 에 요청한다 (기본 · 전과 같다)
-///   assigned  덱 주인이 맡긴 쪽만 고친다 — 직접 편집 · 요청 · 되돌리기가 그 쪽에만. 의견은 어느 쪽에나
+///   assigned  소유자가 맡긴 쪽만 고친다 — 직접 편집 · 요청 · 되돌리기가 그 쪽에만. 의견은 어느 쪽에나
 ///   comment   의견(핀)만 남긴다
 ///   view      보기만
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
@@ -69,7 +69,7 @@ pub enum Role {
 }
 
 impl Role {
-	/// 이 권한으로 부를 수 있는 의도인가 — 쪽을 가리는 것은 덱 주인 화면이 한다(담당은 덱마다 다르고 서버는 모른다)
+	/// 이 권한으로 부를 수 있는 의도인가 — 쪽을 가리는 것은 소유자 화면이 한다(담당은 프레젠테이션마다 다르고 서버는 모른다)
 	pub fn allows(self, intent: &str) -> bool {
 		match self {
 			Role::Edit | Role::Assigned => true,

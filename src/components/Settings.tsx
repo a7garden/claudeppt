@@ -1,6 +1,6 @@
 // 설정 — 창 가운데 대화 상자(PowerPoint 「옵션」 꼴 · 2026.12.01 오른쪽 서랍에서 바꿨다). 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
-// 갈래: 일반 · 템플릿(덱 만드는 스타일 한 벌) · Claude · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
-// 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 덱마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
+// 갈래: 일반 · 템플릿(프레젠테이션 만드는 스타일 한 벌) · Claude · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
+// 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 프레젠테이션마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
 //              Claude 탭의 「프롬프트」 · 「추가 지침」 칸은 없앴다 (prompt.ts 머리말).
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
@@ -202,7 +202,7 @@ const FONTS = ["Pretendard", "Malgun Gothic", "Noto Sans KR", "KoPubWorld돋움�
  *      새로 만들기(복제 · 파일 · 열린 프레젠테이션에서)는 갤러리 끝 「새 템플릿」 한 곳에서 고른다.
  *    - 머리: 이름(바로 고친다) · 새 프레젠테이션에 쓰는지 · 열린 프레젠테이션에 적용. 적용은 가장 영향이 큰 일이라 맨 아래에서 올렸다.
  *    - 몸: 왼쪽은 글꼴 · 색 · 글자 위계 · 모양 · Claude 지침 묶음, 오른쪽은 따라다니는 견본(실제 크기 1280×720 을 줄여 그린다).
- *  덱을 열어 두면 그 덱의 템플릿부터 보인다. 템플릿을 고쳐도 열린 덱은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
+ *  프레젠테이션을 열어 두면 그 프레젠테이션의 템플릿부터 보인다. 템플릿을 고쳐도 열린 프레젠테이션은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
 function Templates() {
 	const t = useT();
 	const { s, set } = useSettings();
@@ -556,7 +556,7 @@ function Collab() {
 			}} /><span className="note" style={{ whiteSpace: "normal" }}>{t("collabUseHint")}</span></Row>
 			<Row k={t("myName")}><input className="field" style={{ maxWidth: 200 }} placeholder={t("myNamePh")} value={s.me} onChange={(e) => set((x) => ({ ...x, me: e.target.value }))} /></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("myNameNote")}</span></Row>
-			{/* 공유 — 제목 줄 「공유」와 같은 것. 덱이 없어도 켤 수 있다(켜 둔 뒤 연 덱이 공유된다) */}
+			{/* 공유 — 제목 줄 「공유」와 같은 것. 프레젠테이션이 없어도 켤 수 있다(켜 둔 뒤 연 프레젠테이션이 공유된다) */}
 			<Row k={t("shareBtn")}><div className="share share-set"><SharePanel bare /></div></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("shareWhere")}</span></Row>
 		</>

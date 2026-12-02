@@ -26,10 +26,10 @@ let current: string | null = null;
 /** 묻는 중인 것을 멈춘다 */
 export const stopColorAsk = () => { if (current) api.claudeStop(current).catch(() => {}); };
 
-/** 설명 한 줄 → 기준 색 · 배색 종류. 덱이 열려 있으면 제목을 함께 준다 (주제가 색을 고르는 단서가 된다) */
+/** 설명 한 줄 → 기준 색 · 배색 종류. 프레젠테이션이 열려 있으면 제목을 함께 준다 (주제가 색을 고르는 단서가 된다) */
 export async function askColor(text: string, deckTitle?: string): Promise<ColorPick> {
 	const s = useSettings.getState().s;
-	// 돌 자리는 앱 데이터 폴더 — 덱 폴더에서 돌리면 그 덱의 대화 기록(.claudeppt/sessions)에 색 묻기가 섞인다
+	// 돌 자리는 앱 데이터 폴더 — 프레젠테이션 폴더에서 돌리면 그 프레젠테이션의 대화 기록(.claudeppt/sessions)에 색 묻기가 섞인다
 	const { data } = await api.paths();
 	const turn = "c" + Date.now().toString(36);
 	current = turn;

@@ -1,7 +1,7 @@
 // 구역 (PowerPoint 「홈 › 슬라이드 › 구역」) — 슬라이드를 이름 붙은 묶음으로 나눈다 (2026.12.01).
 //
 // 꼴: deck.json 의 sections = [{ name, start }]. start 는 그 구역 첫 슬라이드의 id 다.
-//   구역은 늘 이어져 있고 덱 전체를 덮는다 — 다음 구역의 start 앞까지가 한 구역이다. 첫 구역은 늘 첫 슬라이드부터다.
+//   구역은 늘 이어져 있고 프레젠테이션 전체를 덮는다 — 다음 구역의 start 앞까지가 한 구역이다. 첫 구역은 늘 첫 슬라이드부터다.
 //   슬라이드마다 구역 이름을 적지 않고 시작 슬라이드만 적는 까닭: Claude 가 deck.json 의 slides 배열을 다시 쓰거나 쪽을 더해도
 //   구역이 그대로 이어진다 (새 쪽은 놓인 자리의 구역에 든다). 대신 시작 슬라이드를 옮기거나 지울 때는 시작을 그 구역의 다음 슬라이드로 넘긴다.
 //   슬라이드가 하나도 남지 않은 구역은 없앤다 — PowerPoint 는 빈 구역을 남기지만, 시작 슬라이드로 적는 꼴에서는 나타낼 수 없다.
@@ -17,7 +17,7 @@ import type { SlideRef } from "./deck";
 export interface Section { name: string; start: string }
 export interface Range { name: string; start: string; from: number; to: number }
 
-/** 덱을 구역별 범위로. 구역이 없으면 빈 목록 */
+/** 프레젠테이션을 구역별 범위로. 구역이 없으면 빈 목록 */
 export function ranges(slides: SlideRef[], sections: Section[] | undefined): Range[] {
 	const secs = normalize(slides, sections);
 	if (!secs) return [];
