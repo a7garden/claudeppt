@@ -4,16 +4,20 @@
 //   useZoomKind    고른 갈래 (요약 · 구역 · 슬라이드) — 리본 메뉴가 정하고 창이 읽는다
 //   ZoomDialog     슬라이드 · 구역을 골라 넣는다. 고른 쪽마다 미리 보기를 굽고(zoom.ts makeThumb)
 //                  슬라이드 · 구역 확대/축소는 지금 쪽에(rt.js zoomPut), 요약 확대/축소는 새 요약 쪽으로(store addZoomSummary)
-//   useZoomThumbs  쪽이 바뀌면 그 쪽을 가리키는 미리 보기를 다시 굽고 열린 쪽 창들에 새로 읽게 한다
+//   useZoomThumbs  쪽이 바뀌면 그 쪽을 가리키는 미리 보기(바탕을 비운 것도)를 다시 굽고 열린 쪽 창들에 새로 읽게 한다
+//   zoomBackground · zoomChangeImage · zoomResetImage   「확대/축소」 서식 탭의 그림 단추 (2026.12.02 · Ribbon.tsx ZoomTab)
+import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { IMAGE_EXT } from "../lib/attach";
 import { tell } from "../lib/frames";
 import { tNow, useT } from "../lib/i18n";
 import { ranges } from "../lib/sections";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { makeThumb, zoomGrid, zoomHtml, zoomRel, zoomSrc } from "../lib/zoom";
+import type { Ctx } from "./Ribbon";
 import { useFind } from "./Find";
 
 export type ZoomPick = "summary" | "section" | "slide";
@@ -94,11 +98,33 @@ export function useZoomThumbs() {
 			const ids = [...pending.current];
 			pending.current.clear();
 			if (!st.deck) return;
-			for (const id of ids) {
-				if (!(await api.exists(st.dir, zoomRel(id)).catch(() => false))) continue;
-				if (await makeThumb(st.dir, st.id, st.deck, id).catch(() => false)) for (const w of st.frames) tell(w, { t: "zoomRefresh", src: zoomSrc(id) });
+			for (const id of ids) for (const clear of [false, true]) {
+				if (!(await api.exists(st.dir, zoomRel(id, clear)).catch(() => false))) continue;
+				if (await makeThumb(st.dir, st.id, st.deck, id, clear).catch(() => false)) for (const w of st.frames) tell(w, { t: "zoomRefresh", src: zoomSrc(id, clear) });
 			}
 		}, 1500);
 		return () => clearTimeout(h);
 	}, [rev]);
 }
+
+/** 확대/축소 배경 — 켜면 바탕을 비운 미리 보기를 (없으면) 굽고 그것으로, 끄면 본 미리 보기로. ids 는 고른 확대/축소들이 가리키는 쪽 */
+export async function zoomBackground(send: Ctx["send"], on: boolean, ids: string[]) {
+	const st = useDeck.getState();
+	if (!st.deck || !ids.length) return;
+	try {
+		for (const id of ids) if (!(await api.exists(st.dir, zoomRel(id, on)).catch(() => false))) await makeThumb(st.dir, st.id, st.deck, id, on);
+	} catch (e) { return st.notify(String(e), "err"); }
+	send("zoomSet", { src: Object.fromEntries(ids.map((id) => [id, zoomSrc(id, on)])) });
+}
+/** 이미지 변경 — 고른 그림을 assets/ 에 복사해 미리 보기 대신 둔다 (쪽이 바뀌어도 다시 굽지 않는다) */
+export async function zoomChangeImage(send: Ctx["send"], title: string) {
+	const st = useDeck.getState();
+	const picked = await open({ multiple: false, title, filters: [{ name: title, extensions: [...IMAGE_EXT] }] });
+	if (!picked || Array.isArray(picked)) return;
+	const name = (picked.split(/[\\/]/).pop() || "image").replace(/[\\/:*?"<>|#%\s]+/g, "_");
+	const rel = `assets/${Date.now().toString(36)}-${name}`;
+	try { await api.absCopyIn(picked, st.dir, rel); } catch (e) { return st.notify(String(e), "err"); }
+	send("zoomSet", { src: "../" + rel.split("/").map(encodeURIComponent).join("/") });
+}
+/** 이미지 원래대로 — 가리키는 쪽의 미리 보기로 (지워졌으면 다시 굽는다) */
+export const zoomResetImage = (send: Ctx["send"], ids: string[]) => zoomBackground(send, false, ids);

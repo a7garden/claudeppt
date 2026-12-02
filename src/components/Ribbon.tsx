@@ -20,6 +20,7 @@
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 텍스트 상자(자동 맞춤 · 텍스트 방향 · 여백 · 단) · 정렬 · 맞춤 · 크기(cm)
 //     TextDirBtn · ColumnsPop · InsetPop   텍스트 방향 · 단 · 텍스트 상자 여백 — 홈 › 단락과 도형 서식 › 텍스트 상자가 함께 쓴다 (2026.12.02)
+//     ZoomTab     확대/축소를 고르면 「그림 서식」 대신 — 이미지 변경 · 확대/축소로 돌아가기 · 확대/축소 배경 · 기간 · 테두리 · 효과 · 정렬 · 크기 (2026.12.02)
 //     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
 //     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
@@ -55,7 +56,8 @@ import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
-import { useZoomKind } from "./Zoom";
+import { useZoomKind, zoomBackground, zoomChangeImage, zoomResetImage } from "./Zoom";
+import { type ZoomKind, ZOOM_SEC, zoomPicKind } from "../lib/zoom";
 import { sectionItems } from "./Sections";
 import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
@@ -153,6 +155,8 @@ export interface SelInfo {
 	textLink?: string | null;
 	alt?: string;
 	deco?: boolean;
+	/** 고른 것이 확대/축소(data-zoom) 그림이면 — 「확대/축소」 서식 탭이 선다. id 는 가리키는 쪽 · ids 는 함께 고른 확대/축소들이 가리키는 쪽 (rt.js zoomOf · 2026.12.02) */
+	zoom?: { kind: ZoomKind; id: string | null; ret: boolean; dur: number | null; src: string; ids: string[] } | null;
 	/** 애니메이션 복사 중 (rt.js animPainter) */
 	animPaint?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
@@ -172,12 +176,12 @@ export interface SelInfo {
 	pointEdit?: boolean;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "tableLayout" | "chart" | "playback";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "zoom" | "table" | "tableLayout" | "chart" | "playback";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
 /** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "tableLayout", "chart", "playback"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "zoom", "table", "tableLayout", "chart", "playback"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -229,7 +233,7 @@ const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
 export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
-	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
+	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || v === "zoom" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
 		set({ mini });
 		try { localStorage.setItem(MINI_KEY, mini ? "1" : "0"); } catch {}
@@ -377,9 +381,12 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTblDesign"] as [Tab, Key], ["tableLayout", "rbTblLayout"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
+	// 2026.12.02 : 확대/축소를 고르면 「그림 서식」 대신 「확대/축소」 탭이 선다 (PowerPoint 와 같다 · ZoomTab)
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.zoom ? ["zoom", "rbZoomFmt"] as [Tab, Key] : info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTblDesign"] as [Tab, Key], ["tableLayout", "rbTblLayout"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
 	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
-	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
+	// 확대/축소 ↔ 그림 · 도형도 그 짝 탭으로 (셋 다 「고른 것의 서식」 자리다)
+	const fmt: Tab | null = info ? (info.zoom ? "zoom" : info.image ? "picture" : "shape") : null;
+	const want: Tab = fmt && (saved === "shape" || saved === "picture" || saved === "zoom") ? fmt : saved;
 	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert, placing, win, onDone: done };
 	const dim = off && EDIT_TABS.has(tab);
@@ -414,7 +421,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "tableLayout" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "zoom" || k === "table" || k === "tableLayout" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -442,6 +449,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "addins" && <AddinsTab t={t} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "picture" && <PictureTab {...c} />}
+					{tab === "zoom" && <ZoomTab {...c} />}
 					{tab === "table" && <TableDesignTab {...c} />}
 					{tab === "tableLayout" && <TableLayoutTab {...c} />}
 					{tab === "chart" && <ChartTab {...c} />}
@@ -922,9 +930,9 @@ async function pickFillPicture(title: string, send: Ctx["send"]) {
 }
 
 /** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
-function OutlinePop({ t, info, send, vars }: Ctx) {
+function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: string }) {
 	return (
-		<ColorPop label={t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
+		<ColorPop label={label ?? t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
 			extra={
 				<>
 					<h4>{t("rbWeight")}</h4>
@@ -1574,6 +1582,56 @@ function PictureTab(c: Ctx) {
 						"-",
 						...CROP_RATIOS.map(([k, v]) => ({ label: `${t("rbAspect")} ${k}`, run: () => send("cropRatio", v) })),
 					])} />
+				<Col>
+					<DimFields t={t} info={info} send={send} />
+				</Col>
+			</Grp>
+		</>
+	);
+}
+
+/** 확대/축소 서식 — PowerPoint 「확대/축소」 탭 차례대로 확대/축소 옵션(이미지 변경 · 돌아가기 · 배경 · 기간) · 확대/축소 스타일(테두리 · 효과) · 정렬 · 크기 (2026.12.02).
+ *  테두리 · 효과는 그림 테두리 · 그림자 그대로라 PPTX 에서도 그림 서식으로 열린다. 돌아가기 · 기간은 이 앱의 쇼에서만 쓴다 (PPTX 는 그림 + 슬라이드 링크) */
+function ZoomTab(c: Ctx) {
+	const { t, info, send } = c;
+	const z = info?.zoom;
+	const pic = z ? zoomPicKind(z.src, z.id) : null;
+	const ids = z?.ids.length ? z.ids : z?.id ? [z.id] : [];
+	const dur = (text: string) => { const v = parseFloat(text.replace(",", ".")); if (v > 0) send("zoomSet", { dur: Math.min(10, Math.max(0.1, v)) }); };
+	return (
+		<>
+			<Grp label={t("rbZoomOpts")}>
+				<Big icon={<Icon><rect x="2.5" y="3.5" width="11" height="9" rx="1" /><path d="M2.5 11l3.5-3.5 3 3 2-2 2.5 2.5" /><circle cx="10.5" cy="6.3" r="1" /></Icon>} label={t("rbZoomImage")} disabled={!z}
+					onClick={() => void zoomChangeImage(send, t("rbZoomImage"))}
+					menu={(e) => openMenu(e, [
+						{ label: t("rbZoomImage"), run: () => void zoomChangeImage(send, t("rbZoomImage")) },
+						{ label: t("rbZoomImageReset"), disabled: pic !== "custom", run: () => void zoomResetImage(send, ids) },
+					])} />
+				<Col>
+					<label className="rb-check" title={t("rbZoomReturnHint")}><input type="checkbox" checked={!!z?.ret} disabled={!z} onChange={(e) => send("zoomSet", { ret: e.target.checked })} />{t("rbZoomReturn")}</label>
+					{/* 바꾼 그림에는 쓰지 않는다 — 쪽의 바탕을 비우고 다시 구워야 해서다 (PowerPoint 도 미리 보기에만 쓴다) */}
+					<button className="wide" disabled={!z || pic === "custom"} aria-pressed={pic === "clear"} onMouseDown={hold} title={t("rbZoomBgHint")}
+						onClick={() => void zoomBackground(send, pic !== "clear", ids)}>
+						<Icon><rect x="2.5" y="3.5" width="11" height="9" rx="1" strokeDasharray="2 1.5" /><rect x="5" y="6" width="6" height="4" /></Icon>{t("rbZoomBg")}
+					</button>
+					<label className="rb-dim" title={t("rbZoomDurHint")}><Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></Icon><span>{t("rbZoomDur")}</span><Field value={z ? (z.dur ?? ZOOM_SEC).toFixed(2) : ""} commit={dur} label={t("rbZoomDur")} disabled={!z} mono /><span className="unit">s</span></label>
+				</Col>
+			</Grp>
+			<Grp label={t("rbZoomStyles")}>
+				<OutlinePop {...c} label={t("rbZoomBorder")} />
+				<button disabled={!z} title={t("rbZoomEffects")} aria-label={t("rbZoomEffects")}
+					onClick={(e) => openMenu(e, [
+						{ label: t("rbShadow"), checked: !!info?.shadow, run: () => send("shadow", !info?.shadow) },
+						"-",
+						...RADII.map(([v, k]) => ({ label: t(k), checked: info ? (v === "9999px" ? info.round || info.radius >= 999 : !info.round && Math.abs(info.radius - parseFloat(v)) < 1) : false, run: () => send("radius", v) })),
+					])}>
+					<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="2" /><path d="M13.5 5.5v8h-8" /></Icon><Caret />
+				</button>
+			</Grp>
+			<Grp label={t("rbArrange")}>
+				<Arrange t={t} info={info} send={send} />
+			</Grp>
+			<Grp label={t("rbSizeGrp")}>
 				<Col>
 					<DimFields t={t} info={info} send={send} />
 				</Col>

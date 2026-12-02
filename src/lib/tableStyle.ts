@@ -150,5 +150,7 @@ export interface TblInfo {
 	w: number;
 	h: number;
 	scope: "cell" | "row" | "col" | "table";
+	/** 들고 있는 테두리 그리기 도구 — 표 그리기 · 지우개 (rt.js tdraw · 2026.12.02) */
+	draw?: "draw" | "erase" | null;
 	cell: { dir: TblDir; align: string; valign: string; pad: number[]; rowH: number; colW: number; merged: boolean } | null;
 }
