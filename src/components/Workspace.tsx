@@ -237,7 +237,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
  *  warm — 무대만: 앞뒤 쪽을 보이지 않게 미리 읽어 둔다. 휠 · 방향키로 넘기면 다 그려진 창을 바로 보인다.
  *  2026.12.02 : 넘길 때마다 쪽 HTML · 글꼴을 새로 읽어 그린 뒤에야 바뀌어, 휠을 잇달아 굴리면 옛 쪽에 멈췄다가 한꺼번에 건너뛰었다.
  *  보이는 창 하나만 불투명하고 나머지는 투명(opacity 0) · 누름을 받지 않는다. visibility: hidden 이나 화면 밖으로 두면
- *  브라우저가 남의 출처 창의 그리기를 멈춰 다 그려졌다는 답(settle)이 오지 않는다.
+ *  브라우저(Chromium)가 남의 출처 창의 그리기를 멈출 수 있어 다 그려졌다는 답(settle · rAF 두 번)이 늦는다.
  *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다) */
 type Layer = { k: string; file: string; rev: number; revHash?: string; at?: number };
 export type Warm = { file: string; rev: number; at: number };
