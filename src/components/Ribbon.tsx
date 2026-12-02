@@ -43,7 +43,6 @@ import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
 import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
-import { LAYOUTS, type LayoutId } from "../lib/layouts";
 import { fontIndex } from "../lib/fonts";
 import type { TblInfo } from "../lib/tableStyle";
 import { appCmd } from "../lib/appCmd";
@@ -52,6 +51,7 @@ import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
+import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
 import { useFind } from "./Find";
 import { useZoomKind } from "./Zoom";
@@ -707,7 +707,7 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const layout = useDeck((s) => s.deck?.slides[s.current]?.layout);
 	const st = () => useDeck.getState();
-	const add = (lay?: LayoutId) => { void st().addSlide(st().current + 1, lay); onDone(); };
+	const add = (lay?: string) => { void st().addSlide(st().current + 1, lay); onDone(); };
 	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
 	const hide = () => { st().toggleSkip(st().current); onDone(); };
 	const del = () => { st().removeSlide(st().current); onDone(); };
@@ -757,16 +757,16 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	);
 }
 
-/** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리). 자리 수는 layouts.ts 와 같다 */
-function LayoutGrid({ t, current, pick }: { t: Ctx["t"]; current?: string; pick: (id: LayoutId) => void }) {
+/** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리).
+ *  2026.12.02 : 덱 레이아웃(마스터 보기에서 만든 · 고친 · 이름 바꾼 틀)을 차례대로 보인다 (SlideMaster useDeckLayouts) */
+function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (id: string) => void }) {
+	const views = useDeckLayouts();
 	return (
 		<div className="rb-layouts">
-			{LAYOUTS.map((l) => (
-				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={t(`lay_${l.id}` as Key)}>
-					<span className="lt">
-						{l.phs.map((p) => <i key={p.name} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}
-					</span>
-					<span className="ln">{t(`lay_${l.id}` as Key)}</span>
+			{views.map((l) => (
+				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={l.label}>
+					<LayoutThumb phs={l.phs} />
+					<span className="ln">{l.label}</span>
 				</button>
 			))}
 		</div>

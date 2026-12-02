@@ -19,7 +19,7 @@ import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
 import { HeaderFooterDialog } from "./HeaderFooter";
 import { SlideMaster } from "./SlideMaster";
-import { type Op } from "../lib/edits";
+import { type FrameEdit, opOf } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
@@ -837,21 +837,6 @@ function Stage() {
 
 /** 복사한 요소 (Ctrl+C · 우클릭 복사) — 앱을 켠 동안만. 다른 쪽에도 붙인다. n 은 같은 쪽에 붙인 횟수 */
 let clip: { html: string; slide: string; n: number } | null = null;
-
-/** 슬라이드 창이 보낸 손 편집 한 가지 (rt.js 의 edit · patch · remove · append · after · order) */
-type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number; attrs?: Record<string, string | null> };
-/** 편집 메시지 → 원본에 쓸 op. 편집이 아니면 null */
-function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
-	const path = m.path ?? null;
-	if (m.t === "edit") return { path, op: { t: "edit", html: String(m.html ?? "") } };
-	if (m.t === "patch") return { path, op: { t: "patch", style: m.style ?? {} } };
-	if (m.t === "remove") return { path, op: { t: "remove" } };
-	if (m.t === "append") return { path: [], op: { t: "append", html: String(m.html ?? "") } };
-	if (m.t === "after") return { path, op: { t: "after", html: String(m.html ?? "") } };
-	if (m.t === "order") return { path, op: { t: "order", to: Number(m.to) } };
-	if (m.t === "attr") return { path, op: { t: "attr", attrs: m.attrs ?? {} } };
-	return null;
-}
 
 // ── 표시 ──
 /** 그 쪽 (x, y) 에 핀을 꽂고 id 를 돌려준다. 표시면 그 모양도 함께. 가리킨 자리의 요소는 슬라이드 창에 물어 붙인다.
