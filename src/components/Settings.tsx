@@ -8,7 +8,7 @@ import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api, type RemoteInfo, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
-import { rethemeCss, themeVars, writeDeck } from "../lib/deck";
+import { themeVars } from "../lib/deck";
 import { ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
 import { addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
@@ -248,8 +248,7 @@ function Templates() {
 		if (!deck) return;
 		// theme.css 는 :root 변수만 바꾸고, deck.json 에 템플릿을 남긴다 — 다음 턴부터 이 템플릿의 지침이 실린다 (prompt.ts)
 		try {
-			await api.writeText(dir, "theme.css", rethemeCss(await api.readText(dir, "theme.css"), sh));
-			await writeDeck(dir, { ...deck, template: sh.id });
+			await useDeck.getState().applyTheme(sh);
 			notify(`${sh.name} → ${deck.title}`);
 		} catch (e) { notify(String(e), "err"); }
 	};

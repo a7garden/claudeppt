@@ -22,7 +22,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
-import { type Deck, newId, readDeck, slideHtml, type Transition, writeDeck } from "./deck";
+import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, writeDeck } from "./deck";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
@@ -46,7 +46,7 @@ import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
 import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
 import { type Step, closeAll, toolInfo } from "./trail";
-import { engineRun, templateOf, useSettings } from "./settings";
+import { engineRun, type Template, templateOf, useSettings } from "./settings";
 // 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
 import { buildHtml } from "./exportHtml";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
@@ -211,13 +211,15 @@ interface S {
 	setTransition: (ids: string[], tr: Transition | null) => Promise<void>;
 	/** deck.json 을 한 번에 고친다 — 되돌리기 한 칸 (슬라이드 쇼 설정 · 쇼 재구성 · 예행 연습 시간) */
 	editDeck: (fn: (d: Deck) => Deck) => Promise<void>;
+	/** 「디자인 › 테마」 · 설정 「이 덱에 적용」 — theme.css 의 색 · 글꼴 변수와 deck.json 의 템플릿을 되돌리기 한 걸음으로 */
+	applyTheme: (tpl: Template) => Promise<void>;
 	/** 머리글/바닥글 — "all" 이면 덱 값으로 쓰고 쪽마다 다르게 둔 것을 걷는다(「모두 적용」), ids 면 그 쪽만 다르게(「적용」). 한 걸음으로 되돌린다 */
 	setHeaderFooter: (hf: HeaderFooter, scope: "all" | string[]) => Promise<void>;
 	/** 머리글/바닥글 「메모 및 유인물」 — 덱에 하나 (인쇄가 쓴다) */
 	setNotesHeaderFooter: (hf: NotesHF) => Promise<void>;
 	/** 찾기 — 쪽마다 찾은 수 (글자만, 태그 · 속성은 보지 않는다) */
 	findText: (q: string, cs: boolean) => Promise<number[]>;
-	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 쪽마다 되돌리기 한 걸음 */
+	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 여러 쪽을 바꿔도 되돌리기 한 걸음 (2026.12.02 · 전에는 쪽마다 한 걸음이라 「모두 바꾸기」를 쪽 수만큼 눌러 되돌렸다) */
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
@@ -612,16 +614,21 @@ export async function layoutSection(dir: string, deck: Deck, id: string): Promis
 	return isBuiltIn(id) ? layoutHtml(id, phPrompt, tpl) : tpl?.[id] ?? null;
 }
 
-function deckStep(get: () => S, change: () => Promise<void>) {
+/** also — deck.json 과 함께 바뀌는 다른 파일(레이아웃을 바꾼 쪽 HTML · theme.css). 바뀐 것을 모두 한 묶음 걸음으로 쌓는다.
+ *  2026.12.02 : 전에는 deck.json 만 쌓아, 레이아웃 변경을 Ctrl+Z 하면 목차의 레이아웃 이름만 돌아가고 쪽은 새 배치로 남았다 */
+function deckStep(get: () => S, change: () => Promise<void>, also: string[] = []) {
 	return serial(async () => {
 		const dir = get().dir;
-		const before = await api.readText(dir, "deck.json").catch(() => null);
+		const files = ["deck.json", ...also];
+		const before = await Promise.all(files.map((f) => api.readText(dir, f).catch(() => null)));
 		await change();
-		const after = await api.readText(dir, "deck.json").catch(() => null);
-		if (before == null || after == null || before === after) return;
+		const after = await Promise.all(files.map((f) => api.readText(dir, f).catch(() => null)));
 		const by = me();
-		undoStack.push({ file: "deck.json", text: before, after, by });
-		if (undoStack.length > UNDO_MAX) undoStack.shift();
+		const steps = files.flatMap((file, k) => (before[k] != null && after[k] != null && before[k] !== after[k] ? [{ file, text: before[k]!, after: after[k], by }] : []));
+		if (!steps.length) return;
+		const group = steps.length > 1 ? ++groupSeq : undefined;
+		for (const x of steps) { undoStack.push({ ...x, group }); lastOut.set(x.file, { text: x.after!, by }); }
+		while (undoStack.length > UNDO_MAX) undoStack.shift();
 		redoStack = redoStack.filter((x) => x.by !== by);
 		syncHist();
 	});
@@ -1409,7 +1416,7 @@ export const useDeck = create<S>()((set, get) => ({
 			if (out) await api.writeText(dir, ref.file, out);
 			const d = get().deck!;
 			await get().saveDeck({ ...d, slides: d.slides.map((s) => (s.id === ref.id ? { ...s, layout } : s)) });
-		});
+		}, [ref.file]);
 		// 틀로 만든 쪽이 아니면(Claude 가 자유롭게 짠 쪽) 배치를 Claude 에게 — 내용을 잃지 않게 옮기는 일은 글을 읽어야 한다
 		if (!out) void get().send(`@${i + 1} ${tNow("layoutAsk").replace("{name}", layoutLabel(layoutList(deck).find((l) => l.id === layout) ?? { id: layout }, (x) => tNow(`lay_${x}` as Key)))}`);
 	},
@@ -1462,6 +1469,16 @@ export const useDeck = create<S>()((set, get) => ({
 		const deck = get().deck;
 		if (deck) await get().saveDeck(fn(deck));
 	}),
+	// 2026.12.02 : 전에는 theme.css · deck.json 을 바로 써서 되돌리기에 없었고, Ctrl+Z 가 그 전의 다른 손 편집을 되돌렸다
+	applyTheme: (tpl) => {
+		const file = get().deck?.theme || "theme.css";
+		return deckStep(get, async () => {
+			const { dir, deck } = get();
+			if (!deck) return;
+			await api.writeText(dir, file, rethemeCss(await api.readText(dir, file), tpl));
+			await get().saveDeck({ ...deck, template: tpl.id });
+		}, [file]);
+	},
 	setTransition: (ids, tr) => deckStep(get, async () => {
 		const deck = get().deck;
 		if (!deck) return;
@@ -1496,7 +1513,7 @@ export const useDeck = create<S>()((set, get) => ({
 	replaceText: (q, to, cs, slideIds) => serial(async () => {
 		const { dir, deck } = get();
 		if (!deck || !q) return 0;
-		const by = me();
+		const by = me(), group = ++groupSeq;
 		let total = 0;
 		for (const s of deck.slides) {
 			if (!s.file || (slideIds && !slideIds.includes(s.id))) continue;
@@ -1516,7 +1533,7 @@ export const useDeck = create<S>()((set, get) => ({
 			await api.writeText(dir, s.file, after);
 			findCache.delete(dir + "|" + s.file);
 			lastOut.set(s.file, { text: after, by });
-			undoStack.push({ file: s.file, text: before, after, by });
+			undoStack.push({ file: s.file, text: before, after, by, group });
 			if (undoStack.length > UNDO_MAX) undoStack.shift();
 			markEditing(get, s.id, by);
 			total += n;
