@@ -785,16 +785,20 @@ function Composer() {
 					onKeyUp={(e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) sense(text, e.currentTarget.selectionStart); }} />
 				<div className="bar">
 					<ScopeLine text={text} setText={setText} ta={ta} scope={scope} setScope={setScope} addScope={addScope} toScope={toScope} />
+					{/* 2026.12.02 : 공유 덱 창에 막 들어온 몇 초(내 Claude 가 붙기 전)에도 붉은 「연결 끊김」이 섰고, 누를 수 없는 표시가 단추처럼 테를 둘렀다.
+					    한 번도 붙은 적 없으면 「연결 중」, 붙었다 끊기면 「끊김」. 고를 수 없는 표시는 점과 글만 두고, 고르는 것만 단추 테를 두른다 */}
 					{ownOnly ? (
-						<span className={"runner-pick" + (hasRunner ? " on" : " lost")} title={hasRunner ? t("runnerOwnHint") : t("runnerNeed")}>{hasRunner ? t("runnerMine") : t("runnerLost")}</span>
+						<span className={"runner-pick fixed" + (hasRunner ? " on" : mine.seen ? " lost" : " wait")} title={hasRunner ? t("runnerOwnHint") : t("runnerNeed")}>
+							<i aria-hidden />{hasRunner ? t("runnerMineShort") : mine.seen ? t("runnerLost") : t("runnerWait")}
+						</span>
 					) : hasRunner ? (
 						<button className={"runner-pick" + (mine.use ? " on" : "")} aria-pressed={mine.use} onClick={() => mine.set(!mine.use)} title={mine.use ? t("runnerMineOnHint") : t("runnerMineOffHint")}>
-							{mine.use ? t("runnerMine") : t("runnerHost")}
+							<i aria-hidden />{mine.use ? t("runnerMineShort") : t("runnerHostShort")}
 						</button>
 					) : runnerLost ? (
 						<button className="runner-pick lost" onClick={() => mine.set(false)} title={t("runnerLostHint")}>{t("runnerLost")}</button>
 					) : mine.seen && !mine.use ? (
-						<button className="runner-pick" onClick={() => mine.set(true)} title={t("runnerMineOffHint")}>{t("runnerHost")}</button>
+						<button className="runner-pick" onClick={() => mine.set(true)} title={t("runnerMineOffHint")}><i aria-hidden />{t("runnerHostShort")}</button>
 					) : null}
 					{sendBtn}
 				</div>

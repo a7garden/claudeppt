@@ -7,7 +7,8 @@
 /** settingsToggle — 제목 줄 설정 단추: 닫혀 있으면 열고 열려 있으면 닫는다 */
 /** fontReplace — 「홈 › 편집 › 바꾸기 › 글꼴 바꾸기」 (Workspace 의 FontReplaceDialog · 2026.12.01) */
 /** print — 인쇄 창 (Print.tsx). 내보내기 상자의 「인쇄」 · Ctrl+P (Workspace barKey) */
-export type AppCmd = "audit" | "history" | "pageSetup" | "headerFooter" | "print" | "slideMaster" | "addins" | "fontReplace" | "settingsToggle";
+/** versionSave — 내보내기 상자를 버전 저장부터 연다 (변경 기록의 「버전 저장」 · 2026.12.02) */
+export type AppCmd = "audit" | "history" | "pageSetup" | "headerFooter" | "print" | "slideMaster" | "addins" | "fontReplace" | "settingsToggle" | "versionSave";
 
 const bus = new EventTarget();
 

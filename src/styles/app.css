@@ -179,17 +179,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .hist-sian .acts, .hist-clash .acts, .hist-ask .acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .hist-sian .acts button, .hist-clash .acts button, .hist-ask .acts button { height: 26px; padding: 0 10px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; }
 /* 버전 저장 (2026.12.02) — 이름 칸 오른쪽에 제안 받기 · 다시 묻기. 제안은 자리 글로 먼저 보인다 */
-.hist-ver { display: grid; gap: 6px; padding: 10px; border-radius: 8px; font-size: 12px; outline: 1px solid var(--accent); outline-offset: -1px; }
-.hist-ver p { margin: 0; }
-.hist-ver .name { display: flex; gap: 6px; }
-.hist-ver .name .field { height: 30px; font-size: 13px; }
-.hist-ver .sug { flex: none; height: 30px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--dim); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.hist-ver .sug:hover:not(:disabled) { color: var(--text); background: var(--hair); }
-.hist-ver .sug:disabled { opacity: 0.6; }
-.hist-ver .sug kbd { font: 10px var(--mono); color: var(--faint); }
-.hist-ver textarea.field { font: 12.5px/1.5 var(--ui); }
-.hist-ver .acts { display: flex; justify-content: flex-end; gap: 6px; }
-.hist-ver .acts button:not(.send) { height: 28px; padding: 0 10px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; }
 /* 브랜치 목록 — 메인에서 브랜치마다 한 줄: 이름 · 앞뒤 변경 수 · 열기 · 병합 · 닫기 */
 .hist-lines { display: grid; border-radius: 8px; outline: 1px solid var(--hair); outline-offset: -1px; font-size: 12px; }
 .hist-line { display: grid; grid-template-columns: minmax(0, auto) 1fr auto auto auto; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; }
@@ -1177,9 +1166,16 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .shared-card .mine.error span { color: var(--err); }
 @keyframes blink { 50% { opacity: 0.25; } }
 /* 요청칸 — 내 PC 의 Claude · 덱 주인의 Claude 고르기 */
-.runner-pick { flex: none; height: 24px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 11.5px; color: var(--faint); outline: 1px solid var(--hair-2); outline-offset: -1px; white-space: nowrap; }
+/* 어느 Claude 로 보내나 — 점 색이 상태(켜짐 · 연결 중 · 끊김). 고를 수 있으면 단추 테, 정해져 있으면(공유 덱 창 · 세션 공유 꺼짐) 점과 글만 (2026.12.02) */
+.runner-pick { flex: none; height: 24px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 11.5px; color: var(--faint); outline: 1px solid var(--hair-2); outline-offset: -1px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.runner-pick i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
 .runner-pick.on { color: var(--text); background: var(--hair); }
+.runner-pick.on i { background: var(--ok); }
+.runner-pick.wait i { background: #d9a441; animation: blink 1.2s ease-in-out infinite; }
 .runner-pick.lost { color: var(--err); outline-color: color-mix(in srgb, var(--err) 50%, transparent); }
+.runner-pick.lost i { background: var(--err); }
+.runner-pick.fixed { outline: none; background: none; padding: 0 2px; cursor: default; }
+.runner-pick.fixed.on { color: var(--dim); }
 .req-by .runner-tag { margin-left: 6px; font-weight: 400; color: var(--faint); }
 .req-by .runner-tag::before { content: "· "; }
 .home-decks { overflow-y: auto; padding: 26px 0 56px; border-top: 1px solid var(--hair); }
@@ -1329,13 +1325,41 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .pop.export .paper button { grid-template-columns: 1fr auto; align-items: baseline; }
 .pop.export .paper button span { grid-column: 1 / -1; }
 .pop.export .paper kbd { font: 11px var(--mono); color: var(--faint); }
-/* PPTX · PDF 에서 달라지는 것 (2026.12.02) — 단추 위에 두어 누르기 전에 읽힌다 */
-.pop.export .still { display: grid; gap: 2px; margin: 0 4px 6px; padding: 8px 10px; border-radius: 6px; background: var(--hair); font-size: 12px; line-height: 1.45; color: var(--dim); }
-.pop.export .still b { color: var(--text); font-weight: 600; }
+/* PPTX · PDF 에서 멈춘 그림이 되는 것 — 2026.12.02 : 목록 위 칸(바탕 · 둥근 모서리)이 단추로 읽혀, 해당 형식 줄 밑의 흐린 한 줄로 옮겼다. 자세한 것은 마우스를 올리면 */
+/*   세 줄(PowerPoint 두 가지 · PDF)에 같은 글이 되풀이되면 목록이 시끄럽다 — 확장자 옆 점으로 표시하고, 글은 초점이 간 줄(지난번 형식 · ↑ ↓)에서만 편다 */
+.pop.export .list .still { display: none; gap: 6px; align-items: baseline; font-size: 11.5px; color: var(--faint); }
+.pop.export .list button:focus .still { display: flex; }
+.pop.export .list .still::before, .pop.export .list .still-dot { content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: #d9a441; transform: translateY(-1px); }
+.pop.export .list button:focus .still-dot { display: none; }
+/* 버전을 남긴 뒤 — 머리가 「✓ v3 · 이름」, 그 아래 묻는 말. 바닥은 버전만 남기고 닫기 */
+.pop.export .ex-head .saved { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pop.export .ex-head .saved i { font-style: normal; color: var(--ok); }
+.pop.export .ex-ask { margin: -4px 4px 0; font-size: 12px; color: var(--dim); }
+.pop.export .ex-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; }
+.pop.export .ex-foot .dim { margin-right: auto; font-size: 11.5px; color: var(--faint); }
+.pop.export .ex-foot .ghost { height: 26px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--dim); display: inline-flex; align-items: center; gap: 6px; }
+.pop.export .ex-foot .ghost:hover { color: var(--text); background: var(--hair); }
+.pop.export .ex-foot kbd { font: 10px var(--mono); color: var(--faint); }
+/* 버전 단계 (2026.12.02) — 이름 · 설명 모두 고르지 않아도 되는 값이라 칸 하나 높이만 쓴다. 번호(v3)를 칸 안 머리에 두어 「무엇이 저장되나」가 칸과 함께 읽힌다.
+   설명은 그동안의 요청으로 이미 채워져 있어 한 줄로 접어 두고, 누르면 그 자리에서 편다 */
+.pop.export.ver { gap: 8px; }
+.pop.export .ver-name { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: var(--r-ctl); background: var(--bg); outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.pop.export .ver-name:focus-within { outline-color: var(--text); }
+.pop.export .ver-name .v { flex: none; font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); }
+.pop.export .ver-name input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text); font: 13px var(--ui); outline: none; }
+.pop.export .ver-name input::placeholder { color: var(--faint); }
+.pop.export .ver-name kbd { flex: none; font: 10px var(--mono); color: var(--faint); padding: 1px 4px; border-radius: 3px; outline: 1px solid var(--hair-2); }
+.pop.export .ver-peek { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 10px; text-align: left; font-size: 12px; color: var(--dim); border-radius: var(--r-ctl); }
+.pop.export .ver-peek:hover { background: var(--hair); color: var(--text); }
+.pop.export .ver-peek .lbl { flex: none; font-size: 11px; color: var(--faint); }
+.pop.export .ver-peek .txt { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pop.export .ver-peek.empty .txt { color: var(--faint); }
+.pop.export .ver-notes { resize: vertical; min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--r-ctl); background: var(--bg); outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--text); font: 12.5px/1.5 var(--ui); }
+.pop.export .ver-notes:focus { outline-color: var(--text); }
 /* 2026.12.02 : 버전 칸을 걷고 머리 한 줄 · 확장자 · 지난번 표시를 더했다 */
 .pop.export .ex-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 4px; }
 .pop.export .ex-head b { font-size: 13px; }
-.pop.export .ex-head span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 11.5px var(--mono); color: var(--faint); }
+.pop.export .ex-head span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; color: var(--faint); }
 .pop.export .list button b { display: flex; align-items: baseline; gap: 8px; font-weight: 500; }
 .pop.export .list .ext { font: normal 10.5px var(--mono); color: var(--faint); }
 .pop.export .list .last { margin-left: auto; font-style: normal; font-size: 10.5px; font-weight: 400; color: var(--ok); }
