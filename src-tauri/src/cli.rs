@@ -67,8 +67,9 @@ const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부�
   gen                                <img data-gen=\"…\"> 그림 자리를 설정의 그림 생성 방식으로 채운다
   export <out.pptx|.pdf|.html> [--exact]  확장자대로 내보낸다. .html 은 브라우저로 여는 한 파일(움직임 · 라이브 요소 그대로),
                                      .pptx · .pdf 는 라이브 요소 · CSS 움직임이 멈춘 그림이 된다(출력의 still). --exact 는 PPTX 모양 그대로
-  shot [--slides 1,3-5] [--out <폴더>] [--scale 1]
-                                     쪽을 브라우저가 그린 그대로 PNG 로 굽는다 (기본 .claudeppt/shots/<n>.png)
+  shot [--slides 1,3-5] [--out <폴더>] [--scale 1] [--frames 1 --every 500]
+                                     쪽을 브라우저가 그린 그대로 PNG 로 굽는다 (기본 .claudeppt/shots/<n>.png).
+                                     --frames 는 움직임 확인: 같은 쪽을 --every ms 마다 여러 장(<n>-<k>.png)
   inspect [--slides 1,3-5]           PPTX 로 나갈 때 무엇이 편집 가능한 도형 · 글상자가 되고 무엇이 그림으로 굳는지(라이브 요소는 live), CSS 움직임(motion), 쪽 밖으로 넘친 것
   check                              PPTX 를 PowerPoint 로 그려 웹과 픽셀로 견준다 (PowerPoint 필요)
   audit                              점검: 쪽마다 서식 · 배치 · 표현 규칙에 걸린 곳을 짚는다
@@ -182,7 +183,10 @@ fn run(cmd: &str, a: &Args) -> R<Value> {
 			let dir = deck_dir(a)?;
 			let out = a.get("out").map(abs).unwrap_or_else(|| dir.join(".claudeppt").join("shots"));
 			let scale = a.get("scale").map(|x| x.parse::<f64>().map_err(|_| "--scale 은 숫자")).transpose()?.unwrap_or(1.0);
-			app_on(&dir)?.call("shot", json!({ "dir": dir, "slides": slides(a)?, "out": out, "scale": scale }))
+			// 움직임 확인 (2026.12.02) — 같은 창에서 every ms 마다 frames 장. 라이브 요소 · CSS 움직임이 시간에 따라 바뀌는지 Claude 가 본다
+			let frames = a.get("frames").map(|x| x.parse::<u32>().map_err(|_| "--frames 는 1~12")).transpose()?.unwrap_or(1).clamp(1, 12);
+			let every = a.get("every").map(|x| x.parse::<u32>().map_err(|_| "--every 는 밀리초")).transpose()?.unwrap_or(500).clamp(50, 10000);
+			app_on(&dir)?.call("shot", json!({ "dir": dir, "slides": slides(a)?, "out": out, "scale": scale, "frames": frames, "every": every }))
 		}
 		"inspect" => {
 			let dir = deck_dir(a)?;

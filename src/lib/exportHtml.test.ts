@@ -53,6 +53,21 @@ describe("한 파일에 담기", () => {
 		expect(inner).toContain("cpptKey");
 		expect(inner).toMatch(/__CPPTR\d+__/);
 	});
+	it("라이브 문서의 스크립트 파일 · importmap · 인라인 모듈 import 도 담는다", async () => {
+		const p = new Packer(fetcher().f);
+		const LIVE = "http://deck.localhost/p1/live/g.html";
+		const out = await p.doc(`<head><script type="importmap">{"imports":{"three":"../_lib/three.js","three/addons":"../_lib/three-addons.js"}}</script><script src="../_lib/d3.js"></script></head><body><script type="module">import * as THREE from "three";\nimport { k } from "./k.js";\nconst m = await import('../assets/m.js');</script></body>`, LIVE, 1);
+		const d = new DOMParser().parseFromString(out, "text/html");
+		const map = JSON.parse(d.querySelector("script[type=importmap]")!.textContent!);
+		expect(map.imports.three).toMatch(/^__CPPTR\d+__$/);
+		expect(map.imports["three/addons"]).toMatch(/^__CPPTR\d+__$/);
+		expect(d.querySelector("script[src]")!.getAttribute("src")).toMatch(/^__CPPTR\d+__$/);
+		const mod = d.querySelector("script[type=module]")!.textContent!;
+		expect(mod).toContain(`from "three"`);
+		expect(mod).toMatch(/from "__CPPTR\d+__"/);
+		expect(mod).toMatch(/import\('__CPPTR\d+__'\)/);
+		expect(p.res).toHaveLength(5);
+	});
 	it("liveSource 는 붙인 런타임 하나만 뗀다", () => {
 		expect(liveSource(`<head><script data-cppt-live>a</script><script>b</script>`)).toBe(`<head><script>b</script>`);
 	});
@@ -69,6 +84,15 @@ describe("보기 화면", () => {
 		expect(JSON.parse(json)[0].html).toBe(`<p>a</p><script>x</script>`);
 		expect(html).toContain(`sandbox","allow-scripts`);
 		expect(html).toContain("var W=1280,H=720");
+	});
+	it("발표자 노트 · 전환을 담고, 보기 화면 스크립트가 문법 오류 없이 돈다", () => {
+		const html = viewerHtml("t", { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>" }, { title: "b", html: "<p>b</p>", notes: "말할 것", tr: { kind: "push", dur: 1, dir: "u", after: 3 } }], []);
+		const json = JSON.parse(html.match(/<script type="application\/json" id="cppt-slides">([\s\S]*?)<\/script>/)![1]);
+		expect(json[1]).toMatchObject({ notes: "말할 것", tr: { kind: "push", dir: "u", after: 3 } });
+		const code = html.match(/<script>\n([\s\S]*?)<\/script>/)![1];
+		expect(() => new Function(code)).not.toThrow();
+		expect(html).toContain(`id="notes"`);
+		expect(html).toContain(`id="side"`);
 	});
 });
 

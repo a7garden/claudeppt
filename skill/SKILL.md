@@ -55,7 +55,7 @@ $CPPT help
 | `pins --done <1,3 \| all>` | 다 반영한 핀을 지운다 (`n` 은 `pins` 가 준 번호) | 띄운다 |
 | `gen` | `<img data-gen="…">` 그림 자리를 앱 설정의 그림 생성 방식으로 채운다 (`filled` · `errors`) | 띄운다 |
 | `open [--slide 3]` | 프레젠테이션을 앱 화면에 열고 그 슬라이드로 간다 | 띄운다 |
-| `shot [--slides 1,3-5] [--scale 1] [--out <폴더>]` | 슬라이드를 브라우저가 그린 그대로 PNG 로 (기본 `.claudeppt/shots/<n>.png`) | 띄운다 |
+| `shot [--slides 1,3-5] [--scale 1] [--out <폴더>] [--frames 1 --every 500]` | 슬라이드를 브라우저가 그린 그대로 PNG 로 (기본 `.claudeppt/shots/<n>.png`). `--frames` 는 움직임 확인용으로 같은 쪽을 `--every` ms 마다 여러 장(`<n>-<k>.png`) | 띄운다 |
 | `inspect [--slides …]` | PPTX 로 나갈 때 그림으로 굳는 것(`baked`, 라이브 요소는 `live`) · CSS 움직임(`motion`) · 슬라이드 밖으로 넘친 것(`overflow`) | 띄운다 |
 | `export <out.pptx \| out.pdf \| out.html> [--exact]` | 확장자대로 내보낸다. `.html` 은 브라우저로 여는 한 파일(움직임 · 라이브 요소가 그대로 돈다). `.pptx` · `.pdf` 에서는 라이브 요소 · CSS 움직임이 그 순간의 멈춘 그림이 된다(출력의 `still`). `--exact` 는 PPTX 모양 그대로(그림 + 투명 글상자, 편집 불가) | 띄운다 |
 | `audit` | 규칙 점검: 슬라이드마다 서식(템플릿에 없는 글꼴 · 색 · 크기 · 모서리) · 배치(여백 · 넘침 · 제목 위치) · 표현(긴 줄표 · 이모지 · 상투적 표현 · 그라데이션 · 똑같은 카드 …)에 걸린 곳을 찾는다 · `prompt` 는 수정할 목록 글(프레젠테이션의 추가 지시 `.claudeppt/audit/note.md` 포함) · `guide` 는 규칙이 못 보는 것(메시지 · 흐름 · 숫자 · 글 · 보이는 위계 · 도표)을 볼 Claude 검토 지침 | 띄운다 |
@@ -155,12 +155,24 @@ $CPPT help
 </div>
 ```
 
-- `live/<이름>.html` 은 혼자 서는 HTML 문서다. `<script>` · `<style>` 은 안에 쓰고, 바깥 라이브러리 · CDN · 네트워크는 쓰지 않는다(앱이 막는다. 파일은 `../assets/…` 만 읽는다).
+- `live/<이름>.html` 은 혼자 서는 HTML 문서다. `<script>` · `<style>` 은 안에 쓰고, CDN · 네트워크는 쓰지 않는다(앱이 막는다. 파일은 `../assets/…` 만 읽는다).
+- **앱이 실은 라이브러리** (`../_lib/`, HTML 내보내기에도 담긴다): three.js 0.187(ES 모듈) · 자주 쓰는 부가 기능(OrbitControls · EffectComposer · RenderPass · UnrealBloomPass · OutputPass · RoundedBoxGeometry · mergeGeometries) · d3 7(전역 `d3`).
+
+```html
+<script type="importmap">{"imports":{"three":"../_lib/three.js","three/addons":"../_lib/three-addons.js"}}</script>
+<script type="module">
+	import * as THREE from "three";
+	import { OrbitControls } from "three/addons";
+</script>
+<script src="../_lib/d3.js"></script>
+```
+
   `html, body { margin:0; height:100%; overflow:hidden }` 으로 창을 채우고, 캔버스는 `innerWidth × devicePixelRatio` 로 잡고 `resize` 를 따른다. theme.css 를 읽지 않으니 테마 색은 값으로 쓴다.
 - 움직임은 `requestAnimationFrame` 으로 돌린다. 앱이 썸네일에서는 멈추고 내보낼 때 그 틀을 그림으로 뜬다.
   WebGL 은 매 틀 그리거나 `preserveDrawingBuffer: true` 로 만든다(아니면 내보낸 그림이 빈다). 읽을 것이 많으면 `window.cpptReady = Promise` 로 첫 장면이 그려질 때를 알린다.
   내보낼 그림을 직접 정하려면 iframe 에 `data-poster="../assets/<그림>.png"` 를 달거나 문서에 `window.cpptPoster = async () => dataURL` 을 둔다.
-- 확인: `shot` 은 라이브 요소를 그 순간의 그림으로 담는다. `inspect` 의 `baked` 에 `live` 로 보인다. 움직임은 사용자가 앱에서 본다.
+- 확인: `shot` 은 라이브 요소를 그 순간의 그림으로 담는다. 움직임은 `shot --slides 3 --frames 4 --every 500` 으로 0.5초 간격 네 장(`3-1.png` …)을 떠 견준다. `inspect` 의 `baked` 에 `live` 로 보인다.
+- **만들 방향**: `deck.json` 의 `"target": "web"` 은 사용자가 덱 메뉴에서 「웹 표현 우선」을 고른 것이다. 그때는 묻지 않아도 라이브 요소 · CSS 움직임을 먼저 고른다(`style` 이 돌려주는 규칙에도 실린다). 없으면 PowerPoint 편집 우선이라 움직임 · 3D 를 바랄 때만 쓴다. 이 칸은 사용자가 정하므로 고치지 않는다.
 - 글은 라이브 요소 밖, 슬라이드 HTML 에 둔다. 그래야 PPTX 에서 편집 · 검색된다. 한 슬라이드에 라이브 요소는 하나만.
 
 ## 함정

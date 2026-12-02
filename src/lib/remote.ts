@@ -25,6 +25,7 @@ import { fillGenerated } from "./imagegen";
 import { describe, markedPictures } from "./markup";
 import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, templateRules, WRITING_RULES } from "./prompt";
 import { templateOf, useSettings } from "./settings";
+import { buildHtml } from "./exportHtml";
 import { makeRelease, OUTSIDE_MS, type Pin, type Release, sameDir, useDeck } from "./store";
 
 type Args = Record<string, any>;
@@ -221,7 +222,6 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 			const kind = /\.html?$/i.test(out) ? "html" : /\.pdf$/i.test(out) ? "pdf" : "pptx";
 			return job(`${titleOf(dir, deck)} → ${kind.toUpperCase()}`, async (step) => {
 				if (kind === "html") {
-					const { buildHtml } = await import("./exportHtml");
 					const b = await buildHtml(deck, id, step, useSettings.getState().s.lang);
 					await api.absWriteBytes(out, b.data);
 					return { out, format: kind, slides: b.slides, live: b.live, bytes: b.bytes };
@@ -246,18 +246,26 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 			});
 		}),
 
-	shot: async ({ dir, slides, out, scale }) =>
+	shot: async ({ dir, slides, out, scale, frames, every }) =>
 		withDeck(dir, async (id, deck) => {
 			const list = pick(deck, slides);
-			const files: { no: number; id: string; file: string }[] = [];
+			// frames > 1 — 같은 창을 띄워 둔 채 every ms 마다 굽는다 (라이브 요소 · CSS 움직임 확인 · 2026.12.02)
+			const n = Math.max(1, Math.min(12, frames || 1)), gap = Math.max(50, every || 500);
+			const files: { no: number; id: string; file: string; at?: number }[] = [];
 			for (const { no, ref } of list) {
 				const { win, dispose } = await offscreen(id, ref.file, deck.size.w, deck.size.h);
-				let snap: any;
-				try { snap = await ask(win, { t: "snapshot", scale: scale || 1 }, 60000); } finally { dispose(); }
-				if (snap.error) throw new Error(`${no}쪽: ${snap.error}`);
-				const file = join(out, `${no}.png`);
-				await api.absWriteBytes(file, bytesFromB64(snap.data.split(",")[1]));
-				files.push({ no, id: ref.id, file });
+				try {
+					const t0 = Date.now();
+					for (let k = 0; k < n; k++) {
+						if (k) await new Promise((r) => setTimeout(r, Math.max(0, t0 + k * gap - Date.now())));
+						const at = Date.now() - t0;
+						const snap: any = await ask(win, { t: "snapshot", scale: scale || 1 }, 60000);
+						if (snap.error) throw new Error(`${no}쪽: ${snap.error}`);
+						const file = join(out, n > 1 ? `${no}-${k + 1}.png` : `${no}.png`);
+						await api.absWriteBytes(file, bytesFromB64(snap.data.split(",")[1]));
+						files.push({ no, id: ref.id, file, ...(n > 1 ? { at } : {}) });
+					}
+				} finally { dispose(); }
 			}
 			return { size: deck.size, scale: scale || 1, files };
 		}),

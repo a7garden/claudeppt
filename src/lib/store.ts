@@ -47,6 +47,8 @@ import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
 import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
 import { type Step, closeAll, toolInfo } from "./trail";
 import { templateOf, useSettings } from "./settings";
+// 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
+import { buildHtml } from "./exportHtml";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
@@ -1972,7 +1974,6 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck) return;
 		set({ busy: tNow("exporting") });
 		try {
-			const { buildHtml } = await import("./exportHtml");
 			const b = await buildHtml(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), useSettings.getState().s.lang);
 			await api.absWriteBytes(path, b.data);
 			const name = path.split(/[\\/]/).pop()!;

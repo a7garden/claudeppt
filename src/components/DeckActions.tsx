@@ -68,6 +68,14 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 	const { open, setOpen, ref, flip } = usePop<"menu" | "page">();
 	const dir = useDeck((s) => s.dir);
 	const busy = useDeck((s) => !!s.busy || !!s.running);
+	const deck = useDeck((s) => s.deck);
+	const setTarget = async (v: "web" | undefined) => {
+		const st = useDeck.getState();
+		if (!st.deck || st.deck.target === v) return;
+		const { target: _, ...rest } = st.deck;
+		try { await st.saveDeck(v ? { ...rest, target: v } : rest); st.notify(t(v ? "targetWebDone" : "targetPptxDone"), "ok"); }
+		catch (e) { st.notify(String(e), "err"); }
+	};
 	// 리본 「디자인 › 페이지 설정」
 	useEffect(() => onAppCmd("pageSetup", () => setOpen("page")), []);
 	return (
@@ -79,6 +87,13 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 				<div className="pop deck-menu-pop" role="menu">
 					<button role="menuitem" onClick={() => { setOpen(""); titleRef.current?.focus(); titleRef.current?.select(); }}>{t("rename")}</button>
 					<button role="menuitem" disabled={busy} onClick={() => setOpen("page")}>{t("pageSetup")}…</button>
+					<i />
+					{/* 만들 방향 (2026.12.02) — Claude 가 라이브 요소 · 움직임을 얼마나 먼저 고르는가. 매 턴 프롬프트에 실린다 (prompt.ts targetRules) */}
+					<span className="menu-lbl">{t("targetHead")}</span>
+					{([[undefined, "targetPptx", "targetPptxHint"], ["web", "targetWeb", "targetWebHint"]] as const).map(([v, label, hint]) => (
+						<button key={label} role="menuitemradio" aria-checked={deck?.target === v} disabled={busy} title={t(hint)}
+							onClick={() => { setOpen(""); void setTarget(v); }}>{t(label)}<span>{deck?.target === v ? "✓" : ""}</span></button>
+					))}
 					<i />
 					<button role="menuitem" onClick={() => { setOpen(""); api.reveal(join(dir, "deck.json")); }}>{t("openFolder")}<span>↗</span></button>
 				</div>

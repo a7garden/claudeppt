@@ -244,6 +244,9 @@ export interface Deck {
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
 	show?: ShowSettings;
+	/** 만들 방향 (2026.12.02) — "web" 이면 앱 화면 · HTML 로 보일 프레젠테이션이라 Claude 가 라이브 요소 · CSS 움직임을 먼저 고른다(prompt.ts targetRules).
+	 *  없으면 PowerPoint 편집 우선: 라이브 요소는 움직임 · 조작을 바랄 때만 */
+	target?: "web";
 	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
 	customShows?: CustomShow[];
 	created: string;

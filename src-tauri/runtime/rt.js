@@ -42,6 +42,7 @@
 //   audit {req}         감사용 서식 재기       audited {req, data}
 //   settle {req}        다 그려지면 답         settled {req}             글꼴 · 자동 맞춤까지 끝났다 (앱이 옛 쪽 창을 걷는다)
 //   html {req}          그려진 문서 (HTML 내보내기)  htmled {req, data: {html, base}}
+//   liveRects {req}     라이브 요소 자리 (쇼)     liveRects {req, rects: [{x,y,w,h}]}
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
@@ -5542,6 +5543,10 @@
 		} else if (m.t === "html") {
 			try { await within(document.fonts.ready, 3000); post({ t: "htmled", req: m.req, data: pageHtml() }); }
 			catch (err) { post({ t: "htmled", req: m.req, error: String(err) }); }
+		} else if (m.t === "liveRects") {
+			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes)
+			const S = root.getBoundingClientRect();
+			post({ t: "liveRects", req: m.req, rects: liveFrames().map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height })) });
 		}
 	});
 

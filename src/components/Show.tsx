@@ -24,7 +24,7 @@ import { drawsTransition, type SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
-import { ask, tell } from "../lib/frames";
+import { ask, onFrame, tell } from "../lib/frames";
 import { linkIndex, parseLink } from "../lib/links";
 import { type ZoomKind, ZOOM_SEC, zoomUntil } from "../lib/zoom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -322,6 +322,11 @@ export function useWheelNav(step?: (d: 1 | -1) => void) {
 	}, []);
 }
 
+type Hole = { x: number; y: number; w: number; h: number };
+/** 덮개 전체에서 구멍(쪽 픽셀 × k)을 뺀 모양 — evenodd 라 겹친 사각형이 구멍이 된다 */
+export const holePath = (w: number, h: number, holes: Hole[], k: number) =>
+	`path(evenodd, "M0 0H${w}V${h}H0Z${holes.map((r) => `M${r.x * k} ${r.y * k}h${r.w * k}v${r.h * k}h${-r.w * k}Z`).join("")}")`;
+
 export function SlideShow() {
 	const t = useT();
 	const deck = useDeck((s) => s.deck);
@@ -438,6 +443,8 @@ export function SlideShow() {
 		const st = useDeck.getState();
 		const here = st.deck?.slides[st.current];
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
+		// 라이브 요소 자리 — 덮개에 구멍을 낸다 (아래 holes). 미리 보기(전환 보기)는 만질 일이 없다
+		if (!preview) void ask<{ rects?: Hole[] }>(win, { t: "liveRects" }, 1500).then((r) => { if (useDeck.getState().deck?.slides[useDeck.getState().current]?.id === id) setHoles(r.rects || []); }, () => {});
 		const fwd = enter.current > 0;
 		try {
 			// 애니메이션 없이 보기 — 처음부터 다 보이고 묶음이 없다 (쇼 설정)
@@ -586,6 +593,13 @@ export function SlideShow() {
 	// 링크면 따라가고 아니면 다음으로. 마우스를 올리면 링크 위에서 손가락 커서 · 「마우스를 위로 가져갈 때」 동작
 	const sheetRef = useRef<HTMLDivElement | null>(null);
 	const [onLink, setOnLink] = useState(false);
+	// 라이브 요소 (2026.12.02) — 쪽 창은 덮개 밑이라 누름이 닿지 않는다. 덮개에 라이브 요소 자리만 구멍을 내어 쇼에서도 장면을 누르고 끈다.
+	// 그 안에서 친 쪽 넘김 키는 라이브 문서 → 쪽 창(rt.js) → 여기로 올라온다. 나머지 자리는 지금처럼 누르면 다음 쪽
+	const [holes, setHoles] = useState<Hole[]>([]);
+	useEffect(() => setHoles([]), [slide?.id]);
+	useEffect(() => onFrame((m, src) => {
+		if (m.t === "key" && typeof m.key === "string" && src && src === build.current.win) dispatchEvent(new KeyboardEvent("keydown", { key: m.key, shiftKey: !!m.shift }));
+	}), []);
 	const hover = useRef({ at: 0, href: null as string | null });
 	const linkAt = async (cx: number, cy: number, over = false): Promise<{ href: string | null; any: boolean; zoom?: Zoom | null } | null> => {
 		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
@@ -665,7 +679,7 @@ export function SlideShow() {
 						</div>
 					))}
 					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
-					<div className="show-cover" />
+					<div className="show-cover" style={holes.length ? { clipPath: holePath(w, h, holes, w / deck.size.w) } : undefined} />
 					{!preview && <InkLayer slideId={slide.id} w={deck.size.w} h={deck.size.h} laserColor={deck.show?.laserColor} onChange={onInk} />}
 				</div>
 				{presenter && <ShowScreen />}
