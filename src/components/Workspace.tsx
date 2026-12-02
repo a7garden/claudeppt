@@ -580,11 +580,32 @@ function Rail() {
 	// 쪽 끌어 옮기기 — 포인터로 (2026.12.02). 전에는 HTML 끌기(draggable · dragover · drop)였는데, 창에 파일 끌어 놓기(tauri dragDropEnabled)를 켜 두면
 	//   Windows WebView2 가 페이지 안 끌기의 dragover · drop 을 보내지 않아 7번을 1번 자리로 끌어도 옮겨지지 않았다.
 	//   5px 넘게 움직이면 끌기로 본다. 쪽 위에 놓으면 그 쪽의 위 반이면 앞, 아래 반이면 뒤로 옮기고, 요청칸에 놓으면 그 쪽을 요청에 넣는다(전의 끌어 놓기와 같다)
-	const press = useRef<{ i: number; x: number; y: number; on: boolean } | null>(null);
+	//   끄는 쪽은 PowerPoint 처럼 손을 따라 움직이고(transform — 쪽 그림 iframe 을 다시 읽지 않는다), 놓으면 쪽들이 새 자리로 미끄러져 간다(FLIP)
+	const press = useRef<{ i: number; x: number; y: number; on: boolean; el: HTMLElement | null; top: number } | null>(null);
 	const dragged = useRef(false);
+	/** 놓은 순간 쪽마다의 자리 — 쪽 차례가 바뀌어 다시 그려진 뒤(useLayoutEffect) 그 자리에서 새 자리로 미끄러지게 */
+	const flip = useRef<{ at: Map<HTMLElement, DOMRect>; timer: number } | null>(null);
+	const glide = () => {
+		const f = flip.current;
+		if (!f) return;
+		flip.current = null;
+		clearTimeout(f.timer);
+		const els = [...f.at.keys()].filter((el) => el.isConnected);
+		for (const el of els) { el.style.transition = "none"; el.style.transform = ""; el.style.zIndex = ""; el.style.pointerEvents = ""; }
+		const moves = els.map((el) => { const a = f.at.get(el)!, b = el.getBoundingClientRect(); return [el, a.left - b.left, a.top - b.top] as const; }).filter(([, dx, dy]) => Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5);
+		for (const [el, dx, dy] of moves) el.style.transform = `translate(${dx}px, ${dy}px)`;
+		void document.body.offsetHeight;
+		for (const [el] of moves) {
+			el.style.transition = "transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)";
+			el.style.transform = "";
+			el.addEventListener("transitionend", () => { el.style.transition = ""; }, { once: true });
+		}
+	};
+	// 차례가 바뀐 그림이 화면에 오르기 전에 미끄러짐을 건다
+	useLayoutEffect(glide, [deck.slides]);
 	const railDrag = (e: React.PointerEvent, i: number) => {
 		if (e.button !== 0 || preview) return;
-		press.current = { i, x: e.clientX, y: e.clientY, on: false };
+		press.current = { i, x: e.clientX, y: e.clientY, on: false, el: e.currentTarget.closest<HTMLElement>(".rail-item"), top: listRef.current?.scrollTop ?? 0 };
 		const box = () => document.querySelector(".talk .box");
 		/** 놓을 자리 — 쪽 번호(「이 자리 앞에」) · 요청칸이면 "talk" · 그 밖이면 null */
 		const target = (x: number, y: number): number | "talk" | null => {
@@ -606,11 +627,15 @@ function Rail() {
 				p.on = true;
 				setDrag(p.i);
 				document.body.classList.add("rail-dragging");
+				// 끄는 쪽이 놓을 자리 찾기(elementFromPoint)를 가리지 않게
+				if (p.el) { p.el.style.pointerEvents = "none"; p.el.style.zIndex = "5"; p.el.style.transition = "none"; }
 			}
 			// 목록 끝에 닿으면 굴린다 — 긴 덱에서 아래 쪽을 위로 끌 때
 			const r = listRef.current?.getBoundingClientRect();
 			if (r && ev.clientY < r.top + 32) listRef.current!.scrollBy(0, -14);
 			else if (r && ev.clientY > r.bottom - 32) listRef.current!.scrollBy(0, 14);
+			// 손을 따라 — 목록이 굴러간 만큼 더한다
+			if (p.el) p.el.style.transform = `translate(${ev.clientX - p.x}px, ${ev.clientY - p.y + (listRef.current?.scrollTop ?? 0) - p.top}px) scale(1.04)`;
 			const at = target(ev.clientX, ev.clientY);
 			setDropAt(typeof at === "number" ? at : null);
 			box()?.classList.toggle("dropping", at === "talk");
@@ -629,11 +654,15 @@ function Rail() {
 			// 끌기 뒤에 따라오는 누르기(click)가 놓은 자리의 쪽을 고르지 않게
 			dragged.current = true;
 			setTimeout(() => { dragged.current = false; }, 0);
-			if (ev.type === "pointercancel") return;
-			const at = target(ev.clientX, ev.clientY);
-			if (at === "talk") return mentionSlide(p.i + 1);
-			// 제 자리(바로 앞 · 바로 뒤)에 놓으면 그대로
-			if (typeof at === "number" && at !== p.i && at !== p.i + 1) move(p.i, at);
+			const at = ev.type === "pointercancel" ? null : target(ev.clientX, ev.clientY);
+			// 쪽마다 지금 자리를 적어 둔다(끄는 쪽은 놓은 자리). 차례가 바뀌면 그 자리에서 새 자리로, 안 바뀌면 끄는 쪽만 제자리로 미끄러진다
+			const items = [...(listRef.current?.querySelectorAll<HTMLElement>(".rail-item") ?? [])];
+			flip.current = { at: new Map(items.map((el) => [el, el.getBoundingClientRect()])), timer: 0 };
+			// 제 자리(바로 앞 · 바로 뒤) · 목록 밖 · 요청칸이면 차례가 그대로다. 옮겨도 쓰기가 실패하면 차례가 안 바뀐다 — 잠시 뒤 제자리로
+			const moving = typeof at === "number" && at !== p.i && at !== p.i + 1;
+			if (moving) { flip.current.timer = window.setTimeout(glide, 1500); move(p.i, at); }
+			else glide();
+			if (at === "talk") mentionSlide(p.i + 1);
 		};
 		addEventListener("pointermove", move_);
 		addEventListener("pointerup", up);
