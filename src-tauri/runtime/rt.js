@@ -12,6 +12,7 @@
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
 //   자동 맞춤             data-fit — 넘칠 때 텍스트 크기 조정(shrink · 이 창에서만 줄인다) · 도형을 텍스트 크기에 맞춤(grow)
+//   텍스트 방향 · 단 · 여백  writing-mode(tdir) · column-count(cols) · padding(inset). 뽑기에서 글상자 vert · numCol · 안쪽 여백으로 (colText 는 단을 나눈 문단들을 글상자 하나로)
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
 //   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
@@ -383,6 +384,10 @@
 			// 애니메이션 — 고른 상자의 효과와 그 차례 번호(PowerPoint 편집 화면의 번호 · 저절로 도는 묶음은 0)
 			// 자동 맞춤 — 그 상자의 data-fit 과 지금 줄인 비율
 			fit: b.getAttribute?.("data-fit") || null, fitScale: fitScale.get(b) ?? 1,
+			// 텍스트 방향 · 단 · 여백 — 리본의 눌린 칸과 값. 단은 단을 달 글 덩이가 없으면(표 · flex 여러 덩이) null (2026.12.02)
+			tdir: dirOf(css(textAt(el, null) || el)),
+			cols: (() => { const h = colHost(el); return h ? textCols(css(h)) || { n: 1, gap: 0 } : null; })(),
+			pad: padsOf(bs).map((x) => Math.round(x * 10) / 10),
 			// 링크 — 도형 링크 · 마우스를 위로 가져갈 때 (동작 설정), 고른 글의 링크 주소(링크 창이 채워 연다). 대체 텍스트 · 장식용
 			link: b.getAttribute?.("data-link") || null, linkHover: b.getAttribute?.("data-link-hover") || null,
 			textLink: (() => { const a = (edit && getSelection().anchorNode?.parentElement?.closest?.("a[href]")) || (textAt(el, null) || el).querySelector?.("a[href]"); return a && root.contains(a) ? a.getAttribute("href") : null; })(),
@@ -1872,7 +1877,7 @@
 		keep(kids[0]);
 	};
 	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
-	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "arrange", "fx", "qstyle", "tshadow", "tstroke"]);
+	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "arrange", "fx", "qstyle", "tshadow", "tstroke", "tdir", "cols", "inset"]);
 	/** 고치기를 마친 뒤에도 고른 글자가 있으면 그 범위로 다시 들어간다.
 	 *  우클릭 메뉴는 창 포커스를 걷어 고치기가 끝나므로, 서식 명령 앞에서 고른 글자를 되돌린다 */
 	const revive = () => {
@@ -2022,6 +2027,10 @@
 		// 줄 간격 — 글자 크기의 배수로 쓴다 (단위 없는 line-height). 내보낼 때는 그린 줄 높이(px)를 잰다
 		else if (cmd === "lineHeight") setStyle(el, { "line-height": String(v) });
 		else if (cmd === "valign") setStyle(b, { "align-items": v });
+		// 텍스트 방향 · 단 · 여백 (2026.12.02)
+		else if (cmd === "tdir") setDir(b, v);
+		else if (cmd === "cols") setTextCols(el, v);
+		else if (cmd === "inset") setInset(b, v);
 		// 아이콘은 선 그림이라 채우기 색이 곧 아이콘 색이다 (currentColor)
 		else if (cmd === "fill") setStyle(b, b.matches?.("svg[data-icon]") ? { color: v === "transparent" ? "" : v } : { background: v });
 		else if (cmd === "line") setLine(b, v);
@@ -3064,7 +3073,9 @@
 		el.style.removeProperty("--deck-fit-fs");
 		el.removeAttribute("data-deck-fit");
 		if (el.getAttribute("data-fit") !== "shrink" || !visible(el)) return void fitScale.delete(el);
-		const over = () => el.scrollHeight > el.clientHeight + 1;
+		// 세로 글 · 단을 나눈 글은 넘친 글이 옆(새 줄 · 새 단)으로 간다 — 너비로도 잰다 (2026.12.02)
+		const tx = textAt(el, null) || el, side = !!vertOf(css(tx)) || !!textCols(css(tx));
+		const over = () => el.scrollHeight > el.clientHeight + 1 || (side && el.scrollWidth > el.clientWidth + 1);
 		if (!over()) return void fitScale.set(el, 1);
 		// 맨 글이 섞였으면 제 글자 크기를(자식 중 em 으로 쓴 것도 따라온다), 아니면 자식마다 zoom
 		const self = ![...el.children].some((c) => !["BR", "SCRIPT", "STYLE"].includes(c.tagName)) || [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
@@ -3110,6 +3121,75 @@
 			later = sel || targets[0];
 		});
 		fitAll();
+	};
+
+	// ── 텍스트 방향 · 단 · 여백 ── PowerPoint 「홈 › 단락 › 텍스트 방향 · 단」 · 「도형 서식 › 텍스트 상자 › 여백」 (2026.12.02)
+	//   텍스트 방향  상자(shapeOf)에 writing-mode · text-orientation — 표 칸과 같은 값 (tableStyle.ts TBL_DIRS). 내보내기는 글상자 bodyPr vert
+	//   단          글 덩이(colHost)에 column-count · column-gap. flex 상자에는 단이 먹지 않아 그 안 외동 글 덩이에 단다. 내보내기는 bodyPr numCol · spcCol
+	//   여백        상자의 padding — 내보내기는 글상자 안쪽 여백(lIns · tIns · rIns · bIns). 상자 크기는 그대로 두고 안쪽에서 덜어 낸다
+	// 2026.12.02 : 스택형은 vertical-lr — PowerPoint 스택형(wordArtVert)은 줄이 왼쪽에서 오른쪽으로 쌓인다 (쪽 그림으로 견주었다. vertical-rl 이면 웹은 오른쪽 끝에 선다).
+	//   표 칸의 스택형(vertical-rl)과 Claude 가 쓴 vertical-rl + upright 는 오른쪽부터 쌓는 wordArtVertRtl 로 그대로 나간다
+	const TDIRS = { horz: ["", ""], vert: ["vertical-rl", "sideways"], vert270: ["sideways-lr", ""], stack: ["vertical-lr", "upright"] };
+	/** 계산 서식 → PowerPoint bodyPr vert. 가로면 null, PowerPoint 에 없는 꼴(vertical-lr 의 옆으로 누운 글 …)이면 undefined — 그때는 전처럼 그림으로 굽는다 */
+	const vertOf = (s) => s.writingMode === "horizontal-tb" ? null : s.writingMode === "sideways-lr" ? "vert270"
+		: s.writingMode === "vertical-rl" ? (s.textOrientation === "sideways" ? "vert" : s.textOrientation === "upright" ? "wordArtVertRtl" : "eaVert")
+		: s.writingMode === "vertical-lr" && s.textOrientation === "upright" ? "wordArtVert" : undefined;
+	/** 리본의 텍스트 방향 칸 — 넷 중 하나가 아니면 null (눌린 칸 없음) */
+	const dirOf = (s) => ({ null: "horz", vert: "vert", vert270: "vert270", wordArtVert: "stack", wordArtVertRtl: "stack" })[String(vertOf(s))] || null;
+	/** 단 — 둘 이상일 때만 { n, gap(px) }. column-gap: normal 은 브라우저가 1em 으로 그린다 */
+	const textCols = (s) => { const n = parseInt(s.columnCount, 10) || 1; return n > 1 ? { n, gap: s.columnGap === "normal" ? parseFloat(s.fontSize) || 0 : parseFloat(s.columnGap) || 0 } : null; };
+	/** 안쪽 여백 [위, 오른쪽, 아래, 왼쪽] px */
+	const padsOf = (s) => ["Top", "Right", "Bottom", "Left"].map((k) => parseFloat(s["padding" + k]) || 0);
+	/** 단을 달 글 덩이 — 고른 것의 글 덩이(textAt). flex · grid · 표는 단이 먹지 않으므로 외동 자식으로 내려가고, 그래도 아니면 null */
+	const colHost = (el) => {
+		let t = textAt(el, null) || el;
+		if (t && /flex|grid/.test(css(t).display) && t.children.length === 1 && !ownText(t)) t = t.children[0];
+		return t && t !== root && root.contains(t) && !/flex|grid|table/.test(css(t).display) && !t.matches(NOTEXT) ? t : null;
+	};
+	// 여백 · 단 간격은 0.1px 까지 — cm 로 적은 값(0.25cm = 9.45px)이 정수로 깎이면 칸에 0.24cm 로 돌아온다
+	const P1 = (v) => Math.round(v * 10) / 10 + "px";
+	/** 테두리 · 안쪽 여백을 뺀 높이 (content-box 높이) */
+	const innerH = (el) => {
+		const s = css(el);
+		return s.boxSizing === "border-box" ? el.offsetHeight : el.offsetHeight - ["Top", "Bottom"].reduce((a, k) => a + (parseFloat(s["padding" + k]) || 0) + (parseFloat(s["border" + k + "Width"]) || 0), 0);
+	};
+	const setDir = (b, v) => {
+		const d = TDIRS[v];
+		if (!d || !b || b === root) return;
+		together(() => setDirIn(b, v, d));
+	};
+	const setDirIn = (b, v, d) => {
+		const st = { "writing-mode": d[0], "text-orientation": d[1] };
+		// 상자 크기는 그대로 두고 글 방향만 바꾼다 (PowerPoint 와 같다). 높이가 글을 따라가던 상자는 지금 높이로 굳힌다 —
+		// 세로 글은 줄이 높이 방향으로 뻗어, 높이가 정해지지 않으면 쪽 아래 끝까지 한 줄로 늘어진다
+		if (v !== "horz" && !b.style.height && b.getAttribute("data-fit") !== "grow") st.height = P(innerH(b));
+		setStyle(b, st);
+		// 도형 안 글 덩이(width: 100%)는 세로 글에서 너비가 줄 길이가 아니라 줄이 쌓이는 폭이 되어 글이 오른쪽 끝에 붙는다 —
+		// 줄 길이(세로)를 상자에 채우게 높이 100% 로 바꾼다. 그래야 도형의 가운데 맞춤이 PowerPoint 처럼 글을 가운데에 둔다
+		const k = b.children.length === 1 ? b.children[0] : null;
+		if (k && /flex/.test(css(b).display)) {
+			if (v !== "horz" && k.style.width === "100%") setStyle(k, { width: "", height: "100%" });
+			else if (v === "horz" && k.style.height === "100%" && !k.style.width) setStyle(k, { height: "", width: "100%" });
+		}
+	};
+	const setTextCols = (el, v) => {
+		const t = colHost(el);
+		if (!t || !v) return;
+		const n = Math.max(1, Math.min(16, Math.round(+v.n || 1)));
+		// PowerPoint 는 단을 열여섯까지 둔다. 간격은 늘 적는다 — 적지 않으면 브라우저는 1em, PowerPoint 는 0 으로 그려 서로 달라진다
+		// 높이가 정해진 상자는 PowerPoint 처럼 첫 단을 끝까지 채우고 다음 단으로 (column-fill: auto). 높이가 글을 따르는 상자는 auto 면 한 단에 다 들어가 고르게 나눈다(balance)
+		setStyle(t, n > 1 ? { "column-count": String(n), "column-gap": P1(Math.max(0, +v.gap || 0)), "column-fill": t.style.height ? "auto" : "" } : { "column-count": "", "column-gap": "", "column-fill": "" });
+	};
+	const setInset = (b, v) => {
+		if (!b || b === root || !Array.isArray(v) || v.length !== 4) return;
+		const st = { padding: v.map((x) => P1(Math.max(0, +x || 0))).join(" ") };
+		// 여백은 상자 안쪽에서 덜어 낸다 (PowerPoint 와 같다) — 안쪽 여백이 크기에 더해지는 상자(content-box)는 그린 크기 그대로 border-box 로 바꾼다
+		if (css(b).boxSizing !== "border-box" && (b.style.width || b.style.height)) {
+			st["box-sizing"] = "border-box";
+			if (b.style.width) st.width = P(b.offsetWidth);
+			if (b.style.height) st.height = P(b.offsetHeight);
+		}
+		setStyle(b, st);
 	};
 
 	// ── 그림 서식 ── PowerPoint 「그림 서식」 탭 (2026.12.01)
@@ -5102,8 +5182,25 @@
 		["IMG", "CANVAS", "VIDEO", "PICTURE", "svg"].includes(el.tagName) ||
 		s.transform !== "none" || s.filter !== "none" || (s.backdropFilter && s.backdropFilter !== "none") || s.mixBlendMode !== "normal" ||
 		(s.clipPath !== "none" && !isGeom(el.getAttribute?.("data-shape"))) || (s.maskImage && s.maskImage !== "none") || (s.webkitMaskImage && s.webkitMaskImage !== "none") ||
-		(s.textShadow !== "none" && !simpleTextShadow(s)) || s.writingMode !== "horizontal-tb" || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
-		(s.display === "list-item" && s.listStyleType !== "none");
+		(s.textShadow !== "none" && !simpleTextShadow(s)) || vertOf(s) === undefined || s.backgroundClip === "text" || s.webkitBackgroundClip === "text" ||
+		(s.display === "list-item" && s.listStyleType !== "none") ||
+		// 2026.12.02 : 세로 글(텍스트 방향 넷)은 PowerPoint 글상자 vert 로, 단을 나눈 글은 글상자 하나의 numCol 로 옮긴다. 그 밖의 세로쓰기 · 글 아닌 것이 든 단은 전처럼 굽는다
+		(!!textCols(s) && !(isTextBlock(el) && hasInlineOnly(el)) && !paraLeaves(el));
+	/** 단을 나눈 덩이의 문단 — 글 · 인라인만 든 맨 안쪽 덩이를 문서 차례로. 그림 · 표 · 맨 글이 섞였거나 문단이 없으면 null (통째로 굽는다).
+	 *  문단마다 글상자를 따로 두면 단 경계에서 잘린 문단의 자리를 잴 수 없어 글상자 하나에 모은다 (colText) */
+	const paraLeaves = (el) => {
+		const out = [];
+		const walk = (e) => {
+			for (const n of e.childNodes) {
+				if (n.nodeType === 3) { if (n.nodeValue.trim()) return false; continue; }
+				if (n.nodeType !== 1 || ["SCRIPT", "STYLE", "BR"].includes(n.tagName) || !visible(n)) continue;
+				if (n.matches(NOTEXT) || n.querySelector(NOTEXT)) return false;
+				if (isTextBlock(n) && hasInlineOnly(n)) out.push(n);
+				else if (n.children.length && walk(n) === false) return false;
+			}
+		};
+		return walk(el) === false || !out.length ? null : out;
+	};
 	/** 바깥 그림자 하나(안쪽 · 퍼짐 없음) — PowerPoint 도형 그림자로 그대로 옮긴다. 그 밖의 그림자는 null (상자를 굽는다).
 	 *  2026.11.24 : 가져온 PPTX 의 도형 그림자를 box-shadow 로 그리게 되어, 굽지 않고 도형 그림자로 내보낸다 */
 	const simpleShadow = (s) => {
@@ -5217,11 +5314,14 @@
 
 	// 글자 조각. 브라우저가 실제로 줄을 바꾼 자리에서 조각을 나누고 soft 를 단다 — PPT 에서 같은 자리에 줄 바꿈(<a:br>)을 넣어
 	// 한국어 낱말 끊기(keep-all)와 줄 수가 웹과 같게 된다. PowerPoint 는 한국어를 글자 단위로 끊는다.
-	function runsOf(el, noMark) {
+	// 2026.12.02 : 세로 글은 줄이 옆으로 넘어간다 — 글자의 왼쪽 좌표로 줄을 가른다 (90° 는 왼쪽으로, 270° · 스택형은 오른쪽으로).
+	//   단을 나눈 글(up · 제 단)은 다음 단 머리에서 줄이 위로 돌아간다 — 그것도 줄 바꿈이다
+	function runsOf(el, noMark, up) {
 		const runs = [];
 		const line = { top: null };
 		const range = document.createRange();
-		const topAt = (n, i) => { range.setStart(n, i); range.setEnd(n, i + 1); const r = range.getClientRects()[0]; return r ? Math.round(r.top) : null; };
+		const es = css(el), v = vertOf(es), wrapUp = !!up || !!textCols(es);
+		const topAt = (n, i) => { range.setStart(n, i); range.setEnd(n, i + 1); const r = range.getClientRects()[0]; return r ? Math.round(v ? (v === "vert270" || v === "wordArtVert" ? r.left : -r.left) : r.top) : null; };
 		const walk = (node) => {
 			for (const n of node.childNodes) {
 				if (n.nodeType === 3) {
@@ -5249,7 +5349,7 @@
 						if (/\s/.test(raw[i])) continue;
 						const top = topAt(n, i);
 						if (top == null) continue;
-						if (line.top != null && top > line.top + 2) {
+						if (line.top != null && (top > line.top + 2 || (wrapUp && top < line.top - 2))) {
 							if (i > start) runs.push({ ...style, text: raw.slice(start, i).replace(/\s+/g, " "), soft });
 							else if (!runs.length || runs[runs.length - 1].br) { /* 앞에 조각이 없으면 줄 바꿈만 */ }
 							start = i;
@@ -5339,6 +5439,53 @@
 			it.x = nx - it.w / 2;
 			it.y = ny - it.h / 2;
 			it.rot = (((it.rot || 0) + deg) % 360 + 360) % 360;
+		};
+		/** 단을 나눈 글상자의 높이 — PowerPoint 는 첫 단을 글상자 끝까지 채우므로, 글상자를 웹의 첫 단 글 높이(+ 줄 반 칸)로 줄여야 같은 줄에서 다음 단으로 넘어간다.
+		 *  고르게 나눈 단(column-fill: balance)과, 첫 단부터 채워도 브라우저가 마지막 두 줄을 함께 넘기는 경우(widows)다 (2026.12.02 쪽 그림으로 견주었다) */
+		const balancedH = (ch, s, x, top, w, h, lh) => {
+			const c = textCols(s);
+			if (!c) return h;
+			const right = S.left + x + (w - c.gap * (c.n - 1)) / c.n + 1, rg = document.createRange();
+			rg.selectNodeContents(ch);
+			const bs = [...rg.getClientRects()].filter((q) => q.width > 0 && q.left < right).map((q) => q.bottom - S.top);
+			return bs.length ? Math.min(h, Math.max(...bs) - top + lh / 2) : h;
+		};
+		/** 단을 나눈 덩이 → 글상자 하나 (2026.12.02). 문단마다 맞춤 · 글머리 · 앞 여백 · 줄 높이 · 왼쪽 들여쓰기를 첫 조각(para)에 단다 (exportPptx toRuns).
+		 *  글상자는 덩이의 안쪽 여백 안(content box) — 단 사이 간격 · 단 수는 PowerPoint 가 그린다 */
+		const colText = (ch, s, r, op) => {
+			const paras = paraLeaves(ch);
+			if (!paras) return null;
+			const ALIGN = (a) => (a === "start" ? "left" : a === "end" ? "right" : a);
+			const runs = [];
+			paras.forEach((p, k) => {
+				const ps = css(p), mark = [...p.children].find(isMark);
+				// 단 경계에서 줄이 위로 돌아가도 줄 바꿈으로 본다 (runsOf up)
+				const pr = runsOf(p, !!mark, true);
+				if (!pr.length) return;
+				if (runs.length) runs.push({ text: "\n", br: true });
+				// 왼쪽 들여쓰기 — 덩이 안쪽 왼쪽에서 이 문단 글까지 (조상 목록의 여백 · 안쪽 여백까지). 단 안에서 같은 거리다
+				let lead = parseFloat(ps.paddingLeft) || 0;
+				for (let e = p; e && e !== ch; e = e.parentElement) { const es = css(e); lead += (parseFloat(es.marginLeft) || 0) + (e === p ? 0 : (parseFloat(es.paddingLeft) || 0)) + (parseFloat(es.borderLeftWidth) || 0); }
+				// 글머리 — 앱의 목록 문단(data-bu 표지)이나 목록 항목(li 의 disc · decimal)
+				const li = ps.display === "list-item" && ps.listStyleType !== "none";
+				const bullet = mark ? (/^\d+/.test(mark.getAttribute("data-bu")) ? { num: parseInt(mark.getAttribute("data-bu"), 10) } : { char: mark.getAttribute("data-bu") || "•" })
+					: li ? (/decimal|numeric/.test(ps.listStyleType) ? { num: [...p.parentElement.children].filter((x) => x.tagName === "LI").indexOf(p) + 1 } : { char: "•" }) : null;
+				const lhRaw = parseFloat(ps.lineHeight), fm = fontMetrics(ps);
+				// 앞 문단과의 사이 — 맞닿은 여백은 큰 쪽 하나 (CSS 여백 겹침)
+				const before = k ? Math.max(parseFloat(css(paras[k - 1]).marginBottom) || 0, parseFloat(ps.marginTop) || 0) : 0;
+				const para = { align: ALIGN(ps.textAlign), lh: isNaN(lhRaw) ? fm.asc + fm.desc : lhRaw, before, lead: bullet ? Math.max(lead, 1) : lead, bullet };
+				// 맞춤은 문단의 모든 조각에 — pptxgenjs 는 맞춤이 다른 조각에서 문단을 새로 연다
+				for (const x of pr) if (!x.br) x.align = para.align;
+				pr[0].para = para;
+				runs.push(...pr);
+			});
+			if (!runs.length) return null;
+			const pl = parseFloat(s.paddingLeft) + (parseFloat(s.borderLeftWidth) || 0), pr = parseFloat(s.paddingRight) + (parseFloat(s.borderRightWidth) || 0);
+			const pt = parseFloat(s.paddingTop) + (parseFloat(s.borderTopWidth) || 0), pb = parseFloat(s.paddingBottom) + (parseFloat(s.borderBottomWidth) || 0);
+			const top = r.y + pt, fb = firstBaseline(paras[0]), p0 = runs.find((x) => x.para).para;
+			return { type: "text", x: r.x + pl, y: top, w: r.w - pl - pr, h: balancedH(ch, s, r.x + pl, top, r.w - pl - pr, r.h - pt - pb, p0.lh), runs, align: p0.align, valign: "top", lineHeight: p0.lh,
+				baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(css(paras[0]).fontSize), alpha: op,
+				ins: padsOf(s), vert: vertOf(s) || undefined, cols: textCols(s) };
 		};
 		/** 돌리기만 한 요소의 각도 — 인라인 transform 이 rotate() 하나뿐이고 표가 없을 때. 아니면 0 (전처럼 굽는다) */
 		const spinOf = (ch) => {
@@ -5484,6 +5631,12 @@
 					items.push({ type: "line", x1: L[0], y1: L[1], x2: L[2], y2: L[3], color: c.hex, w, dash: s["border" + k + "Style"] });
 				});
 			}
+			// 단을 나눈 글 덩이 — 문단들을 글상자 하나로 모아 PowerPoint 단(numCol)으로 (2026.12.02). 글 덩이 하나뿐이면 아래 「글자」가 한다
+			if (textCols(s) && !(isTextBlock(ch) && hasInlineOnly(ch))) {
+				const t = colText(ch, s, r, op);
+				if (t) items.push(t);
+				return;
+			}
 			// 표
 			if (ch.tagName === "TABLE") {
 				const rows = [...ch.rows].map((tr) => [...tr.cells].map((td) => {
@@ -5534,7 +5687,9 @@
 					// 글머리 문단: 글상자를 표지 자리(내어쓰기만큼 왼쪽)에서 열고, 글머리와 글 사이를 내어쓰기 너비로 둔다
 					const ti = mark ? Math.min(0, parseFloat(s.textIndent) || 0) : 0;
 					const bullet = mark ? { ...(/^\d+/.test(mark.getAttribute("data-bu")) ? { num: parseInt(mark.getAttribute("data-bu"), 10) } : { char: mark.getAttribute("data-bu") || "•" }), indent: -ti || mark.getBoundingClientRect().width } : undefined;
-					items.push({ type: "text", x: r.x + pl + ti, y: top, w: r.w - pl - pr - ti, h: r.h - pt - pb, runs, bullet, align: align === "start" ? "left" : align === "end" ? "right" : align, valign, lineHeight: lh, baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(s.fontSize), alpha: op, tshadow: simpleTextShadow(s) });
+					items.push({ type: "text", x: r.x + pl + ti, y: top, w: r.w - pl - pr - ti, h: balancedH(ch, s, r.x + pl, top, r.w - pl - pr, r.h - pt - pb, lh), runs, bullet, align: align === "start" ? "left" : align === "end" ? "right" : align, valign, lineHeight: lh, baseline: fb ? fb.y - S.top - top : null, size0: fb ? fb.size : parseFloat(s.fontSize), alpha: op, tshadow: simpleTextShadow(s),
+						// 텍스트 상자 여백 · 텍스트 방향 · 단 (2026.12.02) — 내보내기가 글상자를 여백만큼 넓혀 PowerPoint 안쪽 여백으로 · bodyPr vert · numCol 로
+						ins: padsOf(s), vert: vertOf(s) || undefined, cols: textCols(s) || undefined });
 				}
 				return;
 			}
@@ -5543,7 +5698,7 @@
 				if (n.nodeType !== 3 || !n.nodeValue.trim()) continue;
 				const range = document.createRange(); range.selectNodeContents(n);
 				const rr = R(range.getBoundingClientRect()), c = color(s.color);
-				items.push({ type: "text", ...rr, runs: [{ text: n.nodeValue.trim(), size: parseFloat(s.fontSize), bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", color: c ? c.hex : "000000", font: fontOf(s) }], align: "left", valign: "top" });
+				items.push({ type: "text", ...rr, runs: [{ text: n.nodeValue.trim(), size: parseFloat(s.fontSize), bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", color: c ? c.hex : "000000", font: fontOf(s) }], align: "left", valign: "top", vert: vertOf(s) || undefined });
 			}
 			await visit(ch, me);
 		};
