@@ -13,7 +13,9 @@
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
 //                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { deckUrl } from "../lib/api";
+import { api, deckUrl } from "../lib/api";
+import { layerFor, useLayer } from "../lib/layer";
+import { layoutList } from "../lib/layouts";
 import { type Deck } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
@@ -66,6 +68,27 @@ export function bleedOf(cw: number, ch: number, left: number, top: number, w: nu
 	return { l: k(left), t: k(top), r: k(cw - left - w * scale), b: k(ch - top - h * scale) };
 }
 
+/** 쪽 파일 하나의 마스터 · 레이아웃 층 HTML (layer.ts) — 읽는 동안은 null. 층에 드는 것(마스터 · 그 쪽 레이아웃 · 배경 그래픽 숨기기 · 틀 파일 번호)이 바뀔 때만 다시 읽는다 */
+function useLayerHtml(file: string): string | null {
+	// 깔 것이 없으면(마스터도 덱 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 열쇠 — 읽지 않는다
+	const key = useDeck((s) => {
+		const d = s.deck, ref = d?.slides.find((x) => x.file === file);
+		const lay = d && ref ? layoutList(d).find((l) => l.id === ref.layout)?.file : undefined;
+		return d && ref && !ref.hideBg && (d.master || lay) ? `${d.master ?? ""}|${lay ?? ""}` : "";
+	});
+	const rev = useLayer((s) => s.rev);
+	const [html, setHtml] = useState<string | null>(null);
+	useEffect(() => {
+		const { dir, deck } = useDeck.getState();
+		const i = deck ? deck.slides.findIndex((x) => x.file === file) : -1;
+		if (!deck || i < 0 || !key) return setHtml((h) => (h ? "" : h));
+		let on = true;
+		void layerFor(deck, i, (rel) => api.readText(dir, rel)).then((h) => { if (on) setHtml(h); });
+		return () => { on = false; };
+	}, [file, key, rev]);
+	return html;
+}
+
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
 function LockedSlide({ width, height }: { width: number; height: number }) {
 	const t = useT();
@@ -100,6 +123,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	});
 	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
 	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
+	// 마스터 · 레이아웃 층 — 이 쪽 뒤에 깔 그림 (layer.ts). 덱 · 틀 파일이 바뀌면 다시 읽어 보낸다
+	const layer = useLayerHtml(file);
+	const layerMsg = () => ({ __deck: 1, t: "layer", html: layer ?? "" });
+	useEffect(() => { if (layer != null) winRef.current?.postMessage(layerMsg(), "*"); }, [layer]);
 	// 화면 배율 — 슬라이드 창은 쪽 픽셀로 그려 통째로 줄이므로(transform) 창 안에서는 화면에 몇 배로 보이는지 모른다.
 	// 붙기 범위 · 끌기 시작 거리 · 손잡이 크기를 화면 픽셀로 맞추게 알린다 (rt.js zoomK)
 	const scaleMsg = () => ({ __deck: 1, t: "scale", k: s });
@@ -144,6 +171,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다. 표 눈금선 보기도 같다
 				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState(), tblGrid: useGrid.getState().tblGrid }, "*");
 				win.postMessage(hfMsg(), "*");
+				if (layer) win.postMessage(layerMsg(), "*");
 				win.postMessage(scaleMsg(), "*");
 				if (bleed) win.postMessage(bleedMsg(), "*");
 				onWin?.(win);

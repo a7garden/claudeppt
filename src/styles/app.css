@@ -2029,6 +2029,11 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ms-edit-head { display: flex; align-items: center; gap: 10px; width: 100%; }
 .ms-edit-head .dim { font-size: 12px; color: var(--dim); }
 .ms-pick { display: block; padding: 0; cursor: pointer; }
+.ms-draw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; }
+.ms-draw button { height: 28px; min-width: 28px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); font-size: 12px; }
+.ms-draw label { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12px; color: var(--dim); }
+.ms-draw input[type="color"] { width: 28px; height: 24px; padding: 0; border: 1px solid var(--hair-2); border-radius: var(--r-ctl); background: none; }
+.ms-lays li.ms-master .lt { outline-width: 2px; }
 .ms-tpl { display: flex; align-items: center; gap: 6px; }
 .ms-tpl .field { height: 28px; width: 200px; }
 /* 레이아웃 갤러리 — 쪽 모양 안에 개체 틀 자리 (Ribbon.tsx LayoutGrid) */

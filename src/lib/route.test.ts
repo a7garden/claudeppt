@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // store 가 부르는 슬라이드 창 도구는 브라우저 창이 있어야 한다 — 여기서 쓰지 않으므로 비워 둔다
-vi.mock("./frames", () => ({ ask: vi.fn(), offscreen: vi.fn(), onFrame: vi.fn() }));
+vi.mock("./frames", () => ({ ask: vi.fn(), offscreen: vi.fn(), onFrame: vi.fn(), setLayerSource: vi.fn() }));
 import { DEFAULTS, useSettings } from "./settings";
 import { bindKey, inPool, nextSession, routeOf, sessionBy, type Session, type Turn } from "./store";
 import type { Deck } from "./deck";
