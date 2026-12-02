@@ -74,6 +74,10 @@ describe("한 파일에 담기", () => {
 	it("쪽 문서에 키 넘기기를 단다", () => {
 		expect(withSlideKeys("<html><body><p>x</p></body></html>")).toMatch(/<script>[\s\S]*cpptKey[\s\S]*<\/script><\/body>/);
 	});
+	it("앞으로 넘어 들어온 쪽은 등장 움직임을 처음부터 다시 튼다 — 미리 읽어 둔 쪽에서 이미 끝나 있지 않게", () => {
+		expect(withSlideKeys("<html><body><p>x</p></body></html>")).toContain("cpptEnter");
+		expect(viewerHtml("t", { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>" }], [])).toContain("postMessage({cpptEnter:1}");
+	});
 });
 
 describe("보기 화면", () => {

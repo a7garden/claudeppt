@@ -10,7 +10,10 @@ rust-version = "1.99"
 [lib]
 # Windows 에서 bin 이름과 겹치지 않도록 _lib 를 붙인다 (cargo#8519).
 name = "claudeppt_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# 2026.12.02 : 모바일 틀이 넣어 둔 staticlib · cdylib 를 뺐다. 데스크톱 앱은 exe 가 rlib 만 쓰는데,
+#              둘이 남아 있으면 배포 빌드가 LTO 를 세 번(staticlib · cdylib · exe) 돌려 릴리즈 빌드가 8분 걸렸다.
+#              모바일(iOS · Android)을 들이면 다시 넣는다
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -65,8 +68,9 @@ tauri = { version = "2", features = ["test"] }
 # claude 를 앱이 쥔 job 에 넣어, 앱이 어떻게 꺼지든(닫기 · 업데이트 설치 · 강제 종료) 함께 끈다 (claude.rs). tauri 가 이미 쓰는 판이라 새로 받는 것은 없다
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_Security_Cryptography"] }
 
+# 2026.12.02 : fat LTO · codegen-units 1 → thin LTO · 기본(16). 코드 생성을 한 덩어리로 묶어 CI 4코어 중 하나만 써서 릴리즈마다 몇 분을 더 들였다.
+#              이 앱은 화면 · 파일 · 네트워크를 기다리는 일이 대부분이라 실행 속도 차이는 체감되지 않고, 설치 파일이 조금 커진다
 [profile.release]
-codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = 3
 strip = true

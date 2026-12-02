@@ -100,15 +100,22 @@ export function deckTemplate(s: Settings, deck: Deck): Template | null {
 /** 덱의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
 export function houseStyle(s: Settings, deck: Deck) {
 	const tpl = deckTemplate(s, deck);
-	return (tpl ? templateRules(tpl) : "# House style\nThis deck was imported from a PPTX. Keep its own fonts, colors and layout (theme.css and the existing slides); do not restyle it.") + pageRules(deck) + targetRules(deck);
+	return (tpl ? templateRules(tpl, deck.target === "web") : "# House style\nThis deck was imported from a PPTX. Keep its own fonts, colors and layout (theme.css and the existing slides); do not restyle it.") + pageRules(deck) + targetRules(deck);
 }
 
-/** 만들 방향이 웹일 때만 붙는 규칙 (2026.12.02 · 덱 메뉴 「웹 표현 우선」) — 「Live elements」의 「움직임이 핵심일 때만」보다 뒤에 와서 넓힌다 */
+/** 만들 방향이 웹일 때만 붙는 규칙 (2026.12.02 · 프레젠테이션 메뉴 「웹 표현 우선」) — 「Live elements」의 「움직임이 핵심일 때만」과
+ *  「Design so the PPTX export …」보다 뒤에 와서 그것을 푼다.
+ *  2026.12.02 : 처음에는 라이브 요소만 넓혀, 웹 우선 덱도 납작한 색 · 그림자 없음 · 그라데이션 금지(점검)에 묶여 PowerPoint 같은 쪽이 나왔다.
+ *               HTML 이 그리는 것(겹친 그라데이션 · 필터 · 섞기 · 마스크 · 변형 · CSS 움직임)을 모두 쓰게 하고 점검도 그것을 짚지 않는다 (audit.ts) */
 export function targetRules(deck: Deck) {
 	if (deck.target !== "web") return "";
-	return `\n\n## Output target of this deck: web (set by the person in the deck menu)
-- This presentation will be shown in the app or exported as HTML, not edited in PowerPoint. Use live elements and CSS motion wherever they make the message clearer (moving data, 3-D, simulations, animated diagrams, generative backgrounds), not only when asked, still at most one live element per slide.
-- Keep slide text in slide HTML. Do not warn about PPTX on each change; PPTX export still works and live parts become pictures.`;
+	return `\n\n## Output target of this deck: web (set by the person in the presentation menu)
+This presentation is shown in the app or exported as one HTML file; it will not be edited in PowerPoint. Design for the browser and use what HTML can do that PowerPoint cannot.
+- The limits in "Design so the PPTX export stays faithful and editable" do not apply here, and the app does not flag gradients or text effects in this deck. Use whatever CSS draws the idea best: layered linear, radial and conic gradients built from the theme colors, glass panels with backdrop-filter, filter and mix-blend-mode, clip-path and mask shapes, ::before/::after ornaments, transforms and 3-D perspective, gradient text (background-clip: text), overlapping grid layers, large typographic compositions, SVG with gradients, patterns, filters and animation.
+- Motion: CSS @keyframes, transitions and SVG animation in slide HTML run in the app, the slide show and the HTML export. Use motion that carries meaning: a diagram that builds up, a number that counts, a flow along a path, a slow ambient background. Keep it calm (play once or loop slowly) and give each slide one focal motion. Wrap it in @media (prefers-reduced-motion: no-preference). Entrance motion that plays once must end in the finished layout (animation-fill-mode: both): the app shows that end state while editing, in thumbnails and in PPTX/PDF, and plays it from the start when the slide comes up in the slide show and the HTML export.
+- Live elements (scripts, canvas, WebGL, three.js, d3) for what CSS cannot do: moving data, 3-D, simulations, interactive explorations, generative backgrounds. Use them wherever they make the message clearer, not only when asked; at most one per slide. One may fill the whole slide behind the text: put it first in the slide and keep the text above it.
+- Still keep: slide text in slide HTML (editable, searchable, read aloud), the theme fonts, colors from the theme (gradients and tints of them, not new hues), the type scale, nothing past the slide edge, and readable contrast (add a scrim under text on a busy background).
+- Do not warn about PPTX on each change. PPTX and PDF export still work: motion stops, live parts and baked CSS become pictures, and the app tells the person before they export.`;
 }
 
 /** 쪽 여백 — 쪽 설정(deck.page)이 있으면 그 값, 없으면 템플릿 여백을 네 변에. 가져온 덱에 쪽 설정도 없으면 null (점검이 여백을 보지 않는다) */
@@ -128,7 +135,7 @@ function pageRules(deck: Deck) {
 
 /** 템플릿 하나의 스타일 규칙 — 앱 안 Claude 의 시스템 프롬프트와, 바깥 CLI 의 new 가 돌려주는 style 이 같은 글이다 */
 // 2026.11.26 : 글자 위계(.t-*) · 제목 글꼴 · 보조 색 · 여백을 더했다. 점검(audit.ts)이 같은 값으로 벗어난 곳을 잡는다 — 여기서 말하지 않은 규칙으로 잡으면 Claude 가 억울하다
-export function templateRules(sh: Template) {
+export function templateRules(sh: Template, web = false) {
 	const s = sh.scale;
 	return `# House style (template "${sh.name}")
 - Fonts: headings ${sh.headFont.trim() || sh.font} (var(--font-head)), everything else ${sh.font} (var(--font)). No other fonts.
@@ -138,10 +145,10 @@ export function templateRules(sh: Template) {
   At most 4 of these levels on one slide.
 - Margins: keep text at least ${sh.margin}px (var(--margin)) from the slide edges; full-bleed color bands and pictures may touch the edge.
 - Shape corner radius: ${sh.radius}px (var(--radius)), or fully round pills. Line weight: ${sh.stroke}px (var(--stroke)).
-- Shadows: ${sh.shadow === "none" ? "none — separate with space, tone and alignment" : "only a very soft shadow where depth explains something (note: shadows are dropped in PPTX)"}.
+- Shadows: ${sh.shadow === "none" ? "none — separate with space, tone and alignment" : `only a very soft shadow where depth explains something${web ? "" : " (note: shadows are dropped in PPTX)"}`}.
 - Icons: ${sh.icon === "line" ? "outline style, stroke = var(--stroke), round caps" : "solid filled style"}, drawn as inline SVG using currentColor.
 - Accent color only for the one thing that matters on a slide.
-- The app audits every slide against these rules and flags text with low contrast against its background (WCAG AA: 4.5:1, 3:1 for large text), decorative emoji, em dashes and gradients.${sh.guide.trim() ? `\n\n## Style rules of this template — follow them on every slide\n${sh.guide.trim()}` : ""}`;
+- The app audits every slide against these rules and flags text with low contrast against its background (WCAG AA: 4.5:1, 3:1 for large text), decorative emoji, em dashes${web ? "" : " and gradients"}.${sh.guide.trim() ? `\n\n## Style rules of this template — follow them on every slide\n${sh.guide.trim()}` : ""}`;
 }
 
 /** 그림 규칙. outside 는 바깥 CLI 의 style 이 쓴다 — 바깥 세션은 턴이 없어서 그림 자리를 gen 명령으로 채운다 */
@@ -195,8 +202,14 @@ export function deckOutline(deck: Deck) {
 	return `Deck now: "${deck.title}", ${deck.slides.length} slides (deck.json order):\n${list.join("\n")}${more}`;
 }
 
-/** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 지금 보던 쪽 · 덱 목차. versions 는 versions.ts versionContext 가 만든 줄 */
-export function turnPrompt(text: string, pins: PinNote[], current: { id: string; no: number } | null, attachments: string[], mentions: Mention[] = [], versions: string[] = [], deck?: Deck) {
+/** 범위가 「프레젠테이션 전체」인 요청 — 보던 쪽은 자리일 뿐 한계가 아니다.
+ *  2026.12.02 : 요청칸의 범위를 「프레젠테이션 전체」로 두어도 Claude 는 「2번 슬라이드를 보고 있다」만 받아, 「자랑하는 슬라이드를 만들어」에
+ *               빈 2번 쪽 하나만 채우고 표지(「제목 없음」)는 그대로 두었다. 고칠 것 하나를 짚은 작은 요청은 그것만 고치게 남겨 둔다 */
+export const WHOLE_NOTE = "Scope: the whole presentation (the request box's scope is 「Whole presentation」). The request is about the presentation, not only the slide on screen. When it asks for content, a topic, a story or an improvement, deliver the whole presentation: add the slides it needs (cover, agenda, sections, closing), reorder, split or merge slides, fill empty or placeholder slides, and rework weak slides so the deck reads as one piece. When it names one small thing to change (a color, a word, one element), change just that.";
+
+/** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 범위 · 지금 보던 쪽 · 덱 목차. versions 는 versions.ts versionContext 가 만든 줄.
+ *  whole — 범위를 정하지 않은 요청(멘션 · 핀 · 담당 쪽 없음). 부르는 쪽이 정한다 */
+export function turnPrompt(text: string, pins: PinNote[], current: { id: string; no: number } | null, attachments: string[], mentions: Mention[] = [], versions: string[] = [], deck?: Deck, whole = false) {
 	const parts: string[] = [];
 	if (text.trim()) parts.push(text.trim());
 	if (mentions.length) {
@@ -221,7 +234,8 @@ export function turnPrompt(text: string, pins: PinNote[], current: { id: string;
 		);
 	}
 	if (attachments.length) parts.push("Attached files (Read them):\n" + attachments.map((a) => "- " + a).join("\n"));
-	if (current) parts.push(`(The person is looking at slide ${current.no}: slides/${current.id}.html)`);
+	if (whole) parts.push(WHOLE_NOTE);
+	if (current) parts.push(`(The person is looking at slide ${current.no}: slides/${current.id}.html${whole ? "; that is where they are, not a limit on the request" : ""})`);
 	if (deck) parts.push(deckOutline(deck));
 	return parts.join("\n\n");
 }

@@ -395,6 +395,41 @@ function refreshCompare(get: () => S, set: (p: Partial<S>) => void) {
 
 type Setter = (p: Partial<S>) => void;
 
+/** 폴더 감시가 파일마다 마지막으로 알린 때 — 턴을 얹은 뒤 감시가 알리지 않은 파일을 가려낸다 (startRun) */
+const fsSeen = new Map<string, number>();
+
+/** 바뀐 파일(덱 폴더 기준 상대 경로) → 목차 · 쪽 그림 · 무대 창 · 서식을 다시 읽힌다. 폴더 감시(deck-fs)와 턴 얹기 뒤 확인이 함께 쓴다 */
+async function filesChanged(get: () => S, set: Setter, paths: string[]) {
+	if (paths.includes("deck.json")) {
+		try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
+	}
+	if (!get().deck) return;
+	// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
+	const quiet = new Set<string>();
+	for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
+	const deck = get().deck;
+	if (!deck) return;
+	const rev = { ...get().rev }, frameRev = { ...get().frameRev };
+	const now = Date.now();
+	let all = false, hit = false;
+	for (const p of paths) {
+		const s = deck.slides.find((s) => s.file === p);
+		if (s) { frameRev[s.id] = quiet.has(p) ? frameRev[s.id] ?? rev[s.id] ?? 0 : now; rev[s.id] = now; hit = true; }
+		// 라이브 요소(live/)도 그림처럼 여러 쪽이 쓸 수 있다 — 어느 쪽이 쓰는지 찾지 않고 모두 다시 그린다 (2026.12.02)
+		else if ((p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/")) all = true;
+	}
+	if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
+	// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
+	if (paths.some((p) => p.startsWith("layouts/"))) useLayer.getState().bump();
+	if (paths.some((p) => p.endsWith(".css"))) {
+		for (const w of get().frames) tell(w, { t: "css" });
+		set({ cssRev: Date.now() });
+	}
+	// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
+	if (hit) set({ rev, frameRev });
+	if (get().vdiff) refreshCompare(get, set);
+}
+
 /** 새로 이은 글꼴이 이미 그린 글자에 늦게 입히는 일이 있어 쪽을 모두 다시 띄운다 */
 function redrawSlides(get: () => S, set: Setter) {
 	const now = Date.now(), rev = { ...get().rev };
@@ -1024,7 +1059,9 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				vlines.push(c ? await versionContext(work, get().id, deck, c).catch((e) => `- @#${v.n}: could not be read (${e})`) : `- @#${v.n}: not found`);
 			}
 			// 협업을 켜면 한 세션을 여러 팀원이 이어 쓰므로 누가 시킨 것인지 알린다 — 「아까 말한 것」이 누구 말인지 가린다
-			const prompt = (by ? `Request from teammate: ${by}\n\n` : "") + (fence ? scopeNote(from!.scope!) : "") + (hidden ? HIDDEN_NOTE : "") + turnPrompt(text, notes, cur ? { id: cur.id, no: current + 1 } : null, attachments, mentions, vlines, seen);
+			// 범위를 정하지 않은 요청(@쪽 · 핀 · 담당 쪽 없음)은 「프레젠테이션 전체」 — 보던 쪽만 고치지 않고 덱 전체를 맡긴다 (prompt.ts WHOLE_NOTE)
+			const whole = !fence && !hidden && !mentions.length && !notes.length;
+			const prompt = (by ? `Request from teammate: ${by}\n\n` : "") + (fence ? scopeNote(from!.scope!) : "") + (hidden ? HIDDEN_NOTE : "") + turnPrompt(text, notes, cur ? { id: cur.id, no: current + 1 } : null, attachments, mentions, vlines, seen, whole);
 			// 새 세션은 앱이 id 를 정한다 — 턴이 멈춰도 그 세션의 기록을 찾아 덱에 남긴다 (claude.rs)
 			// 팀원 PC 의 Claude 로 보낸 턴이면 claude 만 그 PC 에서 돈다 — 줄 · 파일은 이 PC 로 와서 이 PC 에서 돈 턴과 똑같이 그려지고 판에 남는다.
 			// 모델 · 생각 깊이 · claude 경로는 그 PC 의 설정을 쓴다 (runner.rs)
@@ -1076,8 +1113,17 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 덱 위에 얹는다 — 손 편집과 같은 줄에 서서(serial), 남은 손 편집을 먼저 판으로 남긴 뒤 3방향으로. 그 사이 남이 같은 곳을 고쳤으면
 			// 덱은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다)
 			if (status !== "stopped") stage(tNow("trailLanding"));
+			const landAt = Date.now();
 			const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, turn.id, summary, by); });
 			if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
+			// 얹은 파일을 폴더 감시가 알리지 않았으면 직접 다시 읽힌다 — 감시가 끊겨도 Claude 가 고친 것이 화면에 들어온다.
+			// 2026.12.02 : 감시가 내려간 채 턴이 끝나 「2번 슬라이드를 채웠다」는 답만 오고 무대 · 쪽 목록은 빈 개체 틀 그대로였다 (lib.rs watchers)
+			if (landed.kind === "applied" && landed.files.length) {
+				setTimeout(() => {
+					const missed = landed.files.filter((p) => (fsSeen.get(p) ?? 0) < landAt);
+					if (missed.length && get().dir === dir) void filesChanged(get, set, missed);
+				}, 1500);
+			}
 			if (landed.kind === "held") {
 				const files = landed.hold.conflicts;
 				patch((t) => ({ ...t, held: { name: landed.hold.name, files } }));
@@ -1211,37 +1257,11 @@ export const useDeck = create<S>()((set, get) => ({
 		get().refreshHolds();
 		get().refreshSians();
 		listening ??= Promise.all([
-			listen<{ id: string; paths: string[] }>("deck-fs", async (e) => {
+			listen<{ id: string; paths: string[] }>("deck-fs", (e) => {
 				if (e.payload.id !== get().id) return;
-				const paths = e.payload.paths;
-				if (paths.includes("deck.json")) {
-					try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
-				}
-				if (!get().deck) return;
-				// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
-				const quiet = new Set<string>();
-				for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
-				const deck = get().deck;
-				if (!deck) return;
-				const rev = { ...get().rev }, frameRev = { ...get().frameRev };
 				const now = Date.now();
-				let all = false, hit = false;
-				for (const p of paths) {
-					const s = deck.slides.find((s) => s.file === p);
-					if (s) { frameRev[s.id] = quiet.has(p) ? frameRev[s.id] ?? rev[s.id] ?? 0 : now; rev[s.id] = now; hit = true; }
-					// 라이브 요소(live/)도 그림처럼 여러 쪽이 쓸 수 있다 — 어느 쪽이 쓰는지 찾지 않고 모두 다시 그린다 (2026.12.02)
-					else if ((p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/")) all = true;
-				}
-				if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
-				// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
-				if (paths.some((p) => p.startsWith("layouts/"))) useLayer.getState().bump();
-				if (paths.some((p) => p.endsWith(".css"))) {
-					for (const w of get().frames) tell(w, { t: "css" });
-					set({ cssRev: Date.now() });
-				}
-				// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
-				if (hit) set({ rev, frameRev });
-				if (get().vdiff) refreshCompare(get, set);
+				for (const p of e.payload.paths) fsSeen.set(p, now);
+				return filesChanged(get, set, e.payload.paths);
 			}),
 			listen<{ turn: string; line: string }>("claude", (e) => {
 				const { turn, line } = e.payload;

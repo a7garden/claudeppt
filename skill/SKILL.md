@@ -172,7 +172,7 @@ $CPPT help
   WebGL 은 매 틀 그리거나 `preserveDrawingBuffer: true` 로 만든다(아니면 내보낸 그림이 빈다). 읽을 것이 많으면 `window.cpptReady = Promise` 로 첫 장면이 그려질 때를 알린다.
   내보낼 그림을 직접 정하려면 iframe 에 `data-poster="../assets/<그림>.png"` 를 달거나 문서에 `window.cpptPoster = async () => dataURL` 을 둔다.
 - 확인: `shot` 은 라이브 요소를 그 순간의 그림으로 담는다. 움직임은 `shot --slides 3 --frames 4 --every 500` 으로 0.5초 간격 네 장(`3-1.png` …)을 떠 견준다. `inspect` 의 `baked` 에 `live` 로 보인다.
-- **만들 방향**: `deck.json` 의 `"target": "web"` 은 사용자가 덱 메뉴에서 「웹 표현 우선」을 고른 것이다. 그때는 묻지 않아도 라이브 요소 · CSS 움직임을 먼저 고른다(`style` 이 돌려주는 규칙에도 실린다). 없으면 PowerPoint 편집 우선이라 움직임 · 3D 를 바랄 때만 쓴다. 이 칸은 사용자가 정하므로 고치지 않는다.
+- **만들 방향**: `deck.json` 의 `"target": "web"` 은 사용자가 프레젠테이션 메뉴에서 「웹 표현 우선」을 고른 것이다. 그때는 PPTX 에 맞추는 제약을 풀고 묻지 않아도 CSS 효과(겹친 그라데이션 · 필터 · 마스크 · 변형) · CSS 움직임 · 라이브 요소를 쓴다(`style` 이 돌려주는 규칙에도 실린다 · `audit` 은 그라데이션 · 글자 효과를 짚지 않는다). 없으면 PowerPoint 편집 우선이라 움직임 · 3D 를 바랄 때만 쓴다. 이 칸은 사용자가 정하므로 고치지 않는다.
 - 글은 라이브 요소 밖, 슬라이드 HTML 에 둔다. 그래야 PPTX 에서 편집 · 검색된다. 한 슬라이드에 라이브 요소는 하나만.
 
 ## 함정
