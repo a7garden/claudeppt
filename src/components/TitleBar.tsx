@@ -24,6 +24,7 @@ import { holdsUpdate, useUpdate } from "../lib/updater";
 import { CollabChip } from "./Collab";
 import DeckActions, { DeckMenu } from "./DeckActions";
 import { History } from "./History";
+import { Tour, useTour } from "./Tour";
 import { unsentOk } from "./Trust";
 
 /** 덱을 닫기 전에(처음 화면으로 · 창 닫기) — 끝나지 않은 작업 · 보내지 않은 요청 글 · 들어와 있는 팀원이 있으면 묻는다. 닫아도 되면 true.
@@ -124,6 +125,13 @@ export default function TitleBar() {
 				{/* 앱 일 — 덱이 열려 있을 때만 덱 일과 가는 세로줄로 가른다. 설정은 누르면 열고 다시 누르면 닫는다 (열림은 .app:has(.settings) 로 칠한다) */}
 				{deck && !remote && <i className="tb-sep" aria-hidden />}
 				{!remote && <UpdateChip />}
+				{/* 도움말 — 지금 화면의 주요 자리를 차례로 비추는 따라 하기 (Tour.tsx · 2026.12.02) */}
+				{!remote && (
+					<button className="tb-btn icon" onClick={() => useTour.getState().start()} title={t("tourTitle")} aria-label={t("tourTitle")}>
+						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M6.2 6.3a1.9 1.9 0 0 1 3.7.4c0 1.3-1.9 1.6-1.9 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /><circle cx="8" cy="11.6" r=".85" fill="currentColor" /></svg>
+					</button>
+				)}
+				{!remote && <Tour />}
 				{!remote && (
 					<button className="tb-btn icon" data-settings-toggle onClick={() => appCmd("settingsToggle")} title={`${t("settings")} (Ctrl+,)`} aria-label={t("settings")}>
 						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /><circle cx="10.5" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><circle cx="5.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>

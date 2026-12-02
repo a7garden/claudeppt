@@ -122,6 +122,16 @@ input, textarea, select { font: inherit; color: inherit; }
 .tb-btn[disabled] { opacity: 0.4; pointer-events: none; }
 /* 2026.12.01 : 아이콘 단추는 28px 정사각 — 처음 화면 · 되돌리기 · 다시 실행의 누를 자리가 아이콘 폭마다 달랐다 */
 .tb-btn.icon { width: 28px; height: 28px; padding: 0; justify-content: center; }
+/* 따라 하기 (Tour.tsx · 2026.12.02) — 비추는 자리 밖을 어둡게 덮고, 말풍선은 그 곁에 둔다. 덮개가 누르기를 받아 따라 하는 동안 화면이 바뀌지 않는다 */
+.tour { position: fixed; inset: 0; z-index: 3000; }
+.tour-spot { position: fixed; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5); outline: 2px solid var(--accent); pointer-events: none; transition: left 0.18s, top 0.18s, width 0.18s, height 0.18s; }
+.tour-bubble { position: fixed; display: grid; gap: 6px; padding: 14px 16px 12px; border-radius: var(--r-float); background: var(--raise); color: var(--text); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); }
+.tour-bubble b { font-size: 14px; }
+.tour-bubble p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--dim); white-space: normal; }
+.tour-n { font: 11px var(--mono); color: var(--faint); }
+.tour-acts { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.tour-acts > span { flex: 1; }
+.tour-acts .primary { height: 28px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
 /* 덱 일 | 앱 일 가름 · 설정이 열려 있으면 설정 단추를 눌린 꼴로 */
 .tb-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--hair-2); flex: none; }
 .app:has(.settings) [data-settings-toggle] { color: var(--text); background: var(--raise-2); }
