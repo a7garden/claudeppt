@@ -34,6 +34,13 @@ export function below(el: Element): MouseEvent {
 	return { defaultPrevented: false, preventDefault() {}, clientX: r.right, clientY: r.bottom } as MouseEvent;
 }
 
+/** 칸 바로 밑, 왼쪽 끝을 맞춘 자리 — 리본의 값 칸 + ▾ 목록(글자 크기)이 PowerPoint 처럼 칸 밑에서 열리게 (2026.12.02).
+ *  누른 마우스 자리에 열면 ▾ 가 칸 오른쪽에 붙어 있어 목록이 칸 오른쪽으로 밀려 보였다 */
+export function under(el: Element): MouseEvent {
+	const r = el.getBoundingClientRect();
+	return { defaultPrevented: false, preventDefault() {}, clientX: r.left, clientY: r.bottom + 2 } as MouseEvent;
+}
+
 /** 본문에서 고른 글. 입력칸 안에서 고른 글은 뺀다 — 포커스가 다른 데로 가도 getSelection 이 입력칸의 고른 글을 돌려줘
  *  (범위가 입력칸을 감싼 자리로 잡힌다) 쪽 목록 메뉴에까지 「복사」가 붙는다 */
 function pageSelection() {

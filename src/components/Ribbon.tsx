@@ -54,7 +54,7 @@ import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { openMenu } from "./ContextMenu";
+import { openMenu, under } from "./ContextMenu";
 import { LINE_HEIGHTS, MARKS, nextSize, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
@@ -523,7 +523,7 @@ function SizeField({ t, pt, send, disabled }: { t: Ctx["t"]; pt: number | null; 
 		<>
 			<Field className="size" value={pt == null ? "" : String(pt)} commit={commit} label={t("rbFontSize")} disabled={disabled} mono step={nextSize} />
 			<button className="rb-sizes" disabled={disabled} title={t("rbFontSize")} aria-label={t("rbFontSize")}
-				onClick={(e) => openMenu(e, SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
+				onClick={(e) => openMenu(under(e.currentTarget.previousElementSibling ?? e.currentTarget), SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
 		</>
 	);
 }
@@ -1300,7 +1300,7 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	useEffect(() => { families().then(setFams, () => {}); }, []);
 	const shown = useMemo(() => fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300), [fams, q]);
 	return (
-		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes">
+		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes" alignPrev>
 			{(close) => (
 				<>
 					<input className="rb-find" autoFocus value={q} placeholder={t("rbFontFind")} aria-label={t("rbFontFind")} spellCheck={false}
@@ -1869,9 +1869,11 @@ function ZoomTab(c: Ctx) {
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
 /** split — 큰 단추를 위 · 아래로 나눈다: 위(그림)는 split 을 바로 하고 아래(이름 ▾)가 판을 연다 (PowerPoint 「새 슬라이드」) */
-export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, onOpen, children }: {
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, onOpen, alignPrev, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	split?: () => void;
+	/** 판을 바로 앞 칸의 왼쪽 끝에 맞춰 연다 — 글꼴 이름 칸 + ▾ 처럼 칸 곁에 붙은 ▾ 가 칸 밑으로 목록을 열게 (2026.12.02) */
+	alignPrev?: boolean;
 	/** 판을 열 때 — 판 안 입력 칸의 치다 만 값을 비운다 (앞서 고른 요소에 치던 값이 다음 요소의 판에 남지 않게) */
 	onOpen?: () => void;
 	children: (close: () => void) => React.ReactNode;
@@ -1885,7 +1887,8 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 	const toggle = () => {
 		if (open) return setOpen(false);
 		const r = ref.current!.getBoundingClientRect();
-		setAt(ref.current!.closest(".ribbon.dock") ? { left: r.left, top: r.bottom + 4 } : null);
+		const left = alignPrev ? (ref.current!.previousElementSibling ?? ref.current!).getBoundingClientRect().left : r.left;
+		setAt(ref.current!.closest(".ribbon.dock") ? { left, top: r.bottom + 4 } : null);
 		setOpen(true);
 	};
 	// 창 오른쪽 끝을 넘으면 안으로 당긴다
