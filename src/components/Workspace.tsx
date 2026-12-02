@@ -50,7 +50,8 @@ import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
-import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
+import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
+import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
 
 /** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
@@ -653,8 +654,18 @@ function Stage() {
 			const st = inkState(), pen = st.pen;
 			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
 			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
-			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, kind: st.kind, ...msg }, "*");
 		}
+		// 점 지우개 — 지우개가 닿은 획마다 남은 토막을 다듬어 돌려준다 (slideInk.ts splitStroke · 2026.12.02). 토막이 없으면 그 획은 지운다
+		if (now && m.t === "inkErase" && Array.isArray(m.inks) && Array.isArray(m.er) && m.er.length) {
+			const inks = m.inks.map((k: { n: number; pts: [number, number][]; w: number }) => {
+				const runs = splitStroke(k.pts, m.er, (+m.r || 8) + (k.w || 2) / 2);
+				return { n: k.n, parts: runs ? runs.map((run) => smoothPath(run, k.w || 2)) : null };
+			});
+			return void (src as Window).postMessage({ __deck: 1, t: "inkSplit", id: m.id, inks }, "*");
+		}
+		// 잉크를 수식으로 — 고른 잉크를 그린 그림이 오면 수식 읽기 상자를 연다 (InkMath.tsx)
+		if (now && m.t === "inkImage" && typeof m.png === "string") return void useInkMath.getState().show(m.png);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });

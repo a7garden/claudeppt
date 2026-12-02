@@ -1973,6 +1973,14 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-ink-widths button { height: 26px; display: flex; align-items: center; padding: 0 8px; border-radius: var(--r-ctl); }
 .rb-ink-widths button[aria-pressed="true"] { background: var(--hair-2); }
 .rb-ink-widths i { flex: 1; border-radius: 8px; }
+/* 지우개 갈래 — 획 지우개 · 점 지우개 (2026.12.02) */
+.rb-menu.rb-erasers { width: 150px; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.ribbon .rb-erasers button { height: 28px; justify-content: flex-start; padding: 0 10px; border-radius: var(--r-ctl); }
+.ribbon .rb-erasers button[aria-pressed="true"] { background: var(--hair-2); }
+/* 잉크를 수식으로 — 고른 잉크 그림 · 읽는 중 알림 */
+.ink-math-pic { display: block; max-width: 100%; max-height: 160px; margin: 0 auto 4px; border-radius: 6px; outline: 1px solid var(--hair-2); background: #fff; }
+.ink-math-note { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
+.ink-math-note.err { color: var(--err, #d94a3b); }
 /* 아이콘 고르기 */
 .rb-menu.rb-icons-menu { width: auto; padding: 0; }
 .rb-icons { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 340px; height: 380px; padding: 10px; gap: 8px; }
@@ -2096,6 +2104,9 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-fxt:hover { outline: 2px solid var(--text); }
 .ribbon .rb-fxt[aria-pressed="true"] { outline: 2px solid var(--accent); }
 .rb-fxt i { width: 16px; height: 14px; border-radius: 2px; background: var(--dim); }
+/* 2026.12.02 : 미리 설정 · 입체 효과 · 3차원 회전을 더해 판이 길어졌다 — 창 아래로 넘치지 않게 판 안에서 내려 본다 */
+.rb-menu.rb-fx { width: auto; max-height: calc(100vh - 150px); overflow-y: auto; }
+.rb-fx h5.rb-fxsub { margin: 0 0 4px; font-size: 10.5px; font-weight: 500; color: var(--faint); }
 .rb-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .rb-foot { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--hair); }
 .ribbon .rb-w { width: 30px; padding: 0 5px; }
