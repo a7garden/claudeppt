@@ -4,11 +4,15 @@
 // 목차
 //   usePen             테두리 그리기의 펜(스타일 · 두께 · 색) — 테두리 메뉴가 이 펜으로 긋는다. 이 창에서만 기억한다
 //   StyleTile          표 스타일 미리 보기 한 칸 — tableStyle.ts 규칙을 작은 5×4 표로
-//   TableDesignTab     표 스타일 옵션 · 표 스타일(갤러리 · 음영 · 테두리 · 효과) · 테두리 그리기
-//   TableLayoutTab     표(선택) · 행 및 열 · 병합(셀 병합 · 셀 분할) · 셀 크기 · 맞춤(텍스트 방향 · 셀 여백) · 표 크기
+//   TableDesignTab     표 스타일 옵션 · 표 스타일(갤러리 · 음영 · 테두리 · 효과) · 테두리 그리기(펜 · 표 그리기 · 지우개: rt.js tdraw)
+//   setTblGrid         눈금선 보기 — 이 PC 에 기억하고(grid.ts) 열린 쪽 창들에 알린다
+//   TableLayoutTab     표(선택 · 눈금선 보기) · 행 및 열 · 병합(셀 병합 · 셀 분할) · 셀 크기 · 맞춤(텍스트 방향 · 셀 여백) · 표 크기
 import { useState } from "react";
 import { create } from "zustand";
+import { tell } from "../lib/frames";
+import { useGrid } from "../lib/grid";
 import type { Key } from "../lib/i18n";
+import { useDeck } from "../lib/store";
 import { CM, DEFAULT_OPTS, TBL_COLORS, TBL_DIRS, TBL_KINDS, TBL_OPTS, TBL_PADS, type TblColor, type TblDir, type TblKind, type TblOpt, type TblPad, tblCellStyle, tblRules } from "../lib/tableStyle";
 import { openMenu } from "./ContextMenu";
 import { Big, Col, ColorPop, type Ctx, Field, Grp, hold, Icon, Line, Pop } from "./Ribbon";
@@ -19,6 +23,14 @@ const usePen = create<{ style: "solid" | "dashed" | "dotted"; w: number; color: 
 }));
 /** 펜 두께 (pt) — PowerPoint 목록. 쪽 1px = 0.75pt */
 const PEN_PT = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6];
+/** 슬라이드 창에 보낼 펜 — 두께는 쪽 px */
+const penPx = (p: { style: string; w: number; color: string }) => ({ w: p.w / 0.75, style: p.style, color: p.color });
+
+/** 눈금선 보기 — 보는 사람의 취향이라 이 PC 에 기억한다(grid.ts). 쪽 창은 다시 읽힐 때 mode 로도 받는다 (Workspace.tsx) */
+export function setTblGrid(on: boolean) {
+	useGrid.getState().set({ tblGrid: on });
+	for (const w of useDeck.getState().frames) tell(w, { t: "tblGrid", on });
+}
 const BORDERS: [string, Key, string][] = [
 	["bottom", "bd_bottom", "M2.5 13.5h11"], ["top", "bd_top", "M2.5 2.5h11"], ["left", "bd_left", "M2.5 2.5v11"], ["right", "bd_right", "M13.5 2.5v11"],
 	["none", "bd_none", "M2.5 2.5h11v11h-11z"], ["all", "bd_all", "M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11"], ["outside", "bd_outside", "M2.5 2.5h11v11h-11z"],
@@ -66,7 +78,14 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 		else send("tbl", { opts: o });
 	};
 	const quick = TBL_COLORS.map((c) => `medium2:${c}`);
-	const border = (which: string) => send("tbl", { borders: { which, w: pen.w / 0.75, style: pen.style, color: pen.color } });
+	const border = (which: string) => send("tbl", { borders: { which, ...penPx(pen) } });
+	// 표 그리기 · 지우개 — 누르면 들고, 들고 있을 때 다시 누르면 놓는다 (Esc · 표 밖을 눌러도 놓는다)
+	const draw = (kind: "draw" | "erase") => send("tblDraw", tb?.draw === kind ? null : { kind, pen: penPx(pen) });
+	// 펜 스타일 · 두께 · 색을 고르면 표 그리기를 든다 — PowerPoint 와 같다. 표를 고르지 않았으면 펜만 바꾼다
+	const setPen = (p: Partial<{ style: "solid" | "dashed" | "dotted"; w: number; color: string }>) => {
+		pen.set(p);
+		if (tb) send("tblDraw", { kind: "draw", pen: penPx({ ...pen, ...p }) });
+	};
 	return (
 		<>
 			<Grp label={t("rbTblStyleOpts")}>
@@ -113,17 +132,19 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 			<Grp label={t("rbDrawBorders")}>
 				<Col>
 					<button className="wide" onMouseDown={hold} title={t("rbPenStyle")}
-						onClick={(e) => openMenu(e, ([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => ({ label: t(k), checked: pen.style === v, run: () => pen.set({ style: v }) })))}>
+						onClick={(e) => openMenu(e, ([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => ({ label: t(k), checked: pen.style === v, run: () => setPen({ style: v }) })))}>
 						<svg width="34" height="10" aria-hidden><line x1="1" y1="5" x2="33" y2="5" stroke="currentColor" strokeWidth="1.5" strokeDasharray={pen.style === "dashed" ? "5 3" : pen.style === "dotted" ? "1.5 2" : undefined} /></svg>{t("rbPenStyle")}
 					</button>
 					<button className="wide" onMouseDown={hold} title={t("rbPenWeight")}
-						onClick={(e) => openMenu(e, PEN_PT.map((v) => ({ label: `${v}pt`, checked: pen.w === v, run: () => pen.set({ w: v }) })))}>
+						onClick={(e) => openMenu(e, PEN_PT.map((v) => ({ label: `${v}pt`, checked: pen.w === v, run: () => setPen({ w: v }) })))}>
 						<span className="mono">{pen.w}pt</span>{t("rbPenWeight")}
 					</button>
-					<ColorPop label={t("rbPenColor")} current={null} disabled={false} vars={vars} onPick={(v) => pen.set({ color: v })}>
+					<ColorPop label={t("rbPenColor")} current={null} disabled={false} vars={vars} onPick={(v) => setPen({ color: v })}>
 						<Icon d="M3 13l2-5 6-6 3 3-6 6zM3 13l5-2" /><span className="rb-bigtext">{t("rbPenColor")}</span>
 					</ColorPop>
 				</Col>
+				<Big icon={<Icon d="M2.5 2.5h11v11h-11zM2.5 8h5M8 2.5v4M9 13.5l1-3 4.5-4.5 2 2L12 12.5z" />} label={t("rbDrawTable")} title={t("rbDrawTableHint")} disabled={!tb} pressed={tb?.draw === "draw"} onClick={() => draw("draw")} />
+				<Big icon={<Icon d="M3 11.5l6.5-6.5 4.5 4.5-4 4H6.5zM6.5 13.5h7.5M6 8.5l4.5 4.5" />} label={t("rbTblEraser")} title={t("rbTblEraserHint")} disabled={!tb} pressed={tb?.draw === "erase"} onClick={() => draw("erase")} />
 			</Grp>
 		</>
 	);
@@ -172,6 +193,7 @@ const DIRS: [TblDir, Key, string][] = [
 
 export function TableLayoutTab({ t, info, send }: Ctx) {
 	const tb = info?.tbl;
+	const gridOn = useGrid((s) => s.tblGrid);
 	const c = tb?.cell;
 	const cell = !!c;
 	const [lock, setLock] = useState(false);
@@ -190,6 +212,8 @@ export function TableLayoutTab({ t, info, send }: Ctx) {
 			<Grp label={t("rbTable")}>
 				<Big icon={<Icon d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11M3 3l4 4" />} label={t("rbSelect")} disabled={!tb}
 					menu={(e) => openMenu(e, SCOPES.map(([v, k]) => ({ label: t(k), checked: tb?.scope === v, disabled: v !== "table" && !cell, run: () => send("tbl", { select: v }) })))} />
+				{/* 눈금선 보기 — 테두리가 없는 칸 경계를 편집 화면에만 점선으로. 쇼 · 내보내기 · 인쇄에는 나오지 않는다 (2026.12.02) */}
+				<Big icon={<Icon><path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11" strokeDasharray="1.6 1.4" /></Icon>} label={t("rbTblGridlines")} title={t("rbTblGridlinesHint")} pressed={gridOn} onClick={() => setTblGrid(!gridOn)} />
 			</Grp>
 			<Grp label={t("rbRowsCols")}>
 				<Big icon={<Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />} label={t("rbDelete")} disabled={!tb}

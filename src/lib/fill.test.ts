@@ -2,7 +2,7 @@
 // 도형 채우기 · 도형 효과 — CSS 그라데이션 각 · 그라데이션 XML · 꽉 채우기 자르기 · 그림 채우기 XML · 네온 · 부드러운 가장자리 · 반사 (exportPptx)
 // 도형 XML 에 넣는 일(putFill · addFillMedia)은 XML 이름공간을 찾아야 해서 여기서 재지 못한다 — 브라우저 시험 판에서 PowerPoint 로 본다
 import { describe, expect, it } from "vitest";
-import { blipXml, coverRect, fxXml, gradXml, linAng } from "./exportPptx";
+import { blipXml, coverRect, fxXml, gradXml, linAng, pencilXml, s3dXml } from "./exportPptx";
 
 describe("그라데이션", () => {
 	it("CSS 각 → DrawingML 각 (CSS 0 = 위로 · 90 = 오른쪽으로, DrawingML 0 = 오른쪽으로 · 90 = 아래로)", () => {
@@ -48,5 +48,21 @@ describe("도형 효과", () => {
 		expect(fxXml({ glow: null, soft: 0, reflect: "tight" }).reflection).toContain(`endPos="35000" dist="0"`);
 		expect(fxXml({ glow: null, soft: 0, reflect: "half" }).reflection).toContain(`endPos="55000" dist="50800"`);
 		expect(fxXml({ glow: null, soft: 0, reflect: "full" }).reflection).toContain(`endPos="90000" dist="0"`);
+	});
+	it("입체 효과만 — 정면 카메라 · 3점 조명 · 6pt 모서리", () => {
+		expect(s3dXml(null, "angle")).toBe(`<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d><a:bevelT w="76200" h="76200" prst="angle"/></a:sp3d>`);
+	});
+	it("3차원 회전만 — 그 카메라 미리 설정 · sp3d 없음", () => {
+		expect(s3dXml("perspectiveLeft", null)).toBe(`<a:scene3d><a:camera prst="perspectiveLeft"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>`);
+		expect(s3dXml("isometricOffAxis2Left", "circle")).toContain(`prst="isometricOffAxis2Left"`);
+	});
+	it("연필 잉크 선 — 60% 무늬 · 무늬 사이는 같은 색을 옅게", () => {
+		expect(pencilXml("495057", 1)).toBe(`<a:pattFill prst="pct60"><a:fgClr><a:srgbClr val="495057"></a:srgbClr></a:fgClr><a:bgClr><a:srgbClr val="495057"><a:alpha val="25000"/></a:srgbClr></a:bgClr></a:pattFill>`);
+		expect(pencilXml("000000", 0.5)).toContain(`<a:alpha val="50000"/></a:srgbClr></a:fgClr>`);
+	});
+	it("모르는 이름은 넣지 않는다 (PowerPoint 가 파일을 고쳐야 한다고 묻는다)", () => {
+		expect(s3dXml("upsideDown", null)).toBe("");
+		expect(s3dXml(null, "<x/>")).toBe("");
+		expect(s3dXml("perspectiveAbove", "bogus")).not.toContain("sp3d");
 	});
 });

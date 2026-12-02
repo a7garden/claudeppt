@@ -45,13 +45,15 @@ import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
+import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
 import { FontReplaceDialog } from "./FontReplace";
 import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
-import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
+import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
+import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
 
 /** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
@@ -98,6 +100,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	});
 	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
 	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
+	// 화면 배율 — 슬라이드 창은 쪽 픽셀로 그려 통째로 줄이므로(transform) 창 안에서는 화면에 몇 배로 보이는지 모른다.
+	// 붙기 범위 · 끌기 시작 거리 · 손잡이 크기를 화면 픽셀로 맞추게 알린다 (rt.js zoomK)
+	const scaleMsg = () => ({ __deck: 1, t: "scale", k: s });
+	useEffect(() => { winRef.current?.postMessage(scaleMsg(), "*"); }, [s]);
 	const bl = bleed ?? NO_BLEED;
 	const bleedMsg = () => ({ __deck: 1, t: "bleed", left: bl.l, top: bl.t });
 	useEffect(() => { winRef.current?.postMessage(bleedMsg(), "*"); }, [bl.l, bl.t]);
@@ -135,9 +141,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				if (!win) return;
 				winRef.current = win;
 				frames.add(win);
-				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
-				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState() }, "*");
+				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다. 표 눈금선 보기도 같다
+				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState(), tblGrid: useGrid.getState().tblGrid }, "*");
 				win.postMessage(hfMsg(), "*");
+				win.postMessage(scaleMsg(), "*");
 				if (bleed) win.postMessage(bleedMsg(), "*");
 				onWin?.(win);
 				onPlay?.(win);
@@ -550,6 +557,7 @@ function Stage() {
 	const current = useDeck((s) => s.current);
 	const mode = useDeck((s) => s.mode);
 	const rev = useDeck((s) => s.rev);
+	const frameRev = useDeck((s) => s.frameRev);
 	const applyDirect = useDeck((s) => s.applyDirect);
 	const restore = useDeck((s) => s.restore);
 	const setPreview = useDeck((s) => s.setPreview);
@@ -620,7 +628,13 @@ function Stage() {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
 		const sid = seen.id;
-		const edit = (path: number[] | null, op: Parameters<typeof applyDirect>[2]) => applyDirect(sid, path, op, undefined, seen.rev);
+		// 자리 · 크기 · 서식(style)만 바꾼 것은 이 창이 이미 그려 두었다 — 쓴 뒤 창을 다시 읽지 않는다 (store liveOut).
+		// 이 창이 그 쪽의 마지막 그림일 때만: 다시 읽을 창이 이미 오는 중이면 그 창은 이 편집 앞의 글을 읽었다
+		const edit = (path: number[] | null, op: Parameters<typeof applyDirect>[2]) => {
+			const st = useDeck.getState(), drawn = st.frameRev[sid] ?? st.rev[sid] ?? 0;
+			const live = src === win.current && seen.rev === drawn && (op.t === "patch" || (op.t === "batch" && op.ops.every((o) => o.op.t === "patch")));
+			return applyDirect(sid, path, op, undefined, seen.rev, live);
+		};
 		const now = src === win.current;
 		// 슬라이드 창 위에서 굴린 휠 · 누른 넘김 키 (rt.js 가 넘겨준다) · 고른 것의 서식 · 넣는 중인 것
 		// 휠: Ctrl 이면 확대/축소, 확대해서 쪽이 무대보다 크면 무대를 굴린다, 아니면 쪽 넘기기
@@ -645,8 +659,18 @@ function Stage() {
 			const st = inkState(), pen = st.pen;
 			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
 			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
-			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, kind: st.kind, ...msg }, "*");
 		}
+		// 점 지우개 — 지우개가 닿은 획마다 남은 토막을 다듬어 돌려준다 (slideInk.ts splitStroke · 2026.12.02). 토막이 없으면 그 획은 지운다
+		if (now && m.t === "inkErase" && Array.isArray(m.inks) && Array.isArray(m.er) && m.er.length) {
+			const inks = m.inks.map((k: { n: number; pts: [number, number][]; w: number }) => {
+				const runs = splitStroke(k.pts, m.er, (+m.r || 8) + (k.w || 2) / 2);
+				return { n: k.n, parts: runs ? runs.map((run) => smoothPath(run, k.w || 2)) : null };
+			});
+			return void (src as Window).postMessage({ __deck: 1, t: "inkSplit", id: m.id, inks }, "*");
+		}
+		// 잉크를 수식으로 — 고른 잉크를 그린 그림이 오면 수식 읽기 상자를 연다 (InkMath.tsx)
+		if (now && m.t === "inkImage" && typeof m.png === "string") return void useInkMath.getState().show(m.png);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
@@ -807,7 +831,7 @@ function Stage() {
 					<div className="sheet" style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
-								<SwapFrame file={slide.file} rev={rev[slide.id] || 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+								<SwapFrame file={slide.file} rev={frameRev[slide.id] ?? rev[slide.id] ?? 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 						</div>
