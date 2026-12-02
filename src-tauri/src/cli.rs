@@ -558,6 +558,36 @@ pub fn skill_state(to: Option<PathBuf>) -> Value {
 	})
 }
 
+/// 앱이 뜰 때 저절로 다시 깔아도 되는 스킬인가 (control.rs refresh_skills · 2026.12.02).
+/// 이 실행 파일이 깐 것(앱을 새 판으로 올렸다)이거나, 깐 실행 파일이 사라진 것(앱을 옮겼다)만 — 다른 자리에 둔 앱이 아직 있으면 그 앱의 스킬이다
+pub fn skill_refresh_wanted(st: &Value, exists: impl Fn(&str) -> bool) -> bool {
+	if st["installed"] != true || st["current"] == true {
+		return false;
+	}
+	match st["linked"].as_str() {
+		Some(l) if !l.is_empty() => l.eq_ignore_ascii_case(st["exe"].as_str().unwrap_or("")) || !exists(l),
+		_ => true,
+	}
+}
+
+#[cfg(test)]
+mod skill_refresh_tests {
+	use super::skill_refresh_wanted;
+	use serde_json::json;
+	#[test]
+	fn refresh_only_skills_this_app_owns() {
+		let st = |installed, current, linked: Option<&str>| json!({ "installed": installed, "current": current, "exe": "C:/A/claudeppt.exe", "linked": linked });
+		let gone = |_: &str| false;
+		let there = |_: &str| true;
+		assert!(skill_refresh_wanted(&st(true, false, Some("C:/A/claudeppt.exe")), there), "새 판으로 올린 같은 앱");
+		assert!(skill_refresh_wanted(&st(true, false, Some("c:/a/CLAUDEPPT.exe")), there));
+		assert!(skill_refresh_wanted(&st(true, false, Some("C:/Old/claudeppt.exe")), gone), "옮겨서 옛 실행 파일이 없다");
+		assert!(!skill_refresh_wanted(&st(true, false, Some("C:/B/claudeppt.exe")), there), "다른 자리의 앱이 깐 것");
+		assert!(!skill_refresh_wanted(&st(true, true, Some("C:/A/claudeppt.exe")), there), "이미 맞다");
+		assert!(!skill_refresh_wanted(&st(false, false, None), there), "깔지 않은 자리는 깔지 않는다");
+	}
+}
+
 fn read_deck(dir: &Path) -> R<Value> {
 	serde_json::from_str(&std::fs::read_to_string(dir.join("deck.json")).map_err(|e| e.to_string())?).map_err(|e| format!("deck.json 을 읽지 못했다: {e}"))
 }

@@ -89,6 +89,8 @@ export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
 /** 화면에 보이는 엔진 이름 */
 export const ENGINE_NAME: Record<Engine, string> = { claude: "Claude Code", codex: "Codex CLI", gemini: "Gemini CLI" };
+/** 설치 안내 — 처음 화면(없을 때)과 「설정 › 에이전트」가 연다 */
+export const ENGINE_INSTALL: Record<Engine, string> = { claude: "https://claude.com/claude-code", codex: "https://developers.openai.com/codex/cli", gemini: "https://github.com/google-gemini/gemini-cli" };
 /** path 가 비면 저절로 찾는다 · model 이 비면 그 CLI 의 기본 모델 */
 export interface EngineCli { path: string; model: string }
 
