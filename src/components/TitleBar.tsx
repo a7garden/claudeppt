@@ -10,10 +10,13 @@
 // 2026.12.01 : 왼쪽 앱 표시와 오른쪽 설정 단추를 걷었다. 앱 표시는 누를 수도 없이 빠른 실행 앞자리를 먹었고,
 //              설정은 Office 처럼 「파일 › 옵션」 · Ctrl+, · 대화칸 /settings · 처음 화면 단추에서 연다. 덱 일과 나란히 서서 덱 단추의 하나로 읽혔다.
 //              빠른 실행 단추는 28px 정사각으로 맞춰 쪽 목록 왼쪽 끝과 줄을 맞춘다
+// 2026.12.01 : 처음 화면에는 리본(파일 › 옵션)이 없어 설정을 열 길이 Ctrl+, 뿐이었다 — 덱이 열리지 않은 동안만 오른쪽에 설정(톱니) 단추를 둔다
+// 2026.12.01 : 설정 단추를 덱이 열려 있을 때도 제목 줄 오른쪽에 되살렸다(사용자 요청) — 「파일 › 옵션」 · Ctrl+, 만으로는 찾기 어려웠다.
+//              덱 일(공유 · 내보내기)과는 가는 세로줄로 갈라 덱 단추의 하나로 읽히지 않게 한다. 처음 화면만의 톱니는 이것으로 합쳤다
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { onAppCmd } from "../lib/appCmd";
+import { appCmd, onAppCmd } from "../lib/appCmd";
 import { tNow, useT } from "../lib/i18n";
 import { useDeck, verOf } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -121,7 +124,14 @@ export default function TitleBar() {
 				{/* 덱 일 — 공유 칩은 공유 중이면 처음 화면에서도 · 협업 브라우저에서는 들어온 사람 목록으로 선다 */}
 				<CollabChip />
 				{deck && !remote && <DeckActions />}
+				{/* 앱 일 — 덱이 열려 있을 때만 덱 일과 가는 세로줄로 가른다. 설정은 누르면 열고 다시 누르면 닫는다 (열림은 .app:has(.settings) 로 칠한다) */}
+				{deck && !remote && <i className="tb-sep" aria-hidden />}
 				{!remote && <UpdateChip />}
+				{!remote && (
+					<button className="tb-btn icon" data-settings-toggle onClick={() => appCmd("settingsToggle")} title={`${t("settings")} (Ctrl+,)`} aria-label={t("settings")}>
+						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /><circle cx="10.5" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><circle cx="5.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+					</button>
+				)}
 				{win && <div className="win">
 					<button onClick={() => win.minimize()} aria-label={t("minimize")}><svg width="10" height="10" aria-hidden><path d="M0 5.5h10" stroke="currentColor" /></svg></button>
 					<button onClick={() => win.toggleMaximize()} aria-label={t("maximize")}>

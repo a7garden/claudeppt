@@ -54,6 +54,8 @@ export interface Pin { id: string; slide: string; x: number; y: number; text: st
 export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
 /** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 덱에 남지 않는다 */
 export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
+/** 대화 칸 핀 띠에서 누른 핀 — 무대가 그 쪽으로 넘어가며 그 핀의 메모를 연다 (Talk.tsx Composer · Workspace.tsx). 받은 무대가 비운다 */
+export const usePinOpen = create<{ id: string | null }>(() => ({ id: null }));
 export interface ToolUse { name: string; file?: string }
 export interface Turn {
 	id: string;
@@ -228,6 +230,8 @@ interface S {
 	updatePin: (id: string, text: string, by?: string) => void;
 	/** keep — 되돌리기에 쌓지 않는다 (CLI 가 고친 뒤 핀을 걷을 때: 사람이 한 일이 아니다) */
 	removePin: (id: string, by?: string, keep?: boolean) => void;
+	/** 꽂기만 하고 비워 둔 채 닫은 핀을 없앤다 — 꽂은 걸음까지 되돌리기에서 빼서 꽂은 적 없는 것처럼 (2026.12.01) */
+	discardPin: (id: string) => void;
 	/** 의견 해결 · 다시 열기 */
 	resolvePin: (id: string, done: boolean, by?: string) => void;
 	/** 쪽 담당을 정한다 — 덱 주인만 (공유 덱 창에서는 막힌다) */
@@ -1570,6 +1574,13 @@ export const useDeck = create<S>()((set, get) => ({
 		set({ pins });
 		persistPins(get().dir, pins);
 		if (was && !keep) pinStep(by, id, was, null, idx);
+	},
+	discardPin: (id) => {
+		get().removePin(id, me(), true);
+		const other = (x: Snap) => !("pin" in x) || x.pin !== id;
+		undoStack = undoStack.filter(other);
+		redoStack = redoStack.filter(other);
+		syncHist();
 	},
 	resolvePin: (id, done, by = me()) => {
 		const was = get().pins.find((p) => p.id === id) ?? null;

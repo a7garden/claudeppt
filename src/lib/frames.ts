@@ -13,6 +13,7 @@ window.addEventListener("message", (e) => {
 	const m = e.data as Msg;
 	if (!m || !m.__deck) return;
 	if (m.t === "menu") return refire(m, e.source);
+	if (m.t === "down") return outside();
 	// 고친 요소의 길을 다시 뜬 쪽에 넘긴다 (rt.js keep). 슬라이드는 sandbox 라 sessionStorage 를 못 쓴다
 	if (m.t === "keep") return void kept.set(m.key, m.k);
 	if (m.t === "keepAsk") {
@@ -27,6 +28,15 @@ window.addEventListener("message", (e) => {
 	}
 	for (const f of subs) f(m, e.source);
 });
+
+/** 슬라이드 창 안을 눌렀다 — 앱 창의 「바깥을 누르면 닫는다」 처리기들(드롭다운 · 리본 메뉴 · 제목 줄 판)이 받도록 mousedown · pointerdown 을 쏜다.
+ *  문서 뿌리(html)에 쏜다: 어느 판 안도 아니라 contains 가 거짓이 되고, React 뿌리(#root) 밑을 지나지 않아 무대 · 쪽 목록의 누름 처리는 돌지 않는다.
+ *  window 에 쏘면 처리기들의 Node.contains(window) 가 TypeError 로 멈춘다 */
+function outside() {
+	const at = document.documentElement;
+	at.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+	at.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+}
 
 /** 슬라이드 창 안의 우클릭을 그 iframe 에 다시 쏜다 — 앱의 onContextMenu 들이 보통 우클릭처럼 받는다.
  *  창이 잰 자리(1:1 슬라이드 픽셀)와 그 자리 요소는 사건의 __deck 에 붙인다. iframe 은 transform 으로 줄여 그리므로 배율을 곱한다 */

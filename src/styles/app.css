@@ -122,6 +122,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .tb-btn[disabled] { opacity: 0.4; pointer-events: none; }
 /* 2026.12.01 : 아이콘 단추는 28px 정사각 — 처음 화면 · 되돌리기 · 다시 실행의 누를 자리가 아이콘 폭마다 달랐다 */
 .tb-btn.icon { width: 28px; height: 28px; padding: 0; justify-content: center; }
+/* 덱 일 | 앱 일 가름 · 설정이 열려 있으면 설정 단추를 눌린 꼴로 */
+.tb-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--hair-2); flex: none; }
+.app:has(.settings) [data-settings-toggle] { color: var(--text); background: var(--raise-2); }
 .undoredo { display: inline-flex; gap: 2px; }
 .qat .undoredo { margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--hair); }
 .titlebar .app-name { padding-left: 6px; }
@@ -637,21 +640,23 @@ input, textarea, select { font: inherit; color: inherit; }
 .flow-item.on .flow-no { color: var(--text); }
 .flow-no i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* 핀 — 슬라이드 위 번호 점. 점 자체가 입력칸을 연다.
-   핀은 물방울 끝(아래 꼭짓점)이 누른 자리를 찌르고 몸통은 위에 선다 — 가운데를 맞추면 가리킨 글자를 몸통이 덮었다.
+/* 핀 — 의견 말풍선. 왼쪽 아래 모서리(작게 둥근 꼭짓점)가 누른 자리를 가리키고 몸통은 오른쪽 위에 선다 — 가리킨 글자를 덮지 않는다.
    표시(펜 · 화살표)의 번호(.mark)는 선 밖에 둔 동그라미다 (markup.ts badgeAt).
-   2026.12.01 : 모두 불투명하게 칠하고 흰 테두리를 둘렀다 — 의견을 안 단 핀이 속 빈 테두리여서 밑의 선 · 붉은 도형에 묻혔다.
+   2026.12.01 : 물방울(45도 돌린 네모)을 걷고 Figma 의견 핀 꼴로 바꿨다. 올리면 말풍선이 옆으로 펴져 의견 첫 줄을 보인다(.peek).
+   또렷함: 연 것 · 올린 것 · 요청칸 핀 띠에서 가리킨 것(.lit)만 또렷하고 나머지는 흐리고 작게 — 핀이 모두 같은 세기로 서서 지금 보는 의견이 읽히지 않았다.
    상태: 의견 있음 = 빨강 바탕 · 아직 없음 = 흰 바탕에 빨강 테 · 다른 사람 = 짙은 회색 바탕 (색을 빼도 바탕 밝기로 갈린다) */
-.pinmark { position: absolute; width: 0; height: 0; z-index: 2; }
-.pinmark .dot { position: absolute; left: -11px; top: -27px; width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
-.pinmark .dot span { transform: rotate(45deg); color: var(--accent-ink); font: 600 11px var(--mono); }
-.pinmark.mark .dot { top: -11px; border-radius: 50%; transform: none; }
-.pinmark.mark .dot span { transform: none; }
-.pinmark.draft .dot { background: #fff; box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.3); }
-.pinmark.draft .dot span { color: var(--accent); }
+.pinmark { position: absolute; width: 0; height: 0; z-index: 2; opacity: 0.5; transition: opacity 0.15s; }
+.pinmark.lit, .pinmark:focus-within { opacity: 1; z-index: 3; }
+.pinmark .dot { position: absolute; left: -1px; bottom: -1px; display: inline-flex; align-items: center; width: auto; min-width: 24px; height: 24px; padding: 0; border-radius: 12px 12px 12px 3px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.3); transform-origin: 0 100%; transition: transform 0.15s; }
+.pinmark:not(.lit) .dot { transform: scale(0.85); }
+.pinmark .dot span { flex: none; width: 24px; text-align: center; font: 600 11px/24px var(--mono); }
+.pinmark .dot .peek { max-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: normal; font-size: 12px; font-weight: 500; line-height: 24px; transition: max-width 0.18s ease, padding 0.18s ease; }
+.pinmark:hover .dot .peek { max-width: 220px; padding-right: 10px; }
+.pinmark.mark .dot { left: -12px; bottom: -12px; border-radius: 12px; transform-origin: 12px 12px; }
+.pinmark.draft .dot { background: #fff; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.3); }
 /* 핀 메모 — 머리(번호 · 가리킨 것 · 닫기) · 글 · 단추 줄. 2026.12.01 : 한 덩어리 칸에서 세 줄로 나눴다 (Workspace.tsx PinMark).
    핀은 몸통이 끝보다 위에 있어 메모를 몸통 높이에 맞춰 올린다 */
-.pin-note { position: absolute; left: 18px; top: -38px; width: 284px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; animation: pn-in 0.12s ease-out; }
+.pin-note { position: absolute; left: 32px; top: -40px; width: 284px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; animation: pn-in 0.12s ease-out; }
 @keyframes pn-in { from { opacity: 0; transform: translateY(-3px); } }
 .pinmark.mark .pin-note { top: -14px; }
 /* 머리 — 무엇에 다는 의견인지. 가리킨 글만 말줄임으로 줄고 번호 · 닫기는 줄지 않는다.
@@ -894,39 +899,35 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .sp-pins { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 10px/20px var(--mono); text-align: center; }
 .sp-btn.draft::after { content: ""; position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* 핀 목록 — 머리(접기 · 개수 · 안내 또는 접힌 번호들) · 슬라이드별 한 줄 목록 (Talk.tsx Composer).
-   2026.12.01 : 한 핀 두 줄(58px)에서 한 줄(28px)로 줄이고 목록 높이를 6줄 남짓으로 묶었다 — 핀이 쌓이면 대화가 보이지 않았다 */
-.tray { margin: 0 0 8px; }
-.tray-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 2px 4px; font-size: 11.5px; color: var(--faint); }
-.tray-fold { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px 0 4px; margin-left: -4px; border-radius: var(--r-ctl); color: var(--dim); font-size: 11.5px; }
-.tray-fold b { font-weight: 600; }
-.tray-fold svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.tray-fold:hover { color: var(--text); background: var(--hair); }
-.tray-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* 접힌 머리의 번호들 — 의견을 적은 핀은 채우고 비어 있는 핀은 테만. 두 줄을 넘으면 잘린다(펴서 본다) */
-.tray-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-height: 44px; overflow: hidden; }
-.tray-chips button { flex: none; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: 600 10px/20px var(--mono); }
-.tray-chips button.empty { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.tray-chips button:hover { filter: brightness(1.1); }
-.tray-list { max-height: min(30vh, 180px); overflow-y: auto; border-radius: var(--r-ctl); }
-.tray-slide { display: block; height: 20px; padding: 0 2px; margin-top: 2px; font-size: 11px; color: var(--faint); }
-.tray-slide:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.tray-pin { display: grid; grid-template-columns: 18px minmax(96px, 1fr) minmax(0, max-content) 22px; column-gap: 8px; align-items: center; height: 28px; padding: 0 2px 0 0; }
-.tray-pin + .tray-pin { border-top: 1px solid var(--hair); }
-.tray-pin:hover, .tray-pin:focus-within { background: color-mix(in srgb, var(--hair) 45%, transparent); }
-.tray-pin .n { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 10px/18px var(--mono); text-align: center; }
-/* 가리킨 것 — 의견 칸 오른쪽에 흐리게. 의견 칸을 밀어내지 않게 150px 을 넘으면 말줄임 */
-.tray-pin .where { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 150px; height: 20px; padding: 0; font-size: 11.5px; color: var(--faint); text-align: left; }
-.tray-pin .where i { flex: none; font-style: normal; color: var(--accent); }
-.tray-pin .where .tg { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tray-pin .where:hover { color: var(--text); }
-.tray-pin input { height: 24px; border: 0; background: transparent; outline: none; padding: 0; min-width: 0; font-size: 13px; color: var(--text); user-select: text; text-overflow: ellipsis; }
-.tray-pin input::placeholder { color: var(--faint); }
-.tray-pin .x { width: 22px; height: 20px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--faint); opacity: 0; }
-.tray-pin:hover .x, .tray-pin .x:focus-visible { opacity: 1; }
-@media (hover: none) { .tray-pin .x { opacity: 1; } }
-.tray-pin .x svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.tray-pin .x:hover { color: var(--text); background: var(--hair); }
+/* 핀 띠 — 「핀 n」 이름 · 가로 한 줄 칩 (Talk.tsx Composer).
+   2026.12.01 : 세로 목록을 걷었다 — 한 줄로 줄이고 접게 해도 핀이 쌓이면 요청칸을 밀어 올려 대화를 가렸다. 띠는 늘 26px 한 줄이고 넘치면 옆으로 민다 */
+.tray { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; margin: 0 0 6px; }
+.tray-lbl { flex: none; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.tray-lbl b { font: 600 11px var(--mono); color: var(--accent); }
+.tray .hs { flex: 1 1 auto; }
+.tray-row { display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; height: 26px; }
+.tray .hs-track { bottom: -3px; height: 4px; }
+.tray .hs-edge { bottom: 0; }
+.tray .hs-edge.l { background: linear-gradient(to right, var(--bg) 45%, transparent); }
+.tray .hs-edge.r { background: linear-gradient(to left, var(--bg) 45%, transparent); }
+/* 여러 쪽에 꽂았으면 쪽 번호로 끊는다 — 누르면 그 쪽으로 */
+.tray-sl { flex: none; min-width: 20px; height: 14px; padding: 0 3px; margin: 0 1px 0 6px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--hair-2); font: 600 9.5px/14px var(--mono); color: var(--faint); }
+.tray-sl:first-child { margin-left: 0; }
+.tray-sl:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--dim); }
+/* 칩 — 번호 · (표시 종류) · 의견 또는 가리킨 것. 의견을 안 단 핀은 번호를 테만 두른다. × 는 마우스를 올리면 */
+.tray-chip { flex: none; position: relative; display: inline-flex; align-items: center; height: 24px; border-radius: 12px; background: var(--raise); outline: 1px solid var(--hair); outline-offset: -1px; }
+.tray-chip:hover, .tray-chip:focus-within { outline-color: var(--hair-2); }
+.tray-chip .open { display: inline-flex; align-items: center; gap: 5px; height: 24px; max-width: 168px; padding: 0 8px 0 3px; border-radius: 12px; font-size: 12px; color: var(--text); }
+.tray-chip .open b { flex: none; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 600 10px/18px var(--mono); text-align: center; }
+.tray-chip.empty .open b { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tray-chip.empty .open span { color: var(--faint); }
+.tray-chip .open i { flex: none; font-style: normal; color: var(--accent); }
+.tray-chip .open span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tray-chip .x { display: grid; place-items: center; width: 16px; height: 16px; margin: 0 4px 0 -5px; opacity: 0; border-radius: 50%; color: var(--faint); }
+.tray-chip:hover .x, .tray-chip .x:focus-visible { opacity: 1; }
+@media (hover: none) { .tray-chip .x { opacity: 1; } }
+.tray-chip .x svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.tray-chip .x:hover { color: var(--text); background: var(--hair); }
 .box { background: var(--raise); border-radius: var(--r-float); padding: 10px 8px 8px 12px; outline: 1px solid var(--hair); }
 .box:focus-within { outline-color: var(--hair-2); }
 .box textarea { display: block; width: 100%; resize: none; border: 0; background: transparent; outline: none; min-height: 40px; max-height: 220px; padding: 0 4px 0 0; line-height: 1.5; user-select: text; }
@@ -1164,6 +1165,8 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .settings nav button.on { color: var(--text); background: var(--raise); }
 .settings nav .close { margin-top: auto; color: var(--faint); }
 .settings .pane { overflow-y: auto; padding: 22px 28px 60px 18px; user-select: text; }
+/* 템플릿 갈래만 넓게 — 왼쪽 편집 · 오른쪽 견본을 나란히 두려면 780 으로는 모자랐다 (2026.12.01) */
+.settings.wide { width: min(1080px, calc(100vw - 48px)); }
 .settings h3 { margin: 0 0 14px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
 .row { display: grid; grid-template-columns: 110px 1fr; gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--hair); align-items: center; }
 .row > .k { color: var(--dim); }
@@ -1189,7 +1192,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .provider .st.ok { color: var(--ok); }
 .provider-extra { display: grid; gap: 6px; padding: 0 0 8px 24px; }
 /* 템플릿 견본 */
-.specimen { width: 100%; aspect-ratio: 16 / 7; border-radius: 6px; outline: 1px solid var(--hair); overflow: hidden; position: relative; margin-top: 4px; }
 .swatch { width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--hair-2); padding: 0; overflow: hidden; cursor: pointer; }
 .swatch input { opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 /* 보조 색 하나 + 지우기 — ×는 색 오른쪽 위 모서리에, 올리거나 키보드로 닿으면 보인다 */
@@ -1199,16 +1201,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .range { display: flex; align-items: center; gap: 10px; flex: 1; }
 .range input { flex: 1; accent-color: var(--text); }
 .range span { font: 12px var(--mono); width: 44px; text-align: right; }
-/* 템플릿 목록 — 줄마다 바탕 · 글자 · 강조 색 점, 이름, 「이 덱」 · 「새 덱」 표 */
-.tpl-list { display: flex; flex-direction: column; margin-bottom: 6px; border-bottom: 1px solid var(--hair); padding-bottom: 8px; }
-.tpl-list button { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 6px; text-align: left; color: var(--dim); }
-.tpl-list button:hover { color: var(--text); }
-.tpl-list button[aria-selected="true"] { background: var(--raise); color: var(--text); }
-.tpl-list .dots { display: inline-flex; }
-.tpl-list .dots i { width: 12px; height: 12px; border-radius: 50%; outline: 1px solid var(--hair-2); margin-right: -3px; }
-.tpl-list .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tpl-list .tag { font-size: 11px; color: var(--faint); }
-.tpl-list .tag.on { color: var(--ok); }
 /* 색 제안 (ColorSuggest) — 카드 하나가 작은 슬라이드: 바탕 위 글자와 강조 · 보조 색 막대 */
 .row > .v.cs { flex-direction: column; align-items: stretch; gap: 8px; }
 .cs-seed { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -1228,7 +1220,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .cs-ask .field { flex: 1; min-width: 0; }
 .cs-err { color: var(--err); white-space: normal; }
 .cs-tag { font-style: normal; font-size: 11px; color: var(--ok); margin-left: 6px; }
-.tpl-list .add { color: var(--faint); font-size: 12px; }
 
 /* 작은 띄움 상자 (내보내기 · 릴리즈 · 새 판) — 연 단추 바로 아래, 오른쪽 끝을 단추 묶음에 맞춘다.
    2026.11.24 : right 150px · 210px 고정값을 걷었다 — 제목 줄 단추가 늘거나 줄면 상자가 단추에서 떨어져 떴다 */
@@ -1428,11 +1419,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .audit-foot .left button { font-size: 12px; color: var(--text); text-decoration: underline; text-decoration-color: var(--hair-2); text-underline-offset: 3px; }
 .audit-foot .left button:hover { text-decoration-color: currentColor; }
 .k { color: var(--faint); white-space: nowrap; }
-.k::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 5px 1px 0; background: currentColor; }
-.k.k-template::before { background: var(--k-template); }
-.k.k-layout::before { background: var(--k-layout); }
-.k.k-slop::before { background: var(--k-slop); }
-.k.k-review::before { background: var(--k-review); }
 /* Claude 검토 중 — 쪽 수로 잴 수 없어 막대가 천천히 숨 쉰다 */
 .audit-bar.wait i { animation: audit-wait 1.6s ease-in-out infinite; }
 @keyframes audit-wait { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
@@ -1605,12 +1591,15 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .marks path { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 /* 흰 테두리 — 붉은 도형 · 사진 위에서도 선이 묻히지 않게 (markup.ts markedPictures 도 같이 굽는다) */
 .marks path.halo { stroke: #fff; stroke-width: 8; opacity: 0.85; }
-.marks g.draft { opacity: 0.6; }
-.marks g.on path { stroke-width: 5.5; }
-.marks g.on path.halo { stroke-width: 9.5; }
-.marks g.live { opacity: 0.85; }
+.marks g { opacity: 0.4; transition: opacity 0.15s; }
+.marks g.lit, .marks g.live { opacity: 1; }
+.marks g.lit path { stroke-width: 5.5; }
+.marks g.lit path.halo { stroke-width: 9.5; }
+/* 선 위 누름 자리 — 보이지 않는 굵은 선. 올리면 또렷해지고 누르면 그 의견을 연다. 긋는 동안은 긋기가 받는다 */
+.marks path.hit, .marks g.lit path.hit { stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+.marks.drawing path.hit { pointer-events: none; }
 /* 도구 띠 — 슬라이드 위 가장자리. 고른 도구만 채우고 나머지는 선만. 무엇을 하는지는 아래 상태 표시줄이 안내한다 (.st-hint) */
-.stagetools { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); animation: in 0.12s ease-out; }
+.stagetools { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair); translate: -50% -100%; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); animation: in 0.12s ease-out; }
 .stagetools button { width: 32px; height: 32px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--dim); }
 .stagetools button svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .stagetools button:hover { color: var(--text); background: var(--hair); }
@@ -1618,17 +1607,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .stagetools button[disabled] { opacity: 0.35; pointer-events: none; }
 .stagetools button.wide { width: auto; padding: 0 9px 0 7px; display: flex; gap: 5px; font-size: 12px; }
 .stagetools i { width: 1px; margin: 4px 3px; background: var(--hair); }
-.stagetools { align-items: center; }
-/* 2026.12.01 : 손잡이 · 접기 — 손잡이는 늘 왼쪽 끝, 접기 꺾쇠는 오른쪽 끝. 접으면 지금 도구 하나와 꺾쇠만 남는다 */
-.stagetools .grip { width: 14px; height: 32px; display: grid; place-items: center; margin-right: 1px; border-radius: var(--r-ctl); color: var(--faint); cursor: grab; touch-action: none; }
-.stagetools .grip svg { fill: currentColor; stroke: none; }
-.stagetools .grip:hover, .stagetools .grip:focus-visible { color: var(--text); background: var(--hair); }
-/* 끄는 동안 animation 을 바꾸지 않는다 — none 에서 돌아오면 등장 애니메이션(in, 오른쪽 24px 에서)이 다시 돌아 손잡이가 손에서 빠졌다 */
-.stagetools.dragging { cursor: grabbing; box-shadow: var(--shadow); }
-.stagetools.dragging .grip { cursor: grabbing; color: var(--text); }
-.stagetools button.fold { width: 20px; color: var(--faint); }
-.stagetools button.fold:hover { color: var(--text); }
-.stagetools.folded button[aria-pressed="true"] { cursor: pointer; }
+.stagetools { align-items: center; transition: opacity 0.18s, gap 0.18s; }
+/* 물린 띠 — 쪽이 띠 자리까지 들어온 동안(확대 · 이어 보기). 지금 도구 하나만 반투명하게 남아 그 아래 쪽이 비치고,
+   올리거나 Tab 으로 들어오면 펴지며 또렷해진다 (Workspace.tsx StageTools recede · 2026.12.02) */
+.stagetools button, .stagetools i { transition: width 0.18s ease, margin 0.18s ease, opacity 0.18s; }
+.stagetools.recede:not(:hover):not(:focus-within) { gap: 0; opacity: 0.45; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+.stagetools.recede:not(:hover):not(:focus-within) :is(button:not([aria-pressed="true"]), i) { width: 0; margin: 0; opacity: 0; overflow: hidden; }
 /* 스케치 판 — 쪽 위에 덮는다. 「쪽 위에」는 쪽을 옅게 덮어 잉크가 먼저 읽히고, 「빈 종이」는 쪽을 가린다 (Sketch.tsx) */
 /* 스케치 판 — 파란 테와 위쪽 이름표로 「지금은 스케치」를 보인다 (의견 표시는 빨강 · 도구 띠). 도구 띠가 서던 자리에 이름표가 선다 */
 .sketch { position: absolute; inset: 0; z-index: 2; background: rgba(255, 255, 255, 0.35); outline: 2px solid #2563eb; outline-offset: 0; }
@@ -2105,7 +2089,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 
 /* 의견 — 다른 사람의 핀(읽기 전용)과 대화 머리 「의견 n」 목록 (Collab.tsx CommentsButton) */
 .pinmark.other .dot { background: #3a3a3c; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.35); }
-.pinmark.other .dot span { color: #fff; }
+.pinmark.other .dot { color: #fff; }
 .talk-comments { font-size: 12px; color: var(--dim); padding: 2px 6px; border-radius: 6px; }
 .talk-comments.has { color: var(--text); }
 .talk-comments:hover { background: var(--hair); }
@@ -2217,3 +2201,59 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-form label { display: grid; grid-template-columns: 1fr 64px auto; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .rb-form input { height: 26px; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); text-align: right; }
 .rb-form .send { justify-self: end; }
+
+/* 설정 › 템플릿 (Settings.tsx Templates) — 갤러리 · 머리 · 왼쪽 편집 | 오른쪽 견본.
+   2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다. 표지는 처음 화면의 .tpl-tile 을 그대로 쓴다 */
+.tpl-mgr { display: grid; gap: 22px; }
+.tpl-gal { display: flex; flex-wrap: wrap; gap: 18px 16px; }
+.tpl-gal .tpl-tile { position: relative; width: 184px; }
+.tpl-gal .tpl-tile .pick { display: grid; gap: 3px; align-content: start; text-align: left; width: 100%; padding: 0; }
+.tpl-gal .tpl-tile .pick:focus-visible { outline: none; }
+.tpl-gal .tpl-tile .pick:focus-visible .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* ⋯ — 표지 오른쪽 위. 고른 표지와 올린 표지에만 보인다 */
+.tpl-gal .tpl-tile .more { position: absolute; top: 6px; right: 6px; width: 26px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: #fff; background: rgba(20, 20, 22, 0.62); backdrop-filter: blur(4px); opacity: 0; transition: opacity 0.12s; }
+.tpl-gal .tpl-tile .more svg { fill: currentColor; }
+.tpl-gal .tpl-tile:hover .more, .tpl-gal .tpl-tile.on .more, .tpl-gal .tpl-tile .more:focus-visible { opacity: 1; }
+.tpl-gal .tpl-tile .more:hover { background: rgba(20, 20, 22, 0.85); }
+@media (hover: none) { .tpl-gal .tpl-tile .more { opacity: 1; } }
+/* 머리 — 이름은 제목처럼 크게, 바로 고친다. 적용은 오른쪽 하나뿐인 채운 단추 */
+.tpl-top { display: flex; align-items: flex-end; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); }
+.tpl-id { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.tpl-name { width: 100%; height: 34px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font-size: 20px; font-weight: 650; letter-spacing: -0.01em; outline: none; }
+.tpl-name:hover { background: var(--raise); }
+.tpl-name:focus { background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.tpl-state { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--faint); }
+.tpl-state .on { color: var(--ok); }
+.tpl-state button { font-size: 12px; color: var(--dim); text-decoration: underline; text-decoration-color: var(--hair-2); text-underline-offset: 3px; }
+.tpl-state button:hover { color: var(--text); text-decoration-color: currentColor; }
+.tpl-state span:not(.on) { max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tpl-apply { flex: none; height: 32px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
+.tpl-apply:hover { opacity: 0.9; }
+/* 몸 — 왼쪽 편집(묶음마다 작은 머리), 오른쪽 견본은 굴려도 따라다닌다 */
+.tpl-edit { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
+.tpl-form { display: grid; gap: 26px; min-width: 0; }
+.tpl-form section { display: grid; gap: 2px; }
+.tpl-form h4 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--faint); }
+.tpl-form .row { grid-template-columns: 84px 1fr; padding: 8px 0; border-bottom: 0; }
+.tpl-form .row > .k { padding-top: 0 !important; }
+.tpl-form textarea.field { width: 100%; resize: vertical; margin: 4px 0 6px; }
+.tpl-lead { margin: 0 0 2px; white-space: normal; }
+.tpl-color { display: inline-flex; gap: 6px; align-items: center; margin-right: 10px; }
+.swatch.add { display: grid; place-items: center; background: transparent; border-style: dashed; color: var(--faint); font-size: 16px; }
+.swatch.add:hover { color: var(--text); border-color: var(--dim); }
+.tpl-side { position: sticky; top: 0; display: grid; gap: 8px; }
+.tpl-side .note { white-space: normal; line-height: 1.45; }
+/* 좁으면 견본을 위로 올려 한 줄로 */
+@container (max-width: 700px) {
+	.tpl-edit { grid-template-columns: minmax(0, 1fr); }
+	.tpl-side { position: static; order: -1; max-width: 360px; }
+}
+/* 견본 — 1280×720 쪽을 그대로 그려 줄인다(360 / 1280 = 0.28125). 크기 · 여백이 실제 비율로 보인다 */
+.specimen { position: relative; width: 360px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; outline: 1px solid var(--hair); }
+.sp-page { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; box-sizing: border-box; transform: scale(0.28125); transform-origin: 0 0; display: flex; flex-direction: column; }
+.sp-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.sp-li { display: flex; gap: 16px; align-items: center; margin-bottom: 18px; }
+.sp-li svg { flex: none; }
+.sp-card { display: flex; flex-direction: column; padding: 28px; min-height: 0; }
+.sp-bars { flex: 1; min-height: 0; display: flex; align-items: flex-end; gap: 14px; }
+.sp-bars i { flex: 1; }

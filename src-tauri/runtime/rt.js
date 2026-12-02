@@ -1938,6 +1938,9 @@
 		return true;
 	};
 
+	// 2026.12.01 : 누를 때마다 앱 창에 알린다 — 앱의 드롭다운 · 펼친 리본 · 메뉴는 창의 mousedown 으로 바깥 누름을 아는데,
+	//   이 창(iframe) 안의 누름은 앱 창에 오지 않아 슬라이드를 눌러도 열린 판이 닫히지 않았다 (frames.ts outside). 모드와 상관없이 맨 먼저(capture) 보낸다
+	addEventListener("pointerdown", () => post({ t: "down" }), true);
 	addEventListener("pointerdown", (e) => {
 		if (mode !== "edit") return;
 		flushNudge();
