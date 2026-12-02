@@ -5,6 +5,7 @@
 // 그림은 서식(자르기 · 밝기 · 대비 · 회색조 · 테두리 · 모서리 · 그림자 · 투명도)을 옮길 수 있으면 원본 그림에 PowerPoint 그림 서식으로 단다 (picParts).
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
 // 「메모 및 유인물」 머리글/바닥글은 메모 마스터 · 메모 쪽 · 유인물 마스터로, 슬라이드 시작 번호는 firstSlideNum 으로 낸다 (putNotesHf · 2026.12.02).
+// 슬라이드 마스터 · 덱 레이아웃에 그려 넣은 것(층)은 slideMaster1 · slideLayoutN 의 도형으로, 「배경 그래픽 숨기기」는 showMasterSp="0" 으로 낸다 (putLayers · layerPptx.ts · 2026.12.02).
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
@@ -19,6 +20,9 @@ import { firstNumOf, handoutMasterXml, hfOf, putFirstNum, putHandoutMaster, putN
 import { JUMP_MARK, parseLink, PPT_JUMP, pptxLink, putJumps } from "./links";
 import { guideXml, putGuides } from "./grid";
 import { type Range, ranges, sectionXml, putSections } from "./sections";
+import { hideMasterSp, layoutPart, layoutTitles, putLayerShapes } from "./layerPptx";
+import { layoutList } from "./layouts";
+import { type Key, tNow } from "./i18n";
 
 const IN = (px: number) => px / 96;
 /** 서식 띠가 넣는 모양 도형 — rt.js GEOM 과 같은 이름 (PowerPoint 기본 도형 이름) */
@@ -115,6 +119,9 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	pptx.defineLayout({ name: "DECK", width: IN(deck.size.w), height: IN(deck.size.h) });
 	pptx.layout = "DECK";
 	pptx.title = deck.title;
+	// 덱 파일인 레이아웃마다 PowerPoint 레이아웃 하나 — 그 레이아웃 쪽이 거기 걸리고, 층 도형이 그 레이아웃에 들어간다 (putLayers)
+	const titles = layoutTitles(deck, (id) => tNow(`lay_${id}` as Key));
+	for (const name of titles.values()) pptx.defineSlideMaster({ title: name });
 	// 쪽마다 만든 도형의 묶음 사슬 · 묶음 이름 · 애니메이션 — exact 는 그림 한 장 위 투명 글이라 묶지도 움직이지도 않는다(null)
 	const plan: (Plan | null)[] = [];
 	const locked: Locked[][] = [];
@@ -148,7 +155,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		locked.push(data.items
 			.filter((it: any) => it.type === "image" && it.baked === "whole" && !PICTURE_TAGS.has(it.tag))
 			.map((it: any) => ({ x: Math.round(it.x), y: Math.round(it.y), w: Math.round(it.w), h: Math.round(it.h), tag: it.tag })));
-		const slide = pptx.addSlide();
+		const master = ref.layout ? titles.get(ref.layout) : undefined;
+		const slide = master ? pptx.addSlide({ masterName: master }) : pptx.addSlide();
 		// 숨긴 슬라이드 (PowerPoint 「슬라이드 숨기기」)
 		if (ref.skip) (slide as any).hidden = true;
 		// 머리글/바닥글 — 쪽의 다른 도형을 다 둔 뒤 맨 위에 둔다. 번호 · 자동 날짜는 표지 글을 넣고 끝에 필드로 바꾼다
@@ -321,8 +329,36 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	const raw = (await pptx.write({ outputType: "uint8array" })) as Uint8Array;
 	// 묶기 · 그림 합치기가 어긋나도 내보내기는 살린다 — 손보지 않은 파일이 손보다 깨진 파일보다 낫다. partial 이면 화면이 그 빠짐을 알린다
 	let partial = false;
-	const out = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck).catch((e) => { console.warn("tidy", e); partial = true; return raw; });
+	const tidy = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck).catch((e) => { console.warn("tidy", e); partial = true; return raw; });
+	const out = await putLayers(tidy, deck, projectId, titles, exact).then((r) => { for (const f of r.missing) fonts.missing.add(f); return r.data; }).catch((e) => { console.warn("layer", e); partial = true; return tidy; });
 	return { data: out, missingFonts: [...fonts.missing], locked, partial };
+}
+
+/** 슬라이드 마스터 · 덱 레이아웃의 층 → PPTX 마스터 · 레이아웃 도형, 「배경 그래픽 숨기기」 → showMasterSp="0" (layerPptx.ts).
+ *  틀 파일들을 쪽처럼 한 번 더 내보내(같은 도형 만들기 길) 그 쪽 도형을 slideMaster1 · 그 이름의 slideLayout 으로 옮긴다 */
+async function putLayers(data: Uint8Array, deck: Deck, projectId: string, titles: Map<string, string>, exact = false): Promise<{ data: Uint8Array; missing: string[] }> {
+	const parts = [...(deck.master ? [{ key: "", file: deck.master }] : []), ...layoutList(deck).filter((l) => l.file && titles.has(l.id)).map((l) => ({ key: l.id, file: l.file! }))];
+	// exact(웹과 똑같이)는 쪽 그림 한 장이 층까지 담아 마스터 도형을 덮는다 — 마스터 · 레이아웃 도형은 PowerPoint 에서 고치게 두되 쪽에는 그리지 않는다
+	const hide = deck.slides.map((s) => exact ? !!parts.length : !!s.hideBg);
+	if (!parts.length && !hide.some(Boolean)) return { data, missing: [] };
+	const main = await JSZip.loadAsync(data);
+	let missing: string[] = [];
+	if (parts.length) {
+		// 틀 파일은 화면 밖 창에서 층을 받지 않는다(store setLayerSource) — 자기 그림만 뽑힌다
+		const pseudo: Deck = { format: deck.format, title: deck.title, size: deck.size, theme: deck.theme, created: deck.created, slides: parts.map((p, i) => ({ id: `layer${i}`, file: p.file })) };
+		const built = await buildPptx(pseudo, projectId, () => {});
+		missing = built.missingFonts;
+		const layer = await JSZip.loadAsync(built.data);
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i].key ? await layoutPart(main, titles.get(parts[i].key)!) : "ppt/slideMasters/slideMaster1.xml";
+			if (part) await putLayerShapes(main, layer, i + 1, part, String(i + 1));
+		}
+	}
+	for (let i = 0; i < hide.length; i++) {
+		const f = hide[i] && main.file(`ppt/slides/slide${i + 1}.xml`);
+		if (f) main.file(`ppt/slides/slide${i + 1}.xml`, hideMasterSp(await f.async("string")));
+	}
+	return { data: await main.generateAsync({ type: "uint8array", compression: "DEFLATE" }), missing };
 }
 
 // ── 머리글/바닥글 필드 ────────────────────────────────────────────────────

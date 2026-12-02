@@ -70,6 +70,10 @@ export function ask<T = Msg>(win: Window, msg: Record<string, unknown>, ms = 200
 	});
 }
 
+/** 쪽 파일 → 그 쪽 뒤에 깔 마스터 · 레이아웃 층 HTML (store 가 단다 · layer.ts). 화면 밖 창이 준비되면 보낸다 */
+let layerSource: ((file: string) => Promise<string>) | null = null;
+export const setLayerSource = (f: (file: string) => Promise<string>) => { layerSource = f; };
+
 /** 화면 밖에 1:1 크기 iframe 을 띄워 런타임이 준비되면 넘긴다. 내보내기 · 썸네일 굽기 · 판 비교에 쓴다. rev 를 주면 그 판의 쪽이다. */
 export function offscreen(id: string, file: string, w: number, h: number, rev?: string): Promise<{ win: Window; dispose: () => void }> {
 	return new Promise((resolve, reject) => {
@@ -81,7 +85,11 @@ export function offscreen(id: string, file: string, w: number, h: number, rev?: 
 			if (m.t === "ready" && src === f.contentWindow) {
 				clearTimeout(timer);
 				off();
-				resolve({ win: f.contentWindow!, dispose: () => f.remove() });
+				const win = f.contentWindow!;
+				// 마스터 · 레이아웃 층을 깔고(그림까지 읽힌 뒤) 넘긴다 — 쪽 그림 · 인쇄 · PDF 에 층이 보여야 한다 (layer.ts · 2026.12.02)
+				void (layerSource?.(file) ?? Promise.resolve("")).catch(() => "")
+					.then((html) => (html ? ask(win, { t: "layer", html }, 8000).catch(() => {}) : undefined))
+					.then(() => resolve({ win, dispose: () => f.remove() }));
 			}
 		});
 		f.setAttribute("sandbox", SLIDE_SANDBOX);

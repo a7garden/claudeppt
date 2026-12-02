@@ -18,6 +18,7 @@ import { api } from "./api";
 import type { Section } from "./sections";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
+import { MASTER_FILE } from "./layer";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -27,7 +28,8 @@ export const FORMAT = "claudeppt/1";
 /** transition — 이 쪽으로 들어올 때의 화면 전환 (PowerPoint 「전환」 탭). 슬라이드 쇼가 그리고 PPTX 의 <p:transition> 으로 나간다 */
 /** hf — 이 쪽만 다른 머리글/바닥글 (「머리글/바닥글 › 적용」). 없으면 덱의 hf 를 따른다 (headerFooter.ts) */
 /** layout — 이 쪽을 만든 슬라이드 레이아웃 (layouts.ts). 제목 슬라이드(머리글/바닥글의 「제목 슬라이드에는 표시 안 함」) · 새 슬라이드의 틀을 정한다 */
-export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string }
+/** hideBg — 「배경 그래픽 숨기기」: 마스터 · 레이아웃 그림을 이 쪽 뒤에 깔지 않는다 (layer.ts · PPTX showMasterSp="0") · 2026.12.02 */
+export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean }
 
 /** 화면 전환 — 이름은 대개 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 다른 것: uncover → <p:pull/> · morph → <p159:morph/>.
  *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다.
@@ -236,6 +238,8 @@ export interface Deck {
 	/** 이 덱의 슬라이드 레이아웃 (「보기 › 슬라이드 마스터」에서 새로 만들기 · 이름 바꾸기 · 삭제 · 복제) — 차례 · 이름과, 고친 틀이면 그 파일 layouts/<id>.html.
 	 *  없으면 기본 아홉 틀 (layouts.ts DeckLayout) · 2026.12.02 */
 	layouts?: DeckLayout[];
+	/** 슬라이드 마스터 파일 (layouts/master.html) — 개체 틀이 아닌 요소가 모든 쪽 뒤에 깔린다 (layer.ts) · 2026.12.02 */
+	master?: string;
 	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
@@ -425,6 +429,10 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 			layouts.push({ id: l.id, ...(l.name ? { name: l.name } : {}), ...(!isBuiltIn(l.id) ? { file: layoutFile(l.id) } : {}) });
 		}
 		if (layouts.length) deck.layouts = layouts;
+	}
+	if (tpl.master) {
+		await api.writeText(dir, MASTER_FILE, slideHtml(tpl.master, s.lang));
+		deck.master = MASTER_FILE;
 	}
 	await writeDeck(dir, deck);
 	return deck;
