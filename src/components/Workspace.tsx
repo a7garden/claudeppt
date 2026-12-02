@@ -622,11 +622,11 @@ function Stage() {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
 		const sid = seen.id;
-		// 자리 · 크기 · 서식(style)만 바꾼 것은 이 창이 이미 그려 두었다 — 쓴 뒤 창을 다시 읽지 않는다 (store liveOut).
-		// 이 창이 그 쪽의 마지막 그림일 때만: 다시 읽을 창이 이미 오는 중이면 그 창은 이 편집 앞의 글을 읽었다
+		// 이 창이 이미 그려 둔 편집은 쓴 뒤 창을 다시 읽지 않는다 (store liveOut) — 자리 · 크기 · 서식(style), 그리고 rt.js 가 화면과 원본의
+		// 요소 짜임이 같다고 표시한(live) 글 고치기 · 새 글상자. 이 창이 그 쪽의 마지막 그림일 때만: 다시 읽을 창이 이미 오는 중이면 그 창은 이 편집 앞의 글을 읽었다
 		const edit = (path: number[] | null, op: Parameters<typeof applyDirect>[2]) => {
 			const st = useDeck.getState(), drawn = st.frameRev[sid] ?? st.rev[sid] ?? 0;
-			const live = src === win.current && seen.rev === drawn && (op.t === "patch" || (op.t === "batch" && op.ops.every((o) => o.op.t === "patch")));
+			const live = src === win.current && seen.rev === drawn && liveMsg(m);
 			return applyDirect(sid, path, op, undefined, seen.rev, live);
 		};
 		const now = src === win.current;
@@ -850,6 +850,13 @@ function Stage() {
 
 /** 복사한 요소 (Ctrl+C · 우클릭 복사) — 앱을 켠 동안만. 다른 쪽에도 붙인다. n 은 같은 쪽에 붙인 횟수 */
 let clip: { html: string; slide: string; n: number } | null = null;
+
+/** 슬라이드 창이 이미 그려 둔 편집인가 — style 만 바꾼 것, 또는 rt.js 가 짜임이 같다고 표시한 글 고치기(edit) · 새 상자(append) */
+function liveMsg(x: any): boolean {
+	if (x?.t === "patch") return true;
+	if (x?.t === "edit" || x?.t === "append") return x.live === true;
+	return x?.t === "batch" && Array.isArray(x.ops) && x.ops.length > 0 && x.ops.every(liveMsg);
+}
 
 /** 슬라이드 창이 보낸 손 편집 한 가지 (rt.js 의 edit · patch · remove · append · after · order) */
 type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number; attrs?: Record<string, string | null> };
