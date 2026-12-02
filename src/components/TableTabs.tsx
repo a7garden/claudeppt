@@ -18,6 +18,7 @@ import { useDeck } from "../lib/store";
 import { CM, DEFAULT_OPTS, TBL_COLORS, TBL_DIRS, TBL_KINDS, TBL_OPTS, TBL_PADS, type TblColor, type TblDir, type TblKind, type TblOpt, type TblPad, tblCellStyle, tblRules } from "../lib/tableStyle";
 import { openMenu } from "./ContextMenu";
 import { Big, Col, ColorPop, type Ctx, Field, Grp, hold, Icon, Line, Pop } from "./Ribbon";
+import { parseLen } from "../lib/units";
 
 /** 테두리 선 — PowerPoint 「테두리 그리기」의 펜 스타일 · 두께 · 색. 테두리 메뉴의 선이 이것이다 */
 const usePen = create<{ style: "solid" | "dashed" | "dotted"; w: number; color: string; set: (p: Partial<{ style: "solid" | "dashed" | "dotted"; w: number; color: string }>) => void }>()((set) => ({
@@ -39,7 +40,8 @@ const BORDERS: [string, Key, string][] = [
 	["inside", "bd_inside", "M2.5 8h11M8 2.5v11"], ["insideH", "bd_insideH", "M2.5 8h11"], ["insideV", "bd_insideV", "M8 2.5v11"],
 ];
 const cm = (px: number) => (Math.round(px * (2.54 / 96) * 100) / 100).toFixed(2);
-const pxOf = (text: string) => { const v = parseFloat(text.replace(",", ".")); return v > 0 && v < 100 ? v * CM : null; };
+/** 칸의 길이 글(cm · 단위를 붙이면 그 단위) → px */
+const pxOf = (text: string) => { const v = parseLen(text) ?? NaN; return v > 0 && v < 100 ? v * CM : null; };
 
 /** 표 스타일 미리 보기 — 테마 변수를 판에 깔고(var(--accent) 가 덱 색이 되게) 규칙을 작은 칸에 그대로 */
 function StyleTile({ id, opts, vars, on, title, onPick }: { id: string; opts: TblOpt[]; vars: Record<string, string>; on: boolean; title: string; onPick: () => void }) {
@@ -204,11 +206,11 @@ export function TableLayoutTab({ t, info, send }: Ctx) {
 			</Grp>
 			<Grp label={t("rbCellSize")} stack>
 				<Line>
-					<label className="rb-dim" title={t("rbHeight")}><Icon d="M8 2.5v11M5.5 4.5L8 2l2.5 2.5M5.5 11.5L8 14l2.5-2.5" /><Field value={c ? cm(c.rowH) : ""} commit={(x) => { const v = pxOf(x); if (v) send("tbl", { rowH: v }); }} label={t("rbHeight")} disabled={!cell} mono /><span className="unit">cm</span></label>
+					<label className="rb-dim" title={t("rbHeight")}><Icon d="M8 2.5v11M5.5 4.5L8 2l2.5 2.5M5.5 11.5L8 14l2.5-2.5" /><Field value={c ? cm(c.rowH) : ""} commit={(x) => { const v = pxOf(x); if (v) send("tbl", { rowH: v }); }} label={t("rbHeight")} disabled={!cell} mono step={0.1} min={0.01} /><span className="unit">cm</span></label>
 					<button className="wide" disabled={!tb} onMouseDown={hold} onClick={() => send("tbl", { distRows: true })} title={t("rbDistRows")}><Icon d="M2.5 3h11M2.5 8h11M2.5 13h11" />{t("rbDistRows")}</button>
 				</Line>
 				<Line>
-					<label className="rb-dim" title={t("rbWidth")}><Icon d="M2.5 8h11M4.5 5.5L2 8l2.5 2.5M11.5 5.5L14 8l-2.5 2.5" /><Field value={c ? cm(c.colW) : ""} commit={(x) => { const v = pxOf(x); if (v) send("tbl", { colW: v }); }} label={t("rbWidth")} disabled={!cell} mono /><span className="unit">cm</span></label>
+					<label className="rb-dim" title={t("rbWidth")}><Icon d="M2.5 8h11M4.5 5.5L2 8l2.5 2.5M11.5 5.5L14 8l-2.5 2.5" /><Field value={c ? cm(c.colW) : ""} commit={(x) => { const v = pxOf(x); if (v) send("tbl", { colW: v }); }} label={t("rbWidth")} disabled={!cell} mono step={0.1} min={0.01} /><span className="unit">cm</span></label>
 					<button className="wide" disabled={!tb} onMouseDown={hold} onClick={() => send("tbl", { distCols: true })} title={t("rbDistCols")}><Icon d="M3 2.5v11M8 2.5v11M13 2.5v11" />{t("rbDistCols")}</button>
 				</Line>
 			</Grp>

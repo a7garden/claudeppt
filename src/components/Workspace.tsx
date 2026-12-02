@@ -890,7 +890,12 @@ function Stage() {
 		if (preview) return;
 		if (m.t === "undo") return void useDeck.getState().undo();
 		if (m.t === "redo") return void useDeck.getState().redo();
-		if (m.t === "copy") clip = { html: m.html, slide: sid, n: 0 };
+		if (m.t === "copy") {
+			const c = { html: m.html, slide: sid, n: 0, sys: null as string | null };
+			clip = c;
+			// 이때 시스템 클립보드의 글을 적어 둔다 — 붙일 때 이것과 다르면 그 뒤에 밖에서 글을 복사한 것이다
+			void api.clipText().then((x) => { c.sys = x; }, () => {});
+		}
 		else if (m.t === "pasteReq") { if (now) paste(sid); }
 		// 수식을 두 번 눌렀다 — 수식 편집 상자 (Equation.tsx)
 		else if (m.t === "eqEdit") { if (now) useEq.getState().show(String(m.src ?? ""), true); }
@@ -926,8 +931,21 @@ function Stage() {
 		addEventListener("keydown", k);
 		return () => removeEventListener("keydown", k);
 	}, [preview, compare, flow, mode]);
-	/** 복사해 둔 요소를 지금 쪽에 붙인다. 같은 쪽이면 붙일 때마다 20px 씩 비껴 놓는다 — 원본 위에 겹치면 붙었는지 안 보인다 */
-	const paste = (sid: string) => { if (clip) tell(win.current, { t: "cmd", cmd: "paste", v: clip.html, dx: clip.slide === sid ? 20 * ++clip.n : 0 }); };
+	/** 붙여 넣기 — 복사해 둔 요소를 지금 쪽에 붙인다. 같은 쪽이면 붙일 때마다 20px 씩 비껴 놓는다 — 원본 위에 겹치면 붙었는지 안 보인다.
+	 *  복사해 둔 요소가 없거나, 그 뒤에 다른 곳에서 글을 복사했으면 그 글을 새 글상자로 붙인다 (PowerPoint 와 같다).
+	 *  2026.12.02 : 전에는 앱 안에서 복사한 요소만 붙였다 — 메모장 · 웹에서 복사한 글을 Ctrl+V 해도 아무 일이 없거나 예전에 복사한 도형이 붙었다 */
+	const paste = (sid: string) => {
+		const c = clip;
+		void api.clipText().catch(() => "").then((sys) => {
+			const text = sys.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+			if (c && (!text || c.sys == null || sys === c.sys)) return tell(win.current, { t: "cmd", cmd: "paste", v: c.html, dx: c.slide === sid ? 20 * ++c.n : 0 });
+			if (!text || !deck) return;
+			const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+			const { w, h } = deck.size;
+			const html = `<div style="position:absolute;left:${Math.round(w * 0.1)}px;top:${Math.round(h * 0.35)}px;width:${Math.round(w * 0.8)}px">${text.split("\n").map(esc).join("<br>")}</div>`;
+			tell(win.current, { t: "cmd", cmd: "paste", v: html, dx: 0 });
+		});
+	};
 
 	/** 슬라이드 (x, y) 에 핀을 꽂고 의견 칸을 연다. 표시면 그 모양도 함께. 그 자리(표시면 가운데) 요소는 슬라이드 창에 물어 붙인다 */
 	const pinAt = async (x: number, y: number, shape?: Shape) => {
@@ -992,12 +1010,13 @@ function Stage() {
 				...(selNow.current?.grouped ? [{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
 				// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
 				...(selNow.current ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
-				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다)
+				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다). 하나를 골랐어도 Delete 와 같은 범위로 — 상자 안 글을 눌렀으면 상자째
+				// (2026.12.02 · 전에는 누른 자리의 요소만 지워 상자 안 글만 빠지고 빈 상자가 남았다). 고른 것이 없을 때만 누른 요소를 지운다
 				(selNow.current?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
-					: { label: `${t("removeEl")} · ${tagWord(hit.tag)}`, kbd: "Delete", danger: true, run: () => applyDirect(slide.id, hit.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
+					: { label: `${t("removeEl")} · ${tagWord(hit.tag)}`, kbd: "Delete", danger: true, run: () => selNow.current ? cmd("remove") : applyDirect(slide.id, hit.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
 			] : []),
-			...(mode === "edit" && clip && !flow && !compare ? [{ label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) }] : []),
+			...(mode === "edit" && !flow && !compare ? [{ label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) }] : []),
 			"-",
 			{ label: t("toolSelect"), kbd: "V", checked: tool === "select", run: () => setTool("select") },
 			{ label: t("toolPin"), kbd: "1", checked: tool === "pin", run: () => setTool("pin") },
@@ -1093,7 +1112,7 @@ function Stage() {
 }
 
 /** 복사한 요소 (Ctrl+C · 우클릭 복사) — 앱을 켠 동안만. 다른 쪽에도 붙인다. n 은 같은 쪽에 붙인 횟수 */
-let clip: { html: string; slide: string; n: number } | null = null;
+let clip: { html: string; slide: string; n: number; sys: string | null } | null = null;
 
 /** 슬라이드 창이 이미 그려 둔 편집인가 — style 만 바꾼 것, 또는 rt.js 가 짜임이 같다고 표시한 글 고치기(edit) · 새 상자(append) */
 function liveMsg(x: any): boolean {
