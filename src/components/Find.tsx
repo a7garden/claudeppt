@@ -18,13 +18,16 @@ export const useFind = create<{ open: Mode | null; show: (m: Mode) => void; clos
 	close: () => set({ open: null }),
 }));
 
+const NO_REV: Record<string, number> = {};
+
 export function FindBar({ win, info }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null }) {
 	const t = useT();
 	const open = useFind((s) => s.open);
 	const close = useFind((s) => s.close);
 	const deck = useDeck((s) => s.deck);
 	const current = useDeck((s) => s.current);
-	const rev = useDeck((s) => s.rev);
+	// 닫혀 있으면 rev 를 보지 않는다 — 무대에 늘 붙어 있어, 요소를 옮길 때마다 다시 그려졌다
+	const rev = useDeck((s) => (open ? s.rev : NO_REV));
 	const findText = useDeck((s) => s.findText);
 	const replaceText = useDeck((s) => s.replaceText);
 	const [q, setQ] = useState("");

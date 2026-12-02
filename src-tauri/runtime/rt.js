@@ -52,6 +52,7 @@
 //   morphInfo {req}     형태 변환: 앞 쪽 개체의 자리 · 모양      morphed {req, items}
 //   morphIn {req,items,dur}  형태 변환: 새 쪽에서 맞춰 움직이기  morphed {req, keys}
 //   morphOut {keys}     형태 변환: 앞 쪽에서 맞은 개체 숨기기 · 바탕 비우기
+//   morph {req, ops}    되돌리기: 원본 차이를 그 자리에 (morph.ts)   morphOk {req, ok}     ok 가 아니면 앱이 창을 새로 읽는다
 //   triggerAt {req,x,y} 쇼: 그 자리의 트리거 개체를 눌렀으면 그 효과를 돌린다   triggered {req, hit}
 //   animNames {req}     트리거로 고를 개체 목록                                   animNamed {req, list}
 //   animPreview {from}  편집 화면에서 쪽의 효과를 차례로 한 번 (from 효과부터)        attr {path, attrs}    애니메이션 속성을 바꿨다
@@ -2386,6 +2387,20 @@
 		if (x - b.left < rim || b.right - x < rim || y - b.top < rim || b.bottom - y < rim) return null;
 		return tt;
 	};
+	/** 누른 자리 둘레(화면 6px)에서 가장 가까운 글 요소 — 글 없는 도형 t 를 눌렀을 때 바로 곁의 글을 대신 잡으려고. 고른 것 표시(#deck-ui)와 t 안의 것은 뺀다 */
+	const textNear = (t, x, y) => {
+		const R = scr(6);
+		let best = null, bd = Infinity;
+		for (const [kx, ky] of [[0, -0.5], [0, 0.5], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+			const el = document.elementFromPoint(x + kx * R, y + ky * R);
+			if (!el || el === t || el === root || !root.contains(el) || el.closest("#deck-ui") || t.contains(el)) continue;
+			const tt = textAt(el, null);
+			if (!tt || !(tt.innerText || "").trim()) continue;
+			const d = Math.hypot(kx, ky);
+			if (d < bd) { bd = d; best = el; }
+		}
+		return best;
+	};
 	const showGuides = (z, g) => {
 		Object.assign(gx.style, g?.gx != null ? { display: "block", left: z.S.left + g.gx - 0.5 + "px", top: z.S.top + "px", width: "1px", height: z.S.height + "px" } : { display: "none" });
 		Object.assign(gy.style, g?.gy != null ? { display: "block", top: z.S.top + g.gy - 0.5 + "px", left: z.S.left + "px", height: "1px", width: z.S.width + "px" } : { display: "none" });
@@ -2788,7 +2803,10 @@
 			e.preventDefault();
 			return;
 		}
-		const t = e.target.closest("[contenteditable=true]") ? null : e.target;
+		let t = e.target.closest("[contenteditable=true]") ? null : e.target;
+		// 2026.12.02 : 글 없는 도형(바탕 판 · 띠) 위를 눌렀어도 화면 6px 안에 글 요소가 있으면 그것을 잡는다 — 한 줄짜리 글상자는 줄여 보면 화면 20px 남짓이라
+		//   글을 잡으려다 조금만 비껴도 뒤에 깔린 큰 판이 잡혔다 (사용자: 「글 블록을 옮기려는데 왼쪽 검정 도형이 잡힌다」)
+		if (t && t !== root && root.contains(t) && e.button === 0 && !edit && t !== sel && !(t.innerText || "").trim()) t = textNear(t, e.clientX, e.clientY) || t;
 		// 빈 곳 — 끌면 범위 고르기 (Shift · Ctrl 이면 고른 것에 더한다). 누르기만 하면 고른 것을 푼다
 		if (!t || t === root || t === document.body || t === document.documentElement) {
 			const add = (e.shiftKey || e.ctrlKey) && !!sel;
@@ -5451,7 +5469,26 @@
 		const m = e.data;
 		if (!m || !m.__deck) return;
 		if (m.t === "css") {
-			document.querySelectorAll("link[rel=stylesheet]").forEach((l) => { l.href = l.href.split("?")[0] + "?t=" + Date.now(); });
+			// 새 링크를 옛 링크 바로 앞에 붙여 읽고, 쓰던 글꼴의 새 정의까지 읽힌 뒤에 옛 것을 걷는다 (2026.12.02).
+			// 전에는 href 를 바로 바꿔 새 서식이 올 때까지 서식 없는 쪽이 한 그림 그려졌다 — 글꼴이 바뀌고 상자 · 바탕이 사라져 쪽이 하얗게 번쩍였다 (WebView2 실측).
+			// 앞에 붙이는 까닭: 같은 글꼴 이름은 뒤에 정의된 것이 이긴다. 뒤에 붙이면 아직 안 읽힌 새 @font-face 가 이겨 그동안 대신 글꼴로 그려졌다.
+			// 그 사이(길어야 1초) 옛 서식이 새 서식을 덮어 옛 모습이 보이다가 한 번에 바뀐다. 잇달아 오면 읽는 중인 새 링크(data-deck-next)는 건너뛴다
+			const used = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family}|${f.weight}|${f.style}`));
+			await Promise.all([...document.querySelectorAll("link[rel=stylesheet]:not([data-deck-next])")].map((l) => new Promise((done) => {
+				const n = l.cloneNode();
+				n.setAttribute("data-deck-next", "");
+				n.href = l.href.split("?")[0] + "?t=" + Date.now();
+				const swap = async () => {
+					const wait = [...document.fonts].filter((f) => f.status === "unloaded" && used.has(`${f.family}|${f.weight}|${f.style}`)).map((f) => f.load().catch(() => {}));
+					await within(Promise.all(wait), 1000).catch(() => {});
+					n.removeAttribute("data-deck-next");
+					l.remove();
+					done();
+				};
+				n.onload = swap;
+				n.onerror = swap;
+				l.before(n);
+			})));
 			// 쪽 바탕을 <body> 에서 옮겨 칠했으면 새 서식으로 다시 잰다 (작업 영역)
 			setTimeout(() => { if (bleed.l || bleed.t) setBleed(bleed.l, bleed.t); else placeHandles(); if (recolorSvg) recolorDefs(); }, 300);
 		} else if (m.t === "ptr") {
@@ -5541,6 +5578,26 @@
 			// 점검 「대체 텍스트 쓰기」 — 그 요소를 고른다
 			const el = mode === "edit" && Array.isArray(m.path) ? atPath(m.path) : null;
 			if (el && el !== root) { select(el); picked = Date.now(); }
+		} else if (m.t === "morph") {
+			// 되돌리기 · 다시 하기 — 앱이 두 원본의 차이를 요소 길로 보낸다 (morph.ts). 창을 새로 읽지 않고 그 자리만 고친다 (2026.12.02).
+			// 전에는 Ctrl+Z 마다 창을 통째로 새로 읽어 늦고 고른 것이 풀렸다. 차트 · 모양 도형 · 자동 맞춤은 바뀐 것을 지켜보는 MutationObserver 가 다시 그린다.
+			// 길은 모두 고치기 전 문서 기준이라 먼저 다 찾고 고친다. 글을 고치는 중이거나 하나라도 못 찾으면 고치지 않고 ok: false — 앱이 창을 새로 읽는다
+			const ops = Array.isArray(m.ops) ? m.ops : [];
+			const found = ops.map((o) => ({ o, el: Array.isArray(o.path) ? atPath(o.path) : null, ref: o.insert != null && o.before >= 0 ? atPath([...o.path, o.before]) : null }));
+			if (edit || found.some((x) => !x.el || (x.o.insert != null && x.o.before >= 0 && !x.ref))) return post({ t: "morphOk", req: m.req, ok: false });
+			for (const { o, el, ref } of found) {
+				if (o.attrs) { for (const [k, v] of Object.entries(o.attrs)) { if (v == null) el.removeAttribute(k); else el.setAttribute(k, v); } }
+				else if (o.html != null) el.innerHTML = o.html;
+				else if (o.outer != null) el.outerHTML = o.outer;
+				else if (o.insert != null) { if (ref) ref.insertAdjacentHTML("beforebegin", o.insert); else el.insertAdjacentHTML("beforeend", o.insert); }
+				else if (o.remove) el.remove();
+			}
+			more = more.filter((x) => x.isConnected);
+			if (sel && !sel.isConnected) select(null);
+			else if (sel) placeHandles();
+			announce();
+			drawBadges();
+			post({ t: "morphOk", req: m.req, ok: true });
 		} else if (m.t === "morphInfo") {
 			post({ t: "morphed", req: m.req, ...morphInfo() });
 		} else if (m.t === "morphIn") {

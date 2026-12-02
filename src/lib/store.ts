@@ -15,6 +15,7 @@
 //   가지 · 사본          newSian · openSian · openMain · mergeSian · updateSian · dropSian · forkDeck · sendToOrigin · fetchFork (branch.rs)
 //   바깥 작업            outside · OUTSIDE_MS — 앱 밖 Claude Code 가 방금 다룬 덱이면 send 가 보내기 전에 한 번 묻는다 (remote.ts touch)
 //   직접 편집            applyDirect → 원본 HTML 에 되쓰고 잠시 뒤 한 판으로 남김. 본 쪽 그림 이후 남이 고쳤으면 받지 않는다(base)
+//   되돌리기             undo · redo (step) — 무대에 보이는 쪽이면 창을 새로 읽지 않고 바뀐 곳만 그려 넣는다 (morph.ts · setStageMorph)
 //   판 · 릴리즈          refreshVersions · preview · restore · release (릴리즈 본체는 파일 끝 makeRelease — 바깥 CLI 도 쓴다)
 //   판 비교              startCompare · closeCompare · restoreSlide — 고른 판과 지금을 쪽마다 견주고 한 쪽만 되돌린다 (versions.ts)
 //   판 멘션              mentionVersion · send 의 @v<n> — 그 판 파일을 펼쳐 Claude 가 참고로 읽는다 (versions.ts versionContext)
@@ -26,6 +27,7 @@ import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, wri
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
+import { type Morph, morphOps } from "./morph";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { baseName, type DeckLayout, isBuiltIn, layoutHtml, layoutLabel, layoutList, type PhName, PH_PROMPT, relayout, sectionOf, withLayoutId } from "./layouts";
 import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
@@ -301,7 +303,8 @@ interface S {
 	exportPdf: (path: string) => Promise<void>;
 	/** HTML — 브라우저로 여는 한 파일. 움직임 · 라이브 요소까지 그대로 (exportHtml.ts) */
 	exportHtml: (path: string) => Promise<void>;
-	release: (name: string, notes: string) => Promise<void>;
+	/** 버전 저장 — 지금 변경에 이름 · 설명을 붙인다. 저장됨은 부른 쪽(내보내기 상자)이 보인다. by — 팀원이 남겼으면 그 이름 (collab.ts release 의도) */
+	release: (name: string, notes: string, by?: string) => Promise<Release | null>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
 	/** more — 단추가 둘 이상 필요한 알림 (글꼴: 대체 글꼴로 바꾸기 · 파일로 설치 · 받는 곳 열기) */
 	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; more?: { label: string; run: () => void }[]; sticky?: boolean }) => void;
@@ -350,6 +353,9 @@ async function isLiveWrite(dir: string, file: string): Promise<boolean> {
 	liveOut.delete(file);
 	return false;
 }
+/** 무대가 단다 — 그 쪽 파일을 지금 무대 창이 보이고 있으면 고침을 그 창에 그려 넣고 됐는지 답한다. 그 창이 아니면 null (Workspace.tsx Stage) */
+let stageMorph: ((file: string, ops: Morph[]) => Promise<boolean> | null) | null = null;
+export const setStageMorph = (f: typeof stageMorph) => { stageMorph = f; };
 let undoStack: Snap[] = [];
 let redoStack: Snap[] = [];
 const UNDO_MAX = 100;
@@ -502,6 +508,21 @@ async function installPicked(get: () => S, set: Setter) {
 	}
 }
 
+/** 내보낸 파일을 쓴다 — 호스트 앱은 고른 경로에, 공유 덱 창 · 협업 브라우저는 그 이름으로 내려받기.
+ *  2026.12.02 : 공유 덱 창에는 파일 · 저장 대화 상자 권한이 없어(collab.rs collab_join) 내보내기를 아예 감췄다. 만드는 일(쪽 그림 · PPTX 굽기)은 화면 안에서 끝나므로
+ *               쓰는 자리만 브라우저 내려받기로 바꾸면 팀원도 내보낼 수 있다 */
+export async function writeOut(path: string, data: Uint8Array, type = "application/octet-stream") {
+	if (!remote) return api.absWriteBytes(path, data);
+	const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
+	const a = Object.assign(document.createElement("a"), { href: url, download: path.split(/[\\/]/).pop()! });
+	document.body.append(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+/** 끝난 알림의 「폴더에서 보기」 — 내려받기에는 열 폴더가 없다 */
+const revealOf = (path: string) => (remote ? undefined : { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) });
+
 /** 웹에서만 도는 것이 PPTX 에 멈춘 그림으로 들어갔다는 한 줄 (없으면 빈 글). 내보내기 창이 미리 알린 것을 끝난 뒤에도 남긴다 (2026.12.02) */
 function stillText(st: Built["still"]) {
 	if (!st.live && !st.motion) return "";
@@ -592,9 +613,21 @@ async function step(get: () => S, from: Snap[], to: Snap[], by: string) {
 		if (by !== me()) throw new Error(msg);
 		return get().notify(msg, "err");
 	}
+	// 무대에 보이는 쪽이면 창을 새로 읽지 않고 바뀐 곳만 그려 넣는다 (morph.ts · 2026.12.02) — 전에는 Ctrl+Z 마다 창을 통째로 새로 읽어
+	// 반 초쯤 뒤에야 바뀌고 고른 것이 풀렸다. 감시 사건이 창을 다시 읽지 않게 손 편집처럼 쓰기 전에 적어 둔다 (liveOut)
+	const ops = now != null && by === me() ? morphOps(now, snap.text) : null;
+	const put = ops?.length ? stageMorph?.(snap.file, ops) ?? null : null;
+	if (put) liveOut.set(snap.file, { text: snap.text, at: Date.now() });
 	await api.writeText(dir, snap.file, snap.text);
 	lastOut.set(snap.file, { text: snap.text, by });
 	findCache.delete(dir + "|" + snap.file);
+	// 창이 받지 못했으면(글을 고치는 중 · 길을 못 찾음) 예전처럼 창을 새로 읽는다
+	if (put) void put.then((ok) => {
+		if (ok) return;
+		liveOut.delete(snap.file);
+		const id = deck.slides.find((x) => x.file === snap.file)?.id;
+		if (id) useDeck.setState((st) => ({ frameRev: { ...st.frameRev, [id]: Date.now() } }));
+	});
 	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by, group: snap.group });
 	syncHist();
 	// 되돌린 쪽이 다른 쪽이면 그 쪽으로 간다 — 보이지 않는 곳에서 바뀌면 되돌렸는지 알 수 없다 (호스트 화면만 — 팀원의 되돌리기로 호스트가 보는 쪽이 넘어가지 않게)
@@ -1957,12 +1990,12 @@ export const useDeck = create<S>()((set, get) => ({
 			const { buildPptx } = await import("./exportPptx");
 			const b = await buildPptx(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), exact);
 			const name = path.split(/[\\/]/).pop()!;
-			const reveal = { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) };
+			const reveal = revealOf(path);
 			// PowerPoint 에서 같은 파일을 열어 두면 쓰기가 막힌다(os error 32) — 다 구운 것을 버리지 않고, 닫은 뒤 「다시 쓰기」로 그대로 쓴다.
 			// 2026.11.27 : 전에는 끝까지 구운 뒤 「os error 32」만 보이고, 처음부터 다시 내보내야 했다
 			const write = async () => {
 				try {
-					await api.absWriteBytes(path, b.data);
+					await writeOut(path, b.data);
 				} catch (e) {
 					if (!/os error 3[23]\b/.test(String(e))) throw e;
 					get().notify(tNow("pptxLocked").replace("{name}", name), "err", { action: { label: tNow("writeAgain"), run: () => void write().catch((e) => get().notify(String(e), "err")) } });
@@ -1971,8 +2004,8 @@ export const useDeck = create<S>()((set, get) => ({
 				// 깔리지 않은 글꼴은 PowerPoint 에서 다른 글꼴로 보인다 — 알린다
 				const extra = [b.missingFonts.length ? `${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : "", b.partial ? tNow("pptxPartial") : ""].filter(Boolean).join(" · ");
 				get().notify([name, extra, stillText(b.still)].filter(Boolean).join(" · "), extra ? "err" : "ok", { action: reveal, sticky: false });
-				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다
-				if (!exact) verifyPptx(get, deck, b, reveal);
+				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다. 공유 덱 창은 이 PC 의 PowerPoint 를 부르지 못한다
+				if (!exact && !remote) verifyPptx(get, deck, b, reveal);
 			};
 			await write();
 		} catch (e) {
@@ -2003,10 +2036,10 @@ export const useDeck = create<S>()((set, get) => ({
 				if (!remote) console.warn("pdf: PowerPoint", e);
 				pictures = true;
 				const { slidesPdf } = await import("./pdf");
-				await api.absWriteBytes(path, await slidesPdf(deck, id, busy));
+				await writeOut(path, await slidesPdf(deck, id, busy), "application/pdf");
 			}
 			const name = path.split(/[\\/]/).pop()!;
-			get().notify([name, pictures ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
+			get().notify([name, pictures && !remote ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: revealOf(path), sticky: false });
 		} catch (e) {
 			get().notify(String(e), "err");
 		} finally {
@@ -2020,10 +2053,10 @@ export const useDeck = create<S>()((set, get) => ({
 		set({ busy: tNow("exporting") });
 		try {
 			const b = await buildHtml(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), useSettings.getState().s.lang);
-			await api.absWriteBytes(path, b.data);
+			await writeOut(path, b.data, "text/html");
 			const name = path.split(/[\\/]/).pop()!;
 			const msg = [tNow("htmlDone").replace("{name}", name).replace("{n}", String(b.slides)), b.live ? tNow("htmlLive").replace("{n}", String(b.live)) : ""].filter(Boolean).join(" · ");
-			get().notify(msg, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
+			get().notify(msg, "ok", { action: revealOf(path), sticky: false });
 		} catch (e) {
 			get().notify(String(e), "err");
 		} finally {
@@ -2031,17 +2064,18 @@ export const useDeck = create<S>()((set, get) => ({
 		}
 	},
 
-	release: async (name, notes) => {
+	release: async (name, notes, by) => {
 		const { dir, deck, id } = get();
-		if (!deck) return;
+		if (!deck) return null;
 		set({ busy: tNow("release") });
 		try {
-			const rel = await makeRelease(dir, id, deck, get().releases, name, notes);
+			const rel = await makeRelease(dir, id, deck, get().releases, name, notes, undefined, by);
 			set({ releases: [...get().releases, rel] });
 			await get().refreshVersions();
-			get().notify(`${verOf(rel.tag)} · ${rel.name}`, "ok");
+			return rel;
 		} catch (e) {
 			get().notify(String(e), "err");
+			return null;
 		} finally {
 			set({ busy: null });
 		}
@@ -2163,8 +2197,8 @@ export const useDeck = create<S>()((set, get) => ({
  *  앱의 「릴리즈」 단추와 바깥 CLI(remote.ts)가 함께 쓴다. prev 는 지금까지의 releases.json */
 /** 버전 — 지금 변경에 이름 · 설명을 붙여 git 태그 r<k> 로 남긴다. pptx 를 주면 그 PPTX 도 releases/ 에 만든다 (CLI release --pptx).
  *  2026.12.02 : 앱의 버전은 PPTX 를 만들지 않는다. 버전을 남기는 일과 파일로 내는 일이 한 단추에 묶여 있었다 */
-export async function makeRelease(dir: string, id: string, deck: Deck, prev: Release[], name: string, notes: string, pptx?: { progress: (i: number, n: number) => void; onBuilt?: (b: Built) => void }): Promise<Release> {
-	await api.commit(dir, tNow("direct"), me()).catch(() => null);
+export async function makeRelease(dir: string, id: string, deck: Deck, prev: Release[], name: string, notes: string, pptx?: { progress: (i: number, n: number) => void; onBuilt?: (b: Built) => void }, by = me()): Promise<Release> {
+	await api.commit(dir, tNow("direct"), by).catch(() => null);
 	const log = await api.log(dir);
 	const head = log[0];
 	// 번호는 git 태그에서 — releases.json 이 지워지거나 어긋나도 같은 r<k> 를 두 번 달지 않는다
@@ -2182,7 +2216,7 @@ export async function makeRelease(dir: string, id: string, deck: Deck, prev: Rel
 	}
 	const rel: Release = { name: name.trim() || verOf(tag), tag, n: head.n, hash: head.hash, file, notes: notes.trim(), at: new Date().toISOString() };
 	await api.writeText(dir, "releases/releases.json", JSON.stringify([...prev, rel], null, 2) + "\n");
-	await api.commit(dir, `버전 ${verOf(tag)} · ${rel.name}`, me());
+	await api.commit(dir, `버전 ${verOf(tag)} · ${rel.name}`, by);
 	await api.tag(dir, tag);
 	return rel;
 }

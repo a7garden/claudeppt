@@ -7,7 +7,7 @@
 //   useZoomThumbs  쪽이 바뀌면 그 쪽을 가리키는 미리 보기(바탕을 비운 것도)를 다시 굽고 열린 쪽 창들에 새로 읽게 한다
 //   zoomBackground · zoomChangeImage · zoomResetImage   「확대/축소」 서식 탭의 그림 단추 (2026.12.02 · Ribbon.tsx ZoomTab)
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
@@ -83,28 +83,32 @@ export function ZoomDialog({ win }: { win: React.MutableRefObject<Window | null>
 	);
 }
 
-/** 쪽 파일이 바뀌면(rev) 그 쪽의 확대/축소 미리 보기가 있을 때만 다시 굽는다 — 잠잠해진 뒤 한 번 (Claude 가 연달아 고친다) */
+/** 쪽 파일이 바뀌면(rev) 그 쪽의 확대/축소 미리 보기가 있을 때만 다시 굽는다 — 잠잠해진 뒤 한 번 (Claude 가 연달아 고친다).
+ *  2026.12.02 : 상태로 구독하지 않고 store 를 직접 지켜본다 — 작업 화면 맨 위(Workspace)에서 부르는 것이라, rev 를 상태로 받으면
+ *  요소 하나를 옮길 때마다 리본 · 쪽 목록 · 무대 · 대화가 통째로 다시 그려졌다 */
 export function useZoomThumbs() {
-	const rev = useDeck((s) => s.rev);
-	const prev = useRef<Record<string, number>>(rev);
-	const pending = useRef(new Set<string>());
 	useEffect(() => {
-		const p = prev.current;
-		prev.current = rev;
-		for (const k of Object.keys(rev)) if (p[k] !== undefined && p[k] !== rev[k]) pending.current.add(k);
-		if (!pending.current.size || remote) return;
-		const h = setTimeout(async () => {
-			const st = useDeck.getState();
-			const ids = [...pending.current];
-			pending.current.clear();
-			if (!st.deck) return;
-			for (const id of ids) for (const clear of [false, true]) {
-				if (!(await api.exists(st.dir, zoomRel(id, clear)).catch(() => false))) continue;
-				if (await makeThumb(st.dir, st.id, st.deck, id, clear).catch(() => false)) for (const w of st.frames) tell(w, { t: "zoomRefresh", src: zoomSrc(id, clear) });
-			}
-		}, 1500);
-		return () => clearTimeout(h);
-	}, [rev]);
+		if (remote) return;
+		const pending = new Set<string>();
+		let h: ReturnType<typeof setTimeout> | undefined;
+		const un = useDeck.subscribe((s, o) => {
+			if (s.rev === o.rev) return;
+			for (const k of Object.keys(s.rev)) if (o.rev[k] !== undefined && o.rev[k] !== s.rev[k]) pending.add(k);
+			if (!pending.size) return;
+			clearTimeout(h);
+			h = setTimeout(async () => {
+				const st = useDeck.getState();
+				const ids = [...pending];
+				pending.clear();
+				if (!st.deck) return;
+				for (const id of ids) for (const clear of [false, true]) {
+					if (!(await api.exists(st.dir, zoomRel(id, clear)).catch(() => false))) continue;
+					if (await makeThumb(st.dir, st.id, st.deck, id, clear).catch(() => false)) for (const w of st.frames) tell(w, { t: "zoomRefresh", src: zoomSrc(id, clear) });
+				}
+			}, 1500);
+		});
+		return () => { un(); clearTimeout(h); };
+	}, []);
 }
 
 /** 확대/축소 배경 — 켜면 바탕을 비운 미리 보기를 (없으면) 굽고 그것으로, 끄면 본 미리 보기로. ids 는 고른 확대/축소들이 가리키는 쪽 */
