@@ -36,8 +36,10 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
+      # 2026.12.02 : PR 은 main 캐시를 읽기만 한다. PR 마다 900MB 를 저장해 저장소 한도(10GB)를 채우면
+      #              main 의 릴리즈 캐시가 밀려나 릴리즈가 Rust 를 처음부터 컴파일한다
       - uses: swatinem/rust-cache@v2
-        with: { workspaces: src-tauri -> target }
+        with: { workspaces: src-tauri -> target, save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: npm ci
       # Tauri 는 컴파일할 때 프런트엔드 빌드 결과를 읽으므로 먼저 빌드한다.
       - run: npm run build
