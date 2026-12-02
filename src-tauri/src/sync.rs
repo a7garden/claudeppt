@@ -560,7 +560,7 @@ fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
 	};
 	{
 		let _l = vcs::lock(d)?;
-		trust::approve_at(d, &head, trust::Proposal { by: p.by.clone(), id: p.id.clone(), tip: p.tip.clone() })?;
+		trust::approve_at(d, &head, trust::Proposal { by: p.by.clone(), id: p.id.clone(), tip: p.tip.clone(), seq: p.seq, at: p.at.clone(), sig: p.sig.clone() })?;
 	}
 	// 승인된 줄기를 내 줄에도 : 겹치면 내 줄은 그대로 두고 한 줄 경고(줄기를 아직 합치지 못함)로 남는다
 	let _ = catch_up(d)?;

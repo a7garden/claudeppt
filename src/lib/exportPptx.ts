@@ -4,6 +4,7 @@
 // 애니메이션(data-anim)은 그 요소에서 나온 도형 · 그룹에 PowerPoint 나타내기 효과(<p:timing>)로 붙인다 (animTiming).
 // 그림은 서식(자르기 · 밝기 · 대비 · 회색조 · 테두리 · 모서리 · 그림자 · 투명도)을 옮길 수 있으면 원본 그림에 PowerPoint 그림 서식으로 단다 (picParts).
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
+// 「메모 및 유인물」 머리글/바닥글은 메모 마스터 · 메모 쪽 · 유인물 마스터로, 슬라이드 시작 번호는 firstSlideNum 으로 낸다 (putNotesHf · 2026.12.02).
 // 글상자의 텍스트 방향 · 안쪽 여백 · 단은 PowerPoint 글상자의 vert · lIns … · numCol 로 (textBox · putCols · 2026.12.02).
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
@@ -15,7 +16,7 @@ import { installedNames } from "./fonts";
 import { inkPoints } from "./slideInk";
 import { parse, toOMML } from "./math";
 import { ask, offscreen, tell } from "./frames";
-import { hfOf } from "./headerFooter";
+import { firstNumOf, handoutMasterXml, hfOf, putFirstNum, putHandoutMaster, putNotesMasterHf, putNotesSlideHf } from "./headerFooter";
 import { JUMP_MARK, parseLink, PPT_JUMP, pptxLink, putJumps } from "./links";
 import { guideXml, putGuides } from "./grid";
 import { type Range, ranges, sectionXml, putSections } from "./sections";
@@ -901,12 +902,57 @@ async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transiti
 		const f = zip.file("ppt/presentation.xml");
 		if (f) { zip.file("ppt/presentation.xml", putCustShows(await f.async("string"), deck)); presChanged = true; }
 	}
+	// 슬라이드 시작 번호 · 「메모 및 유인물」 머리글/바닥글 (headerFooter.ts) — 메모 마스터 · 메모 쪽 · 유인물 마스터
+	if (deck && (firstNumOf(deck) !== 1 || deck.hfNotes)) { await putNotesHf(zip, deck); presChanged = true; }
 	if (!grouped && !merged && !moved && !fielded && !presChanged && !eqDone.some(Boolean) && !jumped) return data;
 	// 그림은 이미 압축된 꼴(PNG · JPEG)이라 다시 DEFLATE 해도 작아지지 않고 시간만 든다 — 그대로(STORE) 담는다
 	for (const n of Object.keys(zip.files)) {
 		if (n.startsWith("ppt/media/") && !zip.files[n].dir) zip.file(n, await zip.file(n)!.async("uint8array"), { compression: "STORE" });
 	}
 	return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+/** 슬라이드 시작 번호와 「메모 및 유인물」 머리글/바닥글을 zip 에 넣는다.
+ *  유인물 마스터는 pptxgenjs 가 만들지 않아 새로 더한다 — 테마는 슬라이드 테마를 복사해 따로 둔다(PowerPoint 도 마스터마다 테마 파일이 하나다) */
+export async function putNotesHf(zip: JSZip, deck: Deck) {
+	const presF = zip.file("ppt/presentation.xml");
+	if (!presF) return;
+	let pres = putFirstNum(await presF.async("string"), firstNumOf(deck));
+	const hf = deck.hfNotes;
+	if (hf) {
+		// pptxgenjs 는 메모 크기(notesSz)를 쪽 크기를 뒤집어 쓴다(1280 × 720 쪽이면 7.5 × 13.3in) — 그런데 메모 마스터의 개체 틀은 PowerPoint 기본
+		// 7.5 × 10in 자리에 있어 바닥글 · 번호가 쪽 가운데쯤에 뜬다. 머리글/바닥글을 낼 때는 PowerPoint 기본 크기로 맞춘다
+		pres = pres.replace(/<p:notesSz cx="\d+" cy="\d+"\/>/, `<p:notesSz cx="6858000" cy="9144000"/>`);
+		const nm = zip.file("ppt/notesMasters/notesMaster1.xml");
+		if (nm) zip.file("ppt/notesMasters/notesMaster1.xml", putNotesMasterHf(await nm.async("string"), hf));
+		await Promise.all(deck.slides.map(async (_, i) => {
+			const f = zip.file(`ppt/notesSlides/notesSlide${i + 1}.xml`);
+			if (f) zip.file(`ppt/notesSlides/notesSlide${i + 1}.xml`, putNotesSlideHf(await f.async("string"), hf, firstNumOf(deck) + i));
+		}));
+		const theme = zip.file("ppt/theme/theme1.xml");
+		const relF = zip.file("ppt/_rels/presentation.xml.rels"), ctF = zip.file("[Content_Types].xml"), nmRelF = zip.file("ppt/notesMasters/_rels/notesMaster1.xml.rels");
+		if (theme && relF && ctF && nmRelF && !zip.file("ppt/handoutMasters/handoutMaster1.xml")) {
+			// 테마를 마스터마다 따로 — pptxgenjs 는 메모 마스터가 슬라이드 마스터의 theme1 을 같이 쓴다. 그대로 두고 메모 마스터를 읽히면 PowerPoint 가 열지 못한다 (putHandoutMaster)
+			const themeXml = await theme.async("string");
+			let ct = await ctF.async("string");
+			const addTheme = () => {
+				let t = 2;
+				while (zip.file(`ppt/theme/theme${t}.xml`)) t++;
+				zip.file(`ppt/theme/theme${t}.xml`, themeXml);
+				ct = ct.replace("</Types>", `<Override PartName="/ppt/theme/theme${t}.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`);
+				return `theme${t}.xml`;
+			};
+			zip.file("ppt/notesMasters/_rels/notesMaster1.xml.rels", (await nmRelF.async("string")).replace(/theme\d+\.xml/, addTheme()));
+			zip.file("ppt/handoutMasters/handoutMaster1.xml", handoutMasterXml(hf, { cx: 6858000, cy: 9144000 }));
+			zip.file("ppt/handoutMasters/_rels/handoutMaster1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/${addTheme()}"/></Relationships>`);
+			const rels = await relF.async("string");
+			const rId = `rId${Math.max(0, ...[...rels.matchAll(/Id="rId(\d+)"/g)].map((m) => +m[1])) + 1}`;
+			zip.file("ppt/_rels/presentation.xml.rels", rels.replace("</Relationships>", `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/handoutMaster" Target="handoutMasters/handoutMaster1.xml"/></Relationships>`));
+			zip.file("[Content_Types].xml", ct.replace("</Types>", `<Override PartName="/ppt/handoutMasters/handoutMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.handoutMaster+xml"/></Types>`));
+			pres = putHandoutMaster(pres, rId);
+		}
+	}
+	zip.file("ppt/presentation.xml", pres);
 }
 
 /** 같은 그림은 한 파일로 — pptxgenjs 는 쪽마다(같은 로고 · 같은 사진이어도) 그림 파일을 따로 넣는다.

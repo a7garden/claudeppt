@@ -48,6 +48,8 @@ export function ClaudeMarks({ file, scale, win, winN }: { file: string; scale: n
 	}, [edits.map((m) => m.id + (m.old ? "+" : "")).join(","), fresh]);
 	const wantKey = JSON.stringify(want);
 	const [boxes, setBoxes] = useState<Record<string, Box[]>>({});
+	// 손으로 옮기고 크기를 바꿔도 무대 창은 다시 읽히지 않는다 (store liveOut) — 쪽 파일이 바뀌면 다시 잰다
+	const rev = useDeck((s) => { const sl = s.deck?.slides.find((x) => x.file === file); return sl ? s.rev[sl.id] || 0 : 0; });
 	useEffect(() => {
 		const w = win.current;
 		if (!w || !want.length) return void setBoxes({});
@@ -56,7 +58,7 @@ export function ClaudeMarks({ file, scale, win, winN }: { file: string; scale: n
 			.then((r) => { if (live) setBoxes(Object.fromEntries(want.map((g, i) => [g.key, r.groups?.[i] || []]))); })
 			.catch(() => {});
 		return () => { live = false; };
-	}, [wantKey, winN]);
+	}, [wantKey, winN, rev]);
 
 	if (!reading && !edits.length && !fresh) return null;
 	const px = (b: Box) => ({ left: b.x * scale - PAD, top: b.y * scale - PAD, width: b.w * scale + PAD * 2, height: b.h * scale + PAD * 2 });
