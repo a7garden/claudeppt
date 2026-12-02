@@ -642,6 +642,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .sheet { position: absolute; transform-origin: 0 0; box-shadow: 0 1px 0 var(--hair), var(--shadow); }
 .sheet iframe { display: block; border: 0; background: #fff; }
 .sheet .overlay { position: absolute; inset: 0; }
+/* 확대/축소가 움직이는 동안 — 쪽은 transform 으로만 커지고 눈금자 · 눈금선은 옛 배율 그대로라 어긋나 보인다. 숨겼다가 실제 배율로 그린 뒤 다시 보인다 (Workspace.tsx useLiveZoom) */
+.canvas.zooming .stage-guides { opacity: 0; }
+.stage-guides { transition: opacity 0.12s; }
 .stage[data-mode="pin"] .overlay { cursor: crosshair; }
 .stage[data-mode="edit"] .overlay { pointer-events: none; }
 .stage[data-mode="view"] .overlay { pointer-events: none; }

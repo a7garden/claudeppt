@@ -24,7 +24,7 @@ vi.mock("../lib/store", async () => {
 vi.mock("../lib/i18n", () => ({ useT: () => (k: string) => k }));
 
 import { useDeck } from "../lib/store";
-import { nextZoom, SlideShow, startShow, useView, wheelZoom, zoomStep } from "./Show";
+import { nextZoom, SlideShow, stageAt, startShow, useLiveZoom, useView, wheelZoom, zoomStep } from "./Show";
 import { useShowTools } from "./ShowTools";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,19 +52,62 @@ describe("확대 걸음 (nextZoom · wheelZoom · zoomStep)", () => {
 		expect(wheelZoom(4, 0.6, -100)).toBe(4);
 	});
 
-	it("단추 걸음은 몇 프레임에 걸쳐 미끄러져 목표에 닿는다", () => {
-		vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+	it("움직이는 동안은 보이는 배율만 바뀌고, 멈춘 뒤 한 번만 실제 배율로 정한다", () => {
+		vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "setTimeout", "clearTimeout"] });
+		const seen: (number | null)[] = [];
+		const off = useView.subscribe((s) => seen.push(s.zoom));
 		zoomStep(1, 0.6);
 		vi.advanceTimersByTime(16);
-		const mid = useView.getState().zoom!;
+		const mid = useLiveZoom.getState().k!;
 		expect(mid).toBeGreaterThan(0.6);
 		expect(mid).toBeLessThan(0.66);
+		expect(useView.getState().zoom).toBeNull();
 		vi.advanceTimersByTime(1000);
 		expect(useView.getState().zoom).toBe(0.66);
+		expect(useLiveZoom.getState().k).toBeNull();
+		// 실제 배율은 가운데 값 없이 한 번만 바뀌었다 — 슬라이드 창이 프레임마다 다시 그리지 않는다
+		expect(seen).toEqual([0.66]);
+		off();
 		// 맞춤으로 돌아가면 끝은 「맞춤」(null)이다
 		zoomStep(-1, 0.6);
 		vi.advanceTimersByTime(1000);
 		expect(useView.getState().zoom).toBeNull();
+	});
+
+	it("움직이는 중에 바로 정한 배율이 이긴다", () => {
+		vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "setTimeout", "clearTimeout"] });
+		zoomStep(1, 0.6);
+		vi.advanceTimersByTime(16);
+		useView.getState().setZoom(2);
+		vi.advanceTimersByTime(1000);
+		expect(useView.getState().zoom).toBe(2);
+		expect(useLiveZoom.getState().k).toBeNull();
+	});
+});
+
+describe("무대 자리 (stageAt)", () => {
+	// 무대 800 × 500, 쪽 1280 × 720, 여백 36 · 아래 60
+	const at = (k: number, a: Parameters<typeof stageAt>[7]) => stageAt(k, 800, 500, 1280, 720, 36, 60, a);
+
+	it("쪽이 무대보다 작으면 가운데에 두고 굴리지 않는다", () => {
+		const p = at(0.5, { sx: 100, sy: 100, cx: 10, cy: 10 });
+		expect([p.sx, p.sy, p.sl, p.st]).toEqual([false, false, 0, 0]);
+		expect(p.left).toBe((800 - 640) / 2);
+	});
+
+	it("크면 기준점이 무대 화면의 같은 자리에 오게 굴린다", () => {
+		const p = at(2, { sx: 640, sy: 360, cx: 400, cy: 250 });
+		// 쪽 (640, 360) 의 화면 자리 = left + 640·2 − sl
+		expect(p.left + 640 * 2 - p.sl).toBe(400);
+		expect(p.top + 360 * 2 - p.st).toBe(250);
+	});
+
+	it("굴릴 수 있는 끝을 넘지 않는다", () => {
+		const p = at(2, { sx: 0, sy: 0, cx: 700, cy: 450 });
+		expect([p.sl, p.st]).toEqual([0, 0]);
+		const q = at(2, { sx: 1280, sy: 720, cx: 0, cy: 0 });
+		expect(q.sl).toBe(1280 * 2 + 72 - 800);
+		expect(q.st).toBe(720 * 2 + 36 + 60 - 500);
 	});
 });
 

@@ -3762,7 +3762,9 @@
 	const chartSoon = () => { if (!chartTick) chartTick = requestAnimationFrame(() => { chartTick = 0; drawCharts(); }); };
 	new MutationObserver((ms) => { if (ms.some((m) => m.type === "attributes" || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches?.("[data-chart]") || n.querySelector?.("[data-chart]"))))) chartSoon(); })
 		.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-chart", "style"] });
-	addEventListener("resize", chartSoon);
+	// 2026.12.02 : 창 크기(resize)가 아니라 쪽 크기가 바뀔 때만 다시 그린다. 무대는 작업 영역만큼 창을 키우고 줄여서,
+	//   확대/축소할 때마다 차트를 통째로 다시 그려 깜박였다. 쪽이 <body> 인 옛 쪽은 창과 함께 커지니 전처럼 따라간다
+	new ResizeObserver(chartSoon).observe(root);
 	/** 리본 명령 — 새 차트 넣기 · 고른 차트 고치기 */
 	const chartCmd = (v) => {
 		if (!v || typeof v !== "object") return;
@@ -4678,7 +4680,8 @@
 	const geoSoon = () => { if (!geoTick) geoTick = requestAnimationFrame(paintGeo); };
 	// 글을 고치면 「도형을 텍스트 크기에 맞춤」 도형의 높이가 바뀐다 — 글자 바뀜도 본다
 	new MutationObserver(geoSoon).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "class", "data-shape", "data-path"] });
-	addEventListener("resize", geoSoon);
+	// 쪽 크기가 바뀔 때만 (위 차트와 같은 까닭)
+	new ResizeObserver(geoSoon).observe(root);
 	paintGeo();
 	/** 리본에 보일 고른 효과 — 효과 · 차례 번호 · 몇째(slot) · 요소의 효과 수 */
 	const animInfo = (b) => {
