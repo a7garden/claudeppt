@@ -53,6 +53,7 @@ import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
 import { EqEditor, useEq } from "./Equation";
+import { InkMath } from "./InkMath";
 import { useFind } from "./Find";
 import { useZoomKind } from "./Zoom";
 import { sectionItems } from "./Sections";
@@ -123,14 +124,16 @@ export interface SelInfo {
 	heads: { begin: string; end: string; size: string } | null;
 	/** 바탕이 그라데이션 · 그림 · 질감이면 그 갈래 */
 	fillKind: "gradient" | "picture" | "texture" | null;
-	/** 도형 효과 (rt.js fxOf) — 네온 · 부드러운 가장자리(px) · 반사 · 그림자(box-shadow 층) */
-	fx: { glow: { r: number; color: string } | null; soft: number; reflect: string | null; shadow: string | null } | null;
+	/** 도형 효과 (rt.js fxOf) — 네온 · 부드러운 가장자리(px) · 반사 · 입체 효과 · 3차원 회전(PowerPoint 미리 설정 이름) · 그림자(box-shadow 층) */
+	fx: { glow: { r: number; color: string } | null; soft: number; reflect: string | null; bevel?: string | null; cam?: string | null; shadow: string | null } | null;
 	/** 글자 효과 — 텍스트 그림자 · 텍스트 윤곽선 · 위/아래 첨자 */
 	tshadow: boolean;
 	tstroke: { w: number; hex: string | null } | null;
 	script: "sup" | "sub" | null;
 	/** 함께 고른 수 (Shift · Ctrl 누르기 · 범위 끌기 · Ctrl+A). 서식 띠에 보이는 값은 첫째 것 */
 	count: number;
+	/** 고른 것 가운데 잉크 획 수 — 「잉크를 수식으로」가 선다 (2026.12.02) */
+	inks?: number;
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
 	groupable: boolean;
 	grouped: boolean;
@@ -444,6 +447,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 				</HScroll>
 			)}
 			<EqEditor win={win} />
+			<InkMath win={win} />
 		</div>
 	);
 });
@@ -966,7 +970,7 @@ function OutlinePop({ t, info, send, vars }: Ctx) {
 
 // ── 빠른 스타일 · 도형 효과 (2026.12.01) ──
 // 빠른 스타일은 PowerPoint 처럼 테마 색 × 여섯 세기(윤곽선 · 채우기 · 채우기만 · 연한 채우기 · 그라데이션 · 강한 효과). 고르면 채우기 · 윤곽선 · 글자 색 · 그림자를 한 번에 (되돌리기 한 칸)
-// 도형 효과는 그림자 · 네온 · 부드러운 가장자리 · 반사 — 내보내면 PowerPoint 도형 효과(effectLst)가 된다 (rt.js setFx · exportPptx putEffects)
+// 도형 효과는 미리 설정 · 그림자 · 네온 · 부드러운 가장자리 · 반사 · 입체 효과 · 3차원 회전 — 내보내면 PowerPoint 도형 효과(effectLst · sp3d · scene3d)가 된다 (rt.js setFx · exportPptx putEffects · put3d)
 type QStyle = { fill: string; line: { w: number; color: string } | null; text: string; shadow?: boolean };
 const QS_NAMES: Key[] = ["qs_outline", "qs_fill", "qs_fillOnly", "qs_light", "qs_grad", "qs_intense"];
 /** 밝은 색 위에는 짙은 글자, 짙은 색 위에는 흰 글자 */
@@ -1016,6 +1020,37 @@ const SHADOWS: [string, Key][] = [["0 4px 8px rgba(0,0,0,0.3)", "sh_down"], ["4p
 const GLOWS = [5, 8, 11];
 const SOFTS = [1.25, 2.5, 5, 10, 25];
 const REFLECTS: [string, Key][] = [["tight", "rf_tight"], ["half", "rf_half"], ["full", "rf_full"]];
+// 2026.12.02 : 입체 효과 · 3차원 회전 · 미리 설정. 이름은 PowerPoint 미리 설정 이름(bevelT · camera prst) 그대로 쪽에 적힌다 (rt.js BEVEL · CAM).
+//   칸 그림은 작은 네모에 그린 견본이라 쪽에서 그리는 층(rt.js)을 줄여 따로 둔다
+const BEVELS: [string, Key, string][] = [
+	["circle", "bv_circle", "inset 1px 1px 1px rgba(255,255,255,.7), inset -2px -2px 2px rgba(0,0,0,.45)"],
+	["relaxedInset", "bv_relaxedInset", "inset 2px 2px 2px rgba(0,0,0,.4), inset -1px -1px 1px rgba(255,255,255,.5)"],
+	["angle", "bv_angle", "inset 3px 3px 0 -1px rgba(255,255,255,.35), inset -3px -3px 0 -1px rgba(0,0,0,.45)"],
+	["softRound", "bv_softRound", "inset 0 0 2px 2px rgba(0,0,0,.35)"],
+	["convex", "bv_convex", "inset 0 4px 4px -2px rgba(255,255,255,.6), inset 0 -4px 4px -2px rgba(0,0,0,.45)"],
+	["slope", "bv_slope", "inset 2px 2px 0 rgba(0,0,0,.35), inset -2px -2px 0 rgba(255,255,255,.35)"],
+];
+/** 3차원 회전 미리 설정 — [이름 · X 회전 · Y 회전 · 원근]. 값은 rt.js CAM 과 같다 (PowerPoint 로 그려 맞춘 각) */
+const CAMS: [string, Key, number, number, boolean][] = [
+	["isometricLeftDown", "c3_isoLeftDown", 45, 35.3, false], ["isometricRightUp", "c3_isoRightUp", 315, 35.3, false],
+	["isometricOffAxis1Left", "c3_off1Left", 64, 18, false], ["isometricOffAxis1Right", "c3_off1Right", 334, 18, false],
+	["isometricOffAxis2Left", "c3_off2Left", 26, 18, false], ["isometricOffAxis2Right", "c3_off2Right", 296, 18, false],
+	["perspectiveLeft", "c3_pLeft", 20, 0, true], ["perspectiveRight", "c3_pRight", 340, 0, true],
+	["perspectiveAbove", "c3_pAbove", 0, 340, true], ["perspectiveBelow", "c3_pBelow", 0, 20, true],
+	["perspectiveRelaxed", "c3_pRelaxed", 0, 309.6, true], ["perspectiveRelaxedModerately", "c3_pRelaxedMod", 0, 324.8, true],
+];
+const signedDeg = (d: number) => (((d + 180) % 360) + 360) % 360 - 180;
+/** 견본 칸의 3차원 회전 — 원근은 칸 크기에 맞춰 줄인다 (쪽에서는 1500px) */
+const camTile = (lon: number, lat: number, p: boolean) => `${p ? "perspective(60px) " : ""}rotateX(${signedDeg(-lat)}deg) rotateY(${signedDeg(-lon)}deg)`;
+/** 미리 설정 — 그림자 · 입체 효과 · 3차원 회전을 한 번에. PowerPoint 「미리 설정 1~12」의 짜임을 그대로 옮긴 것은 아니고, 같은 갈래의 조합을 골랐다 */
+const PRESETS: { shadow: string | null; bevel: string; cam: string | null }[] = [
+	{ shadow: null, bevel: "circle", cam: null },
+	{ shadow: SHADOWS[0][0], bevel: "relaxedInset", cam: null },
+	{ shadow: SHADOWS[1][0], bevel: "angle", cam: null },
+	{ shadow: SHADOWS[0][0], bevel: "softRound", cam: "perspectiveAbove" },
+	{ shadow: null, bevel: "convex", cam: "isometricOffAxis2Left" },
+	{ shadow: SHADOWS[1][0], bevel: "circle", cam: "perspectiveRelaxedModerately" },
+];
 /** 두 CSS 색이 같은가 — 표기(0.6 · .6 · 띄어쓰기)가 달라도 캔버스가 같은 꼴로 읽는다 */
 const sameColor = (a: string, b: string) => { const x = document.createElement("canvas").getContext("2d")!; x.fillStyle = a; const p = String(x.fillStyle); x.fillStyle = b; return p === String(x.fillStyle); };
 const rgba = (hex: string, a: number) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")}, ${a})`;
@@ -1031,6 +1066,16 @@ function EffectsPop({ t, info, send, vars }: Ctx) {
 			icon={<Icon><rect x="3" y="3" width="8.5" height="8.5" rx="1.5" /><path d="M13.5 5.5v8h-8" /><path d="M12.5 1.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z" strokeWidth="1" /></Icon>}>
 			{(close) => (
 				<>
+					<h4>{t("rbFxPreset")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxPresetNone"), {}, !fx?.bevel && !fx?.cam, () => send("fx", { shadow: null, bevel: null, cam: null }), close)}
+						{PRESETS.map((p, i) => {
+							const b = BEVELS.find((x) => x[0] === p.bevel)!, c = CAMS.find((x) => x[0] === p.cam);
+							const name = t("rbFxPresetN").replace("{n}", String(i + 1));
+							return tile("p" + i, name, { boxShadow: [p.shadow?.replace(/(\d+)px/g, (_, n) => `${Math.round(+n / 2)}px`), b[2]].filter(Boolean).join(", "), background: "var(--accent)", transform: c ? camTile(c[2], c[3], c[4]) : undefined },
+								fx?.bevel === p.bevel && (fx?.cam || null) === p.cam, () => send("fx", { shadow: p.shadow, bevel: p.bevel, cam: p.cam }), close);
+						})}
+					</div>
 					<h4>{t("rbFxShadow")}</h4>
 					<div className="rb-row rb-fxrow">
 						{tile("none", t("rbFxNone"), {}, !fx?.shadow, () => send("fx", { shadow: null }), close)}
@@ -1054,6 +1099,21 @@ function EffectsPop({ t, info, send, vars }: Ctx) {
 					<div className="rb-row rb-fxrow">
 						{tile("none", t("rbFxNone"), {}, !fx?.reflect, () => send("fx", { reflect: null }), close)}
 						{REFLECTS.map(([k, name]) => tile(k, t(name), { WebkitBoxReflect: `below ${k === "half" ? 2 : 0}px linear-gradient(transparent ${k === "tight" ? 65 : k === "half" ? 45 : 10}%, rgba(255,255,255,.5))` } as React.CSSProperties, fx?.reflect === k, () => send("fx", { reflect: k }), close))}
+					</div>
+					<h4>{t("rbFxBevel")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxNone"), {}, !fx?.bevel, () => send("fx", { bevel: null }), close)}
+						{BEVELS.map(([k, name, sh]) => tile(k, t(name), { boxShadow: sh, background: "var(--accent)" }, fx?.bevel === k, () => send("fx", { bevel: k }), close))}
+					</div>
+					<h4>{t("rbFx3d")}</h4>
+					<h5 className="rb-fxsub">{t("rbFx3dParallel")}</h5>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFx3dNone"), {}, !fx?.cam, () => send("fx", { cam: null }), close)}
+						{CAMS.filter((c) => !c[4]).map(([k, name, lon, lat, p]) => tile(k, t(name), { transform: camTile(lon, lat, p) }, fx?.cam === k, () => send("fx", { cam: k }), close))}
+					</div>
+					<h5 className="rb-fxsub">{t("rbFx3dPersp")}</h5>
+					<div className="rb-row rb-fxrow">
+						{CAMS.filter((c) => c[4]).map(([k, name, lon, lat, p]) => tile(k, t(name), { transform: camTile(lon, lat, p) }, fx?.cam === k, () => send("fx", { cam: k }), close))}
 					</div>
 				</>
 			)}
