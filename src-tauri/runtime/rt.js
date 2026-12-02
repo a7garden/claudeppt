@@ -5452,17 +5452,25 @@
 		const m = e.data;
 		if (!m || !m.__deck) return;
 		if (m.t === "css") {
-			// 새 링크를 옛 링크 바로 뒤에 붙여 읽고, 다 읽힌 뒤에 옛 것을 걷는다 (2026.12.02).
+			// 새 링크를 옛 링크 바로 앞에 붙여 읽고, 쓰던 글꼴의 새 정의까지 읽힌 뒤에 옛 것을 걷는다 (2026.12.02).
 			// 전에는 href 를 바로 바꿔 새 서식이 올 때까지 서식 없는 쪽이 한 그림 그려졌다 — 글꼴이 바뀌고 상자 · 바탕이 사라져 쪽이 하얗게 번쩍였다 (WebView2 실측).
-			// 잇달아 오면 아직 읽는 중인 새 링크(data-deck-next)는 건너뛰고 옛 것만 바꾼다
+			// 앞에 붙이는 까닭: 같은 글꼴 이름은 뒤에 정의된 것이 이긴다. 뒤에 붙이면 아직 안 읽힌 새 @font-face 가 이겨 그동안 대신 글꼴로 그려졌다.
+			// 그 사이(길어야 1초) 옛 서식이 새 서식을 덮어 옛 모습이 보이다가 한 번에 바뀐다. 잇달아 오면 읽는 중인 새 링크(data-deck-next)는 건너뛴다
+			const used = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family}|${f.weight}|${f.style}`));
 			await Promise.all([...document.querySelectorAll("link[rel=stylesheet]:not([data-deck-next])")].map((l) => new Promise((done) => {
 				const n = l.cloneNode();
 				n.setAttribute("data-deck-next", "");
 				n.href = l.href.split("?")[0] + "?t=" + Date.now();
-				const swap = () => { n.removeAttribute("data-deck-next"); l.remove(); done(); };
+				const swap = async () => {
+					const wait = [...document.fonts].filter((f) => f.status === "unloaded" && used.has(`${f.family}|${f.weight}|${f.style}`)).map((f) => f.load().catch(() => {}));
+					await within(Promise.all(wait), 1000).catch(() => {});
+					n.removeAttribute("data-deck-next");
+					l.remove();
+					done();
+				};
 				n.onload = swap;
 				n.onerror = swap;
-				l.after(n);
+				l.before(n);
 			})));
 			// 쪽 바탕을 <body> 에서 옮겨 칠했으면 새 서식으로 다시 잰다 (작업 영역)
 			setTimeout(() => { if (bleed.l || bleed.t) setBleed(bleed.l, bleed.t); else placeHandles(); if (recolorSvg) recolorDefs(); }, 300);
