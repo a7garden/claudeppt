@@ -498,11 +498,11 @@
 		if (rotOf(sel) % 360) {
 			const g = rotGeo(sel);
 			if (!g) return;
-			const flatH = g.h < 8, flatW = g.w < 8;
+			const flatH = g.h < 8, flatW = g.w < 8, [ox, oy] = pushOf(g.w, g.h);
 			for (const h of handles) {
 				const d = h.dataset.dir;
 				if ((flatH && d !== "e" && d !== "w") || (flatW && d !== "n" && d !== "s")) continue;
-				const [x, y] = g.at(...unitOf(d));
+				const [x, y] = g.at(...unitOf(d), ox, oy);
 				h.style.left = x + "px";
 				h.style.top = y + "px";
 				h.style.cursor = g.cursor(...unitOf(d));
@@ -513,13 +513,19 @@
 		// 선처럼 납작한 요소는 길이 손잡이만 — 두께는 서식 띠의 윤곽선 두께로 바꾼다
 		boxHandles(r, r.height < 8, r.width < 8);
 	};
+	/** 화면에서 낮거나 좁은 상자는 손잡이를 상자 밖으로 민다. 그 축으로 밀 거리 (ox, oy · 쪽 px).
+	 *  손잡이(화면 10px)는 변 위에 반씩 걸치는데, 줄여 보면 한 줄 글 상자가 화면 10~20px 라 위 · 아래 가운데 손잡이가 글 한가운데를 덮었다.
+	 *  글을 잡고 끌면 옮겨지지 않고 높이가 바뀌었다 (2026.12.02 사용자: 「텍스트 박스를 드래그할 때 이동이 아니라 크기 조정이 된다」).
+	 *  화면 40px 아래면 손잡이 안쪽 끝을 변에 맞춰 상자 안을 비운다. 상자 안을 끌면 늘 옮기기, 손잡이를 끌면 늘 크기 조정이다 */
+	const pushOf = (w, h) => [w < scr(40) ? scr(5) : 0, h < scr(40) ? scr(5) : 0];
 	/** 네모 r(창 좌표)의 모서리 · 변 가운데에 크기 손잡이 */
 	const boxHandles = (r, flatH, flatW) => {
+		const [ox, oy] = pushOf(r.right - r.left, r.bottom - r.top);
 		for (const h of handles) {
 			const d = h.dataset.dir;
 			if ((flatH && d !== "e" && d !== "w") || (flatW && d !== "n" && d !== "s")) continue;
-			h.style.left = (d.includes("w") ? r.left : d.includes("e") ? r.right : (r.left + r.right) / 2) + "px";
-			h.style.top = (d.includes("n") ? r.top : d.includes("s") ? r.bottom : (r.top + r.bottom) / 2) + "px";
+			h.style.left = (d.includes("w") ? r.left - ox : d.includes("e") ? r.right + ox : (r.left + r.right) / 2) + "px";
+			h.style.top = (d.includes("n") ? r.top - oy : d.includes("s") ? r.bottom + oy : (r.top + r.bottom) / 2) + "px";
 			h.style.cursor = DIRS[d] + "-resize";
 			h.style.display = "";
 		}
@@ -539,7 +545,8 @@
 			w: b.w, h: b.h, rot: p.rot, fx, fy, c, sn, toScr,
 			/** 창 방향 → 자기 축 */
 			toLocal: (dx, dy) => [(dx * c + dy * sn) * fx, (-dx * sn + dy * c) * fy],
-			at: (ux, uy) => { const [x, y] = toScr((ux * b.w) / 2, (uy * b.h) / 2); return [cx + x, cy + y]; },
+			// ox · oy 는 상자 밖으로 더 밀 거리 (pushOf)
+			at: (ux, uy, ox = 0, oy = 0) => { const [x, y] = toScr(ux * (b.w / 2 + ox), uy * (b.h / 2 + oy)); return [cx + x, cy + y]; },
 			// 손잡이가 화면에서 향하는 쪽에 맞는 커서 — 45° 마다 네 가지
 			cursor: (ux, uy) => { const [x, y] = toScr(ux, uy), deg = ((((Math.atan2(y, x) * 180) / Math.PI) % 180) + 180) % 180; return ["ew", "nwse", "ns", "nesw"][Math.round(deg / 45) % 4] + "-resize"; },
 		};
