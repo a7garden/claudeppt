@@ -13,7 +13,14 @@ export interface Sian { id: string; name: string; by: string; hash: string; date
 export type ChainRelation = "none" | "same" | "ahead" | "behind" | "diverged" | "foreign" | "invalid";
 /** 명부 · 승인 기록 (trust.rs View) */
 export type TrustRole = "approve" | "edit" | "assigned" | "comment" | "view";
-export interface TrustPerson { id: string; name: string; role: TrustRole; keys: number; slides: string[]; me: boolean }
+export interface TrustPerson { id: string; name: string; role: TrustRole; keys: number; slides: string[]; me: boolean; devices: { key: string; mine: boolean }[] }
+/** 명부 고치기 하나 (trust.rs Edit) : 지금 승인자 과반이 서명해야 선다 */
+export type TrustEdit =
+	| { kind: "role"; person: string; role: TrustRole }
+	| { kind: "remove"; person: string }
+	| { kind: "slides"; person: string; slides: string[] }
+	| { kind: "key"; person: string; key: string }
+	| { kind: "review"; on: boolean };
 /** 주고받기 상태 (sync.rs Status) */
 export interface SyncStatus {
 	peers: number; member: boolean; approver: boolean; unsent: boolean; sent_at: string | null; sent_to: string | null; behind: boolean; pending: number;
@@ -24,8 +31,8 @@ export interface SyncStatus {
 export interface SyncImported { chain: ChainRelation; adopted: boolean; props: number; joins: number; conflicts: string[] }
 export interface SyncRan { sent: string | null; received: number; waiting: number; errors: string[]; conflicts: string[] }
 export interface PeerRan { asked: number; reached: number; received: number; conflicts: string[]; errors: string[] }
-/** 서명 대기 명부 판 (trust.rs PendingView) : changes 의 kind 는 add · remove · role · keys · rename · review */
-export interface TrustPending { hash: string; signed: string[]; mine: boolean; changes: { kind: "add" | "remove" | "role" | "keys" | "rename" | "review"; name: string; from: string | null; to: string | null }[] }
+/** 서명 대기 명부 판 (trust.rs PendingView) : changes 의 kind 는 add · remove · role · keys · rename · slides · review */
+export interface TrustPending { hash: string; signed: string[]; mine: boolean; changes: { kind: "add" | "remove" | "role" | "keys" | "rename" | "slides" | "review"; name: string; from: string | null; to: string | null }[] }
 export interface TrustView { deck: string; n: number; sealed: boolean; people: TrustPerson[]; review: boolean; me: string; approver: boolean; fragile: boolean; pending: TrustPending[] }
 /** 이 폴더는 어느 덱의 어느 줄인가 — sian 이 있으면 가지 폴더, main 은 본 덱 폴더 */
 export interface Where { main: string; sian: string | null; name: string | null; origin: string | null }
@@ -110,6 +117,7 @@ export const api = {
 	forkFetch: (dir: string, from: string, name: string, by?: string) => invoke<Sian>("vcs_fork_fetch", { dir, from, name, by: by || null }),
 	trustState: (dir: string) => invoke<TrustView | null>("trust_state", { dir }),
 	trustRename: (dir: string, name: string) => invoke<TrustView>("trust_rename", { dir, name }),
+	trustEdit: (dir: string, edit: TrustEdit) => invoke<TrustView>("trust_edit", { dir, edit }),
 	trustRecovery: (dir: string) => invoke<{ secret: string; pending: boolean }>("trust_recovery", { dir }),
 	trustRecover: (dir: string, secret: string) => invoke<TrustView>("trust_recover", { dir, secret }),
 	trustCosign: (dir: string, hash: string) => invoke<TrustView>("trust_cosign", { dir, hash_: hash }),

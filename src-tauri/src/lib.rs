@@ -153,6 +153,7 @@ pub fn run() {
 			vcs::vcs_restore,
 			trust::trust_state,
 			trust::trust_rename,
+			trust::trust_edit,
 			trust::trust_recovery,
 			trust::trust_recover,
 			trust::trust_cosign,

@@ -230,6 +230,8 @@ export interface Deck {
 	hf?: HeaderFooter;
 	/** 머리글/바닥글 「메모 및 유인물」 — 슬라이드 노트 · 유인물 인쇄에 쓴다 (headerFooter.ts NotesHF) · 2026.12.01 */
 	hfNotes?: NotesHF;
+	/** 슬라이드 시작 번호 (PowerPoint 「슬라이드 크기 › 사용자 지정」) — 첫 쪽의 번호. 없으면 1. PPTX presentation.xml 의 firstSlideNum (headerFooter.ts firstNumOf) · 2026.12.02 */
+	firstNum?: number;
 	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
