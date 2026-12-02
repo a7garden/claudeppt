@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: {} }));
 import { locate } from "./edits";
 import { pinLine } from "./prompt";
-import { aimAt, badgeAt } from "./markup";
+import { aimAt, badgeAt, pinCountKey } from "./markup";
 
 const SLIDE = `<!doctype html><html><head></head><body><section class="slide">
 <h1>분기 <b>실적</b> 보고</h1>
@@ -75,5 +75,17 @@ describe("표시 번호 자리 · 가리킨 자리 (2026.12.01)", () => {
 		expect(b.x).toBeGreaterThan(200);
 		expect(b.y).toBeLessThan(200);
 		expect(aimAt(pen)).toEqual({ x: 150, y: 205 });
+	});
+});
+
+describe("쪽별 핀 수", () => {
+	it("의견 글만 바뀌면 같고, 핀을 더하거나 해결하면 바뀐다", () => {
+		const row = (slide: string, text: string, done?: boolean) => ({ slide, text, done });
+		const a = [row("s", "처음"), row("s", ""), row("t", "끝", true)];
+		const b = [row("s", "고친 의견"), row("s", "메모"), row("t", "끝", true)];
+		expect(pinCountKey(a)).toBe(pinCountKey(b));
+		expect(pinCountKey(a)).toBe("s\t2\t2\nt\t1\t0\n");
+		expect(pinCountKey([...a, row("u", "새")])).not.toBe(pinCountKey(a));
+		expect(pinCountKey([row("s", "해결", true)])).toBe("s\t1\t0\n");
 	});
 });

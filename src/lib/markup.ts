@@ -77,6 +77,19 @@ const TAG_WORD: [RegExp, Key][] = [
 ];
 export const tagWord = (tag: string) => tNow(TAG_WORD.find(([r]) => r.test(tag.toLowerCase()))?.[1] ?? "tagShape");
 
+/** 쪽별 핀 수(전체 · 안 끝난 것). 의견 글만 바뀌면 같은 문자열이라, 이 문자열만 구독하는 쪽 목록 · 이어 보기는 다시 그려지지 않는다 */
+export function pinCountKey(pins: { slide: string; done?: boolean }[]): string {
+	const all = new Map<string, number>();
+	const open = new Map<string, number>();
+	for (const p of pins) {
+		all.set(p.slide, (all.get(p.slide) ?? 0) + 1);
+		if (!p.done) open.set(p.slide, (open.get(p.slide) ?? 0) + 1);
+	}
+	let s = "";
+	for (const [id, n] of all) s += `${id}\t${n}\t${open.get(id) ?? 0}\n`;
+	return s;
+}
+
 /** 핀이 가리킨 것을 한 줄로 — 핀 메모 머리 · 핀 목록. 화살표에 꼬리 요소가 있으면 「꼬리 → 머리」 */
 export function pointed(target?: { tag: string; text: string }, shape?: Shape) {
 	const el = (t?: { tag: string; text: string }) => (t ? t.text || tagWord(t.tag) : "");

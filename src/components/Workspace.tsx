@@ -22,7 +22,7 @@ import { SlideMaster } from "./SlideMaster";
 import { type Op } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
-import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
+import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
 import { me, type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
@@ -418,7 +418,9 @@ function Rail() {
 	const rev = useDeck((s) => s.rev);
 	const current = useDeck((s) => s.current);
 	const setCurrent = useDeck((s) => s.setCurrent);
-	const pins = useDeck((s) => s.pins);
+	// 핀 개수만 — 의견 글이 바뀌는 동안 쪽 그림(iframe)을 다시 그리지 않는다
+	const pinKey = useDeck((s) => pinCountKey(s.pins));
+	const pinN = useMemo(() => pinNums(pinKey), [pinKey]);
 	// 마지막 턴의 도구 목록만 — 글자가 흐르는 동안(답만 바뀜) 쪽 목록이 다시 그려지지 않게
 	const lastTools = useDeck((s) => s.turns[s.turns.length - 1]?.tools);
 	const vdiff = useDeck((s) => s.vdiff);
@@ -478,7 +480,7 @@ function Rail() {
 				const head = sec && sec.from === i ? <SectionHead key={"sec-" + sec.start} r={sec} readOnly={!!preview} /> : null;
 				if (sec && folded.has(sec.start)) return head;
 				if (!shows(sl.id)) return head;
-				const n = pins.filter((p) => p.slide === sl.id && !p.done).length;
+				const n = pinN.get(sl.id)?.open ?? 0;
 				// 비교 차이는 숫자 대신 미리보기 테두리로 — 숫자는 비교 렌즈를 켰을 때만. 0.1% 차이에 모든 쪽이 빨간 글자로 칠해지면 무엇이 급한지 안 보인다
 				// 판 비교 중이면 고른 판과 다른 쪽에 점선 테두리 · 그 뒤에 생긴 쪽에 「새」 — 바뀐 쪽만 골라 넘겨 볼 수 있게
 				const vs = !preview ? vdiff?.slides[sl.id] : undefined;
@@ -546,7 +548,6 @@ function Stage() {
 	const current = useDeck((s) => s.current);
 	const mode = useDeck((s) => s.mode);
 	const rev = useDeck((s) => s.rev);
-	const pins = useDeck((s) => s.pins);
 	const applyDirect = useDeck((s) => s.applyDirect);
 	const restore = useDeck((s) => s.restore);
 	const setPreview = useDeck((s) => s.setPreview);
@@ -761,8 +762,10 @@ function Stage() {
 		]);
 	};
 
+	const markSlide = deck.slides[Math.min(current, deck.slides.length - 1)]?.id;
+	// 이 쪽에 핀이 있는지만 — 의견 글이 바뀌어도 무대 슬라이드 창은 다시 그리지 않는다
+	const canUndoMark = useDeck((s) => s.pins.some((p) => p.slide === markSlide));
 	if (!slide) return <section className="stage" />;
-	const mine = pins.filter((p) => p.slide === slide.id);
 
 	return (
 		<section className="stage" data-mode={preview ? "view" : mode} aria-label={t("slides")}>
@@ -821,7 +824,7 @@ function Stage() {
 			{/* 스케치 중에는 도구 띠를 걷는다 — 스케치 판이 제 도구 줄을 갖고, 두 줄이 같이 서면 어느 펜인지 헷갈린다 */}
 			{/* 도구 띠 — 무대 아래 가운데. 한 쪽 보기 · 이어 보기 모두 같은 자리다 (굴려도 남는다) */}
 			{/* 쪽이 무대보다 커서(확대 · 이어 보기) 띠 자리까지 쪽이 들어오면 띠를 물린다 (recede) */}
-			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={mine.length > 0} recede={flow || scrollY} />}
+			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={canUndoMark} recede={flow || scrollY} />}
 			{!preview && !flow && <FindBar win={win} info={selInfo} />}
 			<HeaderFooterDialog />
 			<SlideMaster />
@@ -914,6 +917,7 @@ function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark, 
 function MarkLayer({ marks, w, h, scale, drawing, lit, onHover, onOpen, onMark, onPin }: { marks: Pin[]; w: number; h: number; scale: number; drawing: boolean; lit: (id: string) => boolean; onHover: (id: string | null) => void; onOpen: (id: string) => void; onMark: (s: Shape) => void; onPin: (x: number, y: number) => void }) {
 	const tool = useDeck((s) => s.tool);
 	const [draft, setDraft] = useState<Shape | null>(null);
+	const live = draft && !tiny(draft) ? shapePath(draft) : "";
 	const at = (e: React.PointerEvent) => {
 		const r = (e.currentTarget as Element).getBoundingClientRect();
 		return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
@@ -936,15 +940,18 @@ function MarkLayer({ marks, w, h, scale, drawing, lit, onHover, onOpen, onMark, 
 			} : undefined}
 			onPointerUp={draft ? () => { onMark(draft); setDraft(null); } : undefined}
 			onPointerCancel={() => setDraft(null)}>
-			{marks.filter((p) => p.shape).map((p) => (
-				<g key={p.id} className={lit(p.id) ? "lit" : ""}>
-					<path className="halo" d={shapePath(p.shape!)} />
-					<path d={shapePath(p.shape!)} stroke={MARK} />
-					{/* 선 위에 올리면 또렷해지고, 누르면 그 의견을 연다 — 흐린 선도 어느 의견인지 바로 찾는다 */}
-					<path className="hit" d={shapePath(p.shape!)} onMouseEnter={() => onHover(p.id)} onMouseLeave={() => onHover(null)} onClick={(e) => { e.stopPropagation(); onOpen(p.id); }} />
-				</g>
-			))}
-			{draft && !tiny(draft) && <g className="live"><path className="halo" d={shapePath(draft)} /><path d={shapePath(draft)} stroke={MARK} /></g>}
+			{marks.filter((p) => p.shape).map((p) => {
+				const d = shapePath(p.shape!);
+				return (
+					<g key={p.id} className={lit(p.id) ? "lit" : ""}>
+						<path className="halo" d={d} />
+						<path d={d} stroke={MARK} />
+						{/* 선 위에 올리면 또렷해지고, 누르면 그 의견을 연다 — 흐린 선도 어느 의견인지 바로 찾는다 */}
+						<path className="hit" d={d} onMouseEnter={() => onHover(p.id)} onMouseLeave={() => onHover(null)} onClick={(e) => { e.stopPropagation(); onOpen(p.id); }} />
+					</g>
+				);
+			})}
+			{live && <g className="live"><path className="halo" d={live} /><path d={live} stroke={MARK} /></g>}
 		</svg>
 	);
 }
@@ -968,6 +975,17 @@ function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { t
 
 /** 도구 띠가 쓰는 무대 아래 여백(px) — 띠 높이 38 + 아래 12 + 슬라이드와 띠 사이 14 */
 const TOOLS_FOOT = 64;
+
+/** pinCountKey 한 줄 → 쪽 id 의 전체 수 · 안 끝난 수 */
+function pinNums(key: string) {
+	const m = new Map<string, { all: number; open: number }>();
+	for (const line of key.split("\n")) {
+		if (!line) continue;
+		const a = line.indexOf("\t"), b = line.lastIndexOf("\t");
+		m.set(line.slice(0, a), { all: Number(line.slice(a + 1, b)), open: Number(line.slice(b + 1)) });
+	}
+	return m;
+}
 
 /** 무대 도구 띠 — 무대 아래 가운데, 슬라이드 밖 여백에 선다. 도구(선택 · 핀 · 펜 · 화살표).
  *  2026.12.01 : 상자 · 스케치를 걷고 핀을 더했다 (markup.ts Tool). 스케치는 요청칸 · 검토 탭에서 연다 — 의견 펜(빨강) 옆에 스케치(파랑 · 제 펜 줄)가 있어
@@ -1025,7 +1043,8 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const setFlow = useDeck((s) => s.setFlow);
 	const rev = useDeck((s) => s.rev);
-	const pins = useDeck((s) => s.pins);
+	const pinKey = useDeck((s) => pinCountKey(s.pins));
+	const pinN = useMemo(() => pinNums(pinKey), [pinKey]);
 	const mode = useDeck((s) => s.mode);
 	const drawing = mode === "pin" && !revHash;
 	const ref = useRef<HTMLDivElement>(null);
@@ -1081,7 +1100,7 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 			{box.w > 0 && (
 				<div style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
 					{deck.slides.map((sl, i) => {
-						const n = pins.filter((p) => p.slide === sl.id).length;
+						const n = pinN.get(sl.id)?.all ?? 0;
 						const pinHere = async (x: number, y: number, shape?: Shape) => {
 							fromScroll.current = true;
 							setCurrent(i);
