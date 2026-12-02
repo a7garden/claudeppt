@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { contrast, HARMONIES, hexLch, lchHex, schemeFrom, SEEDS, separation } from "./oklch";
+import { contrast, familyOf, HARMONIES, hexLch, lchHex, schemeFrom, separation } from "./oklch";
 
 const HEX = /^#[0-9A-F]{6}$/;
-const seeds = [...SEEDS, "#E5482D", "#F5C400", "#00A3E0", "#888888", "#000000", "#FFFFFF"];
+// 색조가 고루 퍼진 기준 색 — 「색 제안」이 고정 일곱 색을 내던 때의 것 (2026.12.02 화면에서는 뺐다)
+const seeds = ["#1D4ED8", "#0F766E", "#15803D", "#C2410C", "#BE123C", "#6D28D9", "#334155", "#E5482D", "#F5C400", "#00A3E0", "#888888", "#000000", "#FFFFFF"];
 
 describe("oklch 변환", () => {
 	it("hex → OKLCH → hex 가 제자리로 돌아온다", () => {
@@ -57,5 +58,20 @@ describe("색 제안", () => {
 		const a = schemeFrom("#F5C400", "balanced").accent;
 		expect(a).not.toBe("#F5C400");
 		expect(Math.abs(hexLch(a).h - hexLch("#F5C400").h)).toBeLessThan(3);
+	});
+});
+
+describe("같은 계열 기준 색 (familyOf)", () => {
+	it("첫 점은 강조 색 그대로, 나머지는 색조가 20° 안이다", () => {
+		for (const seed of ["#1F5BD8", "#D9480F", "#1E7B4F", "#2F4BE0", "#D4AF37", "#E5482D"]) {
+			const f = familyOf(seed);
+			expect(f[0]).toBe(seed);
+			expect(f.length).toBeGreaterThan(3);
+			for (const c of f) {
+				expect(c).toMatch(HEX);
+				const d = Math.abs(((hexLch(c).h - hexLch(seed).h + 540) % 360) - 180);
+				expect(d, `${seed} ${c}`).toBeLessThan(20);
+			}
+		}
 	});
 });

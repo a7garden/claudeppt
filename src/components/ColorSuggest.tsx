@@ -3,10 +3,11 @@
 // 기준 색은 처음에 템플릿의 강조 색이다 — 지금 색을 살리며 나머지를 맞추는 일이 가장 흔하다.
 // 말로 고르기: 분위기 · 기관 · 주제를 적으면 Claude 가 기준 색 · 배색 종류만 고르고(lib/colorAsk.ts), 카드는 같은 계산으로 그린다.
 // 2026.11.30 : 처음 만들었다. 설정에는 되돌리기가 없어 바로 앞 색 한 벌을 「실행 취소」로 들고 있는다.
+// 2026.12.02 : 같은 계열만 제안한다. 기준 색 점은 템플릿 강조 색의 변형(familyOf), 카드는 유사색 · 단색(FAMILY). 다른 색조는 색 고르기 칸으로 고른다.
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { askColor, stopColorAsk } from "../lib/colorAsk";
 import { type Key, useT } from "../lib/i18n";
-import { type Harmony, hexLch, type Scheme, SEEDS, suggestions } from "../lib/oklch";
+import { FAMILY, familyOf, type Harmony, hexLch, type Scheme, schemeFrom } from "../lib/oklch";
 import type { Template } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -30,7 +31,8 @@ export function ColorSuggest({ sh, put }: { sh: Template; put: (p: Partial<Templ
 	const n = sh.palette.length >= 2 ? sh.palette.length : 4;
 	// 색 선택기를 끄는 동안 계산이 손을 붙잡지 않게 미뤄서 센다 — 여섯 개면 한 번에 20ms 남짓 (순서 720 가지)
 	const lazySeed = useDeferredValue(seed);
-	const cards = useMemo(() => suggestions(lazySeed, n, sh.paper), [lazySeed, n, sh.paper]);
+	const cards = useMemo(() => FAMILY.map((h) => schemeFrom(lazySeed, h, n, sh.paper)), [lazySeed, n, sh.paper]);
+	const dots = useMemo(() => familyOf(sh.accent), [sh.accent]);
 	// 계산은 밝은 바탕만 만든다. 어두운 바탕 템플릿에서 누르면 바탕이 뒤집히므로 미리 말한다
 	const dark = hexLch(sh.paper).l < 0.6;
 	const same = (x: Scheme) => x.ink === sh.ink && x.paper === sh.paper && x.accent === sh.accent && x.palette.join() === sh.palette.join();
@@ -59,7 +61,7 @@ export function ColorSuggest({ sh, put }: { sh: Template; put: (p: Partial<Templ
 					<span className="swatch" style={{ background: seed }} title={seed}>
 						<input type="color" value={seed} onChange={(e) => { setSeed(e.target.value.toUpperCase()); setTip(null); }} aria-label={t("seedColor")} />
 					</span>
-					{[sh.accent, ...SEEDS.filter((c) => c !== sh.accent)].map((c) => (
+					{dots.map((c) => (
 						<button key={c} className="cs-dot" style={{ background: c }} title={c} aria-label={`${t("seedColor")} ${c}`} aria-pressed={c === seed} onClick={() => { setSeed(c); setTip(null); }} />
 					))}
 					{undo && <button className="ghost" onClick={() => { put(undo); setUndo(null); }}>{t("undo")}</button>}
