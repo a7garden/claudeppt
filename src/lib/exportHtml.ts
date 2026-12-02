@@ -136,8 +136,9 @@ export const liveSource = (html: string) => html.replace(/<script data-cppt-live
 
 /** 라이브 문서 · 쪽 문서가 쓰지 않은 쪽 넘김 키를 위로 넘긴다 (보기 화면이 받는다) */
 const LIVE_KEYS = `addEventListener("keydown",function(e){if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(/^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Escape| |f|F)$/.test(e.key)){parent.postMessage({cpptKey:e.key,shift:e.shiftKey},"*");e.preventDefault()}});addEventListener("message",function(e){if(e.data&&e.data.cpptKey&&e.source!==parent)parent.postMessage(e.data,"*")});`;
-/** 쪽 문서 — 키를 넘기고, 라이브 요소 밖을 누르면 다음 쪽 */
-const SLIDE_KEYS = LIVE_KEYS + `addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a,iframe,video,audio,button,input,select,textarea"))return;parent.postMessage({cpptKey:e.shiftKey?"ArrowLeft":"ArrowRight"},"*")});`;
+/** 쪽 문서 — 키를 넘기고, 라이브 요소 밖을 누르면 다음 쪽. 앞으로 넘어 들어오면(cpptEnter) 한 번 도는 CSS 움직임(등장)을 처음부터 다시 튼다.
+ *  2026.12.02 : 보기 화면은 다음 쪽을 미리 읽어 두어, 넘어갔을 때 등장 움직임이 이미 끝나 있었다 */
+const SLIDE_KEYS = LIVE_KEYS + `addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a,iframe,video,audio,button,input,select,textarea"))return;parent.postMessage({cpptKey:e.shiftKey?"ArrowLeft":"ArrowRight"},"*")});addEventListener("message",function(e){if(!e.data||!e.data.cpptEnter||e.source!==parent||!document.getAnimations)return;document.getAnimations().forEach(function(a){try{if(a.effect&&a.effect.getComputedTiming().endTime!==Infinity){a.cancel();a.play()}}catch(x){}})});`;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** <script> 안에 둘 JSON — </script 로 끝나지 않게 */
@@ -230,6 +231,7 @@ if(o){o.classList.add("out");Promise.all(run.map(function(x){return x.finished})
 function go(i,quiet){i=Math.max(0,Math.min(S.length-1,i));if(i===cur)return;var prev=cur;cur=i;clearTimeout(timer);
 var keep={};keep[i]=1;keep[i+1]=1;keep[i-1]=1;if(prev>=0)keep[prev]=1;
 var n=slot(i);if(i+1<S.length)slot(i+1);if(i>0)slot(i-1);
+if(prev>=0&&i>prev){var nf=n.querySelector("iframe");nf&&nf.contentWindow&&nf.contentWindow.postMessage({cpptEnter:1},"*")}
 var o=prev>=0?slots[prev]:null;
 for(var k in slots){slots[k].classList.toggle("on",+k===i);slots[k].getAnimations&&+k!==prev&&+k!==i&&slots[k].getAnimations().forEach(function(x){x.cancel()})}
 if(!quiet&&prev>=0&&i===prev+1){n.classList.add("in");enter(n,o,S[i].tr)}

@@ -46,7 +46,7 @@ export interface SlideAudit { id: string; no: number; title?: string; findings: 
 /** kinds: 고른 갈래 · note: 사람이 적은 추가 지시 · margins: 쪽 여백 */
 /** reviewError: Claude 검토를 골랐는데 돌지 못했을 때 그 까닭 (규칙 점검 결과는 그대로 쓴다)
  *  scope: 범위를 정해 점검했을 때 그 슬라이드 id (없으면 덱 전체). 「다시 점검」이 같은 범위를 쓴다 */
-export interface AuditReport { at: string; template: string | null; kinds: AuditKind[]; note: string; margins: Margins | null; slides: SlideAudit[]; reviewError?: string; scope?: string[] }
+export interface AuditReport { at: string; template: string | null; kinds: AuditKind[]; note: string; margins: Margins | null; slides: SlideAudit[]; reviewError?: string; scope?: string[]; web?: boolean }
 /** 규칙 갈래 — 갈래를 주지 않으면 이것만 본다 (Claude 검토는 시간이 들어 고를 때만) */
 export const AUDIT_KINDS: AuditKind[] = ["template", "layout", "slop"];
 
@@ -121,8 +121,9 @@ const list = (a: (string | number)[], n = 4) => a.slice(0, n).join(" · ") + (a.
 /** 표시할 자리 — 글은 글이 실제로 놓인 범위(tbox), 아니면 요소 상자. 너무 많으면 앞의 것만 */
 const boxOf = (ns: Node[], text = false): Box[] => ns.slice(0, 24).map((n) => (text && n.tbox ? n.tbox : { x: n.x, y: n.y, w: n.w, h: n.h }));
 
-/** 쪽 하나를 잰다 — 쪽 제목 자리는 덱 전체를 본 뒤 audit 끝에서 따로 짚는다. margins 는 여백을 잴 값(없으면 재지 않는다) */
-export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | null, margins: Margins | null): Finding[] {
+/** 쪽 하나를 잰다 — 쪽 제목 자리는 덱 전체를 본 뒤 audit 끝에서 따로 짚는다. margins 는 여백을 잴 값(없으면 재지 않는다).
+ *  web — 만들 방향이 「웹 표현 우선」인 덱. PowerPoint 에서 그림으로 굳는다는 까닭뿐인 규칙(그라데이션 · 글자 효과)은 짚지 않는다 */
+export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | null, margins: Margins | null, web = false): Finding[] {
 	const out: Finding[] = [];
 	const add = (rule: string, kind: AuditKind, msg: string, fix: string, ns: Node[] = [], text = false, detail?: string) => out.push({ rule, kind, msg, fix, boxes: boxOf(ns, text), detail });
 	const places = (n: number) => say("auditPlaces", { n });
@@ -219,11 +220,12 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	if (dash) add("dash", "slop", say("auditDash", { n: dash }), `${dash} em dashes (— or ―); rewrite with a comma, colon, period or parentheses.`, texts.filter((n) => /[—―]/.test(n.text)), true, places(dash));
 	const emo = uniq(texts.flatMap((n) => n.text.match(EMOJI) || []));
 	if (emo.length) add("emoji", "slop", say("auditEmoji", { v: emo.slice(0, 6).join(" ") }), `decorative emoji (${emo.join(" ")}); remove them or draw a proper SVG icon.`, texts.filter((n) => new RegExp(EMOJI.source, "u").test(n.text)), true, emo.slice(0, 6).join(" "));
-	// 그라데이션 · 글자 효과는 취향이 아니라 내보내기의 사실이다 — PowerPoint 에서 그림으로 굳어 고칠 수 없게 된다
+	// 그라데이션 · 글자 효과는 취향이 아니라 내보내기의 사실이다 — PowerPoint 에서 그림으로 굳어 고칠 수 없게 된다.
+	// 2026.12.02 : 웹 우선 덱은 PowerPoint 로 고치지 않으므로 짚지 않는다 — 짚으면 Claude 가 웹 표현을 납작한 색으로 되돌렸다 (prompt.ts targetRules)
 	const grad = nodes.filter((n) => n.gradient && !n.clip);
-	if (own && grad.length) add("gradient", "slop", say("auditGradient", { n: grad.length }), `gradient backgrounds on ${grad.map((n) => `<${n.tag}>`).slice(0, 3).join(", ")}; use flat template colors (gradients become pictures in PowerPoint).`, grad, false, places(grad.length));
+	if (own && !web && grad.length) add("gradient", "slop", say("auditGradient", { n: grad.length }), `gradient backgrounds on ${grad.map((n) => `<${n.tag}>`).slice(0, 3).join(", ")}; use flat template colors (gradients become pictures in PowerPoint).`, grad, false, places(grad.length));
 	const glow = nodes.filter((n) => n.tshadow || n.clip);
-	if (own && glow.length) add("glow", "slop", say("auditGlow", { n: glow.length }), `text-shadow or gradient-filled text on ${glow.length} elements; use plain colored text.`, glow, true, places(glow.length));
+	if (own && !web && glow.length) add("glow", "slop", say("auditGlow", { n: glow.length }), `text-shadow or gradient-filled text on ${glow.length} elements; use plain colored text.`, glow, true, places(glow.length));
 	return out;
 }
 
@@ -265,7 +267,7 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 		if (shot) await api.absWriteBytes(join(dir, `${SHOTS}/${i + 1}.png`), bytesFromB64(shot.data.split(",")[1]));
 		const nodes: Node[] = res.data.nodes;
 		per.push({ nodes, H: res.data.h });
-		slides.push({ id: ref.id, no: i + 1, title: ref.title, findings: auditSlide(nodes, res.data.w, res.data.h, tpl, margins) });
+		slides.push({ id: ref.id, no: i + 1, title: ref.title, findings: auditSlide(nodes, res.data.w, res.data.h, tpl, margins, deck.target === "web") });
 	}
 	step(scope.length, scope.length);
 	// 쪽 제목 자리 — 표지(1쪽)는 빼고, 가장 많은 쪽이 쓰는 자리(8px 칸)를 기준으로 삼는다
@@ -282,7 +284,7 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 		});
 	}
 	for (const s of slides) s.findings = s.findings.filter((f) => kinds.includes(f.kind));
-	let report: AuditReport = { at: new Date().toISOString(), template: tpl?.name ?? null, kinds, note: await readAuditNote(dir), margins: pm, slides, ...(scope.length < deck.slides.length ? { scope: scope.map((i) => deck.slides[i].id) } : {}) };
+	let report: AuditReport = { at: new Date().toISOString(), template: tpl?.name ?? null, kinds, note: await readAuditNote(dir), margins: pm, slides, ...(deck.target === "web" ? { web: true } : {}), ...(scope.length < deck.slides.length ? { scope: scope.map((i) => deck.slides[i].id) } : {}) };
 	if (review) {
 		const { runReview } = await import("./review");
 		const n = scope.length;
@@ -305,7 +307,7 @@ export function auditFixPrompt(r: AuditReport, kinds?: AuditKind[], skip?: (slid
 			? "The app checked the deck. Fix each finding below by editing the slide HTML/CSS. Keep the meaning and the content; change how it is styled and worded."
 			: "The app checked the deck and its rules found nothing. Review every slide against the person's instructions below and fix what does not follow them.",
 		r.template
-			? "Follow the house style: template variables and the .t-* type classes, flat colors, plain concrete wording. If a finding is intentional (a full-bleed band, a brand color in a logo), leave it and say so in one line."
+			? `Follow the house style: template variables and the .t-* type classes, ${r.web ? "web effects and motion built from them (this deck targets the web)" : "flat colors"}, plain concrete wording. If a finding is intentional (a full-bleed band, a brand color in a logo), leave it and say so in one line.`
 			: "This deck was imported from a PPTX: keep its original look; fix only wording and layout findings.",
 		...bad.map((s) => `- slide ${s.no} (slides/${s.id}.html): ` + s.findings.map((f) => f.fix).join(" ")),
 		...(note ? ["", `Additional instructions from the person for this check. Apply them to every slide${bad.length ? ", not only the ones listed above" : ""}:`, note] : []),

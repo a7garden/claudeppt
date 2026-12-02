@@ -5516,8 +5516,9 @@
 			// 쪽에 들어왔다(enter 를 받음) — 트리거로 돈 것을 비운다
 			if ("enter" in m) trigPlayed.clear();
 			post({ t: "animed", req: m.req, ...showAnims(Number(m.shown) || 0, !!m.play) });
-			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 튼다
+			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 틀고, 끝난 모습으로 열어 둔 등장 움직임을 처음부터 다시 튼다 (restMotion)
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
+			if (m.enter) replayMotion();
 		} else if (m.t === "triggerAt") {
 			post({ t: "triggered", req: m.req, hit: triggerAt(+m.x || 0, +m.y || 0) });
 		} else if (m.t === "animNames") {
@@ -6613,6 +6614,13 @@
 		return { w: S.width, h: S.height, background: bg, items, fails, groups, anims, hf, marks, links, alts, motion };
 	}
 
+	// ── CSS 움직임 ── 쪽 HTML 의 @keyframes · transition 가운데 끝이 있는 것(등장 · 한 번 돌기). 끝없이 도는 것(배경 흐름)은 건드리지 않는다.
+	// 2026.12.02 : 웹 우선 덱에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
+	//              PowerPoint 처럼 편집 · 그림 뜨기는 끝난 모습, 슬라이드 쇼는 들어올 때 재생으로 나눈다
+	const finiteMotion = () => (document.getAnimations?.() ?? []).filter((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.effect?.getComputedTiming().endTime !== Infinity);
+	function restMotion() { for (const a of finiteMotion()) try { a.finish(); } catch {} }
+	function replayMotion() { for (const a of finiteMotion()) try { a.cancel(); a.play(); } catch {} }
+
 	// 자동 맞춤 — 처음 그릴 때 · 글꼴이 다 읽힌 뒤 (글꼴이 바뀌면 글 폭이 달라진다). 뽑기(extract)도 글꼴을 기다리므로 그보다 먼저 맞춰진다
 	fitAll();
 	within(document.fonts.ready, 3000).then(fitAll);
@@ -6624,5 +6632,7 @@
 	drawCharts();
 	// 이 런타임보다 먼저 뜬 라이브 창은 인사(hello)를 놓쳤다 — 다시 묻는다
 	for (const f of liveFrames()) f.contentWindow?.postMessage({ __live: 1, t: "ask" }, "*");
+	// 한 번 도는 CSS 움직임(등장)은 끝난 모습으로 연다 — 편집 화면 · 쪽 목록 · 쪽 그림 · PPTX · PDF 가 그 모습을 본다. 슬라이드 쇼는 들어올 때 다시 튼다(anim enter)
+	restMotion();
 	post({ t: "ready", w: root.getBoundingClientRect().width, h: root.getBoundingClientRect().height });
 })();
