@@ -486,6 +486,8 @@ function Quick({ t, info, send, vars }: Ctx) {
 		<>
 			{text && (
 				<Grp label={t("rbFont")}>
+					{/* 2026.12.02 : 글꼴을 바꾸려면 무대 맨 위 리본 「홈」까지 가야 했다. PowerPoint 미니 도구 모음처럼 맨 앞에 둔다 (#177) */}
+					<FontField t={t} font={info?.font ?? ""} send={send} disabled={false} />
 					<SizeField t={t} pt={pt} send={send} disabled={false} />
 					<button aria-pressed={!!info?.bold} onMouseDown={hold} onClick={() => send("toggle", "bold")} title={`${t("rbBold")} (Ctrl+B)`} aria-label={t("rbBold")}><b className="glyph">가</b></button>
 					<button aria-pressed={!!info?.italic} onMouseDown={hold} onClick={() => send("toggle", "italic")} title={`${t("rbItalic")} (Ctrl+I)`} aria-label={t("rbItalic")}><i className="glyph">가</i></button>
@@ -509,6 +511,21 @@ function Quick({ t, info, send, vars }: Ctx) {
 					</ColorPop>
 				</Grp>
 			)}
+		</>
+	);
+}
+
+/** 글꼴 이름 칸 + 글꼴 목록 — 간단히 · 홈이 함께 쓴다. 비면 테마 글꼴(직접 준 글꼴을 걷는다).
+ *  칸을 누르면 슬라이드 창의 글 고치기가 끝나지만, 슬라이드 창이 고른 글자를 기억해 두었다가 font 명령에서 되살려 그 글자에만 넣는다 (rt.js revive) */
+function FontField({ t, font, send, disabled }: { t: Ctx["t"]; font: string; send: Ctx["send"]; disabled: boolean }) {
+	const commit = (text: string) => {
+		const v = text.trim().replace(/["';{}]/g, "");
+		send("font", v ? `'${v}', sans-serif` : "");
+	};
+	return (
+		<>
+			<Field className="font" value={font} commit={commit} label={t("rbFont")} disabled={disabled} placeholder={t("rbFontTheme")} />
+			<FontList t={t} disabled={disabled} current={font} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
 		</>
 	);
 }
@@ -679,10 +696,6 @@ function HomeTab(c: Ctx) {
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const step = (d: 1 | -1) => { if (pt != null) send("size", nextSize(pt, d)); };
 	// 글꼴 이름: 비우면 직접 준 글꼴을 걷어 프레젠테이션(테마) 글꼴로 돌아간다
-	const fontCommit = (text: string) => {
-		const v = text.trim().replace(/["';{}]/g, "");
-		send("font", v ? `'${v}', sans-serif` : "");
-	};
 	const none = !info;
 	// 그림을 골랐으면 글꼴 · 단락은 닿을 글이 없다
 	const noText = none || !!info?.image;
@@ -715,8 +728,7 @@ function HomeTab(c: Ctx) {
 
 			<Grp label={t("rbFont")} stack>
 				<Line>
-					<Field className="font" value={info?.font ?? ""} commit={fontCommit} label={t("rbFont")} disabled={noText} placeholder={t("rbFontTheme")} />
-					<FontList t={t} disabled={noText} current={info?.font ?? ""} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
+					<FontField t={t} font={info?.font ?? ""} send={send} disabled={noText} />
 					<SizeField t={t} pt={pt} send={send} disabled={noText} />
 					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={`${t("rbGrow")} (Ctrl+])`} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
 					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={`${t("rbShrink")} (Ctrl+[)`} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>

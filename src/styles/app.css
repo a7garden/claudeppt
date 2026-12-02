@@ -2059,6 +2059,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .font { width: 132px; height: 26px; margin-right: 3px; padding: 0 7px; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 .ribbon .font::placeholder { color: var(--faint); }
 .ribbon .font:disabled { opacity: 0.4; }
+/* 미니 도구 모음은 한 줄 띠라 글꼴 칸을 좁게 (한글 열 자 남짓) */
+.fmtbar .font { width: 104px; }
 .rb-dim { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px; font-size: 12px; color: var(--dim); }
 .rb-dim input { width: 52px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
 .rb-dim input:disabled { opacity: 0.4; }
