@@ -124,10 +124,10 @@
 	const pending = new Map();
 	const style = document.createElement("style");
 	style.textContent = `
-		[data-deck-edit] .slide *:hover { outline: 1px solid rgba(229,72,45,.32); outline-offset: 1px; cursor: default }
-		[data-deck-edit] [data-deck-sel] { outline: 1.5px solid #e5482d !important; outline-offset: 1px }
+		[data-deck-edit] .slide *:hover { outline: calc(1px / var(--deck-z, 1)) solid rgba(229,72,45,.32); outline-offset: calc(1px / var(--deck-z, 1)); cursor: default }
+		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
-		[data-deck-edit] [contenteditable=true] { outline: 1.5px solid #e5482d !important; cursor: text }
+		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; cursor: text }
 		[data-deck-edit][data-deck-cur=text] .slide *:hover { cursor: text }
 		[data-deck-edit][data-deck-cur=move] .slide *:hover { cursor: move }
 		[data-deck-place], [data-deck-place] * { cursor: crosshair !important }
@@ -136,13 +136,13 @@
 		[data-deck-ink=eraser] .slide, [data-deck-ink=eraser] .slide *, [data-deck-ink=pointEraser] .slide, [data-deck-ink=pointEraser] .slide * { cursor: cell !important }
 		[data-deck-ink] .slide *:hover { outline: none !important }
 		#deck-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none }
-		#deck-ui .h { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box; background: #fff; border: 1.5px solid #e5482d; border-radius: 2px; pointer-events: auto }
+		#deck-ui .h { position: absolute; width: calc(10px / var(--deck-z, 1)); height: calc(10px / var(--deck-z, 1)); margin: calc(-5px / var(--deck-z, 1)) 0 0 calc(-5px / var(--deck-z, 1)); box-sizing: border-box; background: #fff; border: calc(1.5px / var(--deck-z, 1)) solid #e5482d; border-radius: calc(2px / var(--deck-z, 1)); pointer-events: auto }
 		#deck-ui .guide { position: absolute; background: #d6336c; display: none }
-		#deck-ui .guide.v { width: 1.5px !important } #deck-ui .guide.h { height: 1.5px !important }
+		#deck-ui .guide.v { width: calc(1px / var(--deck-z, 1)) !important } #deck-ui .guide.h { height: calc(1px / var(--deck-z, 1)) !important }
 		#deck-ui .gap { position: absolute; display: none; box-sizing: border-box; border: 0 solid #d6336c }
-		#deck-ui .gap.h { height: 9px; margin-top: -4.5px; border-left-width: 1.5px; border-right-width: 1.5px; background: linear-gradient(#d6336c, #d6336c) center / 100% 1.5px no-repeat }
-		#deck-ui .gap.v { width: 9px; margin-left: -4.5px; border-top-width: 1.5px; border-bottom-width: 1.5px; background: linear-gradient(#d6336c, #d6336c) center / 1.5px 100% no-repeat }
-		#deck-ui .ghost { position: absolute; box-sizing: border-box; border: 1.5px dashed #e5482d; background: rgba(229,72,45,.06) }
+		#deck-ui .gap.h { height: calc(9px / var(--deck-z, 1)); margin-top: calc(-4.5px / var(--deck-z, 1)); border-left-width: calc(1px / var(--deck-z, 1)); border-right-width: calc(1px / var(--deck-z, 1)); background: linear-gradient(#d6336c, #d6336c) center / 100% calc(1px / var(--deck-z, 1)) no-repeat }
+		#deck-ui .gap.v { width: calc(9px / var(--deck-z, 1)); margin-left: calc(-4.5px / var(--deck-z, 1)); border-top-width: calc(1px / var(--deck-z, 1)); border-bottom-width: calc(1px / var(--deck-z, 1)); background: linear-gradient(#d6336c, #d6336c) center / calc(1px / var(--deck-z, 1)) 100% no-repeat }
+		#deck-ui .ghost { position: absolute; box-sizing: border-box; border: calc(1px / var(--deck-z, 1)) dashed #e5482d; background: rgba(229,72,45,.06) }
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
 		[data-deck-anim-hide] { visibility: hidden !important }
@@ -192,6 +192,19 @@
 	const gaps = [0, 1, 2, 3].map(() => { const g = document.createElement("div"); g.className = "gap"; ui.appendChild(g); return g; });
 	document.documentElement.appendChild(ui);
 	const P = (v) => Math.round(v) + "px";
+	// 화면 배율 — 이 창은 쪽 픽셀로 그려져 앱이 통째로 줄여 보인다(transform). 앱이 알려 준다 (Workspace.tsx SlideFrame scale).
+	// 붙기 범위 · 끌기 시작 거리 · 손잡이 크기처럼 손이 느끼는 값은 쪽 픽셀이 아니라 화면 픽셀로 정해야 배율과 상관없이 같다.
+	// 2026.12.02 : 쪽 픽셀로 정해 두어 60% 로 보면 손잡이가 7px, 확대하면 붙기가 너무 멀리서 끌어당겼다
+	let zoomK = 1;
+	/** 화면 n 픽셀 = 쪽 몇 픽셀 */
+	const scr = (n) => n / zoomK;
+	const zoomCss = document.createElement("style");
+	document.head.appendChild(zoomCss);
+	const setZoomK = (k) => {
+		zoomK = Math.min(8, Math.max(0.05, +k || 1));
+		zoomCss.textContent = `:root { --deck-z: ${zoomK} }`;
+		placeHandles();
+	};
 
 	const select = (el, others = []) => {
 		if (sel) sel.removeAttribute("data-deck-sel");
@@ -384,7 +397,7 @@
 		const r = sel.getBoundingClientRect();
 		// 회전 손잡이: 위 가운데에서 24px 위, 돌린 만큼 함께 돈다. 흐름 요소는 돌리면 이웃과 겹쳐 보이므로 절대 위치 상자만
 		if (movable(sel) && r.width >= 8 && r.height >= 8 && cropping !== sel) {
-			const b = posBox(sel), a = (rotOf(sel) * Math.PI) / 180, S = root.getBoundingClientRect(), d = b.h / 2 + 24;
+			const b = posBox(sel), a = (rotOf(sel) * Math.PI) / 180, S = root.getBoundingClientRect(), d = b.h / 2 + scr(22);
 			spin.style.left = S.left + b.x + b.w / 2 + Math.sin(a) * d + "px";
 			spin.style.top = S.top + b.y + b.h / 2 - Math.cos(a) * d + "px";
 			spin.style.display = "";
@@ -1725,7 +1738,11 @@
 
 	// ── 붙기 ── 끌어 옮길 때 쪽 가장자리 · 가운데, 이웃 요소의 가장자리 · 가운데에 붙는다. Alt 를 누르고 끌면 붙지 않는다 (PowerPoint 와 같다)
 	// 2026.12.01 : 안내선(보일 때)과 눈금(「개체를 눈금에 맞춤」)에도 붙는다 — 앱이 snap 으로 알려 준다. 눈금은 쪽 가운데가 0 이다 (grid.ts snapAxis)
-	const SNAP = 8;
+	// 2026.12.02 : 붙는 거리를 화면 픽셀로 (요소 · 안내선 5px — 붙으면 안내선이 그어져 왜 멈췄는지 보인다).
+	//   눈금은 보이지 않을 때가 많아 훨씬 약하게 — 화면 2px 와 눈금 간격의 1/8 중 작은 것. 눈금 사이에서는 손을 그대로 따라간다.
+	//   전에는 둘 다 쪽 8px 였다. 기본 간격(0.5cm ≈ 19px)이면 거의 늘 눈금에 붙어 있다가 다음 눈금으로 뛰어, 크기를 바꾸면 뚝뚝 끊겼다
+	const snapTol = () => scr(5);
+	const gridTol = () => Math.min(scr(2), snapCfg.grid / 8);
 	let snapCfg = { grid: 0, guides: { x: [], y: [] } };
 	/** v 의 가장 가까운 눈금 — 눈금에 맞춤이 꺼졌으면 null */
 	const gridAt = (v, len) => (snapCfg.grid > 0 ? len / 2 + Math.round((v - len / 2) / snapCfg.grid) * snapCfg.grid : null);
@@ -1753,7 +1770,7 @@
 		const c = a === "x" ? "y" : "x", len = a === "x" ? z.w : z.h, n = a === "x" ? z.h : z.w;
 		const row = z.rects.filter((r) => r[c][0] < q + n && r[c][1] > q).sort((u, v) => u[a][0] - v[a][0]);
 		let b = null;
-		const take = (at, segs) => { const d = at - p; if (Math.abs(d) <= SNAP && (!b || Math.abs(d) < Math.abs(b.d))) b = { d, segs }; };
+		const tol = snapTol(), take = (at, segs) => { const d = at - p; if (Math.abs(d) <= tol && (!b || Math.abs(d) < Math.abs(b.d))) b = { d, segs }; };
 		const mid = (u, v) => (Math.max(u[c][0], v[c][0], q) + Math.min(u[c][1], v[c][1], q + n)) / 2;
 		for (let i = 0; i + 1 < row.length; i++) {
 			const u = row[i], v = row[i + 1], g = v[a][0] - u[a][1];
@@ -1767,9 +1784,10 @@
 	};
 	/** 옮긴 만큼(dx, dy)에서 가장 가까운 붙을 자리로 고친 어긋남과 안내선 */
 	const snapMove = (z, dx, dy) => {
+		const tol = snapTol(), gt = gridTol();
 		const best = (own, cands) => {
 			let b = null;
-			for (const o of own) for (const c of cands) { const d = c - o; if (Math.abs(d) <= SNAP && (!b || Math.abs(d) < Math.abs(b.d))) b = { d, at: c }; }
+			for (const o of own) for (const c of cands) { const d = c - o; if (Math.abs(d) <= tol && (!b || Math.abs(d) < Math.abs(b.d))) b = { d, at: c }; }
 			return b;
 		};
 		const x = z.x0 + dx, y = z.y0 + dy;
@@ -1781,19 +1799,20 @@
 		if (ey && (!by || Math.abs(ey.d) < Math.abs(by.d))) { by = { d: ey.d }; segs.push(...ey.segs.map((s) => ["v", ...s])); }
 		// 눈금 — 왼쪽 위 모서리를 눈금에 (PowerPoint 와 같다). 요소 · 안내선에 더 가까이 붙었으면 그쪽이 이긴다. 눈금에는 안내선을 긋지 않는다
 		const qx = gridAt(x, z.S.width), qy = gridAt(y, z.S.height);
-		if (qx != null && Math.abs(qx - x) <= SNAP && (!bx || Math.abs(qx - x) < Math.abs(bx.d))) bx = { d: qx - x };
-		if (qy != null && Math.abs(qy - y) <= SNAP && (!by || Math.abs(qy - y) < Math.abs(by.d))) by = { d: qy - y };
+		if (qx != null && Math.abs(qx - x) <= gt && (!bx || Math.abs(qx - x) < Math.abs(bx.d))) bx = { d: qx - x };
+		if (qy != null && Math.abs(qy - y) <= gt && (!by || Math.abs(qy - y) < Math.abs(by.d))) by = { d: qy - y };
 		return { dx: dx + (bx ? bx.d : 0), dy: dy + (by ? by.d : 0), gx: bx?.at, gy: by?.at, segs };
 	};
 	/** 크기를 끄는 중 움직이는 변이 붙을 자리 — 붙으면 그때의 너비 · 높이(w · h)와 안내선 자리. k2 는 Ctrl(가운데 기준)이면 2: 한 변이 d 움직이면 크기는 2d 바뀐다 */
 	const snapSize = (s, d, w, h, k2, ratio) => {
 		const z = s.z, out = {};
 		// 크기 끌기도 눈금에 — 움직이는 변이 가장 가까운 눈금에 붙는다 (안내선은 그리지 않는다)
+		const tol = snapTol(), gt = gridTol();
 		const near = (v, cands, len) => {
 			let b = null;
-			for (const c of cands) { const dd = c - v; if (Math.abs(dd) <= SNAP && (!b || Math.abs(dd) < Math.abs(b.d))) b = { d: dd, at: c }; }
+			for (const c of cands) { const dd = c - v; if (Math.abs(dd) <= tol && (!b || Math.abs(dd) < Math.abs(b.d))) b = { d: dd, at: c }; }
 			const q = gridAt(v, len);
-			if (q != null && Math.abs(q - v) <= SNAP && (!b || Math.abs(q - v) < Math.abs(b.d))) b = { d: q - v };
+			if (q != null && Math.abs(q - v) <= gt && (!b || Math.abs(q - v) < Math.abs(b.d))) b = { d: q - v };
 			return b;
 		};
 		// 끌기 전 상자(z.x0 · z.y0 · s.w · s.h)에서 움직이는 변의 지금 자리
@@ -1809,8 +1828,9 @@
 		if (by) { out.h = by.h; out.gy = by.at; }
 		return out;
 	};
-	// 상자 가장자리 띠 — 이 안을 누르면 글이 아니라 상자를 잡는다 (PowerPoint 의 테두리 잡기)
-	const RIM = 6;
+	// 상자 가장자리 띠 — 이 안을 누르면 글이 아니라 상자를 잡는다 (PowerPoint 의 테두리 잡기).
+	// 화면 5px — 작은 상자는 글 자리가 남게 짧은 변의 1/4 까지만 (2026.12.02 : 전에는 쪽 6px 라 줄여 보면 2~3px 이었다)
+	const rimOf = (b) => Math.min(scr(5), Math.min(b.width, b.height) / 4);
 	/** (x, y) 에서 누르면 고칠 글 요소 — 글 요소의 네모 안이고 상자 가장자리 띠 밖일 때만. 아직 고르지 않은 그룹 · 표는 빼고 지금처럼 고르기부터 한다 */
 	const textHit = (t, m, x, y) => {
 		// 그룹은 PowerPoint 처럼 그룹 → 안의 도형 → 글 차례로 들어간다: 그룹 안 도형을 이미 골라 둔 때만 글을 바로 고친다
@@ -1819,8 +1839,8 @@
 		if (!tt || !root.contains(tt) || tt.closest("table") || !(tt.innerText || "").trim()) return null;
 		const r = tt.getBoundingClientRect();
 		if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
-		const b = (m && m.contains(tt) ? m : tt).getBoundingClientRect();
-		if (x - b.left < RIM || b.right - x < RIM || y - b.top < RIM || b.bottom - y < RIM) return null;
+		const b = (m && m.contains(tt) ? m : tt).getBoundingClientRect(), rim = rimOf(b);
+		if (x - b.left < rim || b.right - x < rim || y - b.top < rim || b.bottom - y < rim) return null;
 		return tt;
 	};
 	const showGuides = (z, g) => {
@@ -2200,7 +2220,10 @@
 		if (hd) {
 			if (sel && e.button === 0) {
 				const p = posOf(sel);
-				size = { el: sel, dir: hd.dataset.dir, x: e.clientX, y: e.clientY, l: p.l, t: p.t, rel: p.rel, w: sel.offsetWidth, h: sel.offsetHeight, img: sel.tagName === "IMG", props: new Set(), z: snapTargets(sel), style0: sel.getAttribute("style"), tf: tfOf(sel), text: !!(sel.innerText || "").trim() };
+				// 잡은 크기는 테두리까지(offsetWidth)다. box-sizing 이 content-box 면 width 는 안쪽만이라 그대로 쓰면 잡자마자 여백 · 테두리만큼 툭 커진다 — 빼고 쓴다 (padX · padY)
+				const cs = css(sel), cb = cs.boxSizing !== "border-box", sum = (...k) => (cb ? k.reduce((a, n) => a + (parseFloat(cs[n]) || 0), 0) : 0);
+				size = { el: sel, dir: hd.dataset.dir, x: e.clientX, y: e.clientY, l: p.l, t: p.t, rel: p.rel, w: sel.offsetWidth, h: sel.offsetHeight, img: sel.tagName === "IMG", props: new Set(), z: snapTargets(sel), style0: sel.getAttribute("style"), tf: tfOf(sel), text: !!(sel.innerText || "").trim(),
+					padX: sum("paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"), padY: sum("paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth") };
 				if (cropping === sel) size.crop = cropOf(sel);
 				hd.setPointerCapture(e.pointerId);
 			}
@@ -2331,8 +2354,8 @@
 			w = Math.max(Math.min(8, size.w), Math.abs(w));
 			h = Math.max(Math.min(8, size.h), Math.abs(h));
 			const st = size.el.style;
-			if (/[ew]/.test(d)) { st.width = P(w); size.props.add("width"); }
-			if (/[ns]/.test(d)) { st.height = P(h); size.props.add("height"); }
+			if (/[ew]/.test(d)) { st.width = P(Math.max(0, w - size.padX)); size.props.add("width"); }
+			if (/[ns]/.test(d)) { st.height = P(Math.max(0, h - size.padY)); size.props.add("height"); }
 			if (e.ctrlKey) {
 				if (/[ew]/.test(d)) { st.left = P(size.l - (w - size.w) / 2); size.props.add("left"); }
 				if (/[ns]/.test(d)) { st.top = P(size.t - (h - size.h) / 2); size.props.add("top"); }
@@ -2366,7 +2389,7 @@
 		}
 		if (band) {
 			const [x, y] = slideXY(e), S = root.getBoundingClientRect();
-			if (!band.moved && Math.hypot(x - band.x0, y - band.y0) < 4) return;
+			if (!band.moved && Math.hypot(x - band.x0, y - band.y0) < scr(4)) return;
 			band.moved = true;
 			band.r = { x: Math.min(x, band.x0), y: Math.min(y, band.y0), w: Math.abs(x - band.x0), h: Math.abs(y - band.y0) };
 			Object.assign(ghost.style, { display: "", left: S.left + band.r.x + "px", top: S.top + band.r.y + "px", width: band.r.w + "px", height: band.r.h + "px" });
@@ -2382,7 +2405,8 @@
 			return;
 		}
 		let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-		if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+		// 화면 4px 넘게 움직여야 끌기다 — 누르다 손이 조금 떨려도 상자가 밀리지 않고 누른 자리 글 고치기로 간다 (2026.12.02 : 전에는 쪽 3px · 60% 로 보면 화면 2px)
+		if (!drag.moved && Math.hypot(dx, dy) < scr(4)) return;
 		// Shift 를 누르고 끌면 가로 · 세로 한쪽으로만 (PowerPoint 와 같다)
 		if (e.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
 		// Ctrl+끌기: 처음 움직일 때 제자리에 복제본을 두고 복제본을 끈다 (원본에 쓰는 것은 놓을 때)
@@ -4216,6 +4240,8 @@
 			if (!grabbed) return;
 			const e = { clientX: +m.x || 0, clientY: +m.y || 0, buttons: m.type === "up" ? 0 : +m.buttons || 1, button: 0, pointerType: "mouse", shiftKey: !!m.shift, ctrlKey: !!m.ctrl, altKey: !!m.alt, target: document.documentElement, preventDefault() {} };
 			if (m.type === "up") up(e); else move(e);
+		} else if (m.t === "scale") {
+			setZoomK(m.k);
 		} else if (m.t === "bleed") {
 			setBleed(m.left, m.top);
 		} else if (m.t === "mode") {

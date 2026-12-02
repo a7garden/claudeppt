@@ -122,6 +122,8 @@ interface S {
 	id: string;
 	deck: Deck | null;
 	rev: Record<string, number>;
+	/** 무대 창을 다시 읽을 표식 — rev 와 같이 오르되, 무대 창이 이미 그려 둔 손 편집(liveOut)으로만 바뀐 때는 그대로다. 없으면 rev 를 쓴다 */
+	frameRev: Record<string, number>;
 	/** theme.css 등 .css 가 바뀐 때 (열 때 · deck-fs). 리본 · 미니 도구 모음의 테마 색 칸이 이것으로 다시 읽는다 (2026.11.30) */
 	cssRev: number;
 	current: number;
@@ -249,7 +251,8 @@ interface S {
 	viewSession: (key: string) => void;
 	/** by — 고친 사람 (협업 브라우저 팀원이면 그 이름, 없으면 이 기기의 이름) */
 	/** base — 고친 사람이 보던 쪽 그림의 다시 그릴 표식(rev). 그 뒤 남이 그 쪽을 바꿨으면 받지 않는다 — 요소 번호 길이 다른 요소를 가리킨다 */
-	applyDirect: (slideId: string, path: number[] | null, op: Op, by?: string, base?: number) => Promise<void>;
+	/** live — 무대 창이 이미 그려 둔 편집(자리 · 크기 · 서식 style 만). 쓴 뒤 무대 창을 다시 읽지 않는다 (liveOut) */
+	applyDirect: (slideId: string, path: number[] | null, op: Op, by?: string, base?: number, live?: boolean) => Promise<void>;
 	/** 손으로 고친 것(끌기 · 방향키 이동 · 글 고치기 · 지우기)을 한 걸음 되돌린다 (Ctrl+Z) · 다시 한다 (Ctrl+Y). by 의 걸음만 */
 	undo: (by?: string) => Promise<void>;
 	redo: (by?: string) => Promise<void>;
@@ -322,6 +325,19 @@ type PinSnap = { pin: string; was: Pin | null; now: Pin | null; by: string; idx?
 type Snap = FileSnap | PinSnap;
 /** 쪽 파일마다 마지막으로 손 편집 · 되돌리기가 쓴 글과 그 사람 — applyDirect 의 base 검사가 「자기가 방금 고친 것」을 가린다 */
 const lastOut = new Map<string, { text: string; by: string }>();
+/** 무대 창이 이미 그려 둔 손 편집이 쓴 글 — 쪽 파일마다 마지막 하나. 폴더 감시가 그 파일이 바뀌었다고 알려도 글이 이것과 같으면
+ *  무대 창을 다시 읽지 않는다 (frameRev 를 그대로 둔다). 다르면 그 사이 다른 것이 썼다 — 지우고 다시 읽는다.
+ *  2026.12.02 : 끌어 옮기기 · 크기 · 회전을 놓을 때마다 쪽 창을 통째로 새로 읽어 갈아 끼웠다. 그 사이 이어서 끌면 끌던 창이 걷혀 끌기가 끊겼다 */
+const liveOut = new Map<string, { text: string; at: number }>();
+/** 감시 사건이 알린 쪽 파일이 무대 창이 그려 둔 그대로인가 — 손 편집이 쓴 지 5초 안이고 지금 글이 그 글과 같을 때만 */
+async function isLiveWrite(dir: string, file: string): Promise<boolean> {
+	const w = liveOut.get(file);
+	if (!w) return false;
+	const now = Date.now() - w.at < 5000 ? await api.readText(dir, file).catch(() => null) : null;
+	if (now != null && now === w.text) return true;
+	liveOut.delete(file);
+	return false;
+}
 let undoStack: Snap[] = [];
 let redoStack: Snap[] = [];
 const UNDO_MAX = 100;
@@ -371,7 +387,7 @@ type Setter = (p: Partial<S>) => void;
 function redrawSlides(get: () => S, set: Setter) {
 	const now = Date.now(), rev = { ...get().rev };
 	for (const s of get().deck?.slides || []) rev[s.id] = now;
-	set({ rev });
+	set({ rev, frameRev: { ...get().frameRev, ...rev } });
 }
 
 /** 까닭에 들어온 주소 · 긴 글을 걷는다 — 알림 한 줄에 URL 이 그대로 찍혀 읽기 어려웠다 (2026.11.30) */
@@ -1096,6 +1112,7 @@ export const useDeck = create<S>()((set, get) => ({
 	id: "",
 	deck: null,
 	rev: {},
+	frameRev: {},
 	cssRev: 0,
 	current: 0,
 	mode: "edit",
@@ -1145,7 +1162,7 @@ export const useDeck = create<S>()((set, get) => ({
 		// 가지 폴더인가 — 가지는 본 덱의 한 줄이라 최근 덱 목록에 따로 올리지 않는다 (본 덱의 「변경 기록」에서 연다)
 		const line = await api.where(dir).catch(() => null);
 		findCache.clear();
-		set({ dir, id, deck, rev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
+		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
 		if (!line?.sian) useSettings.getState().remember(dir);
 		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
 		const log = await api.log(dir, 1);
@@ -1160,23 +1177,27 @@ export const useDeck = create<S>()((set, get) => ({
 				if (paths.includes("deck.json")) {
 					try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
 				}
+				if (!get().deck) return;
+				// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
+				const quiet = new Set<string>();
+				for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
 				const deck = get().deck;
 				if (!deck) return;
-				const rev = { ...get().rev };
+				const rev = { ...get().rev }, frameRev = { ...get().frameRev };
 				const now = Date.now();
 				let all = false, hit = false;
 				for (const p of paths) {
 					const s = deck.slides.find((s) => s.file === p);
-					if (s) { rev[s.id] = now; hit = true; }
+					if (s) { frameRev[s.id] = quiet.has(p) ? frameRev[s.id] ?? rev[s.id] ?? 0 : now; rev[s.id] = now; hit = true; }
 					else if (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) all = true;
 				}
-				if (all) for (const s of deck.slides) { rev[s.id] = now; hit = true; }
+				if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
 				if (paths.some((p) => p.endsWith(".css"))) {
 					for (const w of get().frames) tell(w, { t: "css" });
 					set({ cssRev: Date.now() });
 				}
 				// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
-				if (hit) set({ rev });
+				if (hit) set({ rev, frameRev });
 				if (get().vdiff) refreshCompare(get, set);
 			}),
 			listen<{ turn: string; line: string }>("claude", (e) => {
@@ -1260,7 +1281,7 @@ export const useDeck = create<S>()((set, get) => ({
 			if (changed) {
 				const now = Date.now(), rev = { ...get().rev };
 				for (const s of get().deck?.slides || []) rev[s.id] = now;
-				set({ rev });
+				set({ rev, frameRev: { ...get().frameRev, ...rev } });
 			}
 			if (!missing.length || fontAsked.has(dir)) return;
 			fontAsked.add(dir);
@@ -1646,7 +1667,7 @@ export const useDeck = create<S>()((set, get) => ({
 		api.claudeStop(r);
 	},
 
-	applyDirect: (slideId, path, op, by = me(), base) => serial(async () => {
+	applyDirect: (slideId, path, op, by = me(), base, live) => serial(async () => {
 		const { dir, deck } = get();
 		const ref = deck?.slides.find((s) => s.id === slideId);
 		if (!ref) return;
@@ -1662,6 +1683,8 @@ export const useDeck = create<S>()((set, get) => ({
 		else {
 			const after = applyOpText(before, path, op);
 			if (after == null) return;
+			// 쓰기 전에 둔다 — 감시 사건이 쓰기 응답보다 먼저 올 수 있다
+			if (live) liveOut.set(ref.file, { text: after, at: Date.now() }); else liveOut.delete(ref.file);
 			await api.writeText(dir, ref.file, after);
 			lastOut.set(ref.file, { text: after, by });
 			undoStack.push({ file: ref.file, text: before, after, by });
