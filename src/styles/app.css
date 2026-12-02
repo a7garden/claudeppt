@@ -744,6 +744,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .talk { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--hair); background: var(--bg); }
 .talk-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
 .talk-body[hidden] { display: none; }
+/* 대화 칸을 접고 펴는 동안만 (glide.ts · 2026.12.02) — 칸 너비만 미끄러지고 내용은 편 너비 그대로 오른쪽에 붙어 서랍처럼 드러난다.
+   내용을 칸 너비에 맞추면 그림마다 대화 글이 줄을 다시 나눠 무겁고 글이 출렁인다. 칸 경계 손잡이는 끝 자리에 먼저 서므로 그동안 감춘다 */
+.work.glide { transition: grid-template-columns 0.2s cubic-bezier(0.2, 0, 0, 1); }
+.work.glide .talk { overflow: hidden; }
+.work.glide .talk-body { width: calc(var(--talk-w) - 1px); justify-self: end; }
+.work.glide .split { visibility: hidden; }
 .talk-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--hair); }
 .talk-head b { font-size: 12px; font-weight: 600; color: var(--dim); }
 .talk-head .mono { font-size: 11px; color: var(--faint); }
@@ -1838,6 +1844,14 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon.dock .rb-fold, .ribbon.dock .rb-fold[aria-expanded="true"] { margin-left: auto; align-self: center; height: 24px; min-width: 24px; padding: 0; background: transparent; color: var(--dim); }
 .ribbon.dock .rb-fold:hover { background: var(--hair); color: var(--text); }
 .ribbon.dock.mini .rb-tabs { padding-bottom: 2px; }
+/* 리본을 접고 펴는 동안만 도구 줄 높이가 미끄러진다 (glide.ts · 2026.12.02) — 무대가 그만큼 천천히 커지고 줄어 쪽이 튀지 않는다. 줄어드는 동안 넘친 도구는 잘라 낸다 */
+.ribbon.dock .rb-body { display: grid; grid-template-rows: 1fr; }
+.ribbon.dock .rb-body > .hs { min-height: 0; }
+.ribbon.dock .rb-body.opening, .ribbon.dock .rb-body.closing { overflow: hidden; }
+.ribbon.dock .rb-body.opening { animation: rb-open 0.2s cubic-bezier(0.2, 0, 0, 1); }
+.ribbon.dock .rb-body.closing { grid-template-rows: 0fr; animation: rb-close 0.2s cubic-bezier(0.2, 0, 0, 1); }
+@keyframes rb-open { from { grid-template-rows: 0fr; } }
+@keyframes rb-close { from { grid-template-rows: 1fr; } }
 .ribbon.dock.peek .hs { position: absolute; left: 0; right: 0; top: 100%; background: var(--raise); border-bottom: 1px solid var(--hair); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
 /* 지난 판 · 이어 보기 · 비교 중 — 슬라이드를 고치는 탭(홈 · 삽입 · 도형 서식 · 표)의 도구만 흐리게. 탭은 그대로 눌린다(보기 탭에서 이어 보기를 끈다) */
 .ribbon .rb-tools.off { opacity: 0.4; pointer-events: none; }
