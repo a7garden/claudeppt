@@ -7,9 +7,9 @@
 //   useRibbon     리본 접힘 · 고른 탭 (이 PC 에 기억)
 //   FormatBar     미니 도구 모음 — 고른 요소 곁 한 줄. 요소 위에 둘 자리가 있으면 위, 없으면 아래. 무대 밖으로 나가지 않게 당긴다
 //     Quick       글자 크기 · 굵게 · 기울임 · 밑줄 · 글꼴 색 · 가로 맞춤 · 채우기 (고른 것에 닿는 것만) · 요청에 넣기
-//   Ribbon        무대 맨 위 리본 — PowerPoint 탭 차례 그대로: 파일 · 홈 · 삽입 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기
+//   Ribbon        무대 맨 위 리본 — PowerPoint 탭 차례 그대로: 홈 · 삽입 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기
 //                 + 고르면 도형 서식 · 표를 고르면 표. 펼침 · 접힘 두 상태, 접혀 있으면 탭을 눌러 잠깐 연다
-//                 파일 · 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기는 RibbonTabs.tsx (이 파일은 고른 것의 서식을 다루는 탭)
+//                 그리기 · 디자인 · 전환 · 슬라이드 쇼 · 검토 · 보기는 RibbonTabs.tsx (이 파일은 고른 것의 서식을 다루는 탭)
 //   Grp · Big · Field   묶음(이름은 아래 · 좁아도 묶음째 접힌다) · 큰 단추(그림 위 · 이름 아래) · 값 칸(Enter 입힘 · Esc 되돌림)
 //     HomeTab     클립보드(붙여넣기 · 잘라내기 · 복사 · 서식 복사) · 슬라이드(새 슬라이드 · 복제 · 숨기기 · 삭제)
 //                 · 글꼴(두 줄: 이름 · 크기 · 크게 · 작게 · 서식 지우기 / 굵게 … 취소선 · 문자 간격 · 대/소문자 · 강조 색 · 글꼴 색)
@@ -69,9 +69,10 @@ import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
 import { useSelPane } from "./SelPane";
-import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
+import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
+import { useGlide } from "../lib/glide";
 
 export interface SelInfo {
 	tag: string;
@@ -187,7 +188,10 @@ export interface SelInfo {
 }
 
 type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "zoom" | "table" | "tableLayout" | "chart" | "playback";
-/** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
+/** 늘 서는 탭 — PowerPoint 차례. 「파일」은 두지 않는다.
+ *  2026.12.02 : 탭 줄 맨 왼쪽의 「파일」 단추(강조 색으로 칠한 메뉴)를 걷었다. 메뉴 8개 가운데 7개(처음 화면 · 내보내기 · PDF · 변경 기록 ·
+ *  페이지 설정 · 폴더 · 옵션)가 바로 위 제목 줄에 이미 있었고, 저장이 없는 앱이라 PowerPoint 「파일」의 몫(저장 · 다른 이름으로 저장)도 없다.
+ *  남은 하나인 인쇄는 내보내기 상자로 옮겼다. 덱 단위 일은 제목 줄, 리본은 슬라이드 안의 내용만 다룬다 */
 /** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
@@ -370,6 +374,9 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 	const [peek, setPeek] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const open = !mini || peek;
+	// 접고 펴는 동안 도구 줄 높이가 미끄러진다. 접을 때는 줄어드는 동안 도구를 남겨 둔다 (app.css .rb-body · glide.ts)
+	const glide = useGlide(String(mini));
+	const closing = glide && !open;
 	// 접힌 리본에서 잠깐 연 도구는 하나 쓰면 들어간다 (PowerPoint 와 같다). 펼친 리본은 그대로
 	const done = () => { if (useRibbon.getState().mini) setPeek(false); };
 	const raw = (cmd: string, v?: unknown) => tell(win.current, { t: "cmd", cmd, v });
@@ -419,7 +426,6 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 	return (
 		<div ref={ref} className={"ribbon dock" + (mini ? " mini" : "") + (peek ? " peek" : "")} role="toolbar" aria-label={t("rbRibbon")}>
 			<div className="rb-tabs" role="tablist">
-				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
 					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "zoom" || k === "table" || k === "tableLayout" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
@@ -429,7 +435,8 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 				</button>
 			</div>
 			{/* 넘치면 옆으로 민다 — 기본 스크롤바 대신 얇은 띄운 막대 · 가장자리 화살표 (HScroll.tsx · 2026.12.01) */}
-			{open && (
+			{(open || closing) && (
+				<div className={"rb-body" + (closing ? " closing" : glide && !mini ? " opening" : "")} inert={closing}>
 				<HScroll className={"rb-tools" + (dim ? " off" : "")} id="rb-panel" role="tabpanel" aria-labelledby={`rb-tab-${tab}`} title={dim ? t("rbOff") : undefined}
 					onWheel={(e) => {
 						// 좁아서 옆으로 넘칠 때 세로 휠도 옆으로 민다 — 터치패드는 원래 옆으로 민다. 열린 메뉴 안(글꼴 목록)의 휠은 그 목록의 것이다
@@ -455,6 +462,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "chart" && <ChartTab {...c} />}
 					{tab === "playback" && <PlaybackTab {...c} />}
 				</HScroll>
+				</div>
 			)}
 			<EqEditor win={win} />
 			<BgRemoveDialog win={win} />

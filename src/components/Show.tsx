@@ -79,7 +79,7 @@ export const useView = create<{ custom: string | null; rehearse: boolean; zoom: 
 	show: false,
 	preview: false,
 	// 바로 정하는 배율은 미끄러지던 것을 멈춘다 — 안 그러면 다음 프레임에 옛 목표로 되돌아간다
-	setZoom: (zoom) => { stopGlide(); set({ zoom: zoom == null ? null : clampZoom(zoom) }); },
+	setZoom: (zoom) => { set({ zoom: zoom == null ? null : clampZoom(zoom) }); stopGlide(); },
 	toggleNotes: () => {
 		const notes = !get().notes;
 		set({ notes });
@@ -116,14 +116,66 @@ export function wheelZoom(cur: number, fit: number, px: number): number | null {
 
 // 2026.12.02 : 배율을 한 번에 갈아 끼우던 것을 몇 프레임에 걸쳐 옮긴다 — 걸음(66 → 75 → 90 %)마다 쪽이 뚝뚝 튀었고,
 //   Ctrl+휠은 터치패드가 잘게 보내는 것도 한 번에 한 걸음씩 뛰어 걷잡을 수 없었다.
-/** 미끄러지는 중인 목표 배율 · 끝나면 「맞춤」(null)으로 둘지 */
-let glide: { to: number; fit: boolean; raf: number; t: number } | null = null;
-/** 확대/축소의 기준점 — 쪽 좌표 (sx, sy) 가 무대 화면의 (cx, cy) 에 머물게 무대를 굴린다 (Workspace 가 배율이 바뀔 때마다 읽는다).
+// 2026.12.02 : 움직이는 동안은 실제 배율(useView.zoom)을 건드리지 않는다. 프레임마다 실제 배율을 바꾸면 슬라이드 창(다른 프로세스)이
+//   창 크기 · 작업 영역 · 차트 · 도형을 매번 다시 배치하고 그려, 앱 화면보다 늦게 따라오며 다시 읽히듯 끊겼다.
+//   이제 움직이는 동안의 배율은 useLiveZoom 에만 두고 무대가 이미 그린 그림을 transform 으로만 키운다(합성기 · 다시 그리지 않음).
+//   손을 멈추고 SETTLE 이 지나면 한 번만 실제 배율로 정한다 — 지도 · 디자인 도구가 쓰는 방식
+/** 움직이는 중에 보이는 배율. null 이면 움직이지 않는다 (Workspace 가 transform 으로 그린다 · 상태 줄 % 가 따라간다) */
+export const useLiveZoom = create<{ k: number | null }>()(() => ({ k: null }));
+/** 마지막 움직임 뒤 실제 배율로 정하기까지 (ms) — 터치패드 오므리기 사이의 짧은 틈에는 정하지 않는다 */
+const SETTLE = 140;
+/** 미끄러지는 중인 목표 배율 · 끝나면 「맞춤」(null)으로 둘지 · 맞춤 배율 */
+let glide: { to: number; fit: boolean; fitK: number; raf: number; t: number } | null = null;
+let settle: ReturnType<typeof setTimeout> | null = null;
+/** 확대/축소의 기준점 — 쪽 좌표 (sx, sy) 를 무대 화면 (cx, cy) 에 둔다 (zoomAnchor) */
+export type Anchor = { sx: number; sy: number; cx: number; cy: number };
+/** 무대 칸 bw × bh 에 w × h 쪽을 k 배로 놓은 자리 — 쪽 왼쪽 위(무대 내용 기준 left · top)와 무대 굴림(sl · st).
+ *  a 를 주면 그 기준점이 화면에서 제자리에 오게 굴린다(굴릴 수 있는 만큼). 확대/축소가 움직이는 동안의 transform 과
+ *  다 끝난 뒤 실제 배율로 그린 자리가 같은 셈을 써야, 정하는 순간 쪽이 튀지 않는다 */
+export function stageAt(k: number, bw: number, bh: number, w: number, h: number, pad: number, foot: number, a: Anchor | null) {
+	const W = w * k, H = h * k;
+	const sx = W + pad * 2 > bw, sy = H + pad + foot > bh;
+	const left = sx ? pad : (bw - W) / 2, top = sy ? pad : pad + (bh - pad - foot - H) / 2;
+	const clamp = (v: number, max: number) => Math.round(Math.max(0, Math.min(max, v)));
+	const sl = sx && a ? clamp(left + a.sx * k - a.cx, W + pad * 2 - bw) : 0;
+	const st = sy && a ? clamp(top + a.sy * k - a.cy, H + pad + foot - bh) : 0;
+	return { left, top, sl, st, sx, sy };
+}
+/** 확대/축소의 기준점 — 쪽 좌표 (sx, sy) 가 무대 화면의 (cx, cy) 에 머물게 무대를 굴린다 (Workspace 가 읽는다).
  *  없으면 무대 가운데를 기준으로 한다 */
-export let zoomAnchor: { sx: number; sy: number; cx: number; cy: number } | null = null;
+export let zoomAnchor: Anchor | null = null;
 function stopGlide() {
-	if (glide) cancelAnimationFrame(glide.raf);
+	if (glide?.raf) cancelAnimationFrame(glide.raf);
+	if (settle) clearTimeout(settle);
 	glide = null;
+	settle = null;
+	if (useLiveZoom.getState().k != null) useLiveZoom.setState({ k: null });
+}
+/** 움직임을 실제 배율로 정한다. 실제 배율을 먼저 바꾼다 — 무대가 새 배율로 그린 그 프레임에 transform 을 걷어야 번쩍이지 않는다 */
+function commitGlide() {
+	const g = glide;
+	settle = null;
+	if (!g) return;
+	glide = null;
+	useView.setState({ zoom: g.fit ? null : g.to });
+	useLiveZoom.setState({ k: null });
+}
+function glideTick(now: number) {
+	const g = glide;
+	if (!g) return;
+	const cur = useLiveZoom.getState().k ?? useView.getState().zoom ?? g.fitK;
+	// 로그 눈금에서 남은 거리의 일정 몫씩 — 크게 키울 때도 작게 줄일 때도 같은 빠르기로 보인다. 약 0.15 초에 거의 닿는다
+	const k = 1 - Math.exp(-(now - g.t) / 45);
+	g.t = now;
+	const left = Math.log(g.to / cur);
+	if (Math.abs(left) < 0.003) {
+		g.raf = 0;
+		useLiveZoom.setState({ k: g.to });
+		settle = setTimeout(commitGlide, SETTLE);
+		return;
+	}
+	useLiveZoom.setState({ k: cur * Math.exp(left * k) });
+	g.raf = requestAnimationFrame(glideTick);
 }
 /** 배율 z(null 은 맞춤)로 미끄러져 간다. anchor 를 주면 그 자리를 붙든 채 커지고 작아진다 */
 export function glideZoom(z: number | null, fit: number, anchor: typeof zoomAnchor = null) {
@@ -134,23 +186,10 @@ export function glideZoom(z: number | null, fit: number, anchor: typeof zoomAnch
 		stopGlide();
 		return useView.setState({ zoom: z == null ? null : to });
 	}
-	if (glide) { glide.to = to; glide.fit = z == null; return; }
-	const g = (glide = { to, fit: z == null, raf: 0, t: performance.now() });
-	const tick = (now: number) => {
-		if (glide !== g) return;
-		const cur = useView.getState().zoom ?? fit;
-		// 로그 눈금에서 남은 거리의 일정 몫씩 — 크게 키울 때도 작게 줄일 때도 같은 빠르기로 보인다. 약 0.15 초에 거의 닿는다
-		const k = 1 - Math.exp(-(now - g.t) / 45);
-		g.t = now;
-		const left = Math.log(g.to / cur);
-		if (Math.abs(left) < 0.003) {
-			glide = null;
-			return useView.setState({ zoom: g.fit ? null : g.to });
-		}
-		useView.setState({ zoom: cur * Math.exp(left * k) });
-		g.raf = requestAnimationFrame(tick);
-	};
-	g.raf = requestAnimationFrame(tick);
+	if (settle) { clearTimeout(settle); settle = null; }
+	const g = glide ?? (glide = { to, fit: z == null, fitK: fit, raf: 0, t: 0 });
+	Object.assign(g, { to, fit: z == null, fitK: fit });
+	if (!g.raf) { g.t = performance.now(); g.raf = requestAnimationFrame(glideTick); }
 }
 /** Ctrl+휠 — dy 는 휠 이벤트의 deltaY, mode 는 deltaMode(0 px · 1 줄 · 2 쪽) */
 export function zoomWheel(dy: number, mode: number, fit: number, anchor: typeof zoomAnchor) {
@@ -208,6 +247,8 @@ export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; 
 	const current = useDeck((s) => s.current);
 	const flow = useDeck((s) => s.flow);
 	const { zoom, notes, toggleNotes } = useView();
+	// 확대/축소가 움직이는 동안은 보이는 배율을 따라간다 (useLiveZoom)
+	const live = useLiveZoom((s) => s.k);
 	return (
 		<div className="stage-status" role="toolbar" aria-label={t("viewBar")}>
 			<span className="dim mono">{t("slideOf").replace("{n}", String(Math.min(current + 1, n))).replace("{m}", String(n))}</span>
@@ -230,7 +271,7 @@ export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; 
 			</button>
 			<i className="sep" />
 			<button onClick={() => zoomStep(-1, fit)} title={`${t("zoomOut")} (Ctrl+${t("wheel")})`} aria-label={t("zoomOut")}><Ico d="M3.5 8h9" /></button>
-			<button className="pct mono" onClick={() => glideZoom(zoom == null ? 1 : null, fit)} title={zoom == null ? t("zoom100") : t("zoomFit")}>{Math.round(scale * 100)}%</button>
+			<button className="pct mono" onClick={() => glideZoom(zoom == null ? 1 : null, fit)} title={zoom == null ? t("zoom100") : t("zoomFit")}>{Math.round((live ?? scale) * 100)}%</button>
 			<button onClick={() => zoomStep(1, fit)} title={`${t("zoomIn")} (Ctrl+${t("wheel")})`} aria-label={t("zoomIn")}><Ico d="M3.5 8h9M8 3.5v9" /></button>
 			<button aria-pressed={zoom == null} onClick={() => glideZoom(null, fit)} title={t("zoomFit")} aria-label={t("zoomFit")}><Ico d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></button>
 		</div>
