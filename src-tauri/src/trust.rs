@@ -966,6 +966,15 @@ pub struct PersonView {
 	keys: usize,
 	slides: Vec<String>,
 	me: bool,
+	/// 기기 열쇠 하나하나 : 잃은 PC 의 열쇠를 골라 뺀다 (trust_edit Key)
+	devices: Vec<DeviceView>,
+}
+
+#[derive(Serialize)]
+pub struct DeviceView {
+	key: String,
+	/// 이 PC 의 열쇠
+	mine: bool,
 }
 
 /// 서명 대기 판 하나 : 무엇이 바뀌는지와 누가 서명했는지
@@ -1007,6 +1016,9 @@ fn diff(a: &Roster, b: &Roster) -> Vec<ChangeView> {
 				if o.name != p.name {
 					out.push(ChangeView { kind: "rename", name: p.name.clone(), from: Some(o.name.clone()), to: Some(p.name.clone()) });
 				}
+				if o.slides != p.slides {
+					out.push(ChangeView { kind: "slides", name: p.name.clone(), from: Some(o.slides.len().to_string()), to: Some(p.slides.len().to_string()) });
+				}
 			}
 		}
 	}
@@ -1046,7 +1058,7 @@ fn view(d: &Path, st: &State) -> View {
 		deck: st.deck[..12].to_string(),
 		n: st.n,
 		sealed: head.is_empty() || head == st.head,
-		people: st.roster.people.iter().map(|p| PersonView { id: p.id.clone(), name: p.name.clone(), role: p.role, keys: p.keys.len(), slides: p.slides.clone(), me: Some(p) == me }).collect(),
+		people: st.roster.people.iter().map(|p| PersonView { id: p.id.clone(), name: p.name.clone(), role: p.role, keys: p.keys.len(), slides: p.slides.clone(), me: Some(p) == me, devices: p.keys.iter().map(|k| DeviceView { key: k.clone(), mine: *k == mine }).collect() }).collect(),
 		review: st.roster.review,
 		me: short(&mine).to_string(),
 		approver: me.is_some_and(|p| p.role == Role::Approve),
@@ -1091,6 +1103,81 @@ pub fn trust_rename(dir: String, name: String) -> Res<View> {
 		p.name = name;
 		Ok(())
 	})?;
+	Ok(view(d, &st))
+}
+
+/// 명부 고치기 하나 (2026.12.02) : 사람 빼기 · 권한 · 맡은 쪽 · 잃은 기기 열쇠 빼기 · 「다른 승인자 확인 받기」.
+/// 전에는 앱에서 명부를 바꾸는 길이 이름 · 복구 열쇠 · 참여 받기뿐이라, 권한을 빼거나 담당을 맡기거나 확인 받기를 켤 수 없었다
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Edit {
+	Role { person: String, role: Role },
+	Remove { person: String },
+	Slides { person: String, slides: Vec<String> },
+	Key { person: String, key: String },
+	Review { on: bool },
+}
+
+/// 명부에 고치기 하나를 얹는다. mine 은 이 PC 의 열쇠 : 자기를 빼거나 지금 쓰는 열쇠를 빼지 못하게
+fn edit_roster(r: &mut Roster, mine: &str, edit: Edit) -> Res<()> {
+	fn who<'a>(r: &'a mut Roster, id: &str) -> Res<&'a mut Person> {
+		r.people.iter_mut().find(|p| p.id == id).ok_or_else(|| "명부에 없는 사람이다".to_string())
+	}
+	match edit {
+		Edit::Role { person, role } => {
+			let p = who(r, &person)?;
+			p.role = role;
+			// 맡은 쪽은 「담당 슬라이드만」일 때만 뜻이 있다 : 남겨 두면 다시 담당으로 바꿀 때 옛 담당이 말없이 살아난다
+			if role != Role::Assigned {
+				p.slides.clear();
+			}
+		}
+		Edit::Remove { person } => {
+			if who(r, &person)?.keys.iter().any(|k| k == mine) {
+				return Err("자기 자신은 명부에서 뺄 수 없다".into());
+			}
+			r.people.retain(|p| p.id != person);
+		}
+		Edit::Slides { person, mut slides } => {
+			let p = who(r, &person)?;
+			if p.role != Role::Assigned {
+				return Err("맡은 슬라이드는 「담당 슬라이드만」 권한에만 정한다".into());
+			}
+			slides.retain(|s| !s.is_empty() && s.len() <= 64);
+			slides.dedup();
+			p.slides = slides;
+		}
+		Edit::Key { person, key } => {
+			if key == mine {
+				return Err("이 PC 의 열쇠는 뺄 수 없다".into());
+			}
+			let p = who(r, &person)?;
+			if !p.keys.contains(&key) {
+				return Err("그 사람의 열쇠가 아니다".into());
+			}
+			if p.keys.len() == 1 {
+				return Err("열쇠가 하나뿐이면 열쇠 대신 사람을 뺀다".into());
+			}
+			p.keys.retain(|k| *k != key);
+		}
+		Edit::Review { on } => r.review = on,
+	}
+	if r.approvers().next().is_none() {
+		return Err("승인자가 한 명은 남아야 한다".into());
+	}
+	// 승인자가 한 명인데 확인 받기를 켜면 그 사람의 변경을 승인할 사람이 없어 줄기가 멈춘다
+	if r.review && r.approvers().count() < 2 {
+		return Err("「다른 승인자 확인 받기」는 승인자가 둘 이상일 때만 켠다".into());
+	}
+	Ok(())
+}
+
+/// 명부를 고친다. 지금 승인자 과반의 서명이 모여야 선다 : 모자라면 서명 대기 판으로 남아 다른 승인자를 기다린다 (change)
+#[tauri::command(async)]
+pub fn trust_edit(dir: String, edit: Edit) -> Res<View> {
+	let d = Path::new(&dir);
+	let mine = key_id(&my_key());
+	let st = change(d, &my_key(), |r| edit_roster(r, &mine, edit))?;
 	Ok(view(d, &st))
 }
 
@@ -1359,6 +1446,39 @@ mod tests {
 		let e = next(&st2, Body::Approve { base: c.clone(), head: extra.clone(), tree: Git(&d).tree(&extra).unwrap(), proposal: Some(prop(&w, &ok)), rewind: false });
 		assert!(apply(Some(&st2), &signed(e, &[&a]), &Git(&d)).unwrap_err().contains("제안에 없는 파일"));
 		let _ = std::fs::remove_dir_all(&d);
+	}
+
+	#[test]
+	fn roster_edits_keep_the_deck_workable() {
+		let (a, w) = (key_id(&key(1)), key_id(&key(4)));
+		let mut writer = person("담당", &key(4), Role::Assigned);
+		writer.slides = vec!["s1".into()];
+		writer.keys.push(key_id(&key(5)));
+		let base = Roster { people: vec![person("가", &key(1), Role::Approve), writer], review: false };
+		let ed = |e: Edit| { let mut r = base.clone(); edit_roster(&mut r, &a, e).map(|_| r) };
+		let id = |k: &str| base.person_of(k).unwrap().id.clone();
+		// 권한을 바꾸면 담당은 비운다 · 맡은 쪽은 담당 권한에만
+		let r = ed(Edit::Role { person: id(&w), role: Role::Edit }).unwrap();
+		assert!(r.people[1].slides.is_empty() && r.people[1].role == Role::Edit);
+		assert_eq!(ed(Edit::Slides { person: id(&w), slides: vec!["s2".into(), "s2".into(), "".into()] }).unwrap().people[1].slides, vec!["s2".to_string()]);
+		assert!(ed(Edit::Slides { person: id(&a), slides: vec!["s2".into()] }).is_err());
+		// 자기 자신 · 이 PC 열쇠 · 마지막 열쇠 · 마지막 승인자는 빼지 못한다
+		assert!(ed(Edit::Remove { person: id(&a) }).unwrap_err().contains("자기 자신"));
+		assert!(ed(Edit::Key { person: id(&a), key: a.clone() }).unwrap_err().contains("이 PC"));
+		assert!(ed(Edit::Role { person: id(&a), role: Role::Edit }).unwrap_err().contains("승인자"));
+		let r = ed(Edit::Key { person: id(&w), key: w.clone() }).unwrap();
+		assert_eq!(r.people[1].keys, vec![key_id(&key(5))]);
+		let mut one = r.clone();
+		assert!(edit_roster(&mut one, &a, Edit::Key { person: id(&w), key: key_id(&key(5)) }).unwrap_err().contains("하나뿐"));
+		assert_eq!(ed(Edit::Remove { person: id(&w) }).unwrap().people.len(), 1);
+		// 확인 받기는 승인자가 둘일 때만
+		assert!(ed(Edit::Review { on: true }).unwrap_err().contains("둘 이상"));
+		let mut two = base.clone();
+		two.people.push(person("나", &key(2), Role::Approve));
+		assert!(edit_roster(&mut two, &a, Edit::Review { on: true }).is_ok() && two.review);
+		// 서명 대기 판에 보일 바뀜 : 맡은 쪽도 적는다
+		let r = ed(Edit::Slides { person: id(&w), slides: vec!["s1".into(), "s3".into()] }).unwrap();
+		assert!(diff(&base, &r).iter().any(|c| c.kind == "slides" && c.to.as_deref() == Some("2")));
 	}
 
 	#[test]
