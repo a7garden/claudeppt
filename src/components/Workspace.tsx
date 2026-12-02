@@ -34,7 +34,7 @@ import { me, type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
 import { FormatBar, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
-import { textMenuItems } from "../lib/textMenu";
+import { fmtHotkey, textMenuItems } from "../lib/textMenu";
 import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
@@ -913,13 +913,16 @@ function Stage() {
 		addEventListener("keydown", k, true);
 		return () => removeEventListener("keydown", k, true);
 	}, [placing]);
-	// 범위로 여러 개를 고르면 포커스가 슬라이드 창 밖에 남는다. Delete · Backspace 는 그때도 고른 요소를 지운다 (2026.12.02)
+	// 범위로 여러 개를 고르면 포커스가 슬라이드 창 밖에 남는다. Delete · 글자 크기 · 자간도 그때 먹는다 (2026.12.02)
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
-			if ((e.key !== "Delete" && e.key !== "Backspace") || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+			if (e.isComposing || e.altKey || e.metaKey) return;
 			const tgt = e.target as HTMLElement | null;
 			if (tgt?.closest?.("input, textarea, select, [contenteditable], .rail, .outline, dialog, [role='dialog']")) return;
 			if (preview || compare || flow || mode !== "edit" || !selNow.current) return;
+			const fmt = e.ctrlKey ? fmtHotkey(e) : null;
+			if (fmt) { cmd(fmt.cmd, fmt.dir); e.preventDefault(); return; }
+			if (e.ctrlKey || (e.key !== "Delete" && e.key !== "Backspace")) return;
 			cmd("remove");
 			e.preventDefault();
 		};

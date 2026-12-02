@@ -246,7 +246,12 @@
 		liveSync();
 	};
 
+	// 글자 크기 · 자간 단축키를 연달아 누르면 파일 쓰기를 한 번으로 모은다. select 보다 먼저 두어, 고르기를 바꾸기 전에 남은 것을 쓴다.
+	// holdPost 이면 setStyle 은 화면만 고치고 파일은 아직 쓰지 않는다
+	let flushFmt = () => {};
+	let holdPost = false;
 	const select = (el, others = []) => {
+		flushFmt();
 		if (sel) sel.removeAttribute("data-deck-sel");
 		for (const x of more) x.removeAttribute("data-deck-sel");
 		lastRange = null;
@@ -616,6 +621,7 @@
 			st = { font: "", "font-style": s.fontStyle, "font-weight": s.fontWeight, "font-size": s.fontSize, "line-height": s.lineHeight, "font-family": /(var\(--[^)]*\))\s*$/.exec(raw)?.[1] || s.fontFamily, ...st };
 		}
 		for (const [k, v] of Object.entries(st)) el.style.setProperty(k, v);
+		if (holdPost) return;
 		if (edit) pending.set(el, { ...(pending.get(el) || {}), ...st });
 		else {
 			if (batch) later = el; else keep(sel || el);
@@ -2000,6 +2006,8 @@
 	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
+		if (cmd === "sizeStep") return void sizeStep(v > 0 ? 1 : -1);
+		if (cmd === "spaceStep") return void spaceStep(v > 0 ? 1 : -1);
 		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
 		if (cmd === "pasteText") return pasteIntoText(v);
 		if (cmd === "selectText") return selectAllText();
@@ -3015,21 +3023,55 @@
 		post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el), pt });
 	});
 	// 아직 파일에 쓰지 않은 방향키 이동을 바로 쓴다 — 되돌리기 · 쪽 넘김 전에 (늦게 쓰이면 되돌림을 덮거나, 쪽을 넘긴 뒤에 쓰인다)
-	// ── PowerPoint 단축키 ── Ctrl+E · L · R · J 맞춤, Ctrl+] · [ (Ctrl+Shift+> · <) 글자 크기, Ctrl+Shift+C · V 서식 복사 · 붙여 넣기
+	// ── PowerPoint 단축키 ── Ctrl+E · L · R · J 맞춤, Ctrl+] · [ (Ctrl+Shift+> · <) 글자 크기, Ctrl+Shift+[ · ] 자간, Ctrl+Shift+C · V 서식 복사 · 붙여 넣기
+	// 판정은 textMenu.ts fmtHotkey 와 같다. code 를 본다 — 한글 입력 중 key 는 ㅐ · ㅔ 라 ] 만 보면 글자 키우기가 안 먹는다
 	const PTS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
+	const PTS_DN = [...PTS].reverse();
+	const nextPt = (pt, dir) => dir > 0 ? PTS.find((s) => s > pt + 0.05) ?? pt + 4 : PTS_DN.find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
+	const ptNow = (el) => Math.round(parseFloat(css(el).fontSize) * 0.75 * 10) / 10;
+	const lsNow = (el) => { const px = parseFloat(css(el).letterSpacing); return Number.isFinite(px) ? Math.round(px * 0.75 * 10) / 10 : 0; };
+	// 키를 누르고 있는 동안은 화면만 바꾸고, 손을 떼면 파일에 한 번 쓴다. 매번 쓰면 쪽 그림이 끊긴다
+	let fmtBurst = null;
+	flushFmt = () => {
+		const b = fmtBurst;
+		if (!b) return;
+		clearTimeout(b.timer);
+		fmtBurst = null;
+		command(b.cmd, b.value);
+	};
+	const queueFmt = (cmd, value) => {
+		const el = edit ? edit.el : sel;
+		// 글을 고치거나 글자만 골랐거나 여러 개거나 글꼴 묶음이 있으면 바로 쓴다.
+		// 묶음은 크기만 늦춰 쓰면 글꼴 변수가 파일에 안 남고, 여러 개는 요소마다 따로 써야 한다
+		if (edit || lastRange || more.length || el?.style.getPropertyValue("font").includes("var(")) { command(cmd, value); return; }
+		if (fmtBurst && fmtBurst.cmd !== cmd) flushFmt();
+		holdPost = true;
+		try { command(cmd, value); } finally { holdPost = false; }
+		if (fmtBurst) clearTimeout(fmtBurst.timer);
+		fmtBurst = { cmd, value, timer: setTimeout(flushFmt, 180) };
+	};
+	const sizeStep = (dir) => {
+		const el = edit ? edit.el : sel;
+		if (!el) return false;
+		queueFmt("size", nextPt(ptNow(el), dir));
+		return true;
+	};
+	const spaceStep = (dir) => {
+		const el = edit ? edit.el : sel;
+		if (!el) return false;
+		queueFmt("spacing", Math.round((lsNow(el) + 0.5 * dir) * 10) / 10);
+		return true;
+	};
 	let fmt = null;
 	const hotkey = (e) => {
-		const k = e.key.toLowerCase(), el = edit ? edit.el : sel;
+		const k = e.key.toLowerCase(), code = e.code, el = edit ? edit.el : sel;
 		if (!el) return false;
 		if (!e.shiftKey && ["e", "l", "r", "j"].includes(k)) { command("align", { e: "center", l: "left", r: "right", j: "justify" }[k]); return true; }
-		const grow = (!e.shiftKey && e.key === "]") || (e.shiftKey && (e.key === ">" || e.key === "."));
-		const shrink = (!e.shiftKey && e.key === "[") || (e.shiftKey && (e.key === "<" || e.key === ","));
-		if (grow || shrink) {
-			const pt = Math.round(parseFloat(css(el).fontSize) * 0.75 * 10) / 10;
-			const next = grow ? PTS.find((s) => s > pt + 0.05) ?? pt + 4 : [...PTS].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
-			command("size", next);
-			return true;
-		}
+		const grow = (!e.shiftKey && (code === "BracketRight" || e.key === "]")) || (e.shiftKey && (code === "Period" || e.key === ">" || e.key === "."));
+		const shrink = (!e.shiftKey && (code === "BracketLeft" || e.key === "[")) || (e.shiftKey && (code === "Comma" || e.key === "<" || e.key === ","));
+		if (grow || shrink) return sizeStep(grow ? 1 : -1);
+		if (e.shiftKey && code === "BracketRight") return spaceStep(1);
+		if (e.shiftKey && code === "BracketLeft") return spaceStep(-1);
 		if (e.shiftKey && k === "c") {
 			const s = css(el), b = shapeOf(el), bs = css(b);
 			fmt = { text: Object.fromEntries(PAINT_TEXT.map((x) => [x, s.getPropertyValue(x)])), box: color(bs.backgroundColor) ? Object.fromEntries(PAINT_BOX.map((x) => [x, bs.getPropertyValue(x)])) : null };
@@ -3045,7 +3087,7 @@
 	};
 	// 여러 개를 함께 밀었으면 모두를 묶음 하나로 쓴다
 	let nudge = null;
-	const flushNudge = () => { if (nudge) { clearTimeout(nudge.timer); const f = nudge.fn; nudge = null; f(); } };
+	const flushNudge = () => { flushFmt(); if (nudge) { clearTimeout(nudge.timer); const f = nudge.fn; nudge = null; f(); } };
 	addEventListener("keydown", (e) => {
 		// 점 편집을 마친다
 		if (pts && (e.key === "Escape" || e.key === "Enter")) { pts = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }

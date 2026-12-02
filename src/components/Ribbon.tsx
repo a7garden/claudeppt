@@ -54,7 +54,7 @@ import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
-import { LINE_HEIGHTS, MARKS, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
+import { LINE_HEIGHTS, MARKS, nextSize, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
 import { BgRemoveDialog, picFile, usePicBg } from "./PicTools";
@@ -576,7 +576,7 @@ function HomeTab(c: Ctx) {
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const step = (d: 1 | -1) => {
 		if (pt == null) return;
-		const next = d > 0 ? SIZES.find((s) => s > pt + 0.05) ?? pt + 8 : [...SIZES].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
+		const next = nextSize(pt, d);
 		send("size", next);
 	};
 	// 글꼴 이름: 비우면 직접 준 글꼴을 걷어 덱(테마) 글꼴로 돌아간다
@@ -615,8 +615,8 @@ function HomeTab(c: Ctx) {
 					<Field className="font" value={info?.font ?? ""} commit={fontCommit} label={t("rbFont")} disabled={noText} placeholder={t("rbFontTheme")} />
 					<FontList t={t} disabled={noText} current={info?.font ?? ""} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
 					<SizeField t={t} pt={pt} send={send} disabled={noText} />
-					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={t("rbGrow")} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
-					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={t("rbShrink")} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
+					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={`${t("rbGrow")} (Ctrl+])`} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
+					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={`${t("rbShrink")} (Ctrl+[)`} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
 					<button disabled={noText} onMouseDown={hold} onClick={() => send("clear")} title={t("rbClear")} aria-label={t("rbClear")}>
 						<Icon d="M3 3.5h8M7 3.5L5 12.5M9.5 9.5l4 4M13.5 9.5l-4 4" />
 					</button>
@@ -629,8 +629,13 @@ function HomeTab(c: Ctx) {
 					<button disabled={noText} aria-pressed={!!info?.tshadow} onMouseDown={hold} onClick={() => send("tshadow", !info?.tshadow)} title={t("rbTextShadow")} aria-label={t("rbTextShadow")}><span className="glyph" style={{ textShadow: "1.5px 1.5px 1px rgba(0,0,0,.45)" }}>S</span></button>
 					<button disabled={noText} aria-pressed={info?.script === "sup"} onMouseDown={hold} onClick={() => send("script", "sup")} title={t("rbSuper")} aria-label={t("rbSuper")}><span className="glyph">x<sup>2</sup></span></button>
 					<button disabled={noText} aria-pressed={info?.script === "sub"} onMouseDown={hold} onClick={() => send("script", "sub")} title={t("rbSub")} aria-label={t("rbSub")}><span className="glyph">x<sub>2</sub></span></button>
-					<button disabled={noText} title={t("rbSpacing")} aria-label={t("rbSpacing")}
-						onClick={(e) => openMenu(e, SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })))}>
+					<button disabled={noText} title={`${t("rbSpacing")} (Ctrl+Shift+[)`} aria-label={t("rbSpacing")}
+						onClick={(e) => openMenu(e, [
+							{ label: t("rbSpTighter"), kbd: "Ctrl+Shift+[", run: () => send("spacing", Math.round(((info?.ls ?? 0) - 0.5) * 10) / 10) },
+							{ label: t("rbSpLooser"), kbd: "Ctrl+Shift+]", run: () => send("spacing", Math.round(((info?.ls ?? 0) + 0.5) * 10) / 10) },
+							"-",
+							...SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })),
+						])}>
 						<Icon d="M2 13.5L5 4l3 9.5M3 10.5h4M10 6.5h4M10 6.5l1.5-1.5M10 6.5L11.5 8M14 6.5L12.5 5M14 6.5L12.5 8" /><Caret />
 					</button>
 					<button disabled={noText} title={t("rbCase")} aria-label={t("rbCase")}
