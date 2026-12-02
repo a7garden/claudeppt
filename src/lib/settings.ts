@@ -45,6 +45,11 @@ export interface Template {
 	from?: string;
 	/** 슬라이드 레이아웃을 이 템플릿의 HTML 로 (layouts.ts LayoutId → <section class="slide" data-layout> HTML). 없는 틀은 기본 틀 (2026.12.01) */
 	layouts?: Partial<Record<string, string>>;
+	/** 레이아웃 목록 — 차례 · 이름 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀(id 가 L…)의 HTML 은 layouts 에 같은 id 로 있다.
+	 *  이 템플릿으로 새 덱을 만들면 deck.json layouts 가 된다. 없으면 기본 아홉 틀 */
+	layoutList?: { id: string; name?: string }[];
+	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 덱의 layouts/master.html 이 된다 */
+	master?: string;
 }
 
 /** 초대 링크를 내주는 길 — app: 앱끼리(p2p.rs) · office: 같은 사무실 망 브라우저(collab_lan) · internet: 어디서나 브라우저(tunnel.rs) */
@@ -106,6 +111,9 @@ export function normalizeTemplate(x: any): Template {
 	for (const k of ["ink", "paper", "accent"] as const) if (!HEX.test(t[k])) t[k] = BASIC[k];
 	t.headFont = typeof t.headFont === "string" ? t.headFont : "";
 	t.margin = Number.isFinite(+t.margin) ? Math.min(200, Math.max(0, Math.round(+t.margin))) : BASIC.margin;
+	t.layoutList = Array.isArray(x?.layoutList) ? x.layoutList.filter((l: any) => typeof l?.id === "string" && /^[\w-]{1,40}$/.test(l.id)).map((l: any) => ({ id: l.id, ...(typeof l.name === "string" && l.name.trim() ? { name: l.name.slice(0, 80) } : {}) })) : undefined;
+	if (!t.layoutList?.length) delete t.layoutList;
+	if (typeof t.master !== "string" || !/<section/i.test(t.master)) delete t.master;
 	return t;
 }
 

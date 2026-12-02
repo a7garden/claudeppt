@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { tNow } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 
-export type MenuItem = { label: string; run: () => void; kbd?: string; disabled?: boolean; danger?: boolean; checked?: boolean } | "-";
+export type MenuItem = { label: string; run?: () => void; kbd?: string; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuItem[] } | "-";
 
 const useMenu = create<{ at: { x: number; y: number } | null; items: MenuItem[] }>(() => ({ at: null, items: [] }));
 const close = () => useMenu.setState({ at: null, items: [] });
@@ -92,33 +92,90 @@ function fieldItems(f: HTMLElement): MenuItem[] {
 	];
 }
 
+const enabled = (items: MenuItem[] | undefined) => (items ?? []).flatMap((it, i) => (it && it !== "-" && !it.disabled ? [i] : []));
+const step = (live: number[], cur: number, down: boolean) => live[(live.indexOf(cur) < 0 ? (down ? 0 : live.length - 1) : live.indexOf(cur) + (down ? 1 : live.length - 1)) % live.length];
+
+/** 한 줄. 하위 메뉴가 있으면 오른쪽 화살표를 단다 */
+function MenuRows({ items, sel, onSel, onPick }: { items: MenuItem[]; sel: number; onSel: (i: number) => void; onPick: (it: Exclude<MenuItem, "-">, i: number) => void }) {
+	return items.map((it, i) =>
+		!it || it === "-" ? <div key={i} className="sep" role="separator" /> : (
+			<button key={i} type="button" data-mi={i} role={it.checked != null ? "menuitemcheckbox" : "menuitem"} aria-checked={it.checked} aria-haspopup={it.sub ? "menu" : undefined} disabled={it.disabled}
+				className={(i === sel ? "on" : "") + (it.danger ? " danger" : "")}
+				onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => onSel(i)}
+				onClick={() => onPick(it, i)}>
+				<span className="chk">{it.checked ? "✓" : ""}</span>
+				<span className="label">{it.label}</span>
+				{it.sub ? <kbd aria-hidden>▸</kbd> : it.kbd && <kbd>{it.kbd}</kbd>}
+			</button>
+		),
+	);
+}
+
 /** 열린 메뉴. 항목을 눌러도 입력칸이 포커스를 잃지 않게 mousedown 을 막고, 키보드는 창 전체에서 받는다 */
 export function ContextMenu() {
 	const { at, items } = useMenu();
 	const ref = useRef<HTMLDivElement>(null);
+	const flyRef = useRef<HTMLDivElement>(null);
 	const [pos, setPos] = useState({ x: 0, y: 0 });
 	const [sel, setSel] = useState(-1);
-	const live = items.map((it, i) => (it !== "-" && !it.disabled ? i : -1)).filter((i) => i >= 0);
+	const [sub, setSub] = useState<number | null>(null);
+	const [subSel, setSubSel] = useState(-1);
+	const [fly, setFly] = useState({ x: 0, y: 0 });
+	const list = Array.isArray(items) ? items : [];
+	const live = enabled(list);
+	// 하위 항목을 누르는 순간 목록이 비워져도 인덱스는 한 박자 남는다. 없는 줄의 sub 를 읽으면 화면이 죽는다
+	const opened = sub != null ? list[sub] : undefined;
+	const subItems = opened && opened !== "-" ? opened.sub : undefined;
+	const subLive = subItems ? enabled(subItems) : [];
 
 	// 화면 끝에서 열면 안쪽으로 접어 넣는다
 	useLayoutEffect(() => {
 		if (!at || !ref.current) return;
-		const r = ref.current.getBoundingClientRect();
+		const menu = ref.current.querySelector(".ctxmenu");
+		const r = (menu ?? ref.current).getBoundingClientRect();
 		setPos({ x: at.x + r.width > innerWidth - 4 ? Math.max(4, at.x - r.width) : at.x, y: at.y + r.height > innerHeight - 4 ? Math.max(4, innerHeight - 4 - r.height) : at.y });
 		setSel(-1);
+		setSub(null);
 	}, [at, items]);
+
+	// 하위 메뉴는 항목 오른쪽에, 화면 밖이면 왼쪽에
+	useLayoutEffect(() => {
+		if (sub == null || !ref.current || !flyRef.current) return;
+		const btn = ref.current.querySelector(`.ctxmenu:not(.fly) [data-mi="${sub}"]`);
+		if (!btn) return;
+		const r = btn.getBoundingClientRect(), fr = flyRef.current.getBoundingClientRect();
+		setFly({
+			x: r.right + fr.width > innerWidth - 4 ? Math.max(4, r.left - fr.width + 4) : r.right - 6,
+			y: Math.max(4, Math.min(r.top - 4, innerHeight - 4 - fr.height)),
+		});
+	}, [sub, items]);
 
 	useEffect(() => {
 		if (!at) return;
 		const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
 		const key = (e: KeyboardEvent) => {
-			if (e.key === "Escape") close();
+			const openSub = (i: number) => {
+				const it = list[i];
+				if (!it || it === "-" || !it.sub?.length) return;
+				setSub(i);
+				setSubSel(enabled(it.sub)[0] ?? -1);
+			};
+			if (e.key === "Escape") { if (sub != null) { setSub(null); setSubSel(-1); } else close(); }
 			else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-				if (!live.length) return;
-				const k = live.indexOf(sel);
-				setSel(live[(k < 0 ? (e.key === "ArrowDown" ? 0 : live.length - 1) : k + (e.key === "ArrowDown" ? 1 : live.length - 1)) % live.length]);
-			} else if (e.key === "Enter" && sel >= 0) { const it = items[sel]; close(); if (it !== "-") it.run(); }
-			else return;
+				const downKey = e.key === "ArrowDown";
+				if (sub != null && subLive.length) setSubSel(step(subLive, subSel, downKey));
+				else if (live.length) setSel(step(live, sel, downKey));
+			} else if (e.key === "ArrowRight" && sel >= 0) openSub(sel);
+			else if (e.key === "ArrowLeft" && sub != null) { setSub(null); setSubSel(-1); }
+			else if (e.key === "Enter" && sub != null && subItems && subSel >= 0) {
+				const it = subItems[subSel];
+				close();
+				if (it && it !== "-") it.run?.();
+			} else if (e.key === "Enter" && sel >= 0) {
+				const it = list[sel];
+				if (it && it !== "-" && it.sub?.length) openSub(sel);
+				else { close(); if (it && it !== "-") it.run?.(); }
+			} else return;
 			// 메뉴가 떠 있는 동안의 방향키 · Enter 가 쪽 넘김 · 보내기로 새지 않게
 			e.preventDefault();
 			e.stopPropagation();
@@ -128,30 +185,34 @@ export function ContextMenu() {
 		addEventListener("keydown", key, true);
 		addEventListener("blur", close);
 		addEventListener("resize", close);
-		addEventListener("wheel", close, true);
+		const wheel = (e: WheelEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+		addEventListener("wheel", wheel, true);
 		return () => {
 			removeEventListener("pointerdown", down, true);
 			removeEventListener("keydown", key, true);
 			removeEventListener("blur", close);
 			removeEventListener("resize", close);
-			removeEventListener("wheel", close, true);
+			removeEventListener("wheel", wheel, true);
 		};
-	}, [at, items, sel]);
+	}, [at, items, sel, sub, subSel]);
 
 	if (!at) return null;
+	const pick = (it: Exclude<MenuItem, "-"> | undefined, i: number) => {
+		if (!it) return;
+		if (it.sub?.length) { setSub(i); setSel(i); setSubSel(enabled(it.sub)[0] ?? -1); return; }
+		setSub(null);
+		close();
+		it.run?.();
+	};
 	return (
-		<div className="ctxmenu" role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
-			{items.map((it, i) =>
-				it === "-" ? <div key={i} className="sep" role="separator" /> : (
-					<button key={i} role={it.checked != null ? "menuitemcheckbox" : "menuitem"} aria-checked={it.checked} disabled={it.disabled}
-						className={(i === sel ? "on" : "") + (it.danger ? " danger" : "")}
-						onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setSel(i)}
-						onClick={() => { close(); it.run(); }}>
-						<span className="chk">{it.checked ? "✓" : ""}</span>
-						<span className="label">{it.label}</span>
-						{it.kbd && <kbd>{it.kbd}</kbd>}
-					</button>
-				),
+		<div className="ctx-host" ref={ref} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+			<div className="ctxmenu" role="menu">
+				<MenuRows items={list} sel={sel} onSel={(i) => { setSel(i); const it = list[i]; if (it && it !== "-" && it.sub?.length) { setSub(i); setSubSel(enabled(it.sub)[0] ?? -1); } else setSub(null); }} onPick={pick} />
+			</div>
+			{subItems && (
+				<div className="ctxmenu fly" role="menu" ref={flyRef} style={{ left: fly.x, top: fly.y }}>
+					<MenuRows items={subItems} sel={subSel} onSel={setSubSel} onPick={(it) => { if (!it || it.sub?.length) return; setSub(null); close(); it.run?.(); }} />
+				</div>
 			)}
 		</div>
 	);

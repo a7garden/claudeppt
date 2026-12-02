@@ -186,7 +186,8 @@ function PadPop({ t, pad, disabled, send }: Pick<Ctx, "t" | "send"> & { pad: num
 	);
 }
 
-const DIRS: [TblDir, Key, string][] = [
+// 텍스트 방향 — 표 칸과 글상자 · 도형(Ribbon TextDirBtn)이 같은 넷 · 같은 그림을 쓴다
+export const TEXT_DIRS: [TblDir, Key, string][] = [
 	["horz", "td_horz", "M3 5h10M3 8h10M3 11h6"], ["vert", "td_vert", "M11 3v10M8 3v10M5 3v6"],
 	["vert270", "td_vert270", "M5 13V3M8 13V3M11 13V7"], ["stack", "td_stack", "M8 3v2M8 7v2M8 11v2"],
 ];
@@ -257,8 +258,8 @@ export function TableLayoutTab({ t, info, send }: Ctx) {
 						<button key={v} disabled={!cell} aria-pressed={c?.align === v} onMouseDown={hold} onClick={() => send("tbl", { align: v })} title={t(k)} aria-label={t(k)}><Icon d={d} /></button>
 					))}
 					<button className="wide" disabled={!cell} onMouseDown={hold} title={t("rbTextDir")}
-						onClick={(e) => openMenu(e, DIRS.map(([v, k]) => ({ label: t(k), checked: c?.dir === v, run: () => send("tbl", { dir: TBL_DIRS[v].css }) })))}>
-						<Icon d={DIRS.find(([v]) => v === (c?.dir ?? "horz"))![2]} />{t("rbTextDir")}
+						onClick={(e) => openMenu(e, TEXT_DIRS.map(([v, k]) => ({ label: t(k), checked: c?.dir === v, run: () => send("tbl", { dir: TBL_DIRS[v].css }) })))}>
+						<Icon d={TEXT_DIRS.find(([v]) => v === (c?.dir ?? "horz"))![2]} />{t("rbTextDir")}
 					</button>
 				</Line>
 				<Line>

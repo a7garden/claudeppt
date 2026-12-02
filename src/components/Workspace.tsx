@@ -10,23 +10,27 @@
 //                 둘의 명령은 슬라이드 창이 받아 고친 뒤 편집 메시지로 돌려보낸다
 //   MarkLayer     표시 층 — 그어 놓은 표시를 그리고, 긋는 도구일 때 긋기를 받는다 · StageTools 도구 띠
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
-//   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 — 메뉴 틀은 ContextMenu.tsx
+//   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
+//                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { deckUrl } from "../lib/api";
+import { api, deckUrl } from "../lib/api";
+import { layerFor, useLayer } from "../lib/layer";
+import { layoutList } from "../lib/layouts";
 import { type Deck } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
 import { HeaderFooterDialog } from "./HeaderFooter";
 import { SlideMaster } from "./SlideMaster";
-import { type Op } from "../lib/edits";
+import { type FrameEdit, opOf } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
 import { me, type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
-import { FormatBar, Ribbon, type SelInfo } from "./Ribbon";
+import { FormatBar, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
+import { textMenuItems } from "../lib/textMenu";
 import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
@@ -41,7 +45,7 @@ import { SelPane, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
-import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
+import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomAnchor, zoomWheel } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
 import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
@@ -50,7 +54,8 @@ import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
-import { inkState, recognize, smoothPath, triangleInk, useInk } from "../lib/slideInk";
+import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
+import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
 
 /** 무대 작업 영역 — 쪽 둘레에 둔 여백(쪽 픽셀, 왼 · 위 · 오른 · 아래) */
@@ -61,6 +66,27 @@ const NO_BLEED: Bleed = { l: 0, t: 0, r: 0, b: 0 };
 export function bleedOf(cw: number, ch: number, left: number, top: number, w: number, h: number, scale: number): Bleed {
 	const k = (v: number) => Math.max(0, Math.floor(v / scale));
 	return { l: k(left), t: k(top), r: k(cw - left - w * scale), b: k(ch - top - h * scale) };
+}
+
+/** 쪽 파일 하나의 마스터 · 레이아웃 층 HTML (layer.ts) — 읽는 동안은 null. 층에 드는 것(마스터 · 그 쪽 레이아웃 · 배경 그래픽 숨기기 · 틀 파일 번호)이 바뀔 때만 다시 읽는다 */
+function useLayerHtml(file: string): string | null {
+	// 깔 것이 없으면(마스터도 덱 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 열쇠 — 읽지 않는다
+	const key = useDeck((s) => {
+		const d = s.deck, ref = d?.slides.find((x) => x.file === file);
+		const lay = d && ref ? layoutList(d).find((l) => l.id === ref.layout)?.file : undefined;
+		return d && ref && !ref.hideBg && (d.master || lay) ? `${d.master ?? ""}|${lay ?? ""}` : "";
+	});
+	const rev = useLayer((s) => s.rev);
+	const [html, setHtml] = useState<string | null>(null);
+	useEffect(() => {
+		const { dir, deck } = useDeck.getState();
+		const i = deck ? deck.slides.findIndex((x) => x.file === file) : -1;
+		if (!deck || i < 0 || !key) return setHtml((h) => (h ? "" : h));
+		let on = true;
+		void layerFor(deck, i, (rel) => api.readText(dir, rel)).then((h) => { if (on) setHtml(h); });
+		return () => { on = false; };
+	}, [file, key, rev]);
+	return html;
 }
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
@@ -97,6 +123,10 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	});
 	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
 	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
+	// 마스터 · 레이아웃 층 — 이 쪽 뒤에 깔 그림 (layer.ts). 덱 · 틀 파일이 바뀌면 다시 읽어 보낸다
+	const layer = useLayerHtml(file);
+	const layerMsg = () => ({ __deck: 1, t: "layer", html: layer ?? "" });
+	useEffect(() => { if (layer != null) winRef.current?.postMessage(layerMsg(), "*"); }, [layer]);
 	// 화면 배율 — 슬라이드 창은 쪽 픽셀로 그려 통째로 줄이므로(transform) 창 안에서는 화면에 몇 배로 보이는지 모른다.
 	// 붙기 범위 · 끌기 시작 거리 · 손잡이 크기를 화면 픽셀로 맞추게 알린다 (rt.js zoomK)
 	const scaleMsg = () => ({ __deck: 1, t: "scale", k: s });
@@ -141,6 +171,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다. 표 눈금선 보기도 같다
 				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState(), tblGrid: useGrid.getState().tblGrid }, "*");
 				win.postMessage(hfMsg(), "*");
+				if (layer) win.postMessage(layerMsg(), "*");
 				win.postMessage(scaleMsg(), "*");
 				if (bleed) win.postMessage(bleedMsg(), "*");
 				onWin?.(win);
@@ -288,6 +319,30 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[
 		{ label: t("moveDown"), run: () => st.moveSlide(i, i + 2), disabled: i >= n - 1 },
 		"-",
 		{ label: t("removeSlide"), kbd: "Delete", danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
+	];
+}
+
+/** 점 편집 중 우클릭한 점(v) · 선분(s) — rt.js contextmenu 가 보낸다. k 는 점 종류(c 꼭짓점 · s 부드러운 점 · t 직선 점) */
+type PtHit = { kind: "v" | "s"; ri: number; pi: number; k?: string; t?: number; curved?: boolean };
+/** 점 편집 메뉴 — PowerPoint 의 점 · 세그먼트 우클릭 메뉴와 같은 차례. 고르면 rt.js ptOp 이 고친다 (2026.12.02) */
+function ptItems(pt: PtHit, t: ReturnType<typeof useT>, op: (v: Record<string, unknown>) => void): MenuItem[] {
+	const at = { ri: pt.ri, pi: pt.pi };
+	if (pt.kind === "s") return [
+		{ label: t("ptAdd"), run: () => op({ op: "add", ...at, t: pt.t }) },
+		"-",
+		{ label: t("ptSegLine"), checked: !pt.curved, run: () => op({ op: "line", ...at }) },
+		{ label: t("ptSegCurve"), checked: !!pt.curved, run: () => op({ op: "curve", ...at }) },
+		"-",
+		{ label: t("ptExit"), kbd: "Esc", run: () => op({ op: "exit" }) },
+	];
+	return [
+		{ label: t("ptDelete"), kbd: "Delete", run: () => op({ op: "del", ...at }) },
+		"-",
+		{ label: t("ptSmooth"), checked: pt.k === "s", run: () => op({ op: "smooth", ...at }) },
+		{ label: t("ptStraight"), checked: pt.k === "t", run: () => op({ op: "straight", ...at }) },
+		{ label: t("ptCorner"), checked: pt.k === "c", run: () => op({ op: "corner", ...at }) },
+		"-",
+		{ label: t("ptExit"), kbd: "Esc", run: () => op({ op: "exit" }) },
 	];
 }
 
@@ -580,6 +635,9 @@ function Stage() {
 	// 무대 창 → 그 쪽 id 와 그 창이 그린 다시 그릴 표식(rev) — 손 편집이 「본 그림 뒤에 남이 바꿨는지」를 덱 주인이 가리게 함께 보낸다 (store applyDirect base)
 	const owner = useRef(new WeakMap<Window, { id: string; rev: number }>());
 	const [selInfo, setSelInfo] = useState<SelInfo | null>(null);
+	const themeVars = useThemeVars();
+	const [fonts, setFonts] = useState<string[]>([]);
+	useEffect(() => { loadFonts().then(setFonts, () => {}); }, []);
 	// 우클릭 메뉴가 여는 순간의 고른 것 — 메뉴는 고르기(sel) 바로 뒤에 와서 상태가 아직 다시 그려지지 않았다
 	const selNow = useRef<SelInfo | null>(null);
 	selNow.current = selInfo;
@@ -605,7 +663,7 @@ function Stage() {
 	const fit = Math.max(0.05, Math.min((box.w - pad * 2) / deck.size.w, (box.h - pad - foot) / deck.size.h));
 	const zoom = useView((s) => s.zoom);
 	const scale = flow ? fit : zoom ?? fit;
-	const fitRef = useRef(fit);
+	const fitRef = useRef(fit), scaleRef = useRef(scale);
 	fitRef.current = fit;
 	const W = deck.size.w * scale, H = deck.size.h * scale;
 	const scrollX = W + pad * 2 > box.w, scrollY = H + pad + foot > box.h;
@@ -614,6 +672,24 @@ function Stage() {
 	const left = scrollX ? pad : (box.w - W) / 2, top = scrollY ? pad : pad + (box.h - pad - foot - H) / 2;
 	// 작업 영역 — 슬라이드 창이 무대 칸(굴려 보면 굴리는 넓이)을 꼭 덮는다. 쪽 밖에 둔 개체가 보이고, 쪽 밖에서 시작한 범위 선택 · 끌기가 끊기지 않는다 (PowerPoint 와 같다)
 	const bleed = bleedOf(scrollX ? W + pad * 2 : box.w, scrollY ? H + pad + foot : box.h, left, top, deck.size.w, deck.size.h, scale);
+	// 배율이 바뀌면 기준점(Ctrl+휠의 커서 자리 · 없으면 무대 가운데)이 화면에서 제자리에 남도록 무대를 굴린다.
+	// 2026.12.02 : 전에는 굴림 자리를 그대로 두어 키울 때마다 보던 곳이 오른쪽 아래로 밀려 나갔다
+	useLayoutEffect(() => {
+		const el = canvas.current, old = scaleRef.current;
+		scaleRef.current = scale;
+		if (!el || flow || old === scale) return;
+		// 옛 배율에서 쪽의 왼쪽 · 위 끝 (위 left · top 과 같은 셈)
+		const oldW = deck.size.w * old, oldH = deck.size.h * old;
+		const oldLeft = oldW + pad * 2 > box.w ? pad : (box.w - oldW) / 2;
+		const oldTop = oldH + pad + foot > box.h ? pad : pad + (box.h - pad - foot - oldH) / 2;
+		const a = zoomAnchor ?? {
+			cx: box.w / 2, cy: box.h / 2,
+			sx: (el.scrollLeft + box.w / 2 - oldLeft) / old,
+			sy: (el.scrollTop + box.h / 2 - oldTop) / old,
+		};
+		if (scrollX) el.scrollLeft = pad + a.sx * scale - a.cx;
+		if (scrollY) el.scrollTop = pad + a.sy * scale - a.cy;
+	}, [scale]);
 
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
 	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
@@ -633,7 +709,11 @@ function Stage() {
 		// 슬라이드 창 위에서 굴린 휠 · 누른 넘김 키 (rt.js 가 넘겨준다) · 고른 것의 서식 · 넣는 중인 것
 		// 휠: Ctrl 이면 확대/축소, 확대해서 쪽이 무대보다 크면 무대를 굴린다, 아니면 쪽 넘기기
 		if (now && m.t === "wheel") {
-			if (m.ctrl) return zoomStep(m.dy < 0 ? 1 : -1, fitRef.current);
+			if (m.ctrl) {
+				const c = canvas.current?.getBoundingClientRect(), r = canvas.current?.querySelector(".sheet")?.getBoundingClientRect();
+				const at = c && r && typeof m.x === "number" ? { sx: m.x, sy: m.y, cx: r.left - c.left + m.x * scaleRef.current, cy: r.top - c.top + m.y * scaleRef.current } : null;
+				return zoomWheel(m.dy, m.mode || 0, fitRef.current, at);
+			}
 			if (scrolls.current && canvas.current) return void canvas.current.scrollBy({ left: m.dx || 0, top: m.dy });
 			return wheel(m.dy);
 		}
@@ -653,8 +733,18 @@ function Stage() {
 			const st = inkState(), pen = st.pen;
 			const rec = useInk.getState().shapes && !st.hl ? recognize(m.pts) : null;
 			const msg = rec?.kind === "triangle" ? { ink: triangleInk(rec.r, pen.width) } : rec ? { shape: rec } : { ink: smoothPath(m.pts, pen.width) };
-			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, ...msg }, "*");
+			return void (src as Window).postMessage({ __deck: 1, t: "inkPut", id: m.id, pen, hl: st.hl, kind: st.kind, ...msg }, "*");
 		}
+		// 점 지우개 — 지우개가 닿은 획마다 남은 토막을 다듬어 돌려준다 (slideInk.ts splitStroke · 2026.12.02). 토막이 없으면 그 획은 지운다
+		if (now && m.t === "inkErase" && Array.isArray(m.inks) && Array.isArray(m.er) && m.er.length) {
+			const inks = m.inks.map((k: { n: number; pts: [number, number][]; w: number }) => {
+				const runs = splitStroke(k.pts, m.er, (+m.r || 8) + (k.w || 2) / 2);
+				return { n: k.n, parts: runs ? runs.map((run) => smoothPath(run, k.w || 2)) : null };
+			});
+			return void (src as Window).postMessage({ __deck: 1, t: "inkSplit", id: m.id, inks }, "*");
+		}
+		// 잉크를 수식으로 — 고른 잉크를 그린 그림이 오면 수식 읽기 상자를 연다 (InkMath.tsx)
+		if (now && m.t === "inkImage" && typeof m.png === "string") return void useInkMath.getState().show(m.png);
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
@@ -733,7 +823,9 @@ function Stage() {
 		if (!slide) return;
 		if (preview) return openMenu(e, previewItems(t));
 		const st = useDeck.getState();
-		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string } }).__deck;
+		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; textEdit?: boolean; pt?: PtHit | null } }).__deck;
+		// 점 편집 중 점 · 선분을 우클릭했다 — PowerPoint 처럼 점 편집 메뉴만 연다 (rt.js ptOp · 2026.12.02)
+		if (hit?.pt && mode === "edit" && !flow && !compare) return openMenu(e, ptItems(hit.pt, t, (v) => cmd("ptOp", v)));
 		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
 		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
 		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
@@ -744,6 +836,10 @@ function Stage() {
 			if (onSlide(x, y)) at = { x, y };
 		}
 		const i = current, n = deck.slides.length;
+		// 글자를 고친 채 누른 우클릭 — 개체 메뉴 대신 글자 서식 (크기 · 자간 · 굵게 · 단락)
+		if (hit?.textEdit && mode === "edit" && !flow && !compare) {
+			return openMenu(e, textMenuItems(t, selNow.current, cmd, themeVars, fonts, () => useFind.getState().show("link")));
+		}
 		openMenu(e, [
 			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} · ${tagWord(hit.tag)}`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
 			{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
@@ -804,7 +900,11 @@ function Stage() {
 			</div>
 			<div className="stage-row">
 			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
-				onWheel={flow ? undefined : (e) => { if (e.ctrlKey) zoomStep(e.deltaY < 0 ? 1 : -1, fit); else if (!scrolls.current) wheel(e.deltaY); }}>
+				onWheel={flow ? undefined : (e) => {
+					if (!e.ctrlKey) return void (!scrolls.current && wheel(e.deltaY));
+					const c = e.currentTarget.getBoundingClientRect(), r = e.currentTarget.querySelector(".sheet")?.getBoundingClientRect();
+					zoomWheel(e.deltaY, e.deltaMode, fit, r ? { sx: (e.clientX - r.left) / scale, sy: (e.clientY - r.top) / scale, cx: e.clientX - c.left, cy: e.clientY - c.top } : null);
+				}}>
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
 				{scrolls.current && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad + foot, pointerEvents: "none" }} />}
 				{flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
@@ -856,21 +956,6 @@ function liveMsg(x: any): boolean {
 	if (x?.t === "patch") return true;
 	if (x?.t === "edit" || x?.t === "append") return x.live === true;
 	return x?.t === "batch" && Array.isArray(x.ops) && x.ops.length > 0 && x.ops.every(liveMsg);
-}
-
-/** 슬라이드 창이 보낸 손 편집 한 가지 (rt.js 의 edit · patch · remove · append · after · order) */
-type FrameEdit = { t: string; path?: number[] | null; html?: string; style?: Record<string, string>; to?: number; attrs?: Record<string, string | null> };
-/** 편집 메시지 → 원본에 쓸 op. 편집이 아니면 null */
-function opOf(m: FrameEdit): { path: number[] | null; op: Op } | null {
-	const path = m.path ?? null;
-	if (m.t === "edit") return { path, op: { t: "edit", html: String(m.html ?? "") } };
-	if (m.t === "patch") return { path, op: { t: "patch", style: m.style ?? {} } };
-	if (m.t === "remove") return { path, op: { t: "remove" } };
-	if (m.t === "append") return { path: [], op: { t: "append", html: String(m.html ?? "") } };
-	if (m.t === "after") return { path, op: { t: "after", html: String(m.html ?? "") } };
-	if (m.t === "order") return { path, op: { t: "order", to: Number(m.to) } };
-	if (m.t === "attr") return { path, op: { t: "attr", attrs: m.attrs ?? {} } };
-	return null;
 }
 
 // ── 표시 ──
