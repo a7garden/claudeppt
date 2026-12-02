@@ -1887,10 +1887,11 @@ mod tests {
 
 	#[test]
 	fn only_listed_intents_pass() {
-		for ok in ["send", "direct", "pinAdd"] {
+		// release (2026.12.02) — 팀원도 내보내기 앞에서 버전을 남긴다. 덱 주인 화면이 담당 쪽만 보는 사람을 막는다 (collab.ts)
+		for ok in ["send", "direct", "pinAdd", "release"] {
 			assert!(INTENTS.contains(&ok));
 		}
-		for bad in ["exportTo", "release", "openProject", "settingsSave", "restore", "claudeRun"] {
+		for bad in ["exportTo", "openProject", "settingsSave", "restore", "claudeRun"] {
 			assert!(!INTENTS.contains(&bad));
 		}
 	}
