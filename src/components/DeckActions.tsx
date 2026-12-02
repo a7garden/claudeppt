@@ -78,8 +78,12 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 		const st = useDeck.getState();
 		if (!st.deck || st.deck.target === v) return;
 		const { target: _, ...rest } = st.deck;
-		try { await st.saveDeck(v ? { ...rest, target: v } : rest); st.notify(t(v ? "targetWebDone" : "targetPptxDone"), "ok"); }
-		catch (e) { st.notify(String(e), "err"); }
+		try { await st.saveDeck(v ? { ...rest, target: v } : rest); }
+		catch (e) { return st.notify(String(e), "err"); }
+		// 방향은 다음 요청부터의 규칙일 뿐 지금 슬라이드는 그대로다 (2026.12.02) — 바꿀지는 사람이 정한다.
+		// 누르면 그 방향의 변환 요청을 범위 「프레젠테이션 전체」로 보낸다. 대화에 그대로 남아 무엇을 시켰는지 보이고, 변경 하나로 되돌린다
+		const ask = t(v ? "targetConvertWeb" : "targetConvertPptx");
+		st.notify(t(v ? "targetWebDone" : "targetPptxDone"), "ok", st.deck.slides.length ? { action: { label: t("targetConvert"), run: () => void useDeck.getState().send(ask) } } : {});
 	};
 	// 리본 「디자인 › 페이지 설정」
 	useEffect(() => onAppCmd("pageSetup", () => setOpen("page")), []);

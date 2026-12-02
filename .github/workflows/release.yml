@@ -45,7 +45,13 @@ jobs:
       - run: npm test
       - run: cargo check
         working-directory: src-tauri
-      - run: cargo test --lib
+      # 2026.12.02 : 시험 실행이 81초였다 — 판 관리 · 동기화 시험이 git 을 시험마다 수십 번씩 띄운다.
+      #              러너의 git 은 Git\cmd 의 중계 exe 라 한 번 부를 때 프로세스가 둘 뜨므로 진짜 git 을 앞에 둔다.
+      #              시험은 대부분 git 을 기다리며 놀아 코어 수(4)보다 많이 함께 돌린다
+      - name: git 을 바로 부르게
+        shell: bash
+        run: echo 'C:\Program Files\Git\mingw64\bin' >> "$GITHUB_PATH"
+      - run: cargo test --lib -- --test-threads 16
         working-directory: src-tauri
 
   # 2026.12.02 : check 를 기다리지 않고 함께 돈다(4분 단축). automerge 가 부를 때는 PR 에서 같은 검사를 이미 통과했다.

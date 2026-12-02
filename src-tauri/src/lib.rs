@@ -57,7 +57,10 @@ const LIBS: [(&str, &str); 3] = [
 pub struct AppState {
 	/// 프로젝트 id → 폴더. deck:// 주소의 첫 마디가 이 id 다.
 	pub projects: Mutex<HashMap<String, PathBuf>>,
-	pub watchers: Mutex<HashMap<String, watch::Handle>>,
+	/// 프로젝트 id → 폴더 감시와 그것을 연 수. 닫을 때마다 하나씩 빼고 0 이 되어야 감시를 내린다 (project_open · project_close).
+	/// 2026.12.02 : 같은 폴더는 같은 id 라, 처음 화면 카드가 미리보기를 그리고 닫으면(Home.tsx) 화면에 연 프레젠테이션의 감시까지 내려갔다.
+	/// 그러면 Claude 가 슬라이드를 고쳐도 무대 · 쪽 목록이 옛 모습에 머물렀다
+	pub watchers: Mutex<HashMap<String, (watch::Handle, usize)>>,
 	/// 대화 턴 id → 실행 중인 claude 의 pid. 멈출 때 프로세스 트리째 끈다.
 	pub runs: Mutex<HashMap<String, u32>>,
 }

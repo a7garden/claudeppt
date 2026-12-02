@@ -42,8 +42,8 @@ async function withDeck<T>(dir: string, fn: (id: string, deck: Deck) => Promise<
 	try {
 		return await fn(id, deck);
 	} finally {
-		// 그새 사용자가 이 덱을 열었으면 감시를 내리지 않는다
-		if (!sameDir(useDeck.getState().dir, dir)) await api.close(id).catch(() => {});
+		// 연 만큼 닫는다 — 감시는 연 수를 세어, 그새 사용자가 이 덱을 열었으면 그쪽 몫으로 남는다 (project.rs project_close)
+		await api.close(id).catch(() => {});
 	}
 }
 
