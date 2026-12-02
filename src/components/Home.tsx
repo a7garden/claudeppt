@@ -8,10 +8,13 @@
 // 2026.11.30 : 공유 프레젠테이션(초대 링크 참여 · 참여했던 곳)을 SharedDecks.tsx 의 카드 줄로 옮겼다. 머리 단추는 그 줄의 링크 칸을 펴고 초점을 준다.
 // 2026.11.30 : 템플릿 표지 줄을 접어 둔다. 늘 펼쳐 두니 만들지 않을 때도 최근 목록을 300px 가까이 밀어냈다.
 //   주제를 적기 시작하면 펴지고(템플릿은 만드는 그 순간에만 필요하다) · 지우면 접힌다. 칩을 누르거나 Esc 로 직접 펴고 접는다.
+// 2026.12.02 : 「초대 링크로 참여」를 가운데 대화 상자로(SharedDecks.tsx JoinDialog). 카드 줄을 새로 펴 최근 목록을 밀었고 닫을 길이 없었다.
+//   「PPTX 가져오기」를 「가져오기」 메뉴로 넓혔다 — PowerPoint · PDF · HTML · 문서 (flows.ts importAny). 「프레젠테이션 열기」는 무엇을 여는지 몰라 「ClaudePPT 파일 열기」.
 // 2026.11.30 : 주제 칸에 자료(그림 · PDF · 글 · Word · 엑셀 · PowerPoint · 한글)를 넣는다 — 「자료 넣기」 단추 · 붙여 넣기 · 창에 끌어 놓기.
 //   덱 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
 //
 //   Home         새로 만들기(주제 · 템플릿) · 열기(가져오기 · 초대 링크 · 공유 프레젠테이션 · 최근) · 카드 관리 메뉴
+//   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
 //   DeckThumb    최근 카드의 첫 쪽 미리보기
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -19,14 +22,14 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, deckUrl, type LibItem } from "../lib/api";
 import { readDeck, safeName, writeDeck } from "../lib/deck";
 import { SLIDE_SANDBOX } from "../lib/frames";
-import { openAny, startNew } from "../lib/flows";
+import { IMPORT_EXT, type ImportKind, importAny, openAny, startNew } from "../lib/flows";
 import { useT } from "../lib/i18n";
 import { ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { TAKE_EXT, useAttach } from "../lib/attach";
 import { below, openMenu } from "./ContextMenu";
 import type { SettingsTab } from "./Settings";
-import SharedDecks from "./SharedDecks";
+import SharedDecks, { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { TplChip } from "./TplPick";
 
 /** 엔진마다 설치 안내 */
@@ -61,10 +64,11 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	const [tpl, setTpl] = useState(s.template);
 	// 지운 템플릿을 골라 두었으면 설정의 것으로
 	const pick = s.templates.some((x) => x.id === tpl) ? tpl : s.template;
-	// 공유 프레젠테이션의 초대 링크 칸 — 참여했던 곳이 없으면 줄이 숨어 있어 머리 단추가 펴고 초점을 준다 (SharedDecks.tsx)
-	const [joinOpen, setJoinOpen] = useState(false);
-	const joinRef = useRef<HTMLInputElement>(null);
-	useEffect(() => { if (joinOpen) joinRef.current?.focus(); }, [joinOpen]);
+	// 초대 링크 대화 상자 — null 이면 닫힘, 글이 있으면 그 링크로 바로 참여 (입력칸 밖 Ctrl+V)
+	const [join, setJoin] = useState<string | null>(null);
+	const clip = useInviteClip();
+	useInvitePaste(setJoin);
+	const [importOpen, setImportOpen] = useState(false);
 
 	useEffect(() => {
 		(async () => {
@@ -136,9 +140,12 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		if (list.length) useAttach.getState().stage(list);
 		document.getElementById("brief")?.focus();
 	};
-	const pickPptx = async () => {
-		const p = await open({ filters: [{ name: "PowerPoint", extensions: ["pptx"] }] });
-		if (typeof p === "string") openAny(p);
+	// 갈래를 주면 그 파일만, 없으면(Ctrl+O) 가져올 수 있는 것 모두. 엔진이 다시 짓는 갈래는 지금 고른 템플릿으로
+	const pickImport = async (kind?: ImportKind) => {
+		setImportOpen(false);
+		const all = Object.values(IMPORT_EXT).flat();
+		const p = await open({ filters: kind ? [{ name: t(IMPORT_LABEL[kind]), extensions: [...IMPORT_EXT[kind]] }] : [{ name: t("importAll"), extensions: all }] });
+		if (typeof p === "string") importAny(p, pick);
 	};
 	const pickDeck = async () => {
 		const p = await open({ filters: [{ name: "ClaudePPT", extensions: ["cppt", "cpptb", "json"] }], defaultPath: s.library });
@@ -148,7 +155,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			if (!e.ctrlKey) return;
-			if (e.key.toLowerCase() === "o") { e.preventDefault(); e.shiftKey ? pickDeck() : pickPptx(); }
+			if (e.key.toLowerCase() === "o") { e.preventDefault(); e.shiftKey ? pickDeck() : pickImport(); }
 		};
 		addEventListener("keydown", k);
 		return () => removeEventListener("keydown", k);
@@ -213,14 +220,17 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 			<section className="home-decks" aria-label={t("recentDecks")}>
 				{/* 이미 있는 것을 여는 일은 여기에 모은다 — 위는 새로 만들기, 아래는 열기 */}
 				{/* 공유 프레젠테이션을 최근 머리 위에 둔다 — 아래에 두면 「최근 프레젠테이션」 제목 밑에 남의 덱이 끼어 보였다 */}
-				<SharedDecks open={joinOpen} onOpen={setJoinOpen} inputRef={joinRef} />
+				<SharedDecks />
 				<div className="open-head">
 					<div className="side-head">{t("recentDecks")}<span>{items.length || ""}</span></div>
 					<div className="home-acts">
-						<button onClick={pickPptx}>{t("openPptx")}<kbd>Ctrl O</kbd></button>
-						<button onClick={pickDeck}>{t("openDeck")}<kbd>Ctrl ⇧ O</kbd></button>
-						{/* 링크 칸은 아래 「공유 프레젠테이션」 줄 끝에 있다. 줄이 숨어 있으면 펴고, 있으면 그 칸으로 초점을 옮긴다 */}
-						<button onClick={() => { setJoinOpen(true); joinRef.current?.focus(); }} title={t("joinClipHint")}>
+						<span className="import-wrap">
+							<button onClick={() => setImportOpen(!importOpen)} aria-haspopup="menu" aria-expanded={importOpen} title={t("importHint")}>{t("openPptx")}<kbd>Ctrl O</kbd><span className="caret" aria-hidden>▾</span></button>
+							{importOpen && <ImportMenu engine={ENGINE_NAME[engine].split(" ")[0]} onPick={pickImport} onClose={() => setImportOpen(false)} />}
+						</span>
+						<button onClick={pickDeck} title={t("openDeckHint")}>{t("openDeck")}<kbd>Ctrl ⇧ O</kbd></button>
+						{/* 대화 상자로 연다 — 복사해 둔 초대 링크가 있으면 점으로 알린다 */}
+						<button className={clip ? "has-clip" : undefined} onClick={() => setJoin("")} aria-haspopup="dialog" title={clip ? t("joinClipNote") : t("joinClipHint")}>
 							<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
 							{t("joinShared")}
 						</button>
@@ -258,7 +268,35 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 					</div>
 				)}
 			</section>
+			{join !== null && <JoinDialog initial={join} onClose={() => setJoin(null)} />}
 		</main>
+	);
+}
+
+const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc" } as const;
+const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint" } as const;
+
+/** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다 */
+function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: ImportKind) => void; onClose: () => void }) {
+	const t = useT();
+	const ref = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const k = (e: MouseEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) onClose(); };
+		const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+		addEventListener("mousedown", k);
+		addEventListener("keydown", esc);
+		ref.current?.querySelector("button")?.focus();
+		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
+	}, [onClose]);
+	return (
+		<div className="pop import-pop" role="menu" ref={ref}>
+			{(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => (
+				<button key={k} role="menuitem" onClick={() => onPick(k)}>
+					<b>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></b>
+					<span>{t(IMPORT_HINT[k]).replace("{engine}", engine)}</span>
+				</button>
+			))}
+		</div>
 	);
 }
 

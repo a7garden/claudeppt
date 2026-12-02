@@ -48,8 +48,9 @@ export interface RemoteInfo {
 	port: number;
 	control: string;
 	recent: { at: string; cmd: string; dir: string; ok: boolean; error: string | null; ms: number }[];
-	skill: { dir: string; installed: boolean; current: boolean; exe: string; linked: string | null };
 }
+/** 에이전트 스킬 한 자리 (cli.rs skill_state). agent 는 claude · codex · gemini, 사용자가 더한 폴더면 "" */
+export interface SkillSpot { dir: string; agent: string; installed: boolean; current: boolean; exe: string; linked: string | null }
 export interface Tool { name: string; path: string | null; version: string }
 /** Claude 구독 한도 (usage.rs) — used 는 0~100 %. state: ok · none(구독 로그인 없음) · expired(토큰 만료) · error */
 export interface UsageWindow { key: string; model: string | null; used: number; resets_at: string | null }
@@ -152,7 +153,9 @@ export const api = {
 	fontInstall: (urls: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install", { urls }),
 	fontInstallFiles: (paths: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install_files", { paths }),
 	remoteInfo: () => invoke<RemoteInfo>("remote_info"),
-	skillInstall: () => invoke<RemoteInfo["skill"]>("skill_install"),
+	skillList: (extra: string[]) => invoke<SkillSpot[]>("skill_list", { extra }),
+	skillInstall: (dir: string) => invoke<SkillSpot>("skill_install", { dir }),
+	skillRemove: (dir: string) => invoke<void>("skill_remove", { dir }),
 	/** dir 안 EMF · WMF 를 긴 변 max 픽셀 PNG 로 바꾼다 (Windows GDI+) — "<너비>x<높이>" */
 	metafilePng: (dir: string, src: string, out: string, max = 1600) => invoke<string>("metafile_png", { dir, src, out, max }),
 	pptSnapshot: (pptx: string, outDir: string, width = 1280, height = 720) => invoke<number>("ppt_snapshot", { pptx, outDir, width, height }),

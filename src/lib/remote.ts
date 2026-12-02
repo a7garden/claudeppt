@@ -331,18 +331,18 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 			}),
 		),
 
-	release: async ({ dir, name, notes }) =>
+	release: async ({ dir, name, notes, pptx }) =>
 		withDeck(dir, (id, deck) =>
 			job(`${titleOf(dir, deck)} · 버전 만들기`, async (step) => {
 				let prev: Release[] = [];
 				try { prev = JSON.parse(await api.readText(dir, "releases/releases.json")); } catch {}
-				const rel = await makeRelease(dir, id, deck, prev, name || "", notes || "", step);
+				const rel = await makeRelease(dir, id, deck, prev, name || "", notes || "", pptx ? { progress: step } : undefined);
 				const st = useDeck.getState();
 				if (sameDir(st.dir, dir)) {
 					useDeck.setState({ releases: [...prev, rel] });
 					await st.refreshVersions();
 				}
-				return { ...rel, path: join(dir, rel.file) };
+				return { ...rel, ...(rel.file ? { path: join(dir, rel.file) } : {}) };
 			}),
 		),
 };

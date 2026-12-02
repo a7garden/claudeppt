@@ -196,6 +196,8 @@ pub fn run() {
 			control::remote_info,
 			control::remote_set_enabled,
 			control::skill_install,
+			control::skill_list,
+			control::skill_remove,
 			collab::collab_start,
 			collab::collab_stop,
 			collab::collab_info,

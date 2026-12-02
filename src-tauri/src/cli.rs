@@ -5,7 +5,7 @@
 //   인자 · 경로      Args · fix_path (Git Bash 의 /d/… 꼴도 받는다)
 //   덱 찾기          deck_dir · deck_own — --deck · 지금 폴더에서 위로 · 앱에 열린 덱 순서. 덱을 바꾸는 명령은 앱에 열린 덱으로 떨어지지 않는다
 //   앱 없이 하는 일   list · info · log · commit · restore · pack · unpack · paths · add · remove · move — 파일과 git 만 본다
-//   스킬 깔기        skill — 스킬 「claudeppt」(저장소 skill/SKILL.md 를 실행 파일에 담아 둔다)와 cppt 꾸러미를 ~/.claude/skills 에 쓴다
+//   스킬 깔기        skill — 스킬 「claudeppt」(저장소 skill/SKILL.md 를 실행 파일에 담아 둔다)와 cppt 꾸러미를 에이전트마다의 스킬 폴더에 쓴다 (SKILL_AGENTS)
 //   앱에 넘기는 일    status · open · new · import · export · shot · inspect · check · audit · release · style · pins · gen
 //                    웹뷰가 쪽을 그려야 하거나 앱 설정 · 앱이 쥔 상태(핀)를 써야 하는 일이라 실행 중인 앱에 넘긴다 (control.rs → src/lib/remote.ts)
 //   앱 부르기        call — control.json 으로 찾아 붙고, 꺼져 있으면 띄운 뒤 준비될 때까지 기다린다
@@ -39,7 +39,9 @@ const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부�
   출력의 \"deck\" 이 실제로 쓴 덱이다.
 
 앱 없이
-  skill [--to <폴더>]                Claude Code 스킬 「claudeppt」를 설치한다 (기본 ~/.claude/skills/claudeppt)
+  skill [--for claude|codex|gemini|all] [--to <폴더>]
+                                     에이전트 스킬 「claudeppt」를 설치한다 (기본 claude: ~/.claude/skills/claudeppt ·
+                                     codex: ~/.agents/skills · gemini: ~/.gemini/skills · --to 는 그 밖의 폴더)
   paths                              저장 폴더 · 앱 데이터 · 실행 파일 위치
   list                               저장 폴더의 덱 목록 (최근 고친 순)
   info                               덱 목차 · 지금 판 · 릴리즈 · 남은 핀 수
@@ -74,8 +76,8 @@ const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부�
   check                              PPTX 를 PowerPoint 로 그려 웹과 픽셀로 견준다 (PowerPoint 필요)
   audit                              점검: 쪽마다 서식 · 배치 · 표현 규칙에 걸린 곳을 짚는다
                                      prompt 는 그대로 고칠 거리로 쓸 수 있는 글
-  release [--name <이름>] [--notes <메모>]
-                                     릴리즈 r<k> — releases/r<k>-v<n>.pptx 와 git 태그
+  release [--name <이름>] [--notes <메모>] [--pptx]
+                                     버전 r<k> — 지금 변경에 이름을 붙인 git 태그. --pptx 를 주면 releases/r<k>-v<n>.pptx 도 남긴다
 ";
 
 /// 창 앱은 인자를 받지 않는다 — 인자가 하나라도 있으면 CLI 다. 틀린 명령 이름에 창이 뜨지 않고 도움말로 답하게
@@ -202,7 +204,7 @@ fn run(cmd: &str, a: &Args) -> R<Value> {
 		}
 		"release" => {
 			let dir = deck_own(a)?;
-			app_on(&dir)?.call("release", json!({ "dir": dir, "name": a.get("name").unwrap_or(""), "notes": a.get("notes").unwrap_or("") }))
+			app_on(&dir)?.call("release", json!({ "dir": dir, "name": a.get("name").unwrap_or(""), "notes": a.get("notes").unwrap_or(""), "pptx": a.has("pptx") }))
 		}
 		"style" => {
 			let dir = deck_dir(a)?;
@@ -439,14 +441,54 @@ echo '{"ok":false,"error":"ClaudePPT 실행 파일을 찾지 못했다 — 앱�
 exit 1
 "#;
 
+/// --to 를 주면 그 폴더 하나, 아니면 --for 로 고른 에이전트(기본 claude · all 이면 아는 에이전트 모두)
 fn skill(a: &Args) -> R<Value> {
-	install_skill(a.get("to").map(abs))?;
-	Ok(skill_state(a.get("to").map(abs)))
+	let dirs: Vec<PathBuf> = match (a.get("to"), a.get("for").unwrap_or("claude")) {
+		(Some(to), _) => vec![abs(to)],
+		(None, "all") => SKILL_AGENTS.iter().map(|(id, _)| agent_skill_dir(id).unwrap()).collect(),
+		(None, id) => vec![agent_skill_dir(id).ok_or_else(|| format!("알 수 없는 에이전트: {id} (claude · codex · gemini · all)"))?],
+	};
+	let mut out = vec![];
+	for d in dirs {
+		install_skill(Some(d.clone()))?;
+		out.push(skill_state(Some(d)));
+	}
+	Ok(if out.len() == 1 { out.remove(0) } else { json!(out) })
 }
 
-/// 사용자 스킬 자리 — Claude Code 가 어느 폴더에서 열든 읽는다
+/// 에이전트마다 사용자 스킬 자리 — 어느 폴더에서 열든 읽는다 (2026.12.02).
+/// Codex CLI 는 Agent Skills 표준 자리(~/.agents/skills)를, Gemini CLI 는 자기 자리(~/.gemini/skills)를 읽는다.
+/// Gemini 도 ~/.agents/skills 를 읽지만 같은 스킬이 두 자리에 있으면 겹쳐 보이므로 자기 자리에 둔다
+pub const SKILL_AGENTS: &[(&str, &[&str])] = &[
+	("claude", &[".claude", "skills"]),
+	("codex", &[".agents", "skills"]),
+	("gemini", &[".gemini", "skills"]),
+];
+
+pub fn agent_skill_dir(id: &str) -> Option<PathBuf> {
+	let (_, rel) = SKILL_AGENTS.iter().find(|(x, _)| *x == id)?;
+	let mut p = dirs::home_dir().unwrap_or_default();
+	for r in *rel {
+		p = p.join(r);
+	}
+	Some(p.join("claudeppt"))
+}
+
+/// Claude Code 자리 — 옛 호출(--to 없는 skill)의 기본
 pub fn skill_dir() -> PathBuf {
-	dirs::home_dir().unwrap_or_default().join(".claude").join("skills").join("claudeppt")
+	agent_skill_dir("claude").unwrap()
+}
+
+/// SKILL.md 는 Claude Code 자리의 꾸러미 경로로 적혀 있다 — 다른 자리에 깔면 그 자리의 꾸러미를 부르게 바꾼다.
+/// 홈 아래면 ~/… 로 적는다 (Git Bash · PowerShell 이 모두 푼다)
+fn skill_md(to: &Path) -> String {
+	let home = dirs::home_dir().unwrap_or_default();
+	let cppt = to.join("cppt");
+	let at = match cppt.strip_prefix(&home) {
+		Ok(rel) => format!("~/{}", s(rel).replace('\\', "/")),
+		Err(_) => s(&cppt).replace('\\', "/"),
+	};
+	SKILL_MD.replace("~/.claude/skills/claudeppt/cppt", &at)
 }
 
 fn exe_slash() -> String {
@@ -458,12 +500,24 @@ fn wrapper() -> String {
 	WRAPPER.replace("{exe}", &exe_slash())
 }
 
-/// SKILL.md 와 cppt 꾸러미를 쓴다. 설정 화면 「바깥 연결 › 스킬」과 CLI skill 이 같이 쓴다
+/// SKILL.md 와 cppt 꾸러미를 쓴다. 설정 화면 「에이전트 스킬」과 CLI skill 이 같이 쓴다
 pub fn install_skill(to: Option<PathBuf>) -> R<()> {
 	let to = to.unwrap_or_else(skill_dir);
 	std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-	std::fs::write(to.join("SKILL.md"), SKILL_MD).map_err(|e| e.to_string())?;
+	std::fs::write(to.join("SKILL.md"), skill_md(&to)).map_err(|e| e.to_string())?;
 	std::fs::write(to.join("cppt"), wrapper()).map_err(|e| e.to_string())
+}
+
+/// 깐 두 파일만 지운다 — 폴더에 사용자가 둔 다른 파일이 있으면 폴더는 남긴다
+pub fn remove_skill(to: &Path) -> R<()> {
+	for f in ["SKILL.md", "cppt"] {
+		let p = to.join(f);
+		if p.exists() {
+			std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+		}
+	}
+	let _ = std::fs::remove_dir(to);
+	Ok(())
 }
 
 /// 깔린 스킬이 이 실행 파일과 맞는지 — current 가 false 면 앱을 새 판으로 올렸거나 실행 파일이 옮겨진 것이다
@@ -476,7 +530,7 @@ pub fn skill_state(to: Option<PathBuf>) -> Value {
 	json!({
 		"dir": to,
 		"installed": md.is_some() && wr.is_some(),
-		"current": md.as_deref() == Some(SKILL_MD) && wr.as_deref() == Some(wrapper().as_str()),
+		"current": md.as_deref() == Some(skill_md(&to).as_str()) && wr.as_deref() == Some(wrapper().as_str()),
 		"exe": exe_slash(),
 		"linked": linked,
 	})

@@ -156,7 +156,7 @@ flowchart LR
 
 | 키 | 하는 일 |
 | - | - |
-| <kbd>Ctrl</kbd>+<kbd>O</kbd> | PPTX 가져오기 |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | 가져오기 (PowerPoint · PDF · HTML · 문서) |
 | <kbd>Ctrl</kbd>+<kbd>E</kbd> | 내보내기 |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | 대화칸 접기 · 펴기 |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | 실행 취소 (슬라이드 추가 · 삭제 · 이동 포함) |

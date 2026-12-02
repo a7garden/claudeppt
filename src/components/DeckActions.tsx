@@ -3,6 +3,7 @@
 // 2026.11.26 : 「점검」(처음 이름은 감사)을 더했다 — 서식 · 배치 · 표현 규칙에 걸린 곳을 쪽마다 짚고, 고르면 Claude 에게 고치게 한다 (audit.ts).
 //              「쪽 설정」을 더했다 — 덱의 쪽 여백을 네 변으로 정한다.
 // 2026.11.27 : 점검에 「Claude 검토」 갈래를 더했다 — 규칙 점검이 잰 것과 쪽 그림을 함께 넘겨, 규칙이 못 보는 것을 짚고 규칙 결과 가운데 의도한 것을 가린다 (review.ts).
+// 2026.12.02 : 내보내기 상자에서 버전 만들기를 걷어 변경 기록으로 옮겼다 (아래 ExportPop 머리말).
 // 2026.11.30 : 제목 줄 오른쪽의 단추(페이지 설정 · 점검 · 내보내기 · 버전 만들기)가 같은 무게로 서 있었다.
 //              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 덱마다 한 번 정하는 페이지 설정 · 폴더 열기는 덱 이름 옆 메뉴로 옮겼다
 // 2026.12.01 : 제목 줄의 「점검」 단추를 걷었다. 제목 줄 오른쪽은 Office · Figma 처럼 덱을 밖으로 내는 일(공유 · 내보내기)만 둔다.
@@ -103,33 +104,6 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 	);
 }
 
-/** 내보내기 — 위는 버전으로 남기기(이름 · 설명을 붙여 PPTX 를 만들고 아래 목록에 남는다), 가운데는 파일만 내보내기, 그 아래 인쇄.
- *  두 PPTX 는 「무엇이 되는가」 한 줄로 가른다. 이름 뒤 작은 꼬리표만으로는 둘의 차이를 몰랐다.
- *  2026.12.02 : 리본 「파일」을 걷으며 인쇄를 이리로 옮겼다. 종이로 뽑는 것도 덱을 밖으로 내는 길의 하나라, 끝낼 때 찾는 이 상자에 둔다.
- *  파일이 아니라 PDF 프로그램을 거쳐 프린터로 가므로 「파일만 내보내기」 목록과 줄을 갈라 둔다.
- *  설명에는 지난 버전 뒤 보낸 요청을 미리 채운다 — 무엇이 묶여 나가는지 보이게. 사용자가 고쳐 쓴다 */
-/** 마지막 버전 뒤에 판(#n)을 남긴 요청들 — 버전 메모의 처음 글 */
-const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
-	const last = s.releases[s.releases.length - 1];
-	return s.turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
-};
-
-/** PDF 로 내보내기 — 저장할 곳을 묻고 만든다 */
-async function savePdf() {
-	const { deck, versions, exportPdf } = useDeck.getState();
-	if (!deck) return;
-	const p = await save({ defaultPath: `${safeName(deck.title)}_#${versions[0]?.n ?? 0}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
-	if (p) await exportPdf(p);
-}
-
-/** HTML 로 내보내기 — 브라우저로 여는 한 파일 (2026.12.02) */
-async function saveHtml() {
-	const { deck, versions, exportHtml } = useDeck.getState();
-	if (!deck) return;
-	const p = await save({ defaultPath: `${safeName(deck.title)}_#${versions[0]?.n ?? 0}.html`, filters: [{ name: "HTML", extensions: ["html"] }] });
-	if (p) await exportHtml(p);
-}
-
 /** PPTX · PDF 로 낼 때 달라지는 것 — 슬라이드 HTML 만 읽어 창이 열리자마자 보인다. 내보낸 뒤 알림이 실제로 굳힌 수를 다시 알린다 */
 function StillNote({ list }: { list: WebOnly[] }) {
 	const t = useT();
@@ -145,20 +119,31 @@ function StillNote({ list }: { list: WebOnly[] }) {
 	);
 }
 
+/** 내보내기 — 파일로 내기(PowerPoint · PDF · HTML · ClaudePPT 파일)와 그 아래 인쇄.
+ *  2026.12.02 : 맨 위의 「버전으로 남기기」(이름 · 설명 → PPTX 를 만들고 버전 목록에 남긴다)를 걷었다. 버전은 버전이고 내보내기는 내보내기다 —
+ *    버전은 변경 기록(제목 줄 #n ▾)에서 이름을 붙여 남기고(History.tsx), 여기서는 파일만 낸다.
+ *    줄마다 확장자를 붙이고, 지난번에 고른 형식을 표시 · 첫 초점으로 둔다(대개 같은 형식으로 거듭 낸다).
+ *    파일 이름 꼬리는 지금이 버전이면 v<k>, 아니면 변경 번호 #n.
+ *  2026.12.02 : 리본 「파일」을 걷으며 인쇄를 이리로 옮겼다. 파일이 아니라 프린터로 가므로 목록과 줄을 갈라 둔다 */
+type Fmt = "pptx" | "exact" | "pdf" | "html" | "cppt";
+const FMT_KEY = "cppt.exportLast";
+const FMTS: { k: Fmt; ext: string; label: Key; hint: Key }[] = [
+	{ k: "pptx", ext: "pptx", label: "pptxEditable", hint: "pptxEditableHint" },
+	{ k: "exact", ext: "pptx", label: "pptxExact", hint: "pptxExactHint" },
+	{ k: "pdf", ext: "pdf", label: "pdf", hint: "pdfHint" },
+	{ k: "html", ext: "html", label: "html", hint: "htmlHint" },
+	{ k: "cppt", ext: "cppt", label: "cppt", hint: "cpptHint" },
+];
+
 function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
-	const { deck, dir, exportTo, notify } = useDeck.getState();
-	const releases = useDeck((s) => s.releases);
+	const { deck, dir, exportTo, exportPdf, exportHtml, notify } = useDeck.getState();
 	const versions = useDeck((s) => s.versions);
-	const release = useDeck((s) => s.release);
-	const last = releases[releases.length - 1];
-	// 2026.11.30 : turns 를 통째로 구독해, 이 창을 연 채 Claude 가 글자를 흘리면(약 30ms 마다) 창 전체가 다시 그려졌다. 머리에 적는 수만 구독한다
-	const sinceN = useDeck((s) => sinceOf(s).length);
-	const [name, setName] = useState("");
-	const [notes, setNotes] = useState(() => sinceOf(useDeck.getState()).map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
-	const next = `v${releases.length + 1}`;
+	const releases = useDeck((s) => s.releases);
 	const n = versions[0]?.n ?? 0;
-	const make = () => { onDone(); release(name, notes); };
+	// 지금 변경이 버전이면 그 이름 — 파일 꼬리 · 머리에 쓴다
+	const rel = [...releases].reverse().find((r) => r.n === n);
+	const tail = rel ? verOf(rel.tag) : `#${n}`;
 	// 라이브 요소 · CSS 움직임이 든 슬라이드 (2026.12.02)
 	const [still, setStill] = useState<WebOnly[]>([]);
 	useEffect(() => {
@@ -166,58 +151,37 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 		void webOnlyOf(deck!, (f) => api.readText(dir, f)).then((r) => { if (on) setStill(r); }, () => {});
 		return () => { on = false; };
 	}, [deck, dir]);
-	// 꼬리는 화면의 변경 번호와 같은 #n — 2026.11.30 : _v{n} 이었는데 v 는 이제 버전(v1 · v2)을 뜻한다
-	const base = `${safeName(deck!.title)}_#${n}`;
-	const pptx = async (exact: boolean) => {
+	const last = (() => { try { return localStorage.getItem(FMT_KEY) as Fmt | null; } catch { return null; } })();
+	const base = `${safeName(deck!.title)}_${tail}`;
+	const go = async (f: (typeof FMTS)[number]) => {
 		onDone();
-		const p = await save({ defaultPath: base + (exact ? "_exact" : "") + ".pptx", filters: [{ name: "PowerPoint", extensions: ["pptx"] }] });
-		if (p) exportTo(p, exact);
+		try { localStorage.setItem(FMT_KEY, f.k); } catch {}
+		const p = await save({ defaultPath: base + (f.k === "exact" ? "_exact" : "") + "." + f.ext, filters: [{ name: t(f.label), extensions: [f.ext] }] });
+		if (!p) return;
+		if (f.k === "pptx" || f.k === "exact") exportTo(p, f.k === "exact");
+		else if (f.k === "pdf") await exportPdf(p);
+		else if (f.k === "html") await exportHtml(p);
+		else { await api.commit(dir, t("direct"), me()).catch(() => {}); await api.pack(dir, p).then(() => notify(p.split(/[\\/]/).pop()!), (e) => notify(String(e), "err")); }
 	};
+	const list = FMTS.filter((f) => !(remote && f.k === "html"));
 	return (
-		<div className="pop export">
-			<section className="keep">
-				<div className="head">
-					<b>{t("exportKeep")}</b>
-					<span>{t("releaseOf").replace("{v}", `#${n}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(sinceN))}` : ""}</span>
-				</div>
-				<input className="field" autoFocus placeholder={t("releaseName")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") make(); }} />
-				<textarea className="field" rows={3} placeholder={t("versionNote")} value={notes} onChange={(e) => setNotes(e.target.value)} />
-				<div className="acts"><button className="send" onClick={make}>{t("releaseMake").replace("{r}", next)}</button></div>
-			</section>
+		<div className="pop export" role="menu" aria-label={t("export")}>
+			<div className="ex-head">
+				<b>{t("export")}</b>
+				<span title={rel?.name}>{rel ? `${tail} · ${rel.name}` : tail}</span>
+			</div>
+			{still.length > 0 && <StillNote list={still} />}
 			<div className="list">
-				<span className="lbl">{t("exportFileOnly")}</span>
-				{still.length > 0 && <StillNote list={still} />}
-				<button onClick={() => pptx(false)}>{t("pptxEditable")}<span>{t("pptxEditableHint")}</span></button>
-				<button onClick={() => pptx(true)}>{t("pptxExact")}<span>{t("pptxExactHint")}</span></button>
-				<button onClick={() => { onDone(); void savePdf(); }}>{t("pdf")}<span>{t("pdfHint")}</span></button>
-				{!remote && <button onClick={() => { onDone(); void saveHtml(); }}>{t("html")}<span>{t("htmlHint")}</span></button>}
-				<button onClick={async () => {
-					onDone();
-					const p = await save({ defaultPath: base + ".cppt", filters: [{ name: "ClaudePPT", extensions: ["cppt"] }] });
-					if (p) { await api.commit(dir, t("direct"), me()).catch(() => {}); await api.pack(dir, p).then(() => notify(p.split(/[\\/]/).pop()!), (e) => notify(String(e), "err")); }
-				}}>
-					{t("cppt")}<span>{t("cpptHint")}</span>
-				</button>
+				{list.map((f) => (
+					<button key={f.k} role="menuitem" autoFocus={f.k === (last && list.some((x) => x.k === last) ? last : "pptx")} onClick={() => void go(f)}>
+						<b>{t(f.label)}<i className="ext">.{f.ext}</i>{f.k === last && <i className="last">{t("exportLast")}</i>}</b>
+						<span>{t(f.hint)}</span>
+					</button>
+				))}
 			</div>
 			<div className="list paper">
-				<button onClick={() => { onDone(); appCmd("print"); }}>{t("printTitle")}…<kbd>Ctrl+P</kbd><span>{t("printPick")}</span></button>
+				<button role="menuitem" onClick={() => { onDone(); appCmd("print"); }}>{t("printTitle")}…<kbd>Ctrl+P</kbd><span>{t("printPick")}</span></button>
 			</div>
-			{releases.length > 0 && (
-				<div className="rels">
-					{/* 변경 기록과 같은 꼬리표 · 변경 알약. 알약은 대화에서처럼 그 시점을 보고, ↗ 는 만든 PPTX 가 있는 폴더를 연다 */}
-					{[...releases].reverse().map((r) => {
-						const c = versions.find((v) => v.n === r.n);
-						return (
-							<div key={r.tag}>
-								<i className="rtag">{verOf(r.tag)}</i>
-								<span>{r.name}</span>
-								<button className={"node" + (c && c === versions[0] ? " head" : "")} disabled={!c} onClick={() => { if (c) { onDone(); useDeck.getState().setPreview(c); } }} title={c?.subject}>#{r.n}</button>
-								<button className="open" title={r.file} aria-label={r.file} onClick={() => api.reveal(join(dir, r.file))}>↗</button>
-							</div>
-						);
-					})}
-				</div>
-			)}
 		</div>
 	);
 }

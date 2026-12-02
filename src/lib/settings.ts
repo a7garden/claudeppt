@@ -71,8 +71,9 @@ export interface Settings {
 	template: string;
 	/** auto — 새 판을 저절로 확인 · install — 찾으면 내려받아 쉬는 틈에 저절로 설치 (2026.11.25~ 기본 켬) */
 	update: { auto: boolean; install: boolean };
-	/** 앱 밖 Claude Code 가 CLI 로 이 앱을 부리는 것을 받을지 (control.rs · remote.ts) */
-	remote: { enabled: boolean };
+	/** 앱 밖 에이전트가 CLI 로 이 앱을 부리는 것을 받을지 (control.rs · remote.ts).
+	 *  skillDirs — 에이전트 스킬을 더 깔 폴더 (2026.12.02). Claude Code · Codex · Gemini 자리는 늘 보이므로 그 밖의 에이전트 것만 */
+	remote: { enabled: boolean; skillDirs: string[] };
 	/** 「설정 › 협업」(기본 꺼짐). on 이면 팀원 세션 — 쪽마다 처음 고친 세션을 이어 쓰고, 요청 · 판에 보낸 사람이 남는다.
 	 *  꺼져 있으면 전처럼 대화 세션 하나 · 이름 없이 돈다 */
 	/** via — 초대 링크를 어떻게 내줄지 (2026.11.27, 공유 창 맨 위). 다음 공유도 이것으로 연다 (collab.ts setVia).
@@ -142,7 +143,7 @@ export const DEFAULTS: Settings = {
 	templates: [BASIC],
 	template: BASIC.id,
 	update: { auto: true, install: true },
-	remote: { enabled: true },
+	remote: { enabled: true, skillDirs: [] },
 	collab: { on: false, via: "app", shareClaude: false },
 	me: "",
 	shared: [],
@@ -178,7 +179,7 @@ export const merge = (v: any): Settings => {
 		templates,
 		template: templates.some((x) => x.id === v?.template) ? v.template : templates[0].id,
 		update: { ...DEFAULTS.update, ...(v?.update || {}) },
-		remote: { ...DEFAULTS.remote, ...(v?.remote || {}) },
+		remote: { enabled: typeof v?.remote?.enabled === "boolean" ? v.remote.enabled : true, skillDirs: Array.isArray(v?.remote?.skillDirs) ? v.remote.skillDirs.filter((x: unknown) => typeof x === "string" && x) : [] },
 		collab: { on: !!v?.collab?.on, via: (["app", "office", "internet"] as const).find((x) => x === v?.collab?.via) ?? "app", shareClaude: !!v?.collab?.shareClaude },
 		me: typeof v?.me === "string" ? v.me : "",
 		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|claudeppt):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],

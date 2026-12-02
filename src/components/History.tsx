@@ -8,12 +8,15 @@
 //              메인에서는 목록으로 늘 보인다. 우클릭 메뉴는 그대로 둔다
 // 2026.11.27 : 판 목록(목록뿐, 본 줄만)을 이것으로 바꿨다 — 가지 · 보류 · 사람이 섞이면 목록으로는 어느 줄의 일인지 보이지 않는다.
 //              「판」은 이제 사용자가 내는 확정본(PPTX)만 뜻한다. 고칠 때마다 쌓이는 것은 「변경」이다
+// 2026.12.02 : 「버전 저장」을 내보내기 상자에서 여기로 옮겼다 (VersionForm). 버전은 지금 변경에 이름 · 설명을 붙이는 일이고 PPTX 를 만들지 않는다.
+//              이름 · 설명은 열 때 연결된 엔진에 물어 제안을 받는다 (suggest.ts)
 import { open as pickDir, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Commit, type GraphHead, type GraphNode } from "../lib/api";
+import { api, type Commit, type GraphHead, type GraphNode, join } from "../lib/api";
 import { lanes } from "../lib/graph";
 import { useT } from "../lib/i18n";
 import { useDeck, verOf } from "../lib/store";
+import { type NameSuggestion, stopSuggest, suggestVersion } from "../lib/suggest";
 import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
 import { TrustLine } from "./Trust";
@@ -47,6 +50,8 @@ export function History({ onClose }: { onClose: () => void }) {
 	const [clash, setClash] = useState<Clash | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [dropSure, setDropSure] = useState<string | null>(null);
+	const [ver, setVer] = useState(false);
+	const releases = useDeck((s) => s.releases);
 	const ref = useRef<HTMLDivElement>(null);
 	const main = line?.main ?? dir;
 	const head = versions[0];
@@ -111,6 +116,8 @@ export function History({ onClose }: { onClose: () => void }) {
 	const menu = (e: React.MouseEvent, n: GraphNode) => {
 		const c = onLine(n.hash);
 		const hs = headsAt.get(n.hash) ?? [];
+		// 예전 버전은 PPTX 를 함께 만들었다 — 그 파일이 있는 폴더
+		const relFile = releases.find((r) => n.tags.includes(r.tag))?.file;
 		openMenu(e, [
 			{ label: t("viewVersion"), run: () => pick(n), disabled: n.hash === head?.hash },
 			{ label: t("compareWith"), run: () => { onClose(); st.startCompare(asCommit(n)); }, disabled: n.hash === head?.hash },
@@ -118,6 +125,7 @@ export function History({ onClose }: { onClose: () => void }) {
 				{ label: t("restore"), run: () => st.restore(c), disabled: c === head || !!running || remote },
 				{ label: t("mentionVersion"), run: () => { onClose(); st.mentionVersion(c.n); }, disabled: c === head },
 			] : []),
+			...(relFile && !remote ? [{ label: t("versionFile"), run: () => void api.reveal(join(dir, relFile)) }] : []),
 			...(remote ? [] : ["-" as const, { label: t("sianFromHere"), run: () => { setName(""); setAsk({ kind: "sian", from: n.hash }); } }]),
 			...(remote ? [] : hs.flatMap((h) => h.kind === "sian" ? ["-" as const,
 				{ label: t("sianOpen").replace("{name}", h.name), run: () => { onClose(); st.openSian(h.id); }, disabled: line?.sian === h.id },
@@ -164,10 +172,13 @@ export function History({ onClose }: { onClose: () => void }) {
 				</div>
 				{/* 직전 변경과 지금 — 2026.11.30 : 무대 위에 늘 떠 있던 「비교」를 여기로 옮겼다. 다른 시점은 행 우클릭 「지금과 비교」 */}
 				<button className="cmp" disabled={st.versions.length < 2 || !!st.busy} onClick={() => { onClose(); st.startCompare(); }} title={`${t("compareHint")} (C)`}>{t("compareLast")}<kbd>C</kbd></button>
-				{!remote && <button className="send" disabled={busy} onClick={() => { setName(""); setAsk({ kind: "sian" }); }} title={t("sianNewHint")}>{t("sianNew")}</button>}
+				{/* 버전 저장 — 브랜치 만들기 앞. 지금 변경에 이름을 붙이는 일이라 가장 자주 쓴다 */}
+				{!remote && !line?.sian && <button className="send" disabled={busy || !!st.busy || !head} aria-expanded={ver} onClick={() => setVer(!ver)} title={t("versionSaveHint")}>{t("versionSave")}</button>}
+				{!remote && <button className="cmp" disabled={busy} onClick={() => { setName(""); setAsk({ kind: "sian" }); }} title={t("sianNewHint")}>{t("sianNew")}</button>}
 				{!remote && <button className="more" disabled={busy} onClick={more} aria-label={t("forkMenu")} title={t("forkMenu")}>⋯</button>}
 			</div>
 
+			{ver && <VersionForm onDone={() => setVer(false)} />}
 			{!remote && !line?.sian && main && <TrustLine dir={main} />}
 			{!remote && !line?.sian && sians.length > 0 && (
 				<section className="hist-lines" aria-label={t("sianList")}>
@@ -291,5 +302,64 @@ export function History({ onClose }: { onClose: () => void }) {
 				</div>
 			)}
 		</div>
+	);
+}
+
+/** 마지막 버전 뒤에 변경(#n)을 남긴 요청들 — 버전 설명의 처음 글 · 제안의 재료 */
+const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
+	const last = s.releases[s.releases.length - 1];
+	return s.turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
+};
+
+/** 버전 저장 — 지금 변경에 이름 · 설명을 붙인다 (Google 문서 「현재 버전 이름 지정」).
+ *  열면 연결된 엔진에 이름 · 설명을 묻는다. 이름 제안은 자리 글로 보이고 Tab 이나 「제안 넣기」로 받는다.
+ *  설명은 그동안의 요청 목록으로 먼저 채우고, 손대지 않았으면 제안이 오는 대로 바꾼다 */
+function VersionForm({ onDone }: { onDone: () => void }) {
+	const t = useT();
+	const releases = useDeck((s) => s.releases);
+	const head = useDeck((s) => s.versions[0]);
+	const since = useMemo(() => sinceOf(useDeck.getState()), []);
+	const [name, setName] = useState("");
+	const [notes, setNotes] = useState(() => since.map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
+	const touched = useRef(false);
+	const [sug, setSug] = useState<NameSuggestion | null>(null);
+	const [asking, setAsking] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const ask = () => {
+		const s = useDeck.getState();
+		if (!s.deck) return;
+		setAsking(true);
+		setFailed(false);
+		suggestVersion({ title: s.deck.title, slides: s.deck.slides.map((x) => x.title || "").filter(Boolean), requests: since.map((x) => x.request), prev: s.releases.map((r) => r.name) })
+			.then((x) => { setSug(x); if (!touched.current && x.notes) setNotes(x.notes); }, (e) => { if (String(e) !== "Error: stopped") setFailed(true); })
+			.finally(() => setAsking(false));
+	};
+	useEffect(() => { ask(); return stopSuggest; }, []);
+	const next = `v${releases.length + 1}`;
+	const last = releases[releases.length - 1];
+	const save = () => {
+		stopSuggest();
+		onDone();
+		void useDeck.getState().release(name.trim() || sug?.name || "", notes);
+	};
+	return (
+		<form className="hist-ver" onSubmit={(e) => { e.preventDefault(); save(); }}>
+			<p className="dim">{t("versionOf").replace("{v}", next).replace("{n}", `#${head?.n ?? 0}`)}{last ? ` · ${t("releaseSince").replace("{r}", verOf(last.tag)).replace("{n}", String(since.length))}` : ""}</p>
+			<div className="name">
+				<input className="field" autoFocus value={name} aria-label={t("name")} spellCheck={false}
+					placeholder={sug?.name || (asking ? t("suggestBusy") : t("releaseName"))}
+					onChange={(e) => setName(e.target.value)}
+					onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && !name && sug) { e.preventDefault(); setName(sug.name); } }} />
+				{/* 제안 — 받기(이름 칸이 비었을 때) · 다시 묻기 */}
+				{sug && !name
+					? <button type="button" className="sug" onClick={() => setName(sug.name)} title={t("suggestTakeHint")}>{t("suggestTake")}<kbd>Tab</kbd></button>
+					: <button type="button" className="sug" disabled={asking} onClick={ask} title={t("suggestAgainHint")}>{failed ? t("suggestRetry") : t("suggestAgain")}</button>}
+			</div>
+			<textarea className="field" rows={3} placeholder={t("versionNote")} value={notes} aria-label={t("versionNote")} onChange={(e) => { touched.current = true; setNotes(e.target.value); }} />
+			<div className="acts">
+				<button type="button" onClick={() => { stopSuggest(); onDone(); }}>{t("cancel")}</button>
+				<button className="send">{t("versionSaveAs").replace("{v}", next)}</button>
+			</div>
+		</form>
 	);
 }

@@ -116,6 +116,7 @@ export interface SendFrom { by: string; current: string | null; talkKey: string 
 /** 화면 뒤에서 도는 긴 일(PPTX 가져오기) 하나. n 이 0 이면 아직 전체 양을 모른다 */
 /** stop: 있으면 진행 막대에 「멈추기」가 선다 (추가 기능 실행) */
 export interface Job { id: string; label: string; i: number; n: number; note?: string; stop?: () => void }
+/** file — 버전과 함께 만든 PPTX (releases/r<k>-v<n>.pptx). 2026.12.02 부터 앱의 버전은 PPTX 를 만들지 않아 "" 이다 (CLI release --pptx 만 만든다) */
 export interface Release { name: string; tag: string; n: number; hash: string; file: string; notes: string; at: string }
 /** 화면에 보이는 버전 이름 — git 태그 r<k> 를 v<k> 로. 2026.11.30 : 「판 r3」 → 「버전 v3」. 태그 · 파일 이름(releases/r<k>-v<n>.pptx)은 그대로 둔다 */
 export const verOf = (tag: string) => tag.replace(/^r(?=\d)/, "v");
@@ -2009,12 +2010,10 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck) return;
 		set({ busy: tNow("release") });
 		try {
-			let built: Built | null = null;
-			const rel = await makeRelease(dir, id, deck, get().releases, name, notes, (i, n) => set({ busy: `${tNow("release")} ${i}/${n}` }), (b) => { built = b; });
+			const rel = await makeRelease(dir, id, deck, get().releases, name, notes);
 			set({ releases: [...get().releases, rel] });
 			await get().refreshVersions();
-			get().notify(`${rel.tag} · ${rel.name}`, "ok");
-			if (built) verifyPptx(get, deck, built);
+			get().notify(`${verOf(rel.tag)} · ${rel.name}`, "ok");
 		} catch (e) {
 			get().notify(String(e), "err");
 		} finally {
@@ -2136,7 +2135,9 @@ export const useDeck = create<S>()((set, get) => ({
 
 /** 릴리즈 하나 — 남은 변경을 판으로 남기고, PPTX 를 releases/ 에 굽고, 기록 · 태그를 단다.
  *  앱의 「릴리즈」 단추와 바깥 CLI(remote.ts)가 함께 쓴다. prev 는 지금까지의 releases.json */
-export async function makeRelease(dir: string, id: string, deck: Deck, prev: Release[], name: string, notes: string, progress: (i: number, n: number) => void, onBuilt?: (b: Built) => void): Promise<Release> {
+/** 버전 — 지금 변경에 이름 · 설명을 붙여 git 태그 r<k> 로 남긴다. pptx 를 주면 그 PPTX 도 releases/ 에 만든다 (CLI release --pptx).
+ *  2026.12.02 : 앱의 버전은 PPTX 를 만들지 않는다. 버전을 남기는 일과 파일로 내는 일이 한 단추에 묶여 있었다 */
+export async function makeRelease(dir: string, id: string, deck: Deck, prev: Release[], name: string, notes: string, pptx?: { progress: (i: number, n: number) => void; onBuilt?: (b: Built) => void }): Promise<Release> {
 	await api.commit(dir, tNow("direct"), me()).catch(() => null);
 	const log = await api.log(dir);
 	const head = log[0];
@@ -2144,12 +2145,15 @@ export async function makeRelease(dir: string, id: string, deck: Deck, prev: Rel
 	const used = log.flatMap((c) => c.tags).map((t) => Number(/^r(\d+)$/.exec(t)?.[1] || 0));
 	const k = Math.max(0, ...used, ...prev.map((r) => +r.tag.slice(1) || 0)) + 1;
 	const tag = `r${k}`;
-	// 릴리즈가 가리키는 것은 내용 판(head)이다. 릴리즈 판은 PPTX 와 기록만 더한다
-	const file = `releases/${tag}-v${head.n}.pptx`;
-	const { buildPptx } = await import("./exportPptx");
-	const b = await buildPptx(deck, id, progress);
-	await api.writeBytes(dir, file, b.data);
-	onBuilt?.(b);
+	// 버전이 가리키는 것은 내용 판(head)이다. 버전 판은 기록(과 PPTX)만 더한다
+	let file = "";
+	if (pptx) {
+		file = `releases/${tag}-v${head.n}.pptx`;
+		const { buildPptx } = await import("./exportPptx");
+		const b = await buildPptx(deck, id, pptx.progress);
+		await api.writeBytes(dir, file, b.data);
+		pptx.onBuilt?.(b);
+	}
 	const rel: Release = { name: name.trim() || verOf(tag), tag, n: head.n, hash: head.hash, file, notes: notes.trim(), at: new Date().toISOString() };
 	await api.writeText(dir, "releases/releases.json", JSON.stringify([...prev, rel], null, 2) + "\n");
 	await api.commit(dir, `버전 ${verOf(tag)} · ${rel.name}`, me());

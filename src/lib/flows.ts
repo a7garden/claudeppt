@@ -1,7 +1,10 @@
-// 프로젝트를 들이는 길 — 새로 만들기 · PPTX 가져오기 · 폴더나 .cppt 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
+// 프로젝트를 들이는 길 — 새로 만들기 · 가져오기(PPTX · PDF · HTML · 문서) · 폴더나 .cppt 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
+// 2026.12.02 : 가져오기를 PPTX 밖으로 넓혔다 (importAny). PPTX 와 ClaudePPT 가 내보낸 HTML 은 슬라이드를 그대로 옮기고,
+//   PDF · 그 밖의 HTML · 문서는 새 프레젠테이션의 첫 요청에 붙여 엔진이 편집할 수 있는 슬라이드로 다시 짓는다.
 import { api, join } from "./api";
 import { useAttach } from "./attach";
-import { createDeck, readDeck, safeName, writeDeck } from "./deck";
+import { createDeck, type Deck, newId, readDeck, safeName, writeDeck } from "./deck";
+import type { ViewSlide } from "./exportHtml";
 import { linkFonts } from "./fonts";
 import { useSettings } from "./settings";
 import { me, useDeck } from "./store";
@@ -23,10 +26,10 @@ const titleOf = (brief: string) => {
 
 /** 새 덱. 처음 화면에 모아 둔 자료(attach.ts staged)가 있으면 첫 요청에 붙인다.
  *  2026.11.30 : 주제 없이 자료만 넣어도 시작한다 — 제목은 첫 자료의 이름, 요청은 「자료로 만들어 달라」 */
-export async function startNew(brief: string, template?: string) {
+export async function startNew(brief: string, template?: string, name?: string) {
 	const s = useSettings.getState().s;
 	const staged = useAttach.getState().staged;
-	const title = brief.trim() ? titleOf(brief) : staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled");
+	const title = name ? titleOf(name) : brief.trim() ? titleOf(brief) : staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled");
 	const dir = await freeDir(title);
 	await createDeck(dir, title, s, template);
 	await useDeck.getState().openProject(dir);
@@ -111,4 +114,73 @@ export async function openAny(path: string) {
 	} catch (e) {
 		st.notify(String(e), "err");
 	}
+}
+
+/** 가져오기 갈래와 확장자 — 처음 화면 「가져오기」 메뉴 · 파일 고르기 거르개 */
+export const IMPORT_EXT = { pptx: ["pptx"], pdf: ["pdf"], html: ["html", "htm"], doc: ["docx", "hwpx", "md", "txt"] } as const;
+export type ImportKind = keyof typeof IMPORT_EXT;
+export const importKindOf = (path: string): ImportKind | null => {
+	const ext = (/\.([a-z0-9]+)$/i.exec(path)?.[1] || "").toLowerCase();
+	return (Object.keys(IMPORT_EXT) as ImportKind[]).find((k) => (IMPORT_EXT[k] as readonly string[]).includes(ext)) ?? null;
+};
+
+/** 파일 하나를 새 프레젠테이션으로 가져온다. template 은 엔진이 다시 지을 때 쓸 템플릿 (PPTX · ClaudePPT HTML 은 원본 모양을 그대로 둔다) */
+export async function importAny(path: string, template?: string) {
+	const kind = importKindOf(path);
+	if (kind === "pptx") return importFile(path);
+	if (!kind) return useDeck.getState().notify(tNow("dropNo"), "err");
+	try {
+		if (kind === "html") {
+			const text = new TextDecoder().decode(new Uint8Array(await api.absReadBytes(path)));
+			const own = parseCpptHtml(text);
+			if (own) return await importCpptHtml(path, own);
+		}
+		// 엔진이 다시 짓는다 — 처음 화면에 모아 둔 자료와 섞이지 않게 이 파일 하나만 붙인다
+		const keep = useAttach.getState().staged;
+		useAttach.setState({ staged: [] });
+		useAttach.getState().stage([path]);
+		try { await startNew(tNow(kind === "pdf" ? "importPdfBrief" : kind === "html" ? "importHtmlBrief" : "importDocBrief"), template, path.split(/[\\/]/).pop()!.replace(/\.[a-z0-9]+$/i, "")); }
+		finally { if (!useDeck.getState().deck) useAttach.setState({ staged: keep }); }
+	} catch (e) {
+		useDeck.getState().notify(String(e), "err");
+	}
+}
+
+/** ClaudePPT 가 내보낸 HTML 한 파일 (exportHtml.ts viewerHtml) — 아니면 null.
+ *  쪽 문서의 자리표(__CPPTR<n>__)를 자원 표의 data: 주소로 되돌리고, 내보낼 때 단 쪽 넘김 스크립트(withSlideKeys)를 뗀다 */
+export function parseCpptHtml(text: string): { title: string; size: { w: number; h: number }; slides: ViewSlide[] } | null {
+	if (!/<meta name="generator" content="ClaudePPT">/i.test(text)) return null;
+	const json = (id: string) => {
+		const m = new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`).exec(text);
+		try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
+	};
+	const res: string[] | null = json("cppt-res");
+	const slides: ViewSlide[] | null = json("cppt-slides");
+	const size = /var W=(\d+),H=(\d+)/.exec(text);
+	if (!Array.isArray(res) || !Array.isArray(slides) || !slides.length || !size) return null;
+	const title = /<title>([\s\S]*?)<\/title>/.exec(text)?.[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim() || "";
+	const fill = (html: string) => html
+		.replace(/__CPPTR(\d+)__/g, (m, i) => res[+i] ?? m)
+		.replace(/<script>addEventListener\("keydown"[\s\S]*?<\/script>(?=\s*<\/body>|\s*$)/i, "");
+	return { title, size: { w: +size[1], h: +size[2] }, slides: slides.map((x) => ({ ...x, html: fill(x.html) })) };
+}
+
+/** 쪽 문서를 그대로 새 프레젠테이션의 슬라이드 파일로 — 노트 · 전환 · 제목도 옮긴다 */
+async function importCpptHtml(path: string, own: NonNullable<ReturnType<typeof parseCpptHtml>>) {
+	const st = useDeck.getState();
+	const s = useSettings.getState().s;
+	const title = own.title || path.split(/[\\/]/).pop()!.replace(/\.html?$/i, "");
+	const dir = await freeDir(title);
+	const deck: Deck = await createDeck(dir, title, s);
+	const refs = [];
+	for (const [i, x] of own.slides.entries()) {
+		// 첫 쪽은 createDeck 가 만든 표지 자리에 쓴다. 쓰지 않는 표지 파일이 남지 않게
+		const id = i ? newId() : deck.slides[0].id;
+		const file = i ? `slides/${id}.html` : deck.slides[0].file;
+		await api.writeText(dir, file, x.html);
+		refs.push({ id, file, ...(x.title ? { title: x.title } : {}), ...(x.notes ? { notes: x.notes } : {}), ...(x.tr ? { transition: x.tr as any } : {}) });
+	}
+	await writeDeck(dir, { ...deck, size: own.size, slides: refs });
+	await api.commit(dir, "HTML 가져옴", me());
+	await st.openProject(dir);
 }

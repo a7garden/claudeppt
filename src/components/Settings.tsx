@@ -1,15 +1,15 @@
 // 설정 — 창 가운데 대화 상자(PowerPoint 「옵션」 꼴 · 2026.12.01 오른쪽 서랍에서 바꿨다). 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
-// 갈래: 일반 · 템플릿(덱 만드는 스타일 한 벌) · Claude · 이미지 · 추가 기능(Extensions.tsx) · 바깥 연결(앱 밖 Claude Code 의 CLI · 스킬) · 업데이트
+// 갈래: 일반 · 템플릿(덱 만드는 스타일 한 벌) · Claude · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
 // 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 덱마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
 //              Claude 탭의 「프롬프트」 · 「추가 지침」 칸은 없앴다 (prompt.ts 머리말).
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { api, type RemoteInfo, type Tool } from "../lib/api";
+import { api, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
 import { themeVars } from "../lib/deck";
-import { ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
+import { type Engine, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
 import { addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
@@ -53,11 +53,11 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 		return () => removeEventListener("mousedown", k);
 	}, [onClose]);
 	const tabs: Tab[] = ["general", "templates", "claude", "image", "addins", "connect", "collab", "update"];
-	const names: Record<Tab, Key> = { general: "general", templates: "templates", claude: "claude", image: "image", addins: "addins", connect: "connect", collab: "collab", update: "update" };
+	const names: Record<Tab, Key> = { general: "general", templates: "templates", claude: "claude", image: "image", addins: "addins", connect: "agentSkills", collab: "collab", update: "update" };
 	return (
 		<>
 		<div className="settings-scrim" aria-hidden />
-		<div className={"settings" + (tab === "templates" ? " wide" : "")} role="dialog" aria-modal="true" aria-label={t("settings")} ref={ref}>
+		<div className="settings" role="dialog" aria-modal="true" aria-label={t("settings")} ref={ref}>
 			<nav>
 				{tabs.map((x) => <button key={x} className={tab === x ? "on" : ""} onClick={() => setTab(x)}>{t(names[x])}</button>)}
 				<button className="close" onClick={onClose}>{t("close")} <span className="mono" style={{ fontSize: 10 }}>Esc</span></button>
@@ -422,15 +422,22 @@ function Specimen({ sh }: { sh: Template }) {
 	);
 }
 
-/** 바깥 연결 — 앱 밖 Claude Code 가 스킬 「claudeppt」와 CLI 로 이 앱을 부린다 (control.rs · cli.rs · remote.ts).
- *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다 — 그때 「다시 깔기」 */
+/** 에이전트 스킬 — 앱 밖 에이전트(Claude Code · Codex CLI · Gemini CLI …)가 스킬 「claudeppt」와 CLI 로 이 앱을 부린다 (control.rs · cli.rs · remote.ts).
+ *  2026.12.02 : 「Claude Code 연결」을 바꿨다. 스킬이 Claude Code 자리에만 깔렸고, 사용법 글 · CLI 경로가 설정 줄에 붙어 있었다.
+ *    에이전트마다 자기 스킬 폴더를 읽으므로 줄마다 설치 · 업데이트 · 삭제한다. 목록에 없는 에이전트는 그 스킬 폴더를 더한다.
+ *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다 — 그때 「업데이트」 */
 function Connect() {
 	const t = useT();
 	const { s, set } = useSettings();
 	const notify = useDeck((x) => x.notify);
 	const [info, setInfo] = useState<RemoteInfo | null>(null);
+	const [spots, setSpots] = useState<SkillSpot[] | null>(null);
 	const [busy, setBusy] = useState(false);
+	// 이 PC 에 있는 엔진 — 없는 엔진 줄은 흐리게 두고 「모두 설치」에서 뺀다
+	const [has, setHas] = useState<Partial<Record<Engine, boolean>>>({});
+	const extra = s.remote.skillDirs;
 	const load = () => api.remoteInfo().then(setInfo, () => {});
+	const loadSpots = () => api.skillList(extra).then(setSpots, () => setSpots([]));
 	useEffect(() => {
 		load();
 		// 바깥 명령이 끝날 때마다 최근 명령을 다시 읽는다
@@ -438,38 +445,67 @@ function Connect() {
 		return () => { un.then((f) => f()); };
 	}, []);
 	useEffect(() => { load(); }, [s.remote.enabled]);
-	if (!info) return null;
-	const sk = info.skill;
-	const exe = sk.exe.replace(/\//g, "\\");
-	const install = async () => {
+	useEffect(() => { loadSpots(); }, [extra.join("\n")]);
+	useEffect(() => {
+		for (const e of ENGINES) {
+			const p = e === "claude" ? s.claude.path : s.claude[e].path;
+			api.claudeDetect(p, e).then((d) => setHas((h) => ({ ...h, [e]: !!d })), () => setHas((h) => ({ ...h, [e]: false })));
+		}
+	}, []);
+	const run = async (f: () => Promise<unknown>) => {
 		setBusy(true);
-		try { await api.skillInstall(); await load(); notify(`${t("skill")} · ${t("skillCurrent")}`); }
-		catch (e) { notify(String(e), "err"); }
-		finally { setBusy(false); }
+		try { await f(); } catch (e) { notify(String(e), "err"); }
+		finally { setBusy(false); await loadSpots(); }
 	};
-	const name = (dir: string) => dir.split(/[\\/]/).pop() || dir;
+	const nameOf = (x: SkillSpot) => (x.agent ? ENGINE_NAME[x.agent as Engine] ?? x.agent : x.dir.replace(/[\\/]claudeppt$/i, "").split(/[\\/]/).slice(-2).join("/"));
+	// 집 폴더는 ~ 로 — 줄이 짧아지고 어느 에이전트 자리인지 끝이 읽힌다
+	const home = info?.control.match(/^([A-Za-z]:[\\/]Users[\\/][^\\/]+)/i)?.[1];
+	const short = (d: string) => (home && d.toLowerCase().startsWith(home.toLowerCase()) ? "~" + d.slice(home.length) : d).replace(/\\/g, "/");
+	const wanted = (x: SkillSpot) => !x.agent || x.installed || has[x.agent as Engine];
+	const todo = (spots ?? []).filter((x) => wanted(x) && !x.current);
+	const addDir = async () => {
+		const p = await open({ directory: true, title: t("skillAddDir") });
+		if (typeof p !== "string") return;
+		// 고른 것이 스킬 모음 폴더면 그 안에 claudeppt 를 만든다. claudeppt 폴더 자신을 골랐으면 그대로
+		const dir = /[\\/]claudeppt$/i.test(p) ? p : p.replace(/[\\/]+$/, "") + "\\claudeppt";
+		if ((spots ?? []).some((x) => x.dir.toLowerCase() === dir.toLowerCase())) return;
+		set((x) => ({ ...x, remote: { ...x.remote, skillDirs: [...x.remote.skillDirs, dir] } }));
+		await run(() => api.skillInstall(dir));
+	};
+	const menu = (e: React.MouseEvent | MouseEvent, x: SkillSpot) => openMenu(e, [
+		{ label: t("openFolder"), run: () => void api.reveal(x.dir), disabled: !x.installed },
+		"-",
+		{ label: t("skillRemove"), danger: true, disabled: !x.installed, run: () => void run(() => api.skillRemove(x.dir)) },
+		...(x.agent ? [] : [{ label: t("skillForget"), run: () => set((v) => ({ ...v, remote: { ...v.remote, skillDirs: v.remote.skillDirs.filter((d) => d !== x.dir) } })) }]),
+	]);
+	if (!info || !spots) return null;
 	return (
 		<>
+			<div className="skill-spots" role="list" aria-label={t("skill")}>
+				{spots.map((x) => {
+					const missing = !!x.agent && has[x.agent as Engine] === false;
+					return (
+						<div key={x.dir} role="listitem" className={"skill-spot" + (missing && !x.installed ? " off" : "")} onContextMenu={(e) => menu(e, x)}>
+							<div className="who">
+								<b>{nameOf(x)}</b>
+								<span className="mono" title={x.dir}>{short(x.dir)}</span>
+							</div>
+							<span className={"st" + (x.current ? " ok" : x.installed ? " stale" : "")} title={x.installed && !x.current && x.linked ? `${x.linked} → ${x.exe}` : undefined}>
+								{x.current ? t("skillCurrent") : x.installed ? t("skillStale") : missing ? t("skillNoAgent") : t("skillMissing")}
+							</span>
+							{!x.current && <button className={x.installed ? "send" : "ghost"} disabled={busy} onClick={() => run(() => api.skillInstall(x.dir))}>{x.installed ? t("skillUpdate") : t("install")}</button>}
+							<button className="more" aria-label={`${nameOf(x)} · ${t("deckMenu")}`} title={t("deckMenu")} onClick={(e) => menu(below(e.currentTarget), x)}>⋯</button>
+						</div>
+					);
+				})}
+				<div className="skill-foot">
+					<button className="link" onClick={addDir} disabled={busy}>+ {t("skillAddDir")}</button>
+					{todo.length > 1 && <button className="ghost" disabled={busy} onClick={() => run(async () => { for (const x of todo) await api.skillInstall(x.dir); })}>{t("skillAll").replace("{n}", String(todo.length))}</button>}
+				</div>
+			</div>
 			<Row k={t("remoteControl")}>
-				<Seg value={s.remote.enabled ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => set((x) => ({ ...x, remote: { enabled: !!v } }))} />
+				<Seg value={s.remote.enabled ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => set((x) => ({ ...x, remote: { ...x.remote, enabled: !!v } }))} />
 				<span className={"note" + (s.remote.enabled ? " mono" : "")}>{s.remote.enabled ? `127.0.0.1:${info.port}` : t("remoteOffNote")}</span>
-			</Row>
-			<Row k={t("skill")}>
-				<span className={"note" + (sk.current ? " ok" : "")} style={sk.installed && !sk.current ? { color: "var(--err)" } : undefined}>
-					{!sk.installed ? t("skillMissing") : sk.current ? t("skillCurrent") : t("skillStale")}
-				</span>
-				<button className={sk.current ? "ghost" : "send"} style={{ marginLeft: "auto" }} disabled={busy} onClick={install}>{sk.installed ? t("reinstall") : t("install")}</button>
-				{sk.installed && <button className="ghost" onClick={() => api.reveal(sk.dir)}>{t("folder")} ↗</button>}
-			</Row>
-			{sk.installed && !sk.current && sk.linked && sk.linked !== sk.exe && (
-				<Row k="">
-					<span className="note mono" style={{ whiteSpace: "normal", wordBreak: "break-all" }} title={`${sk.linked} → ${sk.exe}`}>{sk.linked}<br />→ {sk.exe}</span>
-				</Row>
-			)}
-			<Row k={t("howTo")}><span style={{ whiteSpace: "normal", lineHeight: 1.55 }}>{t("howToText")}</span></Row>
-			<Row k={t("cliPath")}>
-				<span className="mono" style={{ fontSize: 12, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={exe}>{exe}</span>
-				<button className="ghost" onClick={() => navigator.clipboard.writeText(`"${exe}" help`).then(() => notify(t("copy")), () => {})}>{t("copy")}</button>
 			</Row>
 			<div className="row" style={{ alignItems: "start" }}>
 				<div className="k">{t("recentCli")}</div>
@@ -479,7 +515,7 @@ function Connect() {
 						<div key={i} style={{ display: "grid", gridTemplateColumns: "62px 60px 1fr auto", gap: 8, alignItems: "baseline", fontSize: 12 }} title={r.error || r.dir}>
 							<span className="mono" style={{ color: "var(--faint)" }}>{r.at}</span>
 							<span className="mono">{r.cmd}</span>
-							<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: r.ok ? "var(--dim)" : "var(--err)" }}>{r.ok ? name(r.dir) : r.error}</span>
+							<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: r.ok ? "var(--dim)" : "var(--err)" }}>{r.ok ? r.dir.split(/[\\/]/).pop() || r.dir : r.error}</span>
 							<span className="mono" style={{ color: "var(--faint)" }}>{r.ms < 1000 ? `${r.ms}ms` : `${(r.ms / 1000).toFixed(1)}s`}</span>
 						</div>
 					))}

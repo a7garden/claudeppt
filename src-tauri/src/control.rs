@@ -165,7 +165,6 @@ pub fn remote_info(state: State<Control>) -> Value {
 		"port": *state.port.lock().unwrap(),
 		"control": control_file(),
 		"recent": *state.recent.lock().unwrap(),
-		"skill": crate::cli::skill_state(None),
 	})
 }
 
@@ -174,10 +173,35 @@ pub fn remote_set_enabled(state: State<Control>, on: bool) {
 	state.enabled.store(on, Ordering::Relaxed);
 }
 
+/// 설정 화면 「에이전트 스킬」 — 아는 에이전트마다의 자리와 사용자가 더한 폴더(extra)의 설치 상태 (2026.12.02)
 #[tauri::command]
-pub fn skill_install() -> Res<Value> {
-	crate::cli::install_skill(None)?;
-	Ok(crate::cli::skill_state(None))
+pub fn skill_list(extra: Vec<String>) -> Vec<Value> {
+	let mut out: Vec<Value> = crate::cli::SKILL_AGENTS
+		.iter()
+		.map(|(id, _)| {
+			let mut v = crate::cli::skill_state(crate::cli::agent_skill_dir(id));
+			v["agent"] = json!(id);
+			v
+		})
+		.collect();
+	for d in extra {
+		let mut v = crate::cli::skill_state(Some(std::path::PathBuf::from(d)));
+		v["agent"] = json!("");
+		out.push(v);
+	}
+	out
+}
+
+#[tauri::command]
+pub fn skill_install(dir: String) -> Res<Value> {
+	let p = std::path::PathBuf::from(dir);
+	crate::cli::install_skill(Some(p.clone()))?;
+	Ok(crate::cli::skill_state(Some(p)))
+}
+
+#[tauri::command]
+pub fn skill_remove(dir: String) -> Res<()> {
+	crate::cli::remove_skill(std::path::Path::new(&dir))
 }
 
 /// 끌 때 — 다른 창이 새로 쓴 control.json 은 남긴다 (pid 가 이 프로세스일 때만 지운다)
