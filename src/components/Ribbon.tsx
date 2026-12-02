@@ -19,6 +19,7 @@
 //     FontList    찾기 칸이 붙은 글꼴 목록
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 텍스트 상자(자동 맞춤 · 텍스트 방향 · 여백 · 단) · 정렬 · 맞춤 · 크기(cm)
+//                 · 도형 편집(EditShapePop: 도형 모양 변경 · 점 편집) · 회전(흐름 배치 요소도 · info.turn)
 //     TextDirBtn · ColumnsPop · InsetPop   텍스트 방향 · 단 · 텍스트 상자 여백 — 홈 › 단락과 도형 서식 › 텍스트 상자가 함께 쓴다 (2026.12.02)
 //     ZoomTab     확대/축소를 고르면 「그림 서식」 대신 — 이미지 변경 · 확대/축소로 돌아가기 · 확대/축소 배경 · 기간 · 테두리 · 효과 · 정렬 · 크기 (2026.12.02)
 //     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
@@ -56,6 +57,8 @@ import { openMenu } from "./ContextMenu";
 import { LINE_HEIGHTS, MARKS, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
+import { BgRemoveDialog, picFile, usePicBg } from "./PicTools";
+import { ARTISTIC, type Artistic } from "../lib/picEffects";
 import { InkMath } from "./InkMath";
 import { useFind } from "./Find";
 import { useZoomKind, zoomBackground, zoomChangeImage, zoomResetImage } from "./Zoom";
@@ -141,9 +144,10 @@ export interface SelInfo {
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
 	groupable: boolean;
 	grouped: boolean;
-	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기 */
+	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기. turn 은 돌리고 뒤집을 수 있는가 (흐름 배치 요소도 · rt.js turnOf) */
 	x: number;
 	y: number;
+	turn?: boolean;
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
@@ -167,8 +171,10 @@ export interface SelInfo {
 	chart: ChartSpec | null;
 	/** 표(또는 그 칸)를 골랐을 때 — 「테이블 디자인 · 레이아웃」 탭이 보일 값 (rt.js tblInfo) */
 	tbl: TblInfo | null;
-	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
-	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number } | null;
+	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로.
+	 *  recolor 는 강조색으로 다시 칠하기(accent1-dark …) · src 는 그림 주소 · orig/bg/art 는 배경 제거 · 꾸밈 효과로 만든 그림의 원본 · 값 · 효과 이름 (PicTools.tsx) */
+	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number;
+		recolor: string | null; src: string; orig: string | null; bg: string | null; art: string | null } | null;
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
@@ -451,6 +457,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 				</HScroll>
 			)}
 			<EqEditor win={win} />
+			<BgRemoveDialog win={win} />
 			<InkMath win={win} />
 		</div>
 	);
@@ -785,6 +792,34 @@ function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (i
 }
 
 /** 도형 갤러리 (PowerPoint 「도형」처럼 그림으로 고른다). 고른 뒤 쪽에서 끌어 그린다 — 홈 · 삽입이 함께 쓴다 */
+/** 도형 편집 — 도형 모양 변경(채우기 · 윤곽선 · 글 · 자리 · 크기는 그대로 꼴만) · 점 편집. PowerPoint 「도형 서식 › 도형 편집」 (2026.12.02).
+ *  선 · 화살표는 꼴을 바꾸지 않는다 (PowerPoint 도 선을 도형으로 바꾸지 못한다) */
+function EditShapePop({ t, info, send }: Ctx) {
+	const cur = info?.geom ?? (info?.round && info.radius >= 50 ? "ellipse" : (info?.radius ?? 0) > 0.5 ? "round" : "rect");
+	return (
+		<Pop label={t("rbEditShape")} big={t("rbEditShape")} disabled={!info?.box || !!info?.arrow || !!info?.image || !!info?.tbl || !!info?.chart}
+			icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>}>
+			{(close) => (
+				<>
+					<h4>{t("rbChangeShape")}</h4>
+					{SHAPE_SETS.filter(([head]) => head !== "rbShLines").map(([head, list]) => (
+						<div key={head} className="rb-grid rb-shapes" role="group" aria-label={t(head)}>
+							{list.map(([k, name, d]) => (
+								<button key={k} aria-pressed={cur === k} onMouseDown={hold} onClick={() => { send("shapeTo", k); close(); }} title={t(name)} aria-label={t(name)}>
+									<Icon d={d} />
+								</button>
+							))}
+						</div>
+					))}
+					<div className="rb-row rb-foot">
+						<button className="wide" aria-pressed={!!info?.pointEdit} disabled={(info?.count ?? 0) > 1} onMouseDown={hold} onClick={() => { send("points"); close(); }}>{t("rbEditPoints")}</button>
+					</div>
+				</>
+			)}
+		</Pop>
+	);
+}
+
 function ShapeGallery({ t, insert, placing }: Ctx) {
 	return (
 		<Pop label={t("rbShape")} big={t("rbShape")} current={null} icon={<Icon><rect x="2" y="2.5" width="7" height="7" rx="1" /><circle cx="10.5" cy="10.5" r="3.5" /></Icon>}>
@@ -924,10 +959,10 @@ async function pickFillPicture(title: string, send: Ctx["send"]) {
 	send("fill", `url("../${rel.split("/").map(encodeURIComponent).join("/")}") center / cover no-repeat`);
 }
 
-/** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
+/** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 · 자유형)도 모양을 따라 긋는다 (rt.js 「모양 도형의 윤곽선 · 그림자」 · 2026.12.02) */
 function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: string }) {
 	return (
-		<ColorPop label={label ?? t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
+		<ColorPop label={label ?? t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
 			extra={
 				<>
 					<h4>{t("rbWeight")}</h4>
@@ -1206,7 +1241,7 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 				])}>
 				<Icon d="M2.5 2v12M5 4.5h8v3H5zM5 9.5h5v3H5z" /><Caret />
 			</button>
-			<button disabled={!info?.abs} title={t("rbRotate")} aria-label={t("rbRotate")}
+			<button disabled={!info?.turn} title={t("rbRotate")} aria-label={t("rbRotate")}
 				onClick={(e) => openMenu(e, [
 					{ label: t("rbRotR"), run: () => send("rotate", 90) },
 					{ label: t("rbRotL"), run: () => send("rotate", -90) },
@@ -1491,9 +1526,7 @@ function ShapeTab(c: Ctx) {
 		<>
 			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
 			<Grp label={t("rbInsertShapes")}>
-				<Big icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>} label={t("rbEditShape")}
-					disabled={none || !info?.abs || !!info?.rot || (info?.count ?? 0) > 1}
-					menu={(e) => openMenu(e, [{ label: t("rbEditPoints"), checked: !!info?.pointEdit, run: () => send("points") }])} />
+				<EditShapePop {...c} />
 				<Big icon={<Icon><circle cx="6" cy="7" r="3.8" /><circle cx="10" cy="9" r="3.8" /></Icon>} label={t("rbMergeShapes")}
 					title={(info?.count ?? 0) < 2 ? t("rbMergeHint") : t("rbMergeShapes")} disabled={(info?.count ?? 0) < 2}
 					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
@@ -1561,7 +1594,7 @@ function ShapeTab(c: Ctx) {
 				{posField("y", "rbPosY")}
 				<label className="rb-dim" title={t("rbAngle")}>
 					<span aria-hidden>⟳</span>
-					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.abs} mono />
+					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.turn} mono />
 					<span className="unit">°</span>
 				</label>
 			</Grp>
@@ -1573,15 +1606,31 @@ function ShapeTab(c: Ctx) {
 const PIC_STEPS = [-0.4, -0.2, 0, 0.2, 0.4];
 const CROP_RATIOS: [string, number][] = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["3:4", 3 / 4], ["4:3", 4 / 3], ["9:16", 9 / 16], ["16:9", 16 / 9]];
 
-/** 그림 서식 — PowerPoint 차례대로 조정(수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비) */
+// 꾸밈 효과 이름 (picEffects ARTISTIC 차례) — PowerPoint 「꾸밈 효과」 갤러리의 이름
+const ARTISTIC_KEYS: Record<Artistic, Key> = {
+	pencilGrayscale: "fxPencilGrayscale", pencilSketch: "fxPencilSketch", lineDrawing: "fxLineDrawing", glowEdges: "fxGlowEdges",
+	mosaicBubbles: "fxMosaicBubbles", glass: "fxGlass", cement: "fxCement", texturizer: "fxTexturizer",
+};
+
+/** 그림 서식 — PowerPoint 차례대로 조정(배경 제거 · 수정 · 색 · 꾸밈 효과 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비)
+ *  2026.12.02 : 배경 제거 · 강조색으로 다시 칠하기(강조 1~6 × 어둡게 · 밝게) · 꾸밈 효과 여덟을 더했다. 배경 제거 · 꾸밈 효과는 새 그림을 assets/ 에 만들어
+ *  덱 폴더에 써야 해서 협업 화면(remote)에서는 흐린다 */
 function PictureTab(c: Ctx) {
-	const { t, info, send } = c;
+	const { t, info, send, win } = c;
 	const pic = info?.pic;
+	// 꾸밈 효과 — 하나만 고른다. 흐리게는 CSS 필터, 나머지는 새 그림이라 서로 바꿀 때 다른 쪽을 걷는다
+	const artTo = async (fx: Artistic | null, blur = 0) => {
+		if (!pic) return;
+		if ((pic.art ?? null) !== fx) await picFile(win.current, pic, { fx });
+		if ((pic.blur ?? 0) !== blur) send("picAdjust", { blur });
+	};
 	const sign = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 	const transparency = info ? 100 - info.opacity : 0;
 	return (
 		<>
 			<Grp label={t("rbAdjust")}>
+				<Big icon={<Icon><path d="M3 13.5c1.5-3 3-4.5 5-4.5s3.5 1.5 5 4.5" /><circle cx="8" cy="5.5" r="2.5" /><path d="M1.5 1.5h3M1.5 1.5v3M14.5 1.5h-3M14.5 1.5v3" strokeWidth="1" /></Icon>} label={t("rbRemoveBg")} title={t("rbRemoveBgHint")} disabled={!pic || remote}
+					onClick={() => pic && usePicBg.getState().show(pic)} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></Icon>} label={t("rbCorrections")} disabled={!pic}
 					menu={(e) => openMenu(e, [
 						...PIC_STEPS.map((v) => ({ label: `${t("rbBrightness")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.bright ?? 0) - v) < 0.05, run: () => send("picAdjust", { bright: v }) })),
@@ -1593,14 +1642,22 @@ function PictureTab(c: Ctx) {
 						// 채도 — PowerPoint 「색 채도」와 같은 일곱 걸음
 						...[0, 0.33, 0.66, 1, 1.33, 1.66, 2].map((v) => ({ label: `${t("rbSaturation")} ${Math.round(v * 100)}%`, checked: Math.abs((pic?.sat ?? 1) - v) < 0.05, run: () => send("picAdjust", { sat: v }) })),
 						"-" as const,
-						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia, run: () => send("picRecolor", "none") },
+						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia && !pic?.recolor, run: () => send("picRecolor", "none") },
 						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picRecolor", "gray") },
 						{ label: t("rbSepia"), checked: !!pic?.sepia, run: () => send("picRecolor", "sepia") },
 						// 희미하게 — PowerPoint 가 밝기 +70% · 대비 -70% 로 쓰는 것과 같다
 						{ label: t("rbWashout"), checked: Math.abs((pic?.bright ?? 0) - 0.7) < 0.05 && Math.abs((pic?.contrast ?? 0) + 0.7) < 0.05, run: () => send("picAdjust", { bright: 0.7, contrast: -0.7 }) },
+						// 강조색으로 다시 칠하기 — PowerPoint 갤러리의 둘째 · 셋째 줄 (강조 1~6 어둡게 · 밝게). 색은 덱 테마의 강조색 · 보조 색
+						...(["dark", "light"] as const).flatMap((k) => ["-" as const, ...[1, 2, 3, 4, 5, 6].map((n) => ({
+							label: t(k === "dark" ? "rbRecolorDark" : "rbRecolorLight").replace("{n}", String(n)), checked: pic?.recolor === `accent${n}-${k}`, run: () => send("picRecolor", `accent${n}-${k}`),
+						}))]),
 					])} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" strokeDasharray="1.5 1.5" /><circle cx="8" cy="8" r="2.5" /></Icon>} label={t("rbArtistic")} disabled={!pic}
-					menu={(e) => openMenu(e, [0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => send("picAdjust", { blur: v }) })))} />
+					menu={(e) => openMenu(e, [
+						...[0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: !pic?.art && Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => void artTo(null, v) })),
+						"-" as const,
+						...ARTISTIC.map((k) => ({ label: t(ARTISTIC_KEYS[k]), checked: pic?.art === k, disabled: remote, run: () => void artTo(k) })),
+					])} />
 				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 13.5l11-11M2.5 9l6.5-6.5M7 13.5l6.5-6.5" strokeWidth="1" /></Icon>} label={t("rbPicTransparency")} disabled={!pic}
 					menu={(e) => openMenu(e, [0, 15, 30, 50, 65, 80].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))} />
 				<Col>

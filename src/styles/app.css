@@ -2193,6 +2193,20 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .eq-box textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: 13px; }
 .eq-view { min-height: 56px; display: flex; align-items: center; justify-content: center; padding: 8px; font-size: 26px; background: #fff; color: #111; border: 1px solid var(--hair); border-radius: var(--r-ctl); overflow: auto; }
 .eq-box .acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+/* 배경 제거 창 (PicTools.tsx) — 수식 창과 같은 틀. 붓 두 개 · 모든 변경 내용 삭제 / 허용 오차 · 붓 크기 / 그림(지울 곳 분홍) */
+.bg-box { width: min(680px, 94vw); }
+.bg-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.bg-tools button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.bg-tools button:hover { background: var(--hair); }
+.bg-tools button.on { background: var(--hair-2); outline-color: var(--text); }
+.bg-dot { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 12px; line-height: 1; }
+.bg-dot.keep { background: #28aa50; } .bg-dot.rm { background: #dc2828; }
+.bg-sliders { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--dim); }
+.bg-sliders label { display: inline-flex; align-items: center; gap: 8px; }
+.bg-sliders .mono { min-width: 2.5em; color: var(--text); }
+.bg-view { display: grid; place-items: center; min-height: 160px; padding: 8px; border-radius: var(--r-ctl); background: repeating-conic-gradient(#d8d8d8 0% 25%, #fff 0% 50%) 0 0 / 16px 16px; }
+.bg-view canvas { display: block; max-width: 100%; max-height: 56vh; cursor: crosshair; touch-action: none; }
+.bg-view .err { color: var(--err); font-size: 12px; } .bg-view .dim { color: #666; }
 /* 보는 사람 화면 (Audience.tsx) — 다른 모니터에 지금 쪽만. 마우스는 숨긴다 */
 .show.audience { cursor: none; }
 /* 추가 기능 (Extensions.tsx): 승인 · 입력 · 만들기 창은 머리글/바닥글 창과 같은 꼴, 설정 갈래는 목록 한 줄에 한 추가 기능 */

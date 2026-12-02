@@ -27,6 +27,30 @@ const IN = (px: number) => px / 96;
 const GEOMS = new Set(["triangle", "rtTriangle", "diamond", "parallelogram", "trapezoid", "hexagon", "chevron", "homePlate", "rightArrow", "leftArrow", "upArrow", "downArrow"]);
 const PT = (px: number) => Math.round(px * 0.75 * 10) / 10;
 
+/** 사용자 지정 도형의 점 — rt.js parseNodes 꼴. 옛 뽑기 결과는 [x, y] 다 */
+type FreeNode = { x: number; y: number; ix: number; iy: number; ox: number; oy: number };
+const asNode = (p: FreeNode | [number, number]): FreeNode => (Array.isArray(p) ? { x: p[0], y: p[1], ix: p[0], iy: p[1], ox: p[0], oy: p[1] } : p);
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+/** 사용자 지정 도형의 고리들(0~1) → pptxgenjs 자유형 점 (w · h 를 곱한다 · 보통 인치).
+ *  고리마다 첫 점에서 새로 시작해(moveTo) 선분마다 lnTo · cubicBezTo 를 잇고 닫는다. 마지막 점 → 첫 점 선분이 곡선이면 그것도 긋는다.
+ *  선분은 앞 점의 나가는 손잡이(o)나 뒤 점의 들어오는 손잡이(i)가 점에서 떨어져 있으면 곡선이다 (rt.js curved).
+ *  2026.12.02 : 점 편집의 곡선 점 — 전에는 꺾은선(lnTo)만 썼다 */
+export function custPoints(rings: (FreeNode | [number, number])[][], w: number, h: number) {
+	const out: Record<string, unknown>[] = [];
+	for (const ring of rings) {
+		const r = ring.map(asNode);
+		if (r.length < 2) continue;
+		out.push({ x: r[0].x * w, y: r[0].y * h, moveTo: true });
+		r.forEach((a, i) => {
+			const b = r[(i + 1) % r.length];
+			if (!near(a.ox, a.x) || !near(a.oy, a.y) || !near(b.ix, b.x) || !near(b.iy, b.y)) out.push({ x: b.x * w, y: b.y * h, curve: { type: "cubic", x1: a.ox * w, y1: a.oy * h, x2: b.ix * w, y2: b.iy * h } });
+			else if (i < r.length - 1) out.push({ x: b.x * w, y: b.y * h });
+		});
+		out.push({ close: true });
+	}
+	return out;
+}
+
 // PowerPoint 는 「정확히」 줄 간격에서 첫 줄 기준선을 글상자 위에서 약 0.716 × 줄 높이 + 0.089 × 글자 크기 아래에 둔다.
 // 브라우저는 글꼴의 위 · 아래 높이로 정한다 — 그 차이만큼 글상자를 옮겨야 글자가 같은 높이에 선다.
 // 2026.11.17 : Pretendard 로 크기 12~56px × 줄 높이 1.0~1.8 의 28칸을 내보내 PowerPoint 쪽 그림과 견주어 맞췄다 (남은 어긋남 1px 안 — 줄 높이 1.0 은 글자가 상자 위로 넘쳐 재지 못했다).
@@ -251,19 +275,20 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
 				const geom = it.geom && GEOMS.has(it.geom) ? (it.geom as any) : null;
-				// 사용자 지정 도형(도형 병합 · 점 편집) — PowerPoint 자유형(custGeom). 고리마다 처음 점에서 새로 시작하고 닫는다 (2026.12.01)
-				const free = it.geom === "custom" && Array.isArray(it.path) && it.path.length ? it.path as [number, number][][] : null;
+				// 사용자 지정 도형(도형 병합 · 점 편집) — PowerPoint 자유형(custGeom). 고리마다 처음 점에서 새로 시작하고 닫는다 (2026.12.01 · 곡선 2026.12.02 custPoints)
+				const free = it.geom === "custom" && Array.isArray(it.path) && it.path.length ? it.path as Parameters<typeof custPoints>[0] : null;
 				const shape = free ? ("custGeom" as any) : geom ?? (isRound ? pptx.ShapeType.ellipse : it.radius > 0.5 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect);
 				// 선은 PowerPoint 가 도형 테두리 가운데에 긋는다 — CSS border(안쪽)와 같은 자리가 되게 도형을 선 두께 반만큼 줄인다.
 				// 2026.11.24 : 줄이지 않아 테두리 있는 상자가 PPTX 에서 선 두께만큼 커졌다
-				const g = it.line ? it.line.w / 2 : 0;
+				// 모양 도형은 줄이지 않는다 — 화면도 선 가운데를 윤곽에 맞춰 긋는다 (rt.js 「모양 도형의 윤곽선 · 그림자」 · 2026.12.02)
+				const g = it.line && !free && !geom ? it.line.w / 2 : 0;
 				slide.addShape(shape, {
 					x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(0, it.w - g * 2)), h: IN(Math.max(0, it.h - g * 2)),
 					// 그라데이션 · 그림 채우기는 첫 색으로 자리만 잡고 다 쓴 뒤 바꾼다 (putFill)
 					fill: it.fill && !it.bg ? { color: it.fill.hex, transparency: Math.round((1 - it.fill.alpha) * 100) } : it.bg ? { color: it.bg.grad?.stops[0].hex || "FFFFFF" } : { type: "none" },
 					line: it.line ? { color: it.line.hex, width: PT(it.line.w), dashType: dashOf(it.line.dash), transparency: Math.round((1 - it.line.alpha) * 100) } : { type: "none" },
 					rectRadius: !free && !geom && !isRound && it.radius > 0.5 ? IN(Math.max(0, Math.min(it.radius, Math.min(it.w, it.h) / 2) - g)) : undefined,
-					points: free ? free.flatMap((r) => [...r.map(([px, py], k) => ({ x: IN(px * it.w), y: IN(py * it.h), ...(k === 0 ? { moveTo: true } : {}) })), { close: true as const }]) : undefined,
+					points: free ? custPoints(free, IN(it.w), IN(it.h)) : undefined,
 					rotate: it.rot || undefined,
 					// 바깥 그림자 — 거리 · 방향은 x · y 어긋남에서, 흐림은 CSS blur 그대로 (가져오기가 blurRad 를 그대로 blur 로 썼다)
 					shadow: it.shadow ? shadowOf(it.shadow) : undefined,
@@ -283,7 +308,10 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			} else if (it.type === "image") {
 				// 서식을 단 그림 — 테두리는 PowerPoint 가 그림 가장자리 가운데에 긋는다. 상자처럼 선 두께 반만큼 줄여 같은 자리에 둔다
 				const g = it.pic?.line ? it.pic.line.w / 2 : 0;
-				slide.addImage({ data: it.data.replace(/^data:/, ""), x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(1, it.w - g * 2)), h: IN(Math.max(1, it.h - g * 2)), altText: it.alt || undefined, rotate: it.rot || undefined });
+				// 아이콘(svg) — pptxgenjs 가 SVG 와 PNG 대체 그림을 함께 담고 blip 에 asvg:svgBlip 을 단다 (PowerPoint 아이콘과 같은 꼴 · 2026.12.02).
+				// 대체 그림은 pptxgenjs 가 이 데이터 주소를 그대로 그림으로 띄워 그리므로 「data:」 를 떼지 않는다. 투명도는 그림 투명도로
+				slide.addImage({ data: it.svg ? it.data : it.data.replace(/^data:/, ""), x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(1, it.w - g * 2)), h: IN(Math.max(1, it.h - g * 2)), altText: it.alt || undefined, rotate: it.rot || undefined,
+					transparency: it.svg && it.alpha < 0.999 ? Math.round((1 - it.alpha) * 100) : undefined });
 				if (it.pic) pics.push({ i: chains.length - 1, fmt: it.pic, w: it.w - g * 2, h: it.h - g * 2 });
 			} else if (it.type === "text") {
 				// PowerPoint 는 같은 글꼴도 브라우저보다 조금 넓게 그린다 — 줄바꿈이 달라지지 않게 줄 방향으로 4% 넓힌다 (정렬 방향 반대쪽으로 · textBox)
@@ -774,7 +802,7 @@ function putHeadSize(sp: Element, size: string) {
 
 // ── 그림 서식 ──────────────────────────────────────────────────────────
 // pptxgenjs 는 그림에 자르기 · 밝기 · 테두리를 달지 못한다. 다 쓴 슬라이드 XML 의 <p:pic> 에 PowerPoint 가 쓰는 꼴 그대로 넣는다:
-//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비) · duotone(세피아), blip 뒤에 srcRect(자르기). 채도 · 흐리게는 그림 픽셀에 입힌다
+//   blipFill › blip 안에 alphaModFix(투명도) · grayscl(회색조) · lum(밝기 · 대비) · duotone(세피아 · 강조색으로 다시 칠하기), blip 뒤에 srcRect(자르기). 채도 · 흐리게는 그림 픽셀에 입힌다
 //   spPr 안에 prstGeom(사각형 · 타원 · 둥근 사각형) · ln(테두리) · effectLst(그림자)
 // 밝기 · 대비는 웹(CSS brightness · contrast 는 곱하기)과 PowerPoint(lum 은 더하기에 가깝다)의 셈이 달라 조금 다르게 보인다
 
@@ -783,6 +811,8 @@ export interface PicFmt {
 	crop: number[]; bright: number; contrast: number; gray: boolean; alpha: number;
 	/** 다시 칠하기 세피아 — 2026.12.01. 채도 · 흐리게는 그림 픽셀에 입혀 오므로 여기 없다 */
 	sepia?: boolean;
+	/** 강조색으로 다시 칠하기 — 2026.12.02. hex 는 쪽에서 푼 테마 색(# 없이), dark 면 「어둡게」(강조색 → 흰색) · 아니면 「밝게」(검정 → 강조색) */
+	recolor?: { hex: string; dark: boolean } | null;
 	line: { hex: string; alpha: number; w: number; dash: string } | null;
 	radius: number; round: boolean; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null;
 }
@@ -798,7 +828,12 @@ export function picParts(p: PicFmt, w: number, h: number) {
 	const fx = (p.alpha < 0.999 ? `<a:alphaModFix amt="${pct(p.alpha)}"/>` : "") + (p.gray ? "<a:grayscl/>" : "") +
 		(p.bright || p.contrast ? `<a:lum bright="${pct(p.bright)}" contrast="${pct(p.contrast)}"/>` : "") +
 		// 세피아 — PowerPoint 「다시 칠하기 › 세피아」가 쓰는 두 색(검정 · 엷은 갈색)
-		(p.sepia ? `<a:duotone><a:prstClr val="black"/><a:srgbClr val="D9C3A5"><a:tint val="50000"/><a:satMod val="180000"/></a:srgbClr></a:duotone>` : "");
+		(p.sepia ? `<a:duotone><a:prstClr val="black"/><a:srgbClr val="D9C3A5"><a:tint val="50000"/><a:satMod val="180000"/></a:srgbClr></a:duotone>` : "") +
+		// 강조색으로 다시 칠하기 — PowerPoint 「다시 칠하기 › 강조 n 어둡게 · 밝게」와 같은 두 색 (어둡게: 45% 음영 · 채도 135% → 흰색, 밝게: 검정 → 45% 밝게 · 채도 400%).
+		// 테마 색(schemeClr)이 아니라 색 값으로 쓴다 — 내보낸 PPTX 의 테마는 덱의 테마가 아니다. PowerPoint 에서 다시 칠하기를 다른 것으로 고를 수 있다
+		(p.recolor ? (p.recolor.dark
+			? `<a:duotone><a:srgbClr val="${p.recolor.hex}"><a:shade val="45000"/><a:satMod val="135000"/></a:srgbClr><a:prstClr val="white"/></a:duotone>`
+			: `<a:duotone><a:prstClr val="black"/><a:srgbClr val="${p.recolor.hex}"><a:tint val="45000"/><a:satMod val="400000"/></a:srgbClr></a:duotone>`) : "");
 	// 채도 · 흐리게는 여기서 쓰지 않는다 — 내보낼 때 그림 픽셀에 입혀 넘긴다 (rt.js picItem). blip 안의 hsl · blur 는 PowerPoint 가
 	// 채도를 회색 · 검정으로, 흐리게를 빈 그림으로 그렸고, 2010 그림 효과(a14:imgEffect)는 효과를 입힌 결과를 본 그림으로 둬야 해서 소용이 없었다 (2026.12.01 PowerPoint 쪽 그림으로 확인)
 	// 둥근 사각형의 adj 는 짧은 변에 대한 모서리 반지름 비율(최대 0.5)
