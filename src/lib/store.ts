@@ -39,6 +39,7 @@ import type { Report } from "./check";
 import { tell } from "./frames";
 import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
+import { HeldElsewhere } from "./windows";
 import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "./fonts";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -1259,9 +1260,13 @@ export const useDeck = create<S>()((set, get) => ({
 	outside: null,
 
 	openProject: async (dir) => {
+		// 다른 창이 연 프레젠테이션이면 그 창을 앞으로 가져오고 여기서는 열지 않는다 — 두 창이 한 프레젠테이션을 고치면 서로의 저장 · Claude 결과를 덮는다 (windows.ts).
+		// 닫기보다 먼저 묻는다 — 지금 연 프레젠테이션을 닫은 뒤에 막히면 이 창은 빈 채로 남는다
+		if (!remote && (await api.windowHolder(dir).catch(() => null))) throw new HeldElsewhere();
 		await get().closeProject();
 		const deck = await readDeck(dir);
 		const id = await api.open(dir);
+		if (!remote) api.windowClaim(dir).catch(() => {});
 		await api.vcsInit(dir);
 		const pins = await readJson<Pin[]>(dir, ".claudeppt/pins.json", []);
 		const assign = await readJson<Record<string, string[]>>(dir, ".claudeppt/assign.json", {});
@@ -1391,6 +1396,7 @@ export const useDeck = create<S>()((set, get) => ({
 		clearTimeout(directTimer);
 		const { id } = get();
 		if (id) await api.close(id).catch(() => {});
+		if (id && !remote) await api.windowClaim(null).catch(() => {});
 		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
 		// 닫은 프레젠테이션의 슬라이드 창은 더 말을 받지 않는다 — 남은 것을 비운다
 		get().frames.clear();

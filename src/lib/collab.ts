@@ -15,7 +15,7 @@ import { appWindow, call, remote, remoteDeck } from "./transport";
 import { isRibbonAttr, okRibbonValue } from "./edits";
 import { tNow } from "./i18n";
 import { type ShareVia, useSettings } from "./settings";
-import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Release, type Turn, useDeck } from "./store";
+import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Release, sameDir, type Turn, useDeck } from "./store";
 
 /** 팀원 권한 (invite.rs Role) — 편집 · 담당 쪽만 · 의견만 · 보기만 */
 export type Role = "edit" | "assigned" | "comment" | "view";
@@ -167,7 +167,11 @@ function hostView(force = false) {
 /** 지금 연 프레젠테이션을 공유한다. 이미 켜져 있으면(화면을 다시 띄움 · resumeHost) 공유하던 프레젠테이션 그대로 */
 export async function startHost(): Promise<CollabInfo> {
 	const d = useDeck.getState();
-	const info = (await call<CollabInfo | null>("collab_info").catch(() => null)) ?? (await call<CollabInfo>("collab_start", { dir: d.dir, title: d.deck?.title ?? "" }));
+	const on = await call<CollabInfo | null>("collab_info").catch(() => null);
+	// 협업 서버는 앱에 하나다 (2026.12.02 · 프레젠테이션 창이 여럿 · windows.ts). 다른 창이 공유하는 프레젠테이션에 이 창이 붙으면 두 창이 같은 요청을 받아 두 번 처리한다.
+	// 이 창이 공유하던 것(sharedDir)이거나 프레젠테이션 없이 다시 붙는 것(main 의 resumeHost)만 그대로 잇는다
+	if (on && !sharedDir && d.dir && !sameDir(on.deck.dir, d.dir)) throw new Error(tNow("winShared"));
+	const info = on ?? (await call<CollabInfo>("collab_start", { dir: d.dir, title: d.deck?.title ?? "" }));
 	sharedDir = info.deck.dir;
 	away = false;
 	useCollab.setState({ info, members: info.members });

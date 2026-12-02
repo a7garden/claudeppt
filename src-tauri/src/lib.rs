@@ -7,6 +7,7 @@
 //   팀 협업              collab.rs — 「설정 › 협업」을 켜면 브라우저 팀원에게 화면 · 슬라이드 · 상태를 내주는 서버 (기본 꺼짐)
 //   추가 기능            extension.rs: 확장 꾸러미(.cppx) 받기 · 깔기 · 지우기 · 묶기. 코드는 화면이 격리해서 돌린다 (src/lib/extHost.ts)
 //   바깥 제어            control.rs — 앱 밖 Claude Code 가 CLI(cli.rs · 같은 실행 파일에 인자를 주어 부른다)로 앱을 부리는 통로
+//   프레젠테이션 창 여러 개        windows.rs — 프레젠테이션마다 창 하나 · 한 프레젠테이션은 한 창에만 · 마지막 창이 닫히면 끈다
 
 mod audience;
 mod branch;
@@ -33,6 +34,7 @@ mod trust;
 mod tunnel;
 mod usage;
 mod watch;
+mod windows;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -68,12 +70,7 @@ pub struct AppState {
 pub fn run() {
 	tauri::Builder::default()
 		// 맨 먼저 — 앱이 떠 있을 때 두 번째로 켜진 것(초대 링크를 눌렀을 때)은 링크만 떠 있는 앱에 넘기고 곧바로 꺼진다 (collab.rs links_opened)
-		.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-			if let Some(w) = app.get_webview_window("main") {
-				let _ = w.unminimize();
-				let _ = w.set_focus();
-			}
-		}))
+		.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| windows::focus_any(app)))
 		.plugin(tauri_plugin_deep_link::init())
 		.plugin(tauri_plugin_opener::init())
 		.plugin(tauri_plugin_dialog::init())
@@ -85,18 +82,10 @@ pub fn run() {
 		.manage(runner::Runners::default())
 		.manage(p2p::P2p::default())
 		.manage(collab::JoinLinks::default())
+		.manage(windows::Windows::default())
+		// 앱 창이 닫히면 — 쥔 프레젠테이션을 놓고, 그 창이 띄운 보는 사람 화면을 닫고(남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다), 마지막 창이면 앱을 끈다
+		.on_window_event(windows::on_event)
 		.setup(|app| {
-			// 주 창을 닫으면 보는 사람 화면도 닫는다 — 남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다 (audience.rs)
-			if let Some(main) = app.get_webview_window("main") {
-				let h = app.handle().clone();
-				main.on_window_event(move |e| {
-					if matches!(e, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
-						if let Some(w) = h.get_webview_window(audience::LABEL) {
-							let _ = w.destroy();
-						}
-					}
-				});
-			}
 			// 초대 링크(claudeppt://…)로 켜졌거나, 떠 있는 동안 링크가 눌렸다 — 설치 프로그램이 Windows 에 claudeppt: 를 이 앱으로 적어 둔다 (tauri.conf.json)
 			{
 				use tauri_plugin_deep_link::DeepLinkExt;
@@ -141,6 +130,11 @@ pub fn run() {
 			audience::monitors_list,
 			audience::audience_open,
 			audience::audience_close,
+			windows::window_open,
+			windows::window_holder,
+			windows::window_claim,
+			windows::window_others,
+			windows::window_decks,
 			project::deck_trash,
 			vcs::vcs_init,
 			vcs::vcs_commit,
@@ -528,6 +522,8 @@ mod acl_tests {
 		let audience = tauri::WebviewWindowBuilder::new(&app, "audience", Default::default()).build().unwrap();
 		let local = "http://tauri.localhost/";
 		assert!(get_ipc_response(&main, call("runner_list", local)).is_ok(), "main 창의 앱 화면은 부른다");
+		let deck = tauri::WebviewWindowBuilder::new(&app, "deck-1", Default::default()).build().unwrap();
+		assert!(get_ipc_response(&deck, call("runner_list", local)).is_ok(), "「새 창」으로 연 프레젠테이션 창도 부른다 (windows.rs)");
 		assert!(get_ipc_response(&join, call("runner_list", local)).is_err(), "공유 프레젠테이션 창은 앱 주소로 옮겨 가도 못 부른다");
 		assert!(get_ipc_response(&audience, call("runner_list", local)).is_err(), "보는 사람 화면은 앱 화면이어도 앱 명령을 못 부른다 (사건만)");
 		assert!(get_ipc_response(&join, call("runner_list", "http://abcdefghij0123456789.localhost:23456/")).is_err(), "출입구 주소에서도 못 부른다");

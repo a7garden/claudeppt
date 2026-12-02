@@ -1,4 +1,5 @@
 // 앱 설정 — %APPDATA%/com.seesun.claudeppt/settings.json 한 파일. 모양은 여기서 정하고 Rust 는 읽고 쓰기만 한다.
+import { emit, listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api } from "./api";
 import { remote } from "./transport";
@@ -195,6 +196,9 @@ interface Store {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** 프레젠테이션 창끼리 설정을 맞추는 사건 · 보낸 창 표시 — 제가 보낸 것은 받지 않는다 */
+const SETTINGS_EVENT = "settings-changed";
+const WINDOW_KEY = Math.random().toString(36).slice(2);
 
 export const useSettings = create<Store>()((set, get) => ({
 	s: DEFAULTS,
@@ -212,6 +216,9 @@ export const useSettings = create<Store>()((set, get) => ({
 		const s = merge(raw);
 		if (!s.library) s.library = (await api.paths()).library;
 		set({ s, loaded: true });
+		// 다른 프레젠테이션 창이 바꾼 설정을 받는다 (2026.12.02 · windows.ts) — 받기만 하고 다시 저장하지 않는다.
+		// 받지 않으면 이 창이 다음에 저장할 때 옛 설정으로 다른 창의 변경(최근 프레젠테이션 · 템플릿 · 테마)을 덮는다
+		listen<{ from: string; s: Settings }>(SETTINGS_EVENT, (e) => { if (e.payload.from !== WINDOW_KEY) set({ s: merge(e.payload.s) }); }).catch(() => {});
 	},
 	set: (fn) => {
 		const s = fn(get().s);
@@ -221,6 +228,7 @@ export const useSettings = create<Store>()((set, get) => ({
 			try { localStorage.setItem(REMOTE_KEY, JSON.stringify({ me: s.me, lang: s.lang, theme: s.theme })); } catch {}
 			return;
 		}
+		emit(SETTINGS_EVENT, { from: WINDOW_KEY, s }).catch(() => {});
 		saveTimer = setTimeout(() => api.settingsSave(s).catch(() => {}), 300);
 	},
 	remember: (dir) => get().set((s) => ({ ...s, recent: [dir, ...s.recent.filter((d) => d !== dir)].slice(0, 12) })),

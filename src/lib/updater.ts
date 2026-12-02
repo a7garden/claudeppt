@@ -8,9 +8,11 @@
 //                     앱 밖 Claude Code 가 5분 넘게 이 앱을 부르지 않았고 · 요청칸에 보내지 않은 글 · 첨부가 없고 ·
 //                     창을 2분 넘게 떠나 있었거나 5분 넘게 손대지 않았을 때.
 //                     글을 고치거나 Claude 의 턴이 도는 중에 앱이 꺼지면 그 일이 끊긴다 — 그래서 사람이 쉬는 틈을 기다린다
+// 2026.12.02 : 프레젠테이션 창이 여럿이면(windows.ts) 저절로 설치하지 않는다 — 다른 창의 일은 이 창(main)이 볼 수 없다. 사람이 설치를 누르면 그 창들의 프레젠테이션도 다시 연다
 // 2026.11.25 : 요청칸에 써 두고 자리를 비우면(창을 2분 떠남) 설치해 다시 켜며 그 글 · 첨부가 사라졌다 — 보내지 않은 글이 있으면 미룬다.
 //              바깥 Claude Code 기준(2분)이 보내기 전에 묻는 기준(store OUTSIDE_MS 5분)보다 짧아, 묻는 동안에도 설치될 수 있었다 — 같은 값을 쓴다
 import { relaunch } from "@tauri-apps/plugin-process";
+import { api } from "./api";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { useEffect } from "react";
 import { create } from "zustand";
@@ -28,8 +30,9 @@ const IDLE_MS = 5 * 60 * 1000;
 /** 앱 밖 Claude Code 의 마지막 명령 뒤 이만큼은 설치하지 않는다 — 그 세션의 다음 명령이 꺼진 앱을 다시 띄우며 엉킨다.
  *  보내기 전에 「앱 밖 Claude Code 가 방금 다뤘다」고 묻는 기준과 같다 */
 const OUTSIDE_QUIET_MS = OUTSIDE_MS;
-/** 다시 켠 뒤 열 프레젠테이션 */
+/** 다시 켠 뒤 열 프레젠테이션 · 다른 창들의 프레젠테이션 */
 export const RESUME_KEY = "claudeppt.resume";
+const RESUME_WINDOWS = "claudeppt.resume.windows";
 
 interface U {
 	/** ready — 내려받아 두었고 설치만 남았다 */
@@ -99,6 +102,7 @@ export const useUpdate = create<U>()((set, get) => ({
 		try {
 			const dir = useDeck.getState().dir;
 			if (dir) localStorage.setItem(RESUME_KEY, dir); else localStorage.removeItem(RESUME_KEY);
+			localStorage.setItem(RESUME_WINDOWS, JSON.stringify(await api.windowDecks().catch(() => [])));
 		} catch {}
 		try {
 			await pending.install();
@@ -164,9 +168,9 @@ export function useAutoUpdate(ready: boolean) {
 		addEventListener("focus", focus);
 		if (!document.hasFocus()) leftAt = Date.now();
 		// 30초마다 — 받아 두었고 쉬는 틈이면 설치한다
-		const t = setInterval(() => {
+		const t = setInterval(async () => {
 			const u = useUpdate.getState();
-			if (u.phase === "ready" && quiet()) u.install();
+			if (u.phase === "ready" && quiet() && !(await api.windowOthers().catch(() => 0))) u.install();
 		}, 30 * 1000);
 		return () => {
 			evs.forEach((e) => removeEventListener(e, touched, true));
@@ -182,4 +186,7 @@ export async function resumeAfterUpdate() {
 	let dir: string | null = null;
 	try { dir = localStorage.getItem(RESUME_KEY); localStorage.removeItem(RESUME_KEY); } catch {}
 	if (dir && !useDeck.getState().deck) await useDeck.getState().openProject(dir).catch(() => {});
+	let others: string[] = [];
+	try { others = JSON.parse(localStorage.getItem(RESUME_WINDOWS) || "[]"); localStorage.removeItem(RESUME_WINDOWS); } catch {}
+	for (const d of others) if (typeof d === "string") await api.windowOpen(d).catch(() => {});
 }
