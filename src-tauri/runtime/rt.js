@@ -2386,6 +2386,20 @@
 		if (x - b.left < rim || b.right - x < rim || y - b.top < rim || b.bottom - y < rim) return null;
 		return tt;
 	};
+	/** 누른 자리 둘레(화면 6px)에서 가장 가까운 글 요소 — 글 없는 도형 t 를 눌렀을 때 바로 곁의 글을 대신 잡으려고. 고른 것 표시(#deck-ui)와 t 안의 것은 뺀다 */
+	const textNear = (t, x, y) => {
+		const R = scr(6);
+		let best = null, bd = Infinity;
+		for (const [kx, ky] of [[0, -0.5], [0, 0.5], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+			const el = document.elementFromPoint(x + kx * R, y + ky * R);
+			if (!el || el === t || el === root || !root.contains(el) || el.closest("#deck-ui") || t.contains(el)) continue;
+			const tt = textAt(el, null);
+			if (!tt || !(tt.innerText || "").trim()) continue;
+			const d = Math.hypot(kx, ky);
+			if (d < bd) { bd = d; best = el; }
+		}
+		return best;
+	};
 	const showGuides = (z, g) => {
 		Object.assign(gx.style, g?.gx != null ? { display: "block", left: z.S.left + g.gx - 0.5 + "px", top: z.S.top + "px", width: "1px", height: z.S.height + "px" } : { display: "none" });
 		Object.assign(gy.style, g?.gy != null ? { display: "block", top: z.S.top + g.gy - 0.5 + "px", left: z.S.left + "px", height: "1px", width: z.S.width + "px" } : { display: "none" });
@@ -2788,7 +2802,10 @@
 			e.preventDefault();
 			return;
 		}
-		const t = e.target.closest("[contenteditable=true]") ? null : e.target;
+		let t = e.target.closest("[contenteditable=true]") ? null : e.target;
+		// 2026.12.02 : 글 없는 도형(바탕 판 · 띠) 위를 눌렀어도 화면 6px 안에 글 요소가 있으면 그것을 잡는다 — 한 줄짜리 글상자는 줄여 보면 화면 20px 남짓이라
+		//   글을 잡으려다 조금만 비껴도 뒤에 깔린 큰 판이 잡혔다 (사용자: 「글 블록을 옮기려는데 왼쪽 검정 도형이 잡힌다」)
+		if (t && t !== root && root.contains(t) && e.button === 0 && !edit && t !== sel && !(t.innerText || "").trim()) t = textNear(t, e.clientX, e.clientY) || t;
 		// 빈 곳 — 끌면 범위 고르기 (Shift · Ctrl 이면 고른 것에 더한다). 누르기만 하면 고른 것을 푼다
 		if (!t || t === root || t === document.body || t === document.documentElement) {
 			const add = (e.shiftKey || e.ctrlKey) && !!sel;
