@@ -52,6 +52,21 @@ describe("핀 되돌리기", () => {
 		expect(st().pins[0].text).toBe("");
 	});
 
+	it("여러 요소를 한 번에 지운 것은 Ctrl+Z 한 번에 돌아오고 Ctrl+Y 로 다시 지워진다", async () => {
+		files.set("s/1.html", page(`<h1>Alpha</h1><p>Beta</p>`));
+		const before = files.get("s/1.html");
+		// 앞의 것을 지운 뒤의 길 — 런타임 removeSel 이 하나씩 지우며 다시 재는 길과 같다
+		await st().applyDirect("a", [], { t: "batch", ops: [{ path: [0], op: { t: "remove" } }, { path: [0], op: { t: "remove" } }] });
+		expect(files.get("s/1.html")).not.toContain("Alpha");
+		expect(files.get("s/1.html")).not.toContain("Beta");
+		expect(st().hist.u).toBe(1);
+		await st().undo();
+		expect(files.get("s/1.html")).toBe(before);
+		await st().redo();
+		expect(files.get("s/1.html")).not.toContain("Alpha");
+		expect(files.get("s/1.html")).not.toContain("Beta");
+	});
+
 	it("쪽 고치기와 핀이 한 일 차례대로 되돌려진다", async () => {
 		const before = files.get("s/1.html");
 		await st().applyDirect("a", [0], { t: "edit", html: "Beta" });

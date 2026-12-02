@@ -3050,8 +3050,9 @@
 		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다
 		if (ctrl && !e.shiftKey && ["f", "h", "k", "p"].includes(k)) { post({ t: "key", key: { f: "find", h: "replace", k: "link", p: "print" }[k], bar: true }); e.preventDefault(); return; }
-		// 되돌리기 · 다시 하기는 앱이 한다 (손으로 고친 것을 파일째 되쓴다). 글자를 고치는 중이면 그 글의 되돌리기를 쓴다
-		if (ctrl && ["z", "y"].includes(k) && !document.activeElement?.isContentEditable) {
+		// 되돌리기 · 다시 하기는 앱이 한다 (손으로 고친 것을 파일째 되쓴다).
+		// 글 고치기(edit) 중만 그 글의 되돌리기를 쓴다. 요소를 지운 뒤 커서가 글 칸에 남아 있어도 Ctrl+Z 는 그 지우기를 되돌린다 (2026.12.02)
+		if (ctrl && ["z", "y"].includes(k) && !edit) {
 			// 아직 파일에 쓰지 않은 방향키 이동이 있으면 먼저 쓴다 — 안 그러면 되돌린 뒤에 늦게 쓰여 되돌림을 덮는다
 			flushNudge();
 			post({ t: k === "y" || e.shiftKey ? "redo" : "undo" });
