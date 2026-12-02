@@ -64,12 +64,21 @@ pub fn project_open(app: AppHandle, state: State<AppState>, dir: String) -> Res<
 	if !ws.contains_key(&id) {
 		ws.insert(id.clone(), watch::start(app, id.clone(), root)?);
 	}
+	*state.opens.lock().unwrap().entry(id.clone()).or_default() += 1;
 	Ok(id)
 }
 
+/// 연 곳이 모두 닫으면 감시를 끈다 — 덱을 연 창이 있는데 다른 창의 미리보기(처음 화면)가 닫았다고 끄면 그 창에 바뀐 파일이 안 들어온다
 #[tauri::command]
 pub fn project_close(state: State<AppState>, id: String) -> Res<()> {
-	state.watchers.lock().unwrap().remove(&id);
+	let mut opens = state.opens.lock().unwrap();
+	let n = opens.get(&id).copied().unwrap_or(0).saturating_sub(1);
+	if n == 0 {
+		opens.remove(&id);
+		state.watchers.lock().unwrap().remove(&id);
+	} else {
+		opens.insert(id, n);
+	}
 	Ok(())
 }
 

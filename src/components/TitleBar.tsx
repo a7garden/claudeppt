@@ -14,7 +14,10 @@
 // 2026.12.01 : 설정 단추를 덱이 열려 있을 때도 제목 줄 오른쪽에 되살렸다(사용자 요청) — 「파일 › 옵션」 · Ctrl+, 만으로는 찾기 어려웠다.
 //              덱 일(공유 · 내보내기)과는 가는 세로줄로 갈라 덱 단추의 하나로 읽히지 않게 한다. 처음 화면만의 톱니는 이것으로 합쳤다
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, message } from "@tauri-apps/plugin-dialog";
+import { api } from "../lib/api";
+import { isMain, openWindow } from "../lib/windows";
+import { stopHost, useCollab } from "../lib/collab";
 import { useEffect, useRef, useState } from "react";
 import { appCmd, onAppCmd } from "../lib/appCmd";
 import { tNow, useT } from "../lib/i18n";
@@ -28,12 +31,21 @@ import { Tour, useTour } from "./Tour";
 import { unsentOk } from "./Trust";
 
 /** 덱을 닫기 전에(처음 화면으로 · 창 닫기) — 끝나지 않은 작업 · 보내지 않은 요청 글 · 들어와 있는 팀원이 있으면 묻는다. 닫아도 되면 true.
- *  2026.11.27 : 전에는 묻지 않고 돌던 Claude 요청을 멈추고, 쓰던 요청 글을 버렸다 */
+ *  2026.11.27 : 전에는 묻지 않고 돌던 Claude 요청을 멈추고, 쓰던 요청 글을 버렸다
+ *  2026.12.02 : 처음 화면으로 갈 때는 「새 창에서 열기」도 고른다 — 돌던 작업을 두고 다른 덱을 보려고 홈을 누르면 멈추거나 기다리는 길밖에 없었다.
+ *               그 길을 고르면 이 덱은 그대로 두고(false) 처음 화면을 새 창에 연다 */
 async function leaveOk(to: "home" | "quit"): Promise<boolean> {
 	const why = holdsUpdate();
 	const msg = why === "work" ? tNow("leaveWork") : why === "draft" ? tNow("leaveDraft") : why === "members" ? tNow("leaveMembers") : null;
 	if (!msg) return true;
-	const label = to === "home" ? tNow("leaveHome") : tNow("quit");
+	if (to === "home") {
+		const yes = tNow("winNewHome"), no = tNow("leaveHomeAnyway");
+		const r = await message(msg, { title: tNow("leaveHome"), kind: "warning", buttons: { yes, no, cancel: tNow("cancel") } }).catch(() => "Cancel");
+		if (r === "Yes" || r === yes) openWindow();
+		return r === "No" || r === no;
+	}
+	// 다른 창이 남는 창 닫기는 앱을 끄지 않는다 — 「창 닫기」로 묻는다
+	const label = (await api.windowOthers().catch(() => 0)) ? tNow("winClose") : tNow("quit");
 	return ask(msg, { title: label, kind: "warning", okLabel: label, cancelLabel: tNow("cancel") }).catch(() => true);
 }
 
@@ -48,9 +60,19 @@ export default function TitleBar() {
 	const win = remote ? null : getCurrentWindow();
 	// 창 닫기(× · Alt+F4) — 처음 화면 단추와 같이 묻는다. 묻는 동안 창은 그대로다.
 	// 이 PC 에만 있는 변경이 있으면 그것도 묻는다(Trust.tsx unsentOk). 처리기를 둘 두면 먼저 끝난 쪽이 창을 닫아 버려 한 처리기에서 차례로 묻는다
+	// 2026.12.02 : 다른 덱 창이 남으면 (windows.ts) — 덱을 닫아(도는 Claude 를 멈추고 덱을 놓는다) 창을 없앤다.
+	//   main 은 없애지 않고 숨긴다: CLI 통로 · 협업 서버 · 업데이트를 main 화면이 맡는다. 마지막 창이 닫히면 Rust 가 앱을 끈다 (windows.rs on_event)
 	useEffect(() => {
 		if (!win) return;
-		const un = win.onCloseRequested(async (e) => { if (!(await leaveOk("quit")) || !(await unsentOk())) e.preventDefault(); });
+		const un = win.onCloseRequested(async (e) => {
+			if (!(await leaveOk("quit")) || !(await unsentOk())) return e.preventDefault();
+			if (isMain && !(await api.windowOthers().catch(() => 0))) return;
+			e.preventDefault();
+			// 이 창이 덱을 공유하고 있었으면 끈다 — 창이 사라지면 서버는 켜진 채 덱 소식을 올릴 화면이 없다
+			if (useCollab.getState().info) await stopHost().catch(() => {});
+			await useDeck.getState().closeProject().catch(() => {});
+			if (isMain) await win.hide(); else await win.destroy();
+		});
 		return () => { un.then((f) => f()); };
 	}, []);
 
@@ -78,6 +100,10 @@ export default function TitleBar() {
 					<span className="qat">
 						{!remote && <button className="tb-btn icon" onClick={async () => { if (await leaveOk("home")) close(); }} title={t("rbFileHome")} aria-label={t("rbFileHome")}>
 							<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3v-3.5h2V13h3V6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+						</button>}
+						{/* 새 창 (2026.12.02) — 이 덱 · 도는 Claude 를 그대로 두고 다른 덱을 새 창에서 연다 */}
+						{!remote && <button className="tb-btn icon" onClick={() => openWindow()} title={`${t("winNew")} (Ctrl+Shift+N)`} aria-label={t("winNew")}>
+							<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M5.5 2.5h8v8M2.5 5.5h8v8h-8zM6.5 7.8v3.4M4.8 9.5h3.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 						</button>}
 						<UndoRedo />
 					</span>

@@ -15,6 +15,7 @@
 // 앱 안 Claude 가 일하는 중이면 화면의 덱을 바꾸지 않는다 — 덱을 닫으면 그 턴이 멈춘다 (store.closeProject).
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, bytesFromB64, join } from "./api";
 import { createDeck, type Deck, readDeck } from "./deck";
 import { freeDir, importDeck } from "./flows";
@@ -96,6 +97,8 @@ async function show(dir: string, slide?: number | null) {
 	if (!sameDir(st.dir, dir)) {
 		if (st.running) throw new Error("앱 안 Claude 가 다른 덱을 고치는 중이라 화면을 바꾸지 않았다");
 		await st.openProject(dir);
+		// 다른 덱 창만 남아 main 을 숨겨 두었으면 다시 보인다 — 보이지 않는 창에 덱을 열면 사람은 열린 줄 모른다 (windows.ts)
+		getCurrentWindow().show().catch(() => {});
 	}
 	if (slide) useDeck.getState().setCurrent(slide - 1);
 }

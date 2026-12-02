@@ -820,6 +820,8 @@ pub fn links_opened(app: &AppHandle, urls: impl IntoIterator<Item = String>) {
 	}
 	app.state::<JoinLinks>().0.lock().unwrap().extend(urls);
 	if let Some(w) = app.get_webview_window("main") {
+		// 덱 창이 남아 main 을 숨겼으면 다시 보인다 — 들어가기 대화 상자는 main 화면이 띄운다 (windows.rs)
+		let _ = w.show();
 		let _ = w.unminimize();
 		let _ = w.set_focus();
 		let _ = w.emit("join-links", ());

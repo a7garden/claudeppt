@@ -9,6 +9,7 @@ import { linkFonts } from "./fonts";
 import { useSettings } from "./settings";
 import { me, useDeck } from "./store";
 import { tNow } from "./i18n";
+import { HeldElsewhere } from "./windows";
 
 /** 저장 폴더 안에서 아직 없는 폴더 이름 — 같은 이름이 있으면 뒤에 번호를 붙인다 */
 export async function freeDir(name: string) {
@@ -112,6 +113,8 @@ export async function openAny(path: string) {
 		const dir = /deck\.json$/i.test(path) ? path.replace(/[\\/]deck\.json$/i, "") : path;
 		await st.openProject(dir);
 	} catch (e) {
+		// 다른 창이 연 덱 — 그 창이 앞으로 왔다 (windows.ts)
+		if (e instanceof HeldElsewhere) return;
 		st.notify(String(e), "err");
 	}
 }

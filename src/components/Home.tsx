@@ -12,6 +12,7 @@
 //   「PPTX 가져오기」를 「가져오기」 메뉴로 넓혔다 — PowerPoint · PDF · HTML · 문서 (flows.ts importAny). 「프레젠테이션 열기」는 무엇을 여는지 몰라 「ClaudePPT 파일 열기」.
 // 2026.11.30 : 주제 칸에 자료(그림 · PDF · 글 · Word · 엑셀 · PowerPoint · 한글)를 넣는다 — 「자료 넣기」 단추 · 붙여 넣기 · 창에 끌어 놓기.
 //   덱 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
+// 2026.12.02 : 카드 메뉴 「새 창에서 열기」 · 가운데 단추로 누르기 — 이 창의 덱 · 도는 Claude 는 그대로 두고 다른 덱을 새 창에 연다 (windows.ts)
 //
 //   Home         새로 만들기(주제 · 템플릿) · 열기(가져오기 · 초대 링크 · 공유 프레젠테이션 · 최근) · 카드 관리 메뉴
 //   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
@@ -26,6 +27,7 @@ import { IMPORT_EXT, type ImportKind, importAny, openAny, startNew } from "../li
 import { useT } from "../lib/i18n";
 import { ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
+import { openWindow } from "../lib/windows";
 import { TAKE_EXT, useAttach } from "../lib/attach";
 import { below, openMenu } from "./ContextMenu";
 import type { SettingsTab } from "./Settings";
@@ -118,6 +120,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	};
 	const menu = (e: React.MouseEvent | MouseEvent, it: LibItem) => openMenu(e, [
 		{ label: t("open"), run: () => openAny(it.dir) },
+		{ label: t("winNewHome"), run: () => openWindow(it.dir) },
 		{ label: t("deckRename"), kbd: "F2", run: () => setRenaming(it.dir) },
 		"-",
 		{ label: t("deckReveal"), run: () => api.reveal(it.dir) },
@@ -254,7 +257,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 											{n}
 										</div>
 									) : (
-										<button className="deck-card" onClick={() => openAny(it.dir)} title={it.dir}
+										<button className="deck-card" onClick={() => openAny(it.dir)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); openWindow(it.dir); } }} title={it.dir}
 											onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); setRenaming(it.dir); } }}>
 											<DeckThumb item={it} />
 											<span className="t">{titleOf(it)}</span>

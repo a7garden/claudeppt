@@ -89,6 +89,12 @@ export const api = {
 	monitorsList: () => invoke<{ name: string; x: number; y: number; w: number; h: number; primary: boolean; main: boolean }[]>("monitors_list"),
 	audienceOpen: (choice: string) => invoke<boolean>("audience_open", { choice }),
 	audienceClose: () => invoke<void>("audience_close"),
+	/** 덱 창 여러 개 (windows.rs) — 새 창 · 다른 창이 쥔 덱(그 창을 앞으로) · 이 창이 연 덱 · 남은 창 수 · 다른 창들의 덱 */
+	windowOpen: (dir: string | null) => invoke<string>("window_open", { dir }),
+	windowHolder: (dir: string) => invoke<string | null>("window_holder", { dir }),
+	windowClaim: (dir: string | null) => invoke<void>("window_claim", { dir }),
+	windowOthers: () => invoke<number>("window_others"),
+	windowDecks: () => invoke<string[]>("window_decks"),
 	/** 덱 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
 	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
 
