@@ -170,7 +170,9 @@ const PICTURE_TAGS = new Set(["img", "svg", "canvas", "video", "picture"]);
  * locked 는 쪽마다 자식까지 통째로 그림이 된 요소(변형 · 필터 · 글자 그림자 · 목록 글머리 …).
  * 비교 검사가 이것을 따로 센다 — 그림이 되면 PowerPoint 그림과 웹이 똑같아 차이 0% 로 통과하지만, 글자 · 도형은 더 고치지 못한다.
  */
-export interface Built { data: Uint8Array; missingFonts: string[]; locked: Locked[][]; /** 묶기 · 구역 · 안내선 후처리가 실패해 그 서식 없이 저장했다 */ partial: boolean }
+export interface Built { data: Uint8Array; missingFonts: string[]; locked: Locked[][]; /** 묶기 · 구역 · 안내선 후처리가 실패해 그 서식 없이 저장했다 */ partial: boolean;
+	/** 웹에서만 도는 것 — 라이브 요소 수 · CSS 움직임 수 · 그 쪽 번호. PPTX 에는 그 순간의 그림 · 멈춘 모습으로 들어갔다 (2026.12.02) */
+	still: { live: number; motion: number; slides: number[] } }
 
 /**
  * exact=true 면 쪽마다 웹을 2배로 구운 그림 한 장을 깔고, 그 위에 같은 자리의 글상자를 투명하게 얹는다.
@@ -189,6 +191,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	// 쪽마다 만든 도형의 묶음 사슬 · 묶음 이름 · 애니메이션 — exact 는 그림 한 장 위 투명 글이라 묶지도 움직이지도 않는다(null)
 	const plan: (Plan | null)[] = [];
 	const locked: Locked[][] = [];
+	const still: Built["still"] = { live: 0, motion: 0, slides: [] };
 	// 쪽마다 PowerPoint 필드로 바꿀 것 (번호 · 자동 날짜) — 다 쓴 뒤 표지 글을 필드로 바꾼다 (putFields)
 	const fields: Fld[][] = [];
 	// 쪽마다 넣은 차트 (addChart 차례) — 다 쓴 차트 XML 에 추세선 · 오차 막대 · 스타일을 넣는다 (chart.ts chartXml)
@@ -218,6 +221,8 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		}
 		if (res.error) throw new Error(`${i + 1}쪽: ${res.error}`);
 		const data = res.data;
+		const lv = data.items.filter((it: any) => it.baked === "live").length, mv = (data.motion || []).length;
+		if (lv || mv) { still.live += lv; still.motion += mv; still.slides.push(i + 1); }
 		locked.push(data.items
 			.filter((it: any) => it.type === "image" && it.baked === "whole" && !PICTURE_TAGS.has(it.tag))
 			.map((it: any) => ({ x: Math.round(it.x), y: Math.round(it.y), w: Math.round(it.w), h: Math.round(it.h), tag: it.tag })));
@@ -411,7 +416,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	let partial = false;
 	const tidy = await tidyZip(raw, plan, deck.slides.map((s) => s.transition), fields, ranges(deck.slides, deck.sections), deck.guides, deck.slides.map((s) => s.id), deck, charts).catch((e) => { console.warn("tidy", e); partial = true; return raw; });
 	const out = await putLayers(tidy, deck, projectId, titles, exact).then((r) => { for (const f of r.missing) fonts.missing.add(f); return r.data; }).catch((e) => { console.warn("layer", e); partial = true; return tidy; });
-	return { data: out, missingFonts: [...fonts.missing], locked, partial };
+	return { data: out, missingFonts: [...fonts.missing], locked, partial, still };
 }
 
 /** 슬라이드 마스터 · 덱 레이아웃의 층 → PPTX 마스터 · 레이아웃 도형, 「배경 그래픽 숨기기」 → showMasterSp="0" (layerPptx.ts).

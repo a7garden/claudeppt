@@ -20,7 +20,7 @@ npx tsc --noEmit          # 화면 타입 검사
 cd src-tauri && cargo test --lib
 ```
 
-화면을 자동으로 시험하는 법과 코드 구조는 [README 「개발」](README.md#개발) 에 있습니다.
+화면을 자동으로 시험하는 법과 코드 구조는 [개발 문서](docs/development.md) 에 있습니다.
 
 ## PR 규칙
 

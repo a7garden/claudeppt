@@ -15,6 +15,7 @@ mod claude;
 mod collab;
 mod control;
 mod deckmerge;
+mod engine;
 mod extension;
 mod fonts;
 mod fsx;
@@ -41,6 +42,16 @@ use tauri::http::{Response, StatusCode};
 
 /// 슬라이드마다 끼워 넣는 런타임. 핫 리로드 · 핀 위치 찾기 · 직접 편집 · PPTX 좌표 뽑기를 맡는다.
 const RUNTIME_JS: &str = include_str!("../runtime/rt.js");
+/// 라이브 요소(live/*.html)마다 끼워 넣는 런타임. 그림 뜨기 · 썸네일에서 멈추기 · 쪽 넘김 키 넘기기를 맡는다.
+const LIVE_JS: &str = include_str!("../runtime/live.js");
+/// 라이브 문서가 쓰는 그래픽 라이브러리 (2026.12.02) — `<deck>/_lib/<이름>` 으로 내준다.
+/// 라이브 문서는 바깥 주소를 열지 못해(live_csp) CDN 에서 받을 수 없다. 앱이 실어 오프라인 · 협업에서도 같게 돈다.
+/// three.js 는 three.core 까지 한 파일로 묶었고(esbuild · ESM), three-addons.js 는 자주 쓰는 부가 기능을 `three` 를 밖에 둔 채 묶었다
+const LIBS: [(&str, &str); 3] = [
+	("three.js", include_str!("../runtime/lib/three.js")),        // three 0.187.0 · MIT
+	("three-addons.js", include_str!("../runtime/lib/three-addons.js")), // OrbitControls · EffectComposer · RenderPass · UnrealBloomPass · OutputPass · RoundedBoxGeometry · mergeGeometries
+	("d3.js", include_str!("../runtime/lib/d3.js")),              // d3 7.9.2 · ISC · 전역 d3 (UMD)
+];
 
 #[derive(Default)]
 pub struct AppState {
@@ -238,6 +249,12 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	let Some(root) = app.state::<AppState>().projects.lock().unwrap().get(id).cloned() else {
 		return status(StatusCode::NOT_FOUND);
 	};
+	if let Some(name) = rel.strip_prefix("_lib/") {
+		return match lib_of(name) {
+			Some(js) => ok("text/javascript", js.as_bytes().to_vec()),
+			None => status(StatusCode::NOT_FOUND),
+		};
+	}
 	// 슬라이드 안 스크립트가 ..\ · %5C · 절대 경로로 프로젝트 밖 파일을 읽지 못하게 — fs 명령과 같은 검사를 쓴다
 	let Ok(full) = fsx::inside(&root.to_string_lossy(), rel) else { return status(StatusCode::FORBIDDEN) };
 	// 비디오 · 오디오 — 파일을 통째로 읽지 않고 요청한 조각만 (2026.12.01 「삽입 › 미디어」). 수백 MB 영상도 쪽을 열 때 몇 MB 만 읽는다
@@ -250,6 +267,14 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	};
 	let Some(mut bytes) = bytes else { return status(StatusCode::NOT_FOUND) };
 	let mime = mime_of(rel);
+	// 라이브 요소 — 슬라이드 안 <iframe src="../live/…"> 로 들어가는 웹 문서. 스크립트가 돈다 (2026.12.02)
+	if mime == "text/html" && is_live(rel) {
+		let mut r = ok(mime, inject_live(&bytes));
+		let hd = r.headers_mut();
+		hd.insert("Content-Security-Policy", tauri::http::HeaderValue::from_str(&live_csp("'self' data: blob:")).unwrap());
+		hd.insert("Referrer-Policy", tauri::http::HeaderValue::from_static("no-referrer"));
+		return r;
+	}
 	if mime == "text/html" {
 		let nonce = uuid::Uuid::new_v4().simple().to_string();
 		bytes = inject_runtime(&bytes, &nonce);
@@ -267,6 +292,39 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 /// script-src 는 이번에 붙인 런타임만 — 쪽 HTML 의 스크립트 · 이벤트 속성은 앱으로 편집 메시지를 보내지 못한다.
 pub(crate) fn slide_csp(connect: &str, nonce: &str) -> String {
 	format!("script-src 'nonce-{nonce}'; connect-src {connect}; form-action 'none'; object-src 'none'; base-uri 'self'")
+}
+
+/// 앱이 실은 라이브러리 하나 (LIBS)
+pub(crate) fn lib_of(name: &str) -> Option<&'static str> {
+	LIBS.iter().find(|(n, _)| *n == name).map(|(_, js)| *js)
+}
+
+/// 라이브 요소 문서인지 — 덱 폴더 맨 위 live/ 아래 HTML 만. 슬라이드(slides/)는 늘 스크립트가 막힌다
+pub(crate) fn is_live(rel: &str) -> bool {
+	let rel = rel.trim_start_matches('/').replace('\\', "/");
+	rel.starts_with("live/") && !rel.contains("..")
+}
+
+/// 라이브 요소 문서 정책. 스크립트는 돌되(인라인 · eval 포함 — 셰이더 · 그래픽 라이브러리를 한 파일에 담는다)
+/// - sandbox: 앱 창 이름 없는 출처로 돈다 (iframe 속성이 빠져도 이 머리가 건다)
+/// - default-src: 그림 · 글꼴 · 미디어도 덱 안 파일과 data: · blob: 만 — 바깥 주소로 덱 내용을 흘리지 못한다
+/// - frame-src 'none': 더 안쪽 창을 띄우지 못한다
+/// connect 는 슬라이드와 같이 로컬 덱(`'self' data: blob:`) · 협업(`'none'`, collab.rs 가 바꾼다)만 다르다.
+pub(crate) fn live_csp(connect: &str) -> String {
+	format!(
+		"sandbox allow-scripts; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'self' 'unsafe-inline' data:; worker-src 'self' blob:; connect-src {connect}; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'"
+	)
+}
+
+/// 라이브 런타임은 문서의 어떤 스크립트보다 먼저 돌아야 한다 (requestAnimationFrame 을 감싼다) — <head> 바로 뒤, 없으면 맨 앞
+fn inject_live(html: &[u8]) -> Vec<u8> {
+	let text = String::from_utf8_lossy(html);
+	let tag = format!("<script data-cppt-live>{LIVE_JS}</script>");
+	let lower = text.to_ascii_lowercase();
+	let at = lower.find("<head").and_then(|h| lower[h..].find('>').map(|e| h + e + 1))
+		.or_else(|| lower.find("<html").and_then(|h| lower[h..].find('>').map(|e| h + e + 1)))
+		.unwrap_or(0);
+	format!("{}{}{}", &text[..at], tag, &text[at..]).into_bytes()
 }
 
 /// 런타임 스크립트는 파일에 쓰지 않고 내줄 때만 붙인다 — Claude 가 고치는 원본을 깨끗하게 두고,
@@ -480,5 +538,27 @@ mod slide_policy {
 		let collab = csp.replace("connect-src 'self' data: blob:", "connect-src 'none'");
 		assert!(collab.contains("script-src 'nonce-abc'"));
 		assert!(collab.contains("connect-src 'none'"));
+	}
+
+	#[test]
+	fn live_documents_run_scripts_in_a_sandbox() {
+		assert!(is_live("live/globe.html"));
+		assert!(is_live("/live/a/b.html"));
+		assert!(!is_live("slides/s1.html"), "슬라이드는 라이브가 아니다");
+		assert!(!is_live("live/../slides/s1.html"));
+		let csp = live_csp("'self' data: blob:");
+		assert!(csp.starts_with("sandbox allow-scripts;"), "출처 없는 창으로");
+		assert!(!csp.contains("allow-same-origin"));
+		assert!(csp.contains("default-src 'self' data: blob:"), "바깥 그림 · 글꼴로 새지 않게");
+		assert!(csp.contains("frame-src 'none'"));
+		// 협업 서버가 같은 바꾸기로 연결을 막는다 (collab.rs)
+		assert!(csp.replace("connect-src 'self' data: blob:", "connect-src 'none'").contains("connect-src 'none'"));
+		let html = String::from_utf8(inject_live(b"<!doctype html><html><head><title>x</title></head><body><script>go()</script></body></html>")).unwrap();
+		let rt = html.find("data-cppt-live").unwrap();
+		assert!(rt < html.find("<title>").unwrap() && rt < html.find("go()").unwrap(), "문서 스크립트보다 먼저");
+		assert!(lib_of("three.js").is_some_and(|js| js.contains("WebGLRenderer")) && lib_of("d3.js").is_some() && lib_of("../rt.js").is_none());
+		assert!(lib_of("three-addons.js").is_some_and(|js| js.contains("from\"three\"")), "부가 기능은 three 를 밖에 둔다 (importmap 으로 잇는다)");
+		let bare = String::from_utf8(inject_live(b"<canvas></canvas><script>go()</script>")).unwrap();
+		assert!(bare.starts_with("<script data-cppt-live>"));
 	}
 }

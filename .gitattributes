@@ -1,0 +1,2 @@
+# 앱이 실은 라이브러리(lib.rs LIBS · include_str) — 받은 그대로 둔다. 줄끝을 바꾸면 셰이더 글 · 저작권 표기가 원본과 달라진다
+src-tauri/runtime/lib/** -text

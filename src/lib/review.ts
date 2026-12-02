@@ -20,7 +20,7 @@ import { type AuditReport, type Box, type Finding, type Node, SHOT_W, SHOTS } fr
 import type { Deck } from "./deck";
 import { type Key, tNow } from "./i18n";
 import { houseStyle } from "./prompt";
-import { useSettings } from "./settings";
+import { engineRun, useSettings } from "./settings";
 
 /** 볼 것 — 앱 안 검토와 바깥 CLI 세션이 같은 지침으로 본다. 규칙 점검이 이미 보는 것은 넣지 않는다 (겹치면 같은 것을 두 번 짚는다)
  *  2026.11.30 : 한국어 덱 기준을 더했다. 근거는 국립국어원 한글 맞춤법 · 문장 부호 규정 · 표준국어대사전 · 외래어 표기 용례,
@@ -207,7 +207,7 @@ export async function runReview(dir: string, deck: Deck, r: AuditReport, per: No
 		note(say("reviewStarting"));
 		const out = await api.claudeRun({
 			turn, dir, mode: "review", system: reviewSystem(s.lang), prompt: reviewPrompt(deck, r, per, houseStyle(s, deck)),
-			claudePath: s.claude.path, model: s.claude.model, effort: s.claude.effort,
+			...engineRun(s), effort: s.claude.effort,
 		});
 		if (!result) {
 			if (stopping === turn) return null;

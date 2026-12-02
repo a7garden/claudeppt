@@ -4,6 +4,7 @@
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
 //                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //                 창 안쪽 왼 · 위 작업 영역은 넉넉히 두고 웬만해선 바꾸지 않는다(steadyBleed) · 무대 칸 크기는 그리기 전에 잰다(useBox) — 리본 · 대화 칸을 접고 펼 때 쪽이 튀지 않게
+//   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 쪽 목록 · 이어 보기가 쓴다 · 무대는 앞뒤 쪽을 미리 읽어 두어 휠로 넘기면 바로 바뀐다(warm)
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
@@ -13,7 +14,7 @@
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
 //                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
@@ -149,6 +150,18 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	// 모드가 바뀌면 다시 알린다 — store 의 도구 고르기는 모든 창에 덱 모드를 그대로 보내므로, 권한으로 좁힌 모드를 그 뒤에 덮어 쓴다
 	// 덱 모드가 바뀐 뒤에도 다시 덮는다 — 좁힌 모드가 그대로여도 store 가 방금 모든 창에 덱 모드를 보냈다
 	useEffect(() => { if (onWin && winRef.current) winRef.current.postMessage({ __deck: 1, t: "mode", mode }, "*"); }, [mode, deckMode]);
+	// 미리 읽어 둔 창이 무대 창이 되거나 물러날 때 (SwapFrame warm) — 이미 읽힌 창이라 onLoad 가 다시 오지 않는다.
+	// 무대 창이 되면 편집 모드와 창을 넘기고, 물러나면 보기로 돌려 고른 것을 놓게 한다
+	const active = !!onWin;
+	const wasActive = useRef(active);
+	useEffect(() => {
+		if (wasActive.current === active) return;
+		wasActive.current = active;
+		const win = winRef.current;
+		if (!win) return;
+		win.postMessage({ __deck: 1, t: "mode", mode: active ? mode : "view" }, "*");
+		if (active) onWin?.(win);
+	}, [active]);
 	// 머리글/바닥글 — 이 쪽 차례로 정한 날짜 · 번호 · 바닥글 글. 글이 바뀔 때만 다시 보낸다 (headerFooter.ts hfOf).
 	// 글 한 줄로 구독한다 — 객체로 받으면 덱이 바뀔 때마다 모든 쪽 창이 다시 그려진다
 	const hf = useDeck((s) => {
@@ -217,30 +230,66 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	);
 }
 
-/** 무대 슬라이드 — 쪽을 넘기거나 다시 그릴 때 새 iframe 을 옛 것 밑에서 읽고, 다 그려진 뒤에 옛 것을 걷는다.
+/** 갈아 끼우는 슬라이드 — 쪽을 넘기거나 다시 그릴 때 새 iframe 을 옛 것 밑에서 읽고, 다 그려진 뒤에 옛 것을 걷는다.
  *  iframe 하나를 바로 갈아 끼우면 새 문서가 그려지기 전의 빈 흰 바탕이 매번 번쩍인다.
- *  읽는 중에 또 넘기면 읽던 것은 버리고 마지막 쪽만 읽는다 — 보이는 것은 끝까지 옛 쪽이다 */
-type Layer = { k: string; file: string; rev: number; revHash?: string };
-function SwapFrame({ file, rev, revHash, onWin, ...size }: { file: string; rev: number; revHash?: string; width: number; w: number; h: number; bleed?: Bleed; onWin: (win: Window, file: string, rev: number) => void }) {
-	const cur: Layer = { k: `${file}|${rev}|${revHash || ""}`, file, rev, revHash };
-	const [shown, setShown] = useState<Layer | null>(null);
-	const latest = useRef(cur.k);
-	latest.current = cur.k;
-	const layers = shown && shown.k !== cur.k ? [cur, shown] : [cur];
+ *  읽는 중에 또 넘기면 마지막 쪽을 기다린다 — 그동안 보이는 것은 옛 쪽이거나, 가는 길에 먼저 다 그려진 쪽이다.
+ *  2026.12.02 : 무대에만 썼더니 요소를 옮길 때마다 쪽 목록 · 이어 보기의 같은 쪽 그림이 하얗게 번쩍였다 — 그곳들도 이것으로 그린다.
+ *  warm — 무대만: 앞뒤 쪽을 보이지 않게 미리 읽어 둔다. 휠 · 방향키로 넘기면 다 그려진 창을 바로 보인다.
+ *  2026.12.02 : 넘길 때마다 쪽 HTML · 글꼴을 새로 읽어 그린 뒤에야 바뀌어, 휠을 잇달아 굴리면 옛 쪽에 멈췄다가 한꺼번에 건너뛰었다.
+ *  보이는 창 하나만 불투명하고 나머지는 투명(opacity 0) · 누름을 받지 않는다. visibility: hidden 이나 화면 밖으로 두면
+ *  브라우저(Chromium)가 남의 출처 창의 그리기를 멈출 수 있어 다 그려졌다는 답(settle · rAF 두 번)이 늦는다.
+ *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다) */
+type Layer = { k: string; file: string; rev: number; revHash?: string; at?: number };
+export type Warm = { file: string; rev: number; at: number };
+export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void }) {
+	const keyOf = (f: string, r: number) => `${f}|${r}|${revHash || ""}`;
+	const cur: Layer = { k: keyOf(file, rev), file, rev, revHash, at };
+	const [, redraw] = useReducer((n: number) => n + 1, 0);
+	// 끼운 창마다 끼운 차례 — 차례대로 늘어놓아 React 가 iframe 을 옮기지 않게 한다 (iframe 은 DOM 에서 옮기면 다시 읽힌다).
+	// 같은 쪽을 걷었다가 다시 끼우면 새 차례를 받아, 걷힌 창이 늦게 보낸 「다 그렸다」를 새 창 것으로 잘못 받지 않는다
+	const born = useRef(new Map<string, number>());
+	const seq = useRef(0);
+	// 다 그려진 창 · 지금 보이는 창
+	const ready = useRef(new Set<string>());
+	const vis = useRef<Layer | null>(null);
+	const latest = useRef(cur);
+	latest.current = cur;
+	const gone = useRef(onGone);
+	gone.current = onGone;
+	useEffect(() => () => gone.current?.(), []);
+	// 보일 창 — 지금 쪽이 다 그려졌으면 그것, 아니면 보이던 창을 그대로 둔다 (처음에는 지금 쪽)
+	const was = vis.current;
+	const v = ready.current.has(cur.k) ? cur : was && born.current.has(was.k) ? was : cur;
+	vis.current = v;
+	const list: Layer[] = [];
+	for (const l of [...(warm ?? []).filter((x) => x.file).map((x): Layer => ({ k: keyOf(x.file, x.rev), file: x.file, rev: x.rev, revHash, at: x.at })), cur, v])
+		if (!list.some((o) => o.k === l.k)) list.push(l);
+	for (const l of list) if (!born.current.has(l.k)) born.current.set(l.k, ++seq.current);
+	for (const k of [...born.current.keys()]) if (!list.some((l) => l.k === k)) { born.current.delete(k); ready.current.delete(k); }
+	const layers = list.sort((a, b) => born.current.get(a.k)! - born.current.get(b.k)!);
 	// 잠긴 쪽은 읽을 창이 없어 「다 그려지면 갈아 끼우기」가 끝나지 않는다 — 바로 보인다
-	if (!file) return <LockedSlide width={size.width} height={(size.width * size.h) / size.w} />;
+	if (!file) return <LockedSlide width={size.width} height={size.height ?? (size.width * size.h) / size.w} />;
 	return (
 		<>
 			{layers.map((l) => {
-				const top = l !== cur;
+				const on = l.k === v.k;
 				return (
-					<div key={l.k} style={{ position: "absolute", left: 0, top: 0, zIndex: top ? 1 : 0 }}>
+					<div key={l.k} style={{ position: "absolute", left: 0, top: 0, opacity: on ? undefined : 0, pointerEvents: on ? undefined : "none" }}>
 						<SlideFrame file={l.file} rev={l.rev} revHash={l.revHash} {...size}
-							onWin={top ? undefined : (win) => {
-								if (!win) return; // 걷히는 옛 창이 null 을 알려도 지금 창을 지우지 않는다
-								onWin(win, l.file, l.rev);
-								// load 직후는 아직 첫 그림이 화면에 안 올라왔을 수 있어 두 프레임 기다린다. 그 사이 또 넘겼으면 이 쪽은 버린다
-								requestAnimationFrame(() => requestAnimationFrame(() => { if (latest.current === l.k) setShown(l); }));
+							// 걷히는 옛 창이 null 을 알려도 지금 창을 지우지 않는다 (통째로 내려갈 때는 onGone)
+							onWin={l.k !== cur.k || !onWin ? undefined : (win) => { if (win) onWin(win, l.file, l.rev); }}
+							onView={(win) => {
+								// 새 창이 글꼴을 다 읽고 자동 맞춤까지 그린 뒤 보인다 (rt.js settle).
+								// load 만 보고 바꾸면 대신 글꼴로 그린 글이 한 번 출렁이고, 넘치는 글은 줄어들기 전 크기로 잠깐 보였다. 답이 없어도 1.5초 뒤에는 바꾼다
+								const mine = born.current.get(l.k);
+								ask(win, { t: "settle" }, 1500).catch(() => {}).then(() => {
+									if (born.current.get(l.k) !== mine) return;
+									ready.current.add(l.k);
+									const c = latest.current, o = vis.current;
+									if (l.k === c.k) return redraw();
+									// 가는 길에 지나는 쪽 — 마지막 쪽이 아직이면 먼저 보인다. 휠을 잇달아 굴려도 옛 쪽에 멈춰 있지 않는다
+									if (!ready.current.has(c.k) && o && l.at != null && c.at != null && o.at != null && (l.at - o.at) * (c.at - l.at) > 0) { vis.current = l; redraw(); }
+								});
 							}} />
 					</div>
 				);
@@ -633,7 +682,7 @@ function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHas
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SlideFrame {...p} width={width} />}</div>;
+	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SwapFrame {...p} width={width} />}</div>;
 }
 
 // ── 무대 ──
@@ -685,6 +734,16 @@ function Stage() {
 	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
 	// rev 맵 전체를 보면, 끌어 놓은 뒤 파일을 쓴 것만으로도 리본 · 무대가 통째로 다시 그려져 끝이 끊긴다 (2026.12.02)
 	const shownRev = useDeck((s) => (slide ? s.frameRev[slide.id] ?? s.rev[slide.id] ?? 0 : 0));
+	// 앞뒤 쪽 — 미리 읽어 두어 휠 · 방향키로 넘기면 바로 보인다 (SwapFrame warm). 같은 까닭으로 글 한 줄로 구독한다.
+	// 넘겨 온 쪽으로는 한 쪽 더 — 휠을 잇달아 굴리면 바로 다음 쪽만으로는 읽기가 따라가지 못한다
+	const at = Math.min(current, deck.slides.length - 1);
+	const way = useRef({ at, d: 1 });
+	if (at !== way.current.at) way.current = { at, d: at > way.current.at ? 1 : -1 };
+	const nearKey = useDeck((s) => JSON.stringify([at - 1, at + 1, at + 2 * way.current.d].flatMap((i) => {
+		const sl = deck.slides[i];
+		return sl ? [{ file: sl.file, rev: s.frameRev[sl.id] ?? s.rev[sl.id] ?? 0, at: i }] : [];
+	})));
+	const warm = useMemo(() => JSON.parse(nearKey) as Warm[], [nearKey]);
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 
@@ -778,7 +837,7 @@ function Stage() {
 				return zoomWheel(m.dy, m.mode || 0, fitRef.current, at);
 			}
 			if (scrolls.current && canvas.current) return void canvas.current.scrollBy({ left: m.dx || 0, top: m.dy });
-			return wheel(m.dy);
+			return wheel(m.dy, m.mode || 0);
 		}
 		if (now && m.t === "key") return void (m.key === "Escape" ? escKey() : m.key === "F5" ? showKey(!!m.shift) : m.bar ? barKey(m.key) : navKey(m.key) || toolKey(m.key));
 		// 2026.11.30 : 같은 서식이면 다시 넣지 않는다 — 글을 고치는 동안 글자 하나 · 커서 한 칸마다 같은 것이 와서 무대 · 서식 띠가 통째로 다시 그려졌다
@@ -983,7 +1042,7 @@ function Stage() {
 			<div className="canvas" ref={canvas} style={scrolls.current ? { overflow: "auto" } : undefined} onContextMenu={stageMenu}
 				onScroll={(e) => { shown.current.sl = e.currentTarget.scrollLeft; shown.current.st = e.currentTarget.scrollTop; }}
 				onWheel={flow ? undefined : (e) => {
-					if (!e.ctrlKey) return void (!scrolls.current && wheel(e.deltaY));
+					if (!e.ctrlKey) return void (!scrolls.current && wheel(e.deltaY, e.deltaMode));
 					const c = e.currentTarget.getBoundingClientRect(), r = sheet.current?.getBoundingClientRect(), k = useLiveZoom.getState().k ?? scale;
 					zoomWheel(e.deltaY, e.deltaMode, fit, r ? { sx: (e.clientX - r.left) / k, sy: (e.clientY - r.top) / k, cx: e.clientX - c.left, cy: e.clientY - c.top } : null);
 				}}>
@@ -995,7 +1054,7 @@ function Stage() {
 							{/* 작업 영역을 무대 내용 넓이로 잘라 낸다 — 창은 BLEED_STEP 으로 올려 잡아 그보다 크다 (bleedOf) */}
 							<div className="bleed-clip" style={{ position: "absolute", left: -left, top: -top, width: cw, height: ch, overflow: "hidden" }}>
 							<div style={{ position: "absolute", left, top }}>
-								<SwapFrame file={slide.file} rev={shownRev} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warm} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 							</div>
@@ -1325,7 +1384,8 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 		return () => io.disconnect();
 	}, []);
 	// 쪽 위의 덮개 — 누름 · 두 번 누름을 iframe 이 삼키지 않게 한다. 휠은 덮개를 지나 스크롤 상자로 간다
-	return <div ref={ref} className="flow-sheet">{near && <SlideFrame {...p} />}<div className="flow-cover" /></div>;
+	const { onWin, ...rest } = p;
+	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.

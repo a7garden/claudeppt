@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { tNow } from "./i18n";
 import { type Harmony, HARMONIES } from "./oklch";
-import { useSettings } from "./settings";
+import { engineRun, useSettings } from "./settings";
 
 const SYSTEM = (lang: "ko" | "en") => `You pick a base color for a presentation template. The app builds the full palette from your choice and checks contrast and color-blind separation itself, so you choose only two things.
 
@@ -42,7 +42,7 @@ export async function askColor(text: string, deckTitle?: string): Promise<ColorP
 			turn, dir: data, mode: "review", system: SYSTEM(s.lang),
 			prompt: (deckTitle ? `Presentation title: ${deckTitle}\n` : "") + `Description: ${text.trim()}`,
 			// 두 값만 고르는 짧은 일이라 생각 깊이는 낮게 둔다. 모델은 사람이 고른 것을 따른다
-			claudePath: s.claude.path, model: s.claude.model, effort: "low",
+			...engineRun(s), effort: "low",
 		});
 		if (r.code !== 0 && !result) throw new Error(r.stderr.trim().split("\n").slice(-2).join(" ") || `Claude exit ${r.code}`);
 	} finally {

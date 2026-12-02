@@ -441,7 +441,9 @@ impl Allow {
 			let drawn = |p: &str| f.strip_prefix(p).is_some_and(|r| self.ids.iter().any(|id| r.starts_with(&format!("{id}-"))));
 			return !f.contains('/') && (f.starts_with(&self.up) || drawn("marks-") || drawn("sketch-"));
 		}
-		self.slides.contains(rel) || rel == self.theme || rel.starts_with("assets/")
+		// 라이브 요소(live/)는 그림처럼 쪽이 끌어 쓰는 파일이다 — 맡은 쪽만 보는 사람에게도 열어야 그 쪽의 장면이 돈다.
+		// _lib/ 는 덱 파일이 아니라 앱이 실은 라이브러리다 (lib.rs LIBS)
+		self.slides.contains(rel) || rel == self.theme || rel.starts_with("assets/") || rel.starts_with("live/") || rel.starts_with("_lib/")
 	}
 }
 

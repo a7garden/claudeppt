@@ -12,6 +12,10 @@ const subs = new Set<(m: Msg, src: MessageEventSource | null) => void>();
 window.addEventListener("message", (e) => {
 	const m = e.data as Msg;
 	if (!m || !m.__deck) return;
+	// 이 창이 띄운 슬라이드 창에서 온 말만. 슬라이드 안 라이브 요소(live/ · 스크립트가 돈다)의 창은 부모가 슬라이드 창이라 여기서 걸러진다 —
+	// 그 창이 슬라이드 런타임 흉내를 내 편집 · 메뉴 말을 보내지 못하게 (2026.12.02)
+	const src = e.source as Window | null;
+	if (src && src !== window && src.parent !== window) return;
 	if (m.t === "menu") return refire(m, e.source);
 	if (m.t === "down") return outside();
 	// 고친 요소의 길을 다시 뜬 쪽에 넘긴다 (rt.js keep). 슬라이드는 sandbox 라 sessionStorage 를 못 쓴다

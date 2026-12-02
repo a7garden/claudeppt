@@ -25,6 +25,7 @@ import { fillGenerated } from "./imagegen";
 import { describe, markedPictures } from "./markup";
 import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, templateRules, WRITING_RULES } from "./prompt";
 import { templateOf, useSettings } from "./settings";
+import { buildHtml } from "./exportHtml";
 import { makeRelease, OUTSIDE_MS, type Pin, type Release, sameDir, useDeck } from "./store";
 
 type Args = Record<string, any>;
@@ -214,28 +215,57 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		return { dir: r.dir, title: r.deck.title, slides: r.deck.slides.length, warnings: r.warnings, opened };
 	},
 
+	// 꼴은 경로의 확장자로 — .html(브라우저로 여는 한 파일 · 움직임 · 라이브 요소 그대로) · .pdf · 그 밖은 .pptx (2026.12.02)
+	// still: PPTX · PDF 에 그 순간의 그림 · 멈춘 모습으로 들어간 라이브 요소 수 · CSS 움직임 수 · 그 쪽 번호
 	export: async ({ dir, out, exact }) =>
-		withDeck(dir, (id, deck) =>
-			job(`${titleOf(dir, deck)} → PPTX`, async (step) => {
+		withDeck(dir, (id, deck) => {
+			const kind = /\.html?$/i.test(out) ? "html" : /\.pdf$/i.test(out) ? "pdf" : "pptx";
+			return job(`${titleOf(dir, deck)} → ${kind.toUpperCase()}`, async (step) => {
+				if (kind === "html") {
+					const b = await buildHtml(deck, id, step, useSettings.getState().s.lang);
+					await api.absWriteBytes(out, b.data);
+					return { out, format: kind, slides: b.slides, live: b.live, bytes: b.bytes };
+				}
 				const { buildPptx } = await import("./exportPptx");
-				const b = await buildPptx(deck, id, step, !!exact);
+				const b = await buildPptx(deck, id, step, kind === "pptx" && !!exact);
+				if (kind === "pdf") {
+					// 화면의 「PDF」와 같다 — PowerPoint 가 PPTX 를 PDF 로. 없으면 쪽 그림 PDF (글자를 고를 수 없다)
+					let pictures = false;
+					try {
+						await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
+						await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), out);
+					} catch {
+						pictures = true;
+						const { slidesPdf } = await import("./pdf");
+						await api.absWriteBytes(out, await slidesPdf(deck, id, step));
+					}
+					return { out, format: kind, slides: deck.slides.length, pictures, still: b.still, missingFonts: b.missingFonts };
+				}
 				await api.absWriteBytes(out, b.data);
-				return { out, slides: deck.slides.length, exact: !!exact, missingFonts: b.missingFonts, partial: b.partial };
-			}),
-		),
+				return { out, format: kind, slides: deck.slides.length, exact: !!exact, missingFonts: b.missingFonts, partial: b.partial, still: b.still };
+			});
+		}),
 
-	shot: async ({ dir, slides, out, scale }) =>
+	shot: async ({ dir, slides, out, scale, frames, every }) =>
 		withDeck(dir, async (id, deck) => {
 			const list = pick(deck, slides);
-			const files: { no: number; id: string; file: string }[] = [];
+			// frames > 1 — 같은 창을 띄워 둔 채 every ms 마다 굽는다 (라이브 요소 · CSS 움직임 확인 · 2026.12.02)
+			const n = Math.max(1, Math.min(12, frames || 1)), gap = Math.max(50, every || 500);
+			const files: { no: number; id: string; file: string; at?: number }[] = [];
 			for (const { no, ref } of list) {
 				const { win, dispose } = await offscreen(id, ref.file, deck.size.w, deck.size.h);
-				let snap: any;
-				try { snap = await ask(win, { t: "snapshot", scale: scale || 1 }, 60000); } finally { dispose(); }
-				if (snap.error) throw new Error(`${no}쪽: ${snap.error}`);
-				const file = join(out, `${no}.png`);
-				await api.absWriteBytes(file, bytesFromB64(snap.data.split(",")[1]));
-				files.push({ no, id: ref.id, file });
+				try {
+					const t0 = Date.now();
+					for (let k = 0; k < n; k++) {
+						if (k) await new Promise((r) => setTimeout(r, Math.max(0, t0 + k * gap - Date.now())));
+						const at = Date.now() - t0;
+						const snap: any = await ask(win, { t: "snapshot", scale: scale || 1 }, 60000);
+						if (snap.error) throw new Error(`${no}쪽: ${snap.error}`);
+						const file = join(out, n > 1 ? `${no}-${k + 1}.png` : `${no}.png`);
+						await api.absWriteBytes(file, bytesFromB64(snap.data.split(",")[1]));
+						files.push({ no, id: ref.id, file, ...(n > 1 ? { at } : {}) });
+					}
+				} finally { dispose(); }
 			}
 			return { size: deck.size, scale: scale || 1, files };
 		}),
@@ -269,6 +299,8 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 					// 그림으로 굳는 것 — whole: 그 요소와 자식 전부(<img> · <svg> 는 원래 그림이라 괜찮다) · background: 바탕만 그림, 글자는 편집 가능
 					baked: items.filter((it) => it.type === "image").map((it) => ({ baked: it.baked, tag: it.tag, ...boxOf(it) })),
 					overflow,
+					// CSS 움직임 — PPTX 에서는 멈춘 모습. 라이브 요소는 baked 에 「live」로 든다
+					motion: res.data.motion || [],
 					fails: res.data.fails,
 				});
 			}

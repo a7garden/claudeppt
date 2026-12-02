@@ -1,12 +1,14 @@
 // 표를 고르면 서는 두 탭 — PowerPoint 「테이블 디자인」 · 「레이아웃」 (2026.12.01).
 // 명령은 모두 슬라이드 창(rt.js tableOp → tableSet)에 { 이름: 값 } 으로 보낸다. 칸 서식은 「레이아웃 › 선택」 범위(셀 · 행 · 열 · 표)에 닿는다.
+// 2026.12.02 : 업무 표에 잘 쓰지 않는 PowerPoint 기능을 뺐다: 표 그리기 · 지우개 · 표 그림자 · 표 크기(크기 손잡이 · 도형 서식과 겹친다) ·
+//   사용자 지정 여백 · 마지막 열 · 줄무늬 열 옵션. 남은 것은 표 스타일 · 음영 · 테두리 · 행 열 · 병합 · 셀 크기 · 맞춤이다
 //
 // 목차
-//   usePen             테두리 그리기의 펜(스타일 · 두께 · 색) — 테두리 메뉴가 이 펜으로 긋는다. 이 창에서만 기억한다
+//   usePen             테두리 선(스타일 · 두께 · 색) — 테두리 메뉴가 이 선으로 긋는다. 이 창에서만 기억한다
 //   StyleTile          표 스타일 미리 보기 한 칸 — tableStyle.ts 규칙을 작은 5×4 표로
-//   TableDesignTab     표 스타일 옵션 · 표 스타일(갤러리 · 음영 · 테두리 · 효과) · 테두리 그리기(펜 · 표 그리기 · 지우개: rt.js tdraw)
+//   TableDesignTab     표 스타일 옵션 · 표 스타일(갤러리 · 음영) · 테두리(선 스타일 · 두께 · 색 · 테두리 메뉴)
 //   setTblGrid         눈금선 보기 — 이 PC 에 기억하고(grid.ts) 열린 쪽 창들에 알린다
-//   TableLayoutTab     표(선택 · 눈금선 보기) · 행 및 열 · 병합(셀 병합 · 셀 분할) · 셀 크기 · 맞춤(텍스트 방향 · 셀 여백) · 표 크기
+//   TableLayoutTab     표(선택 · 눈금선 보기) · 행 및 열 · 병합(셀 병합 · 셀 분할) · 셀 크기 · 맞춤(텍스트 방향 · 셀 여백)
 import { useState } from "react";
 import { create } from "zustand";
 import { tell } from "../lib/frames";
@@ -17,7 +19,7 @@ import { CM, DEFAULT_OPTS, TBL_COLORS, TBL_DIRS, TBL_KINDS, TBL_OPTS, TBL_PADS, 
 import { openMenu } from "./ContextMenu";
 import { Big, Col, ColorPop, type Ctx, Field, Grp, hold, Icon, Line, Pop } from "./Ribbon";
 
-/** 펜 — PowerPoint 「테두리 그리기」의 펜 스타일 · 두께 · 색. 테두리 메뉴의 선이 이것이다 */
+/** 테두리 선 — PowerPoint 「테두리 그리기」의 펜 스타일 · 두께 · 색. 테두리 메뉴의 선이 이것이다 */
 const usePen = create<{ style: "solid" | "dashed" | "dotted"; w: number; color: string; set: (p: Partial<{ style: "solid" | "dashed" | "dotted"; w: number; color: string }>) => void }>()((set) => ({
 	style: "solid", w: 1, color: "var(--ink, #1a1a1a)", set: (p) => set(p),
 }));
@@ -49,7 +51,7 @@ function StyleTile({ id, opts, vars, on, title, onPick }: { id: string; opts: Tb
 			{Array.from({ length: rows }, (_, r) => (
 				<span key={r} className="tr">
 					{Array.from({ length: cols }, (_, c) => {
-						const st = tblCellStyle(rules, opts, { r, c, r2: r, c2: c, rows, cols });
+						const st = tblCellStyle(rules, opts, { r, c, r2: r, rows });
 						// 미리 보기는 칠과 선만 — 글자 굵기 · 색은 그리지 않는다
 						return <span key={c} className="td" style={{ background: st.background, borderTop: st["border-top"] ?? st.border, borderBottom: st["border-bottom"] ?? st.border, borderLeft: st.border, borderRight: st.border }} />;
 					})}
@@ -77,23 +79,17 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 		if (tb?.style && tblRules(tb.style)) applyStyle(tb.style, o);
 		else send("tbl", { opts: o });
 	};
-	const quick = TBL_COLORS.map((c) => `medium2:${c}`);
+	// 바로 고르는 줄은 갈래마다 하나(칠 없는 눈금이 맨 앞). 2026.12.02 : 보통 스타일 2 의 색 여섯을 늘어놓던 것을 바꿨다. 색은 「자세히」에서 고른다
+	const quick = TBL_KINDS.map((k) => (k === "none" ? "none" : `${k}:accent`));
 	const border = (which: string) => send("tbl", { borders: { which, ...penPx(pen) } });
-	// 표 그리기 · 지우개 — 누르면 들고, 들고 있을 때 다시 누르면 놓는다 (Esc · 표 밖을 눌러도 놓는다)
-	const draw = (kind: "draw" | "erase") => send("tblDraw", tb?.draw === kind ? null : { kind, pen: penPx(pen) });
-	// 펜 스타일 · 두께 · 색을 고르면 표 그리기를 든다 — PowerPoint 와 같다. 표를 고르지 않았으면 펜만 바꾼다
-	const setPen = (p: Partial<{ style: "solid" | "dashed" | "dotted"; w: number; color: string }>) => {
-		pen.set(p);
-		if (tb) send("tblDraw", { kind: "draw", pen: penPx({ ...pen, ...p }) });
-	};
 	return (
 		<>
 			<Grp label={t("rbTblStyleOpts")}>
 				<Col>
-					{TBL_OPTS.slice(0, 3).map((k) => <label key={k} className="rb-check"><input type="checkbox" checked={opts.includes(k)} disabled={!tb} onChange={() => toggle(k)} />{t(`opt_${k}` as Key)}</label>)}
+					{TBL_OPTS.slice(0, 2).map((k) => <label key={k} className="rb-check"><input type="checkbox" checked={opts.includes(k)} disabled={!tb} onChange={() => toggle(k)} />{t(`opt_${k}` as Key)}</label>)}
 				</Col>
 				<Col>
-					{TBL_OPTS.slice(3).map((k) => <label key={k} className="rb-check"><input type="checkbox" checked={opts.includes(k)} disabled={!tb} onChange={() => toggle(k)} />{t(`opt_${k}` as Key)}</label>)}
+					{TBL_OPTS.slice(2).map((k) => <label key={k} className="rb-check"><input type="checkbox" checked={opts.includes(k)} disabled={!tb} onChange={() => toggle(k)} />{t(`opt_${k}` as Key)}</label>)}
 				</Col>
 			</Grp>
 			<Grp label={t("rbTblStyles")}>
@@ -116,35 +112,26 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 						</div>
 					)}
 				</Pop>
-				<Col>
-					<ColorPop label={t("rbShading")} current={null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { shade: v })} onNone={() => send("tbl", { shade: "" })}>
-						<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" /><span className="rb-bigtext">{t("rbShading")}</span>
-					</ColorPop>
-					<button className="wide" disabled={!cell} onMouseDown={hold} title={t("rbTblBorder")}
-						onClick={(e) => openMenu(e, BORDERS.map(([w, k]) => ({ label: t(k), run: () => border(w) })))}>
-						<Icon d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11" />{t("rbTblBorder")}
-					</button>
-					<button className="wide" disabled={!tb} aria-pressed={!!tb?.shadow} onMouseDown={hold} onClick={() => send("tbl", { shadow: !tb?.shadow })} title={t("rbTblShadow")}>
-						<Icon><rect x="2.5" y="2.5" width="9" height="9" rx="1" /><path d="M13.5 5v8.5H5" /></Icon>{t("rbTblShadow")}
-					</button>
-				</Col>
+				<ColorPop label={t("rbShading")} current={null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { shade: v })} onNone={() => send("tbl", { shade: "" })}>
+					<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" /><span className="rb-bigtext">{t("rbShading")}</span>
+				</ColorPop>
 			</Grp>
-			<Grp label={t("rbDrawBorders")}>
+			<Grp label={t("rbTblBorder")}>
 				<Col>
 					<button className="wide" onMouseDown={hold} title={t("rbPenStyle")}
-						onClick={(e) => openMenu(e, ([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => ({ label: t(k), checked: pen.style === v, run: () => setPen({ style: v }) })))}>
+						onClick={(e) => openMenu(e, ([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => ({ label: t(k), checked: pen.style === v, run: () => pen.set({ style: v }) })))}>
 						<svg width="34" height="10" aria-hidden><line x1="1" y1="5" x2="33" y2="5" stroke="currentColor" strokeWidth="1.5" strokeDasharray={pen.style === "dashed" ? "5 3" : pen.style === "dotted" ? "1.5 2" : undefined} /></svg>{t("rbPenStyle")}
 					</button>
 					<button className="wide" onMouseDown={hold} title={t("rbPenWeight")}
-						onClick={(e) => openMenu(e, PEN_PT.map((v) => ({ label: `${v}pt`, checked: pen.w === v, run: () => setPen({ w: v }) })))}>
+						onClick={(e) => openMenu(e, PEN_PT.map((v) => ({ label: `${v}pt`, checked: pen.w === v, run: () => pen.set({ w: v }) })))}>
 						<span className="mono">{pen.w}pt</span>{t("rbPenWeight")}
 					</button>
-					<ColorPop label={t("rbPenColor")} current={null} disabled={false} vars={vars} onPick={(v) => setPen({ color: v })}>
+					<ColorPop label={t("rbPenColor")} current={null} disabled={false} vars={vars} onPick={(v) => pen.set({ color: v })}>
 						<Icon d="M3 13l2-5 6-6 3 3-6 6zM3 13l5-2" /><span className="rb-bigtext">{t("rbPenColor")}</span>
 					</ColorPop>
 				</Col>
-				<Big icon={<Icon d="M2.5 2.5h11v11h-11zM2.5 8h5M8 2.5v4M9 13.5l1-3 4.5-4.5 2 2L12 12.5z" />} label={t("rbDrawTable")} title={t("rbDrawTableHint")} disabled={!tb} pressed={tb?.draw === "draw"} onClick={() => draw("draw")} />
-				<Big icon={<Icon d="M3 11.5l6.5-6.5 4.5 4.5-4 4H6.5zM6.5 13.5h7.5M6 8.5l4.5 4.5" />} label={t("rbTblEraser")} title={t("rbTblEraserHint")} disabled={!tb} pressed={tb?.draw === "erase"} onClick={() => draw("erase")} />
+				<Big icon={<Icon d="M2.5 2.5h11v11h-11zM2.5 8h11M8 2.5v11" />} label={t("rbTblBorder")} disabled={!cell}
+					menu={(e) => openMenu(e, BORDERS.map(([w, k]) => ({ label: t(k), run: () => border(w) })))} />
 			</Grp>
 		</>
 	);
@@ -166,26 +153,6 @@ function SplitPop({ t, disabled, send }: Pick<Ctx, "t" | "send"> & { disabled: b
 	);
 }
 
-/** 사용자 지정 여백 — 위 · 아래 · 왼쪽 · 오른쪽 (cm) */
-function PadPop({ t, pad, disabled, send }: Pick<Ctx, "t" | "send"> & { pad: number[]; disabled: boolean }) {
-	const [v, setV] = useState<string[]>([]);
-	const cur = v.length ? v : pad.map(cm);
-	const ok = () => send("tbl", { pad: cur.map((x) => (parseFloat(x.replace(",", ".")) || 0) * CM) });
-	const names: Key[] = ["padTop", "padRight", "padBottom", "padLeft"];
-	return (
-		<Pop label={t("pad_custom")} disabled={disabled} icon={<Icon d="M2.5 2.5h11v11h-11zM5 5h6v6H5z" />} wide={t("pad_custom")}>
-			{(close) => (
-				<div className="rb-form">
-					{names.map((k, i) => (
-						<label key={k}>{t(k)}<input value={cur[i]} onChange={(e) => { const n = [...cur]; n[i] = e.target.value; setV(n); }} /><span className="unit">cm</span></label>
-					))}
-					<button className="send" onClick={() => { ok(); setV([]); close(); }}>{t("rbOk")}</button>
-				</div>
-			)}
-		</Pop>
-	);
-}
-
 // 텍스트 방향 — 표 칸과 글상자 · 도형(Ribbon TextDirBtn)이 같은 넷 · 같은 그림을 쓴다
 export const TEXT_DIRS: [TblDir, Key, string][] = [
 	["horz", "td_horz", "M3 5h10M3 8h10M3 11h6"], ["vert", "td_vert", "M11 3v10M8 3v10M5 3v6"],
@@ -197,16 +164,9 @@ export function TableLayoutTab({ t, info, send }: Ctx) {
 	const gridOn = useGrid((s) => s.tblGrid);
 	const c = tb?.cell;
 	const cell = !!c;
-	const [lock, setLock] = useState(false);
 	const b = (how: string, k: Key, d: string) => (
 		<button className="wide" disabled={!cell} onMouseDown={hold} onClick={() => send("tbl", how)} title={t(k)}><Icon d={d} />{t(k)}</button>
 	);
-	const size = (k: "w" | "h", text: string) => {
-		const v = pxOf(text);
-		if (!v || !tb) return;
-		const ratio = tb.h / tb.w;
-		send("tbl", { size: k === "w" ? { w: v, ...(lock ? { h: v * ratio } : {}) } : { h: v, ...(lock ? { w: v / ratio } : {}) } });
-	};
 	const SCOPES: [string, Key][] = [["cell", "sel_cell"], ["col", "sel_col"], ["row", "sel_row"], ["table", "sel_table"]];
 	return (
 		<>
@@ -270,16 +230,6 @@ export function TableLayoutTab({ t, info, send }: Ctx) {
 						onClick={(e) => openMenu(e, (Object.keys(TBL_PADS) as TblPad[]).map((k) => ({ label: t(`pad_${k}` as Key), checked: !!c && TBL_PADS[k].every((x, i) => Math.abs(x - c.pad[i]) < 0.6), run: () => send("tbl", { pad: [...TBL_PADS[k]] }) })))}>
 						<Icon d="M2.5 2.5h11v11h-11zM5 5h6v6H5z" />{t("rbCellMargins")}
 					</button>
-					<PadPop t={t} send={send} pad={c?.pad ?? [...TBL_PADS.normal]} disabled={!cell} />
-				</Line>
-			</Grp>
-			<Grp label={t("rbTblSize")} stack>
-				<Line>
-					<label className="rb-dim" title={t("rbHeight")}><Icon d="M8 2.5v11M5.5 4.5L8 2l2.5 2.5M5.5 11.5L8 14l2.5-2.5" /><Field value={tb ? cm(tb.h) : ""} commit={(x) => size("h", x)} label={t("rbHeight")} disabled={!tb} mono /><span className="unit">cm</span></label>
-				</Line>
-				<Line>
-					<label className="rb-dim" title={t("rbWidth")}><Icon d="M2.5 8h11M4.5 5.5L2 8l2.5 2.5M11.5 5.5L14 8l-2.5 2.5" /><Field value={tb ? cm(tb.w) : ""} commit={(x) => size("w", x)} label={t("rbWidth")} disabled={!tb} mono /><span className="unit">cm</span></label>
-					<label className="rb-check" title={t("rbLockRatio")}><input type="checkbox" checked={lock} disabled={!tb} onChange={(e) => setLock(e.target.checked)} />{t("rbLockRatio")}</label>
 				</Line>
 			</Grp>
 		</>

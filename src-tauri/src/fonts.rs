@@ -2,7 +2,7 @@
 //
 // 목차
 //   font_index    깔린 글꼴 파일마다 이름(모든 나라말) · 영어 전체 이름 · 굵게/기울임을 읽는다
-//   font_install  주소에서 글꼴(zip · ttf · otf)을 받아 사용자 글꼴로 깐다 — 관리자 권한이 필요 없다. 웹 페이지면 그 안의 글꼴 링크를 따라간다
+//   font_install  주소에서 글꼴(zip · ttf · otf)을 받아 사용자 글꼴로 깐다 — 관리자 권한이 필요 없다. 웹 페이지면 그 안의 글꼴 링크를 두 단계까지 따라간다 (links_in)
 //   font_install_files  사용자가 손으로 받은 글꼴 파일을 깐다
 //   decode        콘솔 출력(CP949) 읽기 — pptsnap 도 쓴다
 //
@@ -212,36 +212,71 @@ pub async fn font_install_files(paths: Vec<String>) -> Res<Vec<Installed>> {
 }
 
 const MAX_DOWNLOAD: usize = 200 * 1024 * 1024;
-/// 받은 것이 웹 페이지일 때 그 안에서 따라가 볼 글꼴 링크 수
-const MAX_PAGE_LINKS: usize = 8;
+/// 받은 것이 웹 페이지면 몇 번까지 더 따라가는가 — 배포 페이지 → 내려받기 페이지 → 파일.
+/// 2026.12.02 : 1 → 2. 서울서체는 단추가 내려받기 페이지(.do)로 넘기고, 그 페이지가 스크립트(window.open)로 zip 을 연다
+const MAX_HOPS: usize = 2;
+/// 주소 하나에서 받아 볼 수 (페이지 · 파일 합쳐) — 엉뚱한 페이지를 끝없이 돌지 않게
+const MAX_FETCHES: usize = 12;
 
+/// 받은 것이 글꼴(zip · ttf · otf)이면 깔고, 웹 페이지면 그 안의 링크를 따라간다.
+/// 2026.11.30 : Claude 가 파일 주소 대신 공식 배포 페이지를 주는 일이 많다 — 전에는 「글꼴 파일이 없다」로 끝났다
 async fn fetch_and_install(client: &reqwest::Client, url: &str) -> Res<Vec<String>> {
-	let (bytes, base) = fetch(client, url).await?;
-	if bytes.starts_with(b"PK\x03\x04") || looks_like_font(&bytes) {
-		return install_bytes(&file_name_of(base.as_str()), &bytes);
-	}
-	// 받은 것이 웹 페이지면 그 안의 zip · ttf · otf 링크를 따라간다 (한 단계만).
-	// 2026.11.30 : Claude 가 파일 주소 대신 공식 배포 페이지를 주는 일이 많다 — 전에는 「글꼴 파일이 없다」로 끝났다
-	let links = font_links(&String::from_utf8_lossy(&bytes), &base);
-	if links.is_empty() {
-		return Err("받은 것이 글꼴 파일이 아니고, 그 페이지에서 글꼴 파일 링크도 찾지 못했다".into());
-	}
+	// 파일 링크는 앞에, 더 따라갈 페이지는 뒤에 넣는다 — 이미 찾은 파일을 두고 다른 페이지부터 돌지 않게
+	let mut queue = std::collections::VecDeque::from([(url.to_string(), 0usize)]);
+	let mut seen = std::collections::HashSet::from([url.to_string()]);
+	let (mut fetched, mut pages, mut linked) = (0, 0, false);
 	let mut last = String::new();
-	for link in links.into_iter().take(MAX_PAGE_LINKS) {
-		match fetch(client, link.as_str()).await {
-			Ok((b, u)) if b.starts_with(b"PK\x03\x04") || looks_like_font(&b) => match install_bytes(&file_name_of(u.as_str()), &b) {
+	while let Some((u, depth)) = queue.pop_front() {
+		if fetched == MAX_FETCHES {
+			break;
+		}
+		fetched += 1;
+		let got = match fetch(client, &u).await {
+			Ok(g) => g,
+			Err(e) => {
+				last = e;
+				continue;
+			}
+		};
+		if got.bytes.starts_with(b"PK\x03\x04") || looks_like_font(&got.bytes) {
+			match install_bytes(&got.name, &got.bytes) {
 				Ok(done) => return Ok(done),
 				Err(e) => last = e,
-			},
-			Ok(_) => last = format!("{link} 은 글꼴 파일이 아니다"),
-			Err(e) => last = e,
+			}
+			continue;
 		}
+		pages += 1;
+		if depth == MAX_HOPS {
+			last = format!("{u} 은 글꼴 파일이 아니다");
+			continue;
+		}
+		let (files, next) = links_in(&String::from_utf8_lossy(&got.bytes), &got.url);
+		let files: Vec<_> = files.into_iter().map(String::from).filter(|l| seen.insert(l.clone())).collect();
+		let next: Vec<_> = next.into_iter().map(String::from).filter(|l| seen.insert(l.clone())).collect();
+		linked |= !files.is_empty() || !next.is_empty();
+		for l in files.into_iter().rev() {
+			queue.push_front((l, depth + 1));
+		}
+		queue.extend(next.into_iter().map(|l| (l, depth + 1)));
 	}
-	Err(format!("페이지의 글꼴 링크를 받지 못했다 ({last})"))
+	Err(match (pages, linked) {
+		// 첫 주소부터 못 받았다 — 그 까닭(404 등)을 그대로
+		(0, _) => last,
+		(_, false) => "받은 것이 글꼴 파일이 아니고, 그 페이지에서 글꼴 파일 링크도 찾지 못했다".into(),
+		_ => format!("페이지의 글꼴 링크를 받지 못했다 ({last})"),
+	})
 }
 
-/// https 주소를 받는다. 넘겨받은 뒤의 최종 주소도 돌려준다 — 페이지 안 상대 링크를 풀 때 쓴다
-async fn fetch(client: &reqwest::Client, url: &str) -> Res<(Vec<u8>, reqwest::Url)> {
+struct Got {
+	bytes: Vec<u8>,
+	/// 넘겨받은 뒤의 최종 주소 — 페이지 안 상대 링크를 풀 때 쓴다
+	url: reqwest::Url,
+	/// 파일 이름 — 내려받기 머리(Content-Disposition)에 있으면 그것, 없으면 주소의 끝
+	name: String,
+}
+
+/// https 주소를 받는다
+async fn fetch(client: &reqwest::Client, url: &str) -> Res<Got> {
 	if !url.starts_with("https://") {
 		return Err("https 주소만 받는다".into());
 	}
@@ -249,48 +284,73 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Res<(Vec<u8>, reqwest::Ur
 	if !res.status().is_success() {
 		return Err(format!("받기 실패: {}", res.status()));
 	}
-	let base = res.url().clone();
+	let url = res.url().clone();
+	let name = res.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|h| disposition_name(&decode(h.as_bytes()))).unwrap_or_else(|| file_name_of(url.as_str()));
 	let bytes = res.bytes().await.map_err(err)?;
 	if bytes.len() > MAX_DOWNLOAD {
 		return Err("파일이 너무 크다".into());
 	}
-	Ok((bytes.to_vec(), base))
+	Ok(Got { bytes: bytes.to_vec(), url, name })
 }
 
 fn file_name_of(url: &str) -> String {
 	url.rsplit('/').next().unwrap_or("font").split(['?', '#']).next().filter(|n| !n.is_empty()).unwrap_or("font").to_string()
 }
 
-/// 웹 페이지 글에서 글꼴 파일(.zip · .ttf · .otf)로 가는 href 를 모은다. ttf · otf 를 zip 보다 앞에 둔다 — 낱 파일이 더 가볍다.
-/// woff · woff2 는 웹 글꼴이라 Windows 에 깔 수 없어 뺀다
-fn font_links(html: &str, base: &reqwest::Url) -> Vec<reqwest::Url> {
-	let mut out: Vec<reqwest::Url> = vec![];
-	let lower = html.to_ascii_lowercase();
-	let mut at = 0;
-	while let Some(i) = lower[at..].find("href") {
-		let s = at + i + 4;
-		at = s;
-		let rest = html[s..].trim_start();
-		let Some(rest) = rest.strip_prefix('=') else { continue };
-		let rest = rest.trim_start();
-		let (q, body) = match rest.chars().next() {
-			Some(c @ ('"' | '\'')) => (c, &rest[1..]),
-			_ => continue,
-		};
-		let Some(end) = body.find(q) else { continue };
-		let href = body[..end].replace("&amp;", "&");
-		let path = href.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
-		if !(path.ends_with(".zip") || path.ends_with(".ttf") || path.ends_with(".otf")) {
+/// `attachment; filename*=UTF-8''%EC%84%9C.zip` · `filename="a.zip"` 에서 파일 이름. 국내 서버는 filename 에도 %인코딩을 많이 쓴다
+fn disposition_name(v: &str) -> Option<String> {
+	let lower = v.to_ascii_lowercase();
+	let raw = match lower.find("filename*=") {
+		Some(i) => v[i + 10..].split(';').next()?.trim().trim_matches('"').rsplit("''").next()?,
+		None => v[lower.find("filename=")? + 9..].split(';').next()?.trim().trim_matches('"'),
+	};
+	let s = percent_encoding::percent_decode_str(raw).decode_utf8().map(|s| s.into_owned()).unwrap_or_else(|_| raw.to_string());
+	s.rsplit(['/', '\\']).next().map(str::trim).filter(|n| !n.is_empty()).map(String::from)
+}
+
+/// 웹 페이지 글에서 따라갈 주소를 모은다 — (글꼴 파일, 더 따라갈 페이지).
+/// href 만 보지 않고 스크립트 · onclick 안의 주소도 본다 — 공공기관 배포 페이지는 단추의 location.href · window.open 으로 파일을 연다 (2026.12.02 서울서체).
+/// - 글꼴 파일: 경로가 .zip · .ttf · .otf · .ttc 로 끝나는 주소 어디서나. ttf · otf 를 zip 보다 앞에 둔다 — 낱 파일이 더 가볍다.
+///   CSS url() 안의 것은 뺀다 — 그 사이트가 화면에 쓰는 제 글꼴이다. woff · woff2 는 웹 글꼴이라 Windows 에 깔 수 없어 뺀다
+/// - 페이지: 링크 자리(href · location · window.open …)의 주소 가운데 이름에 down · dwon(서울시 철자) · file · font · release 가 든 것만,
+///   down 이 든 것을 앞에 — 메뉴 링크를 다 돌지 않게
+fn links_in(html: &str, base: &reqwest::Url) -> (Vec<reqwest::Url>, Vec<reqwest::Url>) {
+	let html = html.replace("&amp;", "&").replace("\\/", "/");
+	let mut files: Vec<reqwest::Url> = vec![];
+	let mut pages: Vec<(u8, reqwest::Url)> = vec![];
+	let (mut prev2, mut prev) = ("", "");
+	for t in html.split(|c: char| c.is_whitespace() || "\"'`<>(){}[],".contains(c)).filter(|t| !t.is_empty()) {
+		let ctx = format!("{prev2}{prev}").to_ascii_lowercase();
+		(prev2, prev) = (prev, t);
+		let lower = t.to_ascii_lowercase();
+		if ["javascript:", "mailto:", "data:", "#"].iter().any(|p| lower.starts_with(p)) {
 			continue;
 		}
-		if let Ok(u) = base.join(&href) {
-			if u.scheme() == "https" && !out.contains(&u) {
-				out.push(u);
+		let path = lower.split(['?', '#']).next().unwrap_or("");
+		let Ok(u) = base.join(t) else { continue };
+		if u.scheme() != "https" || u.host_str().is_none() {
+			continue;
+		}
+		if [".zip", ".ttf", ".otf", ".ttc"].iter().any(|x| path.ends_with(x)) {
+			if !ctx.ends_with("url") && !files.contains(&u) {
+				files.push(u);
 			}
+			continue;
+		}
+		let linking = ["href=", "href", "location=", "location.href=", "window.open", ".assign", ".replace", "action="].iter().any(|k| ctx.ends_with(k));
+		let asset = [".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp", ".woff", ".woff2", ".pdf", ".hwp", ".mp4"].iter().any(|x| path.ends_with(x));
+		let score = if lower.contains("down") || lower.contains("dwon") { 2 } else if ["file", "font", "release"].iter().any(|k| lower.contains(k)) { 1 } else { 0 };
+		let mut here = base.clone();
+		here.set_fragment(None);
+		let mut there = u.clone();
+		there.set_fragment(None);
+		if linking && !asset && score > 0 && there != here && !pages.iter().any(|(_, p)| *p == there) {
+			pages.push((score, there));
 		}
 	}
-	out.sort_by_key(|u| u.path().to_ascii_lowercase().ends_with(".zip"));
-	out
+	files.sort_by_key(|u| u.path().to_ascii_lowercase().ends_with(".zip"));
+	pages.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+	(files, pages.into_iter().map(|(_, u)| u).collect())
 }
 
 /// 받은 바이트(zip 이나 글꼴 하나)에서 글꼴을 꺼내 깐다
@@ -300,8 +360,8 @@ fn install_bytes(name: &str, bytes: &[u8]) -> Res<Vec<String>> {
 		let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).map_err(err)?;
 		for i in 0..z.len() {
 			let mut e = z.by_index(i).map_err(err)?;
-			// zip 9: 이름이 UTF-8 로 읽히지 않으면 Err — 그 항목은 건너뛴다
-			let Ok(n) = e.name().map(|n| n.replace('\\', "/")) else { continue };
+			// 날 이름을 읽는다 — 한국 zip 은 이름을 CP949 로 담는 일이 많은데 zip 은 그것을 CP437 로 읽어 「╝¡┐∩.ttf」 같은 파일 이름이 된다
+			let n = decode(e.name_raw()).replace('\\', "/");
 			if n.contains("__MACOSX") || !is_font_file(Path::new(&n)) {
 				continue;
 			}
@@ -309,8 +369,16 @@ fn install_bytes(name: &str, bytes: &[u8]) -> Res<Vec<String>> {
 			e.read_to_end(&mut b).map_err(err)?;
 			fonts.push((n.rsplit('/').next().unwrap_or(&n).to_string(), b));
 		}
-	} else {
+	} else if is_font_file(Path::new(name)) {
 		fonts.push((name.to_string(), bytes.to_vec()));
+	} else {
+		// 내려받기 주소(download.do?id=3)라 이름에 글꼴 확장자가 없다 — 그대로 두면 글꼴 폴더에서 읽히지 않는다.
+		// 같은 주소 꼴의 다른 글꼴과 이름이 겹쳐 「이미 있다」로 건너뛰지 않게 내용으로 이름을 짓는다
+		use sha2::{Digest, Sha256};
+		let h = Sha256::digest(bytes);
+		let ext = if bytes.starts_with(b"OTTO") { "otf" } else if bytes.starts_with(b"ttcf") { "ttc" } else { "ttf" };
+		let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "font".into());
+		fonts.push((format!("{stem}-{:02x}{:02x}{:02x}{:02x}.{ext}", h[0], h[1], h[2], h[3]), bytes.to_vec()));
 	}
 	fonts.retain(|(_, b)| looks_like_font(b));
 	if fonts.is_empty() {
@@ -407,8 +475,34 @@ mod tests {
 		let base = reqwest::Url::parse("https://example.org/font/page.do").unwrap();
 		let html = r#"<a HREF="/files/Namsan.zip">zip</a> <a href='Namsan-M.TTF?v=2&amp;x=1'>ttf</a>
 			<a href="https://cdn.example.org/n.woff2">web</a> <a href="http://example.org/n.otf">http</a> <a href="/files/Namsan.zip">again</a>"#;
-		let got: Vec<String> = super::font_links(html, &base).into_iter().map(|u| u.to_string()).collect();
+		let (files, _) = super::links_in(html, &base);
+		let got: Vec<String> = files.into_iter().map(|u| u.to_string()).collect();
 		assert_eq!(got, ["https://example.org/font/Namsan-M.TTF?v=2&x=1", "https://example.org/files/Namsan.zip"]);
+	}
+
+	// 서울서체 꼴 (2026.12.02 실측) — 단추가 onclick 으로 내려받기 페이지(.do)를 열고, 그 페이지는 스크립트 window.open 으로 zip 을 연다.
+	// 메뉴 링크 · 화면에 쓰는 웹 글꼴(CSS url) · 그림은 따라가지 않는다
+	#[test]
+	fn follows_script_download_buttons() {
+		let base = reqwest::Url::parse("https://www.seoul.go.kr/seoul/font.do").unwrap();
+		let page = r##"<a href="/seoul/intro.do">소개</a> <style>@font-face{src:url("/res/SeoulHangang.ttf")}</style> <img src="/res/down.png">
+			<button type="button" class="btn-font-download" onclick="location.href='/seoul/seoulFont/fontDwonSeoul.do'">파일 다운로드</button>
+			<button onclick="location.href='/seoul/seoulFont/fontDwonSeoulMac.do'">Mac</button> <a href="#top">위로</a>"##;
+		let (files, pages) = super::links_in(page, &base);
+		assert!(files.is_empty(), "{files:?}");
+		let got: Vec<String> = pages.into_iter().map(|u| u.to_string()).collect();
+		assert_eq!(got, ["https://www.seoul.go.kr/seoul/seoulFont/fontDwonSeoul.do", "https://www.seoul.go.kr/seoul/seoulFont/fontDwonSeoulMac.do"]);
+		let hop = r#"<script> setTimeout(function(){ win = window.open("https://www.seoul.go.kr/upload/seoul/font/seoul_font3.zip","_blank"); },500);</script>"#;
+		let (files, _) = super::links_in(hop, &base);
+		assert_eq!(files.into_iter().map(|u| u.to_string()).collect::<Vec<_>>(), ["https://www.seoul.go.kr/upload/seoul/font/seoul_font3.zip"]);
+	}
+
+	#[test]
+	fn reads_download_file_name() {
+		assert_eq!(super::disposition_name(r#"attachment; filename="NanumGothic.zip""#).as_deref(), Some("NanumGothic.zip"));
+		assert_eq!(super::disposition_name("attachment; filename*=UTF-8''%EC%84%9C%EC%9A%B8.zip").as_deref(), Some("서울.zip"));
+		assert_eq!(super::disposition_name("attachment; filename=%EB%82%A8%EC%82%B0.ttf;").as_deref(), Some("남산.ttf"));
+		assert_eq!(super::disposition_name("inline"), None);
 	}
 
 	// 한국어 Windows 라면 맑은 고딕은 늘 깔려 있다 — 한글 가족 이름 · 굵게 판 · 영어 전체 이름을 읽는지 본다

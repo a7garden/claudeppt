@@ -24,7 +24,7 @@ import { drawsTransition, type SlideRef } from "../lib/deck";
 import { useT } from "../lib/i18n";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
-import { ask, tell } from "../lib/frames";
+import { ask, onFrame, tell } from "../lib/frames";
 import { linkIndex, parseLink } from "../lib/links";
 import { type ZoomKind, ZOOM_SEC, zoomUntil } from "../lib/zoom";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -301,26 +301,43 @@ export function NotesPane({ slideId }: { slideId: string }) {
 	);
 }
 
-/** 휠로 쪽 넘기기 —한 칸 굴림(≈100)이나 터치패드로 조금씩 민 양이 모이면 한 쪽 넘기고, 잠깐 쉰다.
+/** 휠로 쪽 넘기기 — 마우스 휠은 한 칸에 한 쪽. 터치패드로 조금씩 민 양은 모여서 한 쪽 넘기고, 잠깐 쉰다.
  *  쉬지 않으면 터치패드 관성 한 번에 열 쪽씩 날아간다 */
 //  2026.11.30 : 무대(Workspace)에서 옮겨 와 슬라이드 쇼도 쓴다(step) — 쇼는 휠 사건마다 한 쪽씩 넘겨 터치패드 한 번에 여러 쪽이 지나갔다
+//  2026.12.02 : 마우스 휠 칸은 쉬지 않고 바로 넘긴다 (PowerPoint 와 같다). 전에는 넘긴 뒤 0.26초 동안 들어온 휠을 모두 버려
+//               열 칸을 0.8초에 굴려도 세 쪽만 넘어가 걸리는 듯 끊겼다 (실측). 쉬는 시간은 잘게 이어 오는 터치패드 굴림에만 둔다
 export function useWheelNav(step?: (d: 1 | -1) => void) {
 	const acc = useRef(0);
 	const until = useRef(0);
+	// 앞 휠 사건의 때 · 양 — 마우스 한 칸과 터치패드 굴림을 가른다
+	const last = useRef({ at: 0, dy: 0 });
 	const stepRef = useRef(step);
 	stepRef.current = step;
-	return useCallback((dy: number) => {
+	return useCallback((raw: number, mode = 0) => {
 		const now = performance.now();
+		// 줄 · 쪽 단위(deltaMode 1 · 2)로 오는 휠은 픽셀로 바꾼다 — 안 그러면 한 칸(3줄)이 문턱에 못 미쳐 넘어가지 않는다
+		const dy = mode === 1 ? raw * 33 : mode === 2 ? raw * 600 : raw;
+		const prev = last.current;
+		last.current = { at: now, dy };
+		const go = (d: 1 | -1) => {
+			if (stepRef.current) stepRef.current(d);
+			else { const st = useDeck.getState(); st.setCurrent(st.current + d); }
+			acc.current = 0;
+			until.current = now + 260;
+		};
+		// 마우스 휠 한 칸 — 큰 양이 한 번에 온다. 앞 사건과 떨어져 있거나(터치패드는 그림마다 잘게 이어 온다) 앞 칸과 양이 똑같으면(빨리 굴린 휠) 칸으로 본다
+		if (Math.abs(dy) >= 50 && (now - prev.at > 40 || dy === prev.dy)) return go(dy > 0 ? 1 : -1);
+		// 터치패드 — 모인 양이 문턱을 넘으면 한 쪽 넘기고 잠깐 쉰다
 		if (now < until.current) return;
 		acc.current += dy;
-		if (Math.abs(acc.current) < 60) return;
-		const d = acc.current > 0 ? 1 : -1;
-		if (stepRef.current) stepRef.current(d);
-		else { const st = useDeck.getState(); st.setCurrent(st.current + d); }
-		acc.current = 0;
-		until.current = now + 260;
+		if (Math.abs(acc.current) >= 60) go(acc.current > 0 ? 1 : -1);
 	}, []);
 }
+
+type Hole = { x: number; y: number; w: number; h: number };
+/** 덮개 전체에서 구멍(쪽 픽셀 × k)을 뺀 모양 — evenodd 라 겹친 사각형이 구멍이 된다 */
+export const holePath = (w: number, h: number, holes: Hole[], k: number) =>
+	`path(evenodd, "M0 0H${w}V${h}H0Z${holes.map((r) => `M${r.x * k} ${r.y * k}h${r.w * k}v${r.h * k}h${-r.w * k}Z`).join("")}")`;
 
 export function SlideShow() {
 	const t = useT();
@@ -438,6 +455,8 @@ export function SlideShow() {
 		const st = useDeck.getState();
 		const here = st.deck?.slides[st.current];
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
+		// 라이브 요소 자리 — 덮개에 구멍을 낸다 (아래 holes). 미리 보기(전환 보기)는 만질 일이 없다
+		if (!preview) void ask<{ rects?: Hole[] }>(win, { t: "liveRects" }, 1500).then((r) => { if (useDeck.getState().deck?.slides[useDeck.getState().current]?.id === id) setHoles(r.rects || []); }, () => {});
 		const fwd = enter.current > 0;
 		try {
 			// 애니메이션 없이 보기 — 처음부터 다 보이고 묶음이 없다 (쇼 설정)
@@ -586,6 +605,13 @@ export function SlideShow() {
 	// 링크면 따라가고 아니면 다음으로. 마우스를 올리면 링크 위에서 손가락 커서 · 「마우스를 위로 가져갈 때」 동작
 	const sheetRef = useRef<HTMLDivElement | null>(null);
 	const [onLink, setOnLink] = useState(false);
+	// 라이브 요소 (2026.12.02) — 쪽 창은 덮개 밑이라 누름이 닿지 않는다. 덮개에 라이브 요소 자리만 구멍을 내어 쇼에서도 장면을 누르고 끈다.
+	// 그 안에서 친 쪽 넘김 키는 라이브 문서 → 쪽 창(rt.js) → 여기로 올라온다. 나머지 자리는 지금처럼 누르면 다음 쪽
+	const [holes, setHoles] = useState<Hole[]>([]);
+	useEffect(() => setHoles([]), [slide?.id]);
+	useEffect(() => onFrame((m, src) => {
+		if (m.t === "key" && typeof m.key === "string" && src && src === build.current.win) dispatchEvent(new KeyboardEvent("keydown", { key: m.key, shiftKey: !!m.shift }));
+	}), []);
 	const hover = useRef({ at: 0, href: null as string | null });
 	const linkAt = async (cx: number, cy: number, over = false): Promise<{ href: string | null; any: boolean; zoom?: Zoom | null } | null> => {
 		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
@@ -665,7 +691,7 @@ export function SlideShow() {
 						</div>
 					))}
 					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
-					<div className="show-cover" />
+					<div className="show-cover" style={holes.length ? { clipPath: holePath(w, h, holes, w / deck.size.w) } : undefined} />
 					{!preview && <InkLayer slideId={slide.id} w={deck.size.w} h={deck.size.h} laserColor={deck.show?.laserColor} onChange={onInk} />}
 				</div>
 				{presenter && <ShowScreen />}
@@ -679,7 +705,7 @@ export function SlideShow() {
 		const nw = Math.max(0, Math.min(sideW, (area.h * 0.42 * deck.size.w) / deck.size.h));
 		return (
 			<div className="show presenter" role="dialog" aria-label={t("pvTitle")} tabIndex={-1} ref={(d) => d?.focus()}
-				onContextMenu={(e) => { e.preventDefault(); go(-1); }} onWheel={(e) => wheel(e.deltaY)}>
+				onContextMenu={(e) => { e.preventDefault(); go(-1); }} onWheel={(e) => wheel(e.deltaY, e.deltaMode)}>
 				<div className="pv-head" style={{ height: HEAD }}>
 					<PresenterClock />
 					<span className="pv-no mono" aria-live="polite">{t("slideOf").replace("{n}", String(current + 1)).replace("{m}", String(n))}</span>
@@ -710,7 +736,7 @@ export function SlideShow() {
 		<div className={"show" + (tool !== "arrow" ? " tooling" : "")} role="dialog" aria-label={t("slideShow")} tabIndex={-1} ref={(d) => d?.focus()}
 			onClick={(e) => { if (screen) useShowTools.getState().set({ screen: null }); else if (tool === "arrow") void click(e); }}
 			onContextMenu={(e) => { e.preventDefault(); if (tool === "arrow" && !screen && !kiosk) go(-1); }}
-			onWheel={(e) => { if (!kiosk) wheel(e.deltaY); }}>
+			onWheel={(e) => { if (!kiosk) wheel(e.deltaY, e.deltaMode); }}>
 			{rehearse && !preview && (
 				<RehearseBar slideAt={() => rehNow() / 1000} totalAt={() => reh.current.total + rehNow() / 1000} paused={rehPaused}
 					onNext={() => go(1)}
