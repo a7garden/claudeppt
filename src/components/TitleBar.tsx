@@ -13,13 +13,15 @@
 // 2026.12.01 : 처음 화면에는 리본(파일 › 옵션)이 없어 설정을 열 길이 Ctrl+, 뿐이었다 — 덱이 열리지 않은 동안만 오른쪽에 설정(톱니) 단추를 둔다
 // 2026.12.01 : 설정 단추를 덱이 열려 있을 때도 제목 줄 오른쪽에 되살렸다(사용자 요청) — 「파일 › 옵션」 · Ctrl+, 만으로는 찾기 어려웠다.
 //              덱 일(공유 · 내보내기)과는 가는 세로줄로 갈라 덱 단추의 하나로 읽히지 않게 한다. 처음 화면만의 톱니는 이것으로 합쳤다
+// 2026.12.02 : 공유 덱 창(앱으로 들어간 협업)도 주 창과 같은 제목 줄로 — Windows 제목 줄을 걷고(collab.rs collab_join) 창 단추 · 처음 화면 단추 · 내보내기를 둔다.
+//              처음 화면 단추는 이 창을 닫는다(공유 덱 창에는 처음 화면이 없고, 닫으면 주 창으로 돌아간다). 협업 브라우저는 창이 없어 창 단추 · 처음 화면이 없다
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { appCmd, onAppCmd } from "../lib/appCmd";
 import { tNow, useT } from "../lib/i18n";
 import { useDeck, verOf } from "../lib/store";
-import { remote } from "../lib/transport";
+import { appWindow, remote } from "../lib/transport";
 import { holdsUpdate, useUpdate } from "../lib/updater";
 import { CollabChip } from "./Collab";
 import DeckActions, { DeckMenu } from "./DeckActions";
@@ -44,12 +46,13 @@ export default function TitleBar() {
 	const releases = useDeck((s) => s.releases);
 	const close = useDeck((s) => s.closeProject);
 	const saveDeck = useDeck((s) => s.saveDeck);
-	// 협업 브라우저에는 창이 없다 — 창 단추 · 끌기는 호스트 앱만
-	const win = remote ? null : getCurrentWindow();
+	// 협업 브라우저에는 창이 없다 — 창 단추 · 끌기는 앱 창만 (공유 덱 창은 창 조작 권한만 있다)
+	const win = remote && !appWindow ? null : getCurrentWindow();
 	// 창 닫기(× · Alt+F4) — 처음 화면 단추와 같이 묻는다. 묻는 동안 창은 그대로다.
 	// 이 PC 에만 있는 변경이 있으면 그것도 묻는다(Trust.tsx unsentOk). 처리기를 둘 두면 먼저 끝난 쪽이 창을 닫아 버려 한 처리기에서 차례로 묻는다
 	useEffect(() => {
-		if (!win) return;
+		// 공유 덱 창은 사건을 듣지 못한다(권한 없음) — 닫기 전에 물을 것도 덱 주인 몫이다
+		if (!win || remote) return;
 		const un = win.onCloseRequested(async (e) => { if (!(await leaveOk("quit")) || !(await unsentOk())) e.preventDefault(); });
 		return () => { un.then((f) => f()); };
 	}, []);
@@ -60,8 +63,11 @@ export default function TitleBar() {
 	useEffect(() => onAppCmd("history", () => setList(true)), []);
 	useEffect(() => {
 		if (!win) return;
-		win.isMaximized().then(setMax);
-		const un = win.onResized(() => win.isMaximized().then(setMax));
+		const sync = () => void win.isMaximized().then(setMax, () => {});
+		sync();
+		// 공유 덱 창은 창 사건을 듣지 못해 화면 크기 바뀜으로 다시 묻는다
+		if (remote) { addEventListener("resize", sync); return () => removeEventListener("resize", sync); }
+		const un = win.onResized(sync);
 		return () => { un.then((f) => f()); };
 	}, []);
 	const head = versions[0];
@@ -76,7 +82,7 @@ export default function TitleBar() {
 			<div className="left" data-tauri-drag-region>
 				{deck ? (
 					<span className="qat">
-						{!remote && <button className="tb-btn icon" onClick={async () => { if (await leaveOk("home")) close(); }} title={t("rbFileHome")} aria-label={t("rbFileHome")}>
+						{(!remote || win) && <button className="tb-btn icon" onClick={async () => { if (remote) void win!.close(); else if (await leaveOk("home")) close(); }} title={t(remote ? "sharedClose" : "rbFileHome")} aria-label={t(remote ? "sharedClose" : "rbFileHome")}>
 							<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3v-3.5h2V13h3V6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
 						</button>}
 						<UndoRedo />
@@ -121,7 +127,7 @@ export default function TitleBar() {
 			<div className="right" data-tauri-drag-region>
 				{/* 덱 일 — 공유 칩은 공유 중이면 처음 화면에서도 · 협업 브라우저에서는 들어온 사람 목록으로 선다 */}
 				<CollabChip />
-				{deck && !remote && <DeckActions />}
+				{deck && <DeckActions />}
 				{/* 앱 일 — 덱이 열려 있을 때만 덱 일과 가는 세로줄로 가른다. 설정은 누르면 열고 다시 누르면 닫는다 (열림은 .app:has(.settings) 로 칠한다) */}
 				{deck && !remote && <i className="tb-sep" aria-hidden />}
 				{!remote && <UpdateChip />}

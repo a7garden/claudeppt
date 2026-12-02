@@ -15,7 +15,7 @@ import { appWindow, call, remote, remoteDeck } from "./transport";
 import { isRibbonAttr, okRibbonValue } from "./edits";
 import { tNow } from "./i18n";
 import { type ShareVia, useSettings } from "./settings";
-import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Turn, useDeck } from "./store";
+import { inPool, isMine, me, type Mode, nextSession, persistTalk, type Release, type Turn, useDeck } from "./store";
 
 /** 팀원 권한 (invite.rs Role) — 편집 · 담당 쪽만 · 의견만 · 보기만 */
 export type Role = "edit" | "assigned" | "comment" | "view";
@@ -442,6 +442,15 @@ onIntent("pinSend", async (from, a) => {
 });
 
 onIntent("undo", async (from) => useDeck.getState().undo(from.name || tNow("collabNoName")));
+
+/** 버전 저장 (2026.12.02) — 팀원도 내보내기 앞에서 버전을 남긴다. 덱 전체에 붙는 이름이라 담당 쪽만 보는 사람은 남기지 못한다.
+ *  버전은 덱 주인 PC 의 git 태그다. 팀원 화면은 releases 를 받아(SHARED) 저장된 버전을 본다 */
+onIntent("release", async (from, a) => {
+	if (from.limit) throw new Error(tNow("versionLimited"));
+	const rel = await useDeck.getState().release(String(a.name ?? "").slice(0, 80), String(a.notes ?? "").slice(0, 2000), from.name || tNow("collabNoName"));
+	if (!rel) throw new Error(tNow("versionFailed"));
+	return rel;
+});
 onIntent("redo", async (from) => useDeck.getState().redo(from.name || tNow("collabNoName")));
 
 /** 팀원이 올린 첨부 이름의 머리 — 이름의 SHA-256 앞 12자 (collab.rs uploader 와 같다) */
@@ -671,8 +680,8 @@ function remoteActions() {
 		saveDeck: hostOnly,
 		restore: hostOnly,
 		restoreSlide: hostOnly,
-		exportTo: hostOnly,
-		release: hostOnly,
+		// 내보내기는 팀원 화면에서 굽고 내려받는다 (store writeOut). 버전은 덱 주인 PC 에 남긴다
+		release: (name: string, notes: string) => intent<Release>("release", { name, notes }).catch((e) => { fail(e); return null; }),
 		setAssign: () => { hostOnly(); },
 		fixFonts: hostOnly,
 		fixDiff: () => { hostOnly(); },

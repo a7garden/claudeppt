@@ -60,7 +60,7 @@ const BEAT: Duration = Duration::from_secs(20);
 /// 브라우저가 받는 「살아 있다」 — 브라우저는 이것도 못 받으면 스스로 끊고 다시 붙는다 (collab.ts)
 const PING: &str = r#"{"t":"ping"}"#;
 /// 브라우저가 부를 수 있는 의도. 호스트 화면(collab.ts)도 같은 목록만 받는다 — 둘 다 지켜야 넘어간다
-const INTENTS: &[&str] = &["send", "stop", "newTalk", "direct", "undo", "redo", "pinAdd", "pinUpdate", "pinRemove", "pinResolve", "pinSend", "upload"];
+const INTENTS: &[&str] = &["send", "stop", "newTalk", "direct", "undo", "redo", "pinAdd", "pinUpdate", "pinRemove", "pinResolve", "pinSend", "upload", "release"];
 
 #[derive(Default)]
 pub struct Collab {
@@ -778,11 +778,26 @@ pub async fn collab_join(app: AppHandle, url: String) -> Res<String> {
 	// 덱 주인이 내준 화면은 그 주소 안에서만 움직인다 — 창 주소를 앱 자신의 주소(tauri.localhost) 같은 곳으로 바꾸지 못하게.
 	// 앱 명령은 build.rs 의 명령 목록 · capabilities 로 main 창에만 있지만, 한 겹 더 막는다
 	let allow = origin.clone();
+	// 2026.12.02 : 주 창과 같은 꼴로 — Windows 제목 줄 아래에 앱 제목 줄이 한 겹 더 서서 화면이 달라 보였고, 앱 제목 줄에는 창 단추 · 처음 화면 단추가 없었다.
+	//              Windows 제목 줄을 걷고 앱 제목 줄이 창을 끌고 · 줄이고 · 닫게, 창 조작 권한만 이 창 · 이 주소에 준다(앱 명령 · 사건 · 파일은 여전히 없다)
+	let _ = app.add_capability(
+		tauri::ipc::CapabilityBuilder::new(format!("{label}-window"))
+			.remote(format!("{origin}/*"))
+			.local(false)
+			.window(label.clone())
+			.permission("core:window:allow-start-dragging")
+			.permission("core:window:allow-minimize")
+			.permission("core:window:allow-toggle-maximize")
+			.permission("core:window:allow-is-maximized")
+			.permission("core:window:allow-close"),
+	);
 	tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(u))
 		.on_navigation(move |to| to.origin().ascii_serialization() == allow)
 		.title(format!("ClaudePPT · {host}"))
 		.inner_size(1440.0, 900.0)
 		.min_inner_size(900.0, 600.0)
+		.decorations(false)
+		.background_color(tauri::window::Color(0x1c, 0x1c, 0x1e, 0xff))
 		.center()
 		// 파일 · 쪽 끌어 놓기를 화면(HTML)이 받게 — Tauri 가 가로채면 첨부 · 쪽 끌어 놓기가 먹지 않는다
 		.disable_drag_drop_handler()
@@ -1872,10 +1887,11 @@ mod tests {
 
 	#[test]
 	fn only_listed_intents_pass() {
-		for ok in ["send", "direct", "pinAdd"] {
+		// release (2026.12.02) — 팀원도 내보내기 앞에서 버전을 남긴다. 덱 주인 화면이 담당 쪽만 보는 사람을 막는다 (collab.ts)
+		for ok in ["send", "direct", "pinAdd", "release"] {
 			assert!(INTENTS.contains(&ok));
 		}
-		for bad in ["exportTo", "release", "openProject", "settingsSave", "restore", "claudeRun"] {
+		for bad in ["exportTo", "openProject", "settingsSave", "restore", "claudeRun"] {
 			assert!(!INTENTS.contains(&bad));
 		}
 	}

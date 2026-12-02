@@ -80,9 +80,31 @@ const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부�
                                      버전 r<k> — 지금 변경에 이름을 붙인 git 태그. --pptx 를 주면 releases/r<k>-v<n>.pptx 도 남긴다
 ";
 
-/// 창 앱은 인자를 받지 않는다 — 인자가 하나라도 있으면 CLI 다. 틀린 명령 이름에 창이 뜨지 않고 도움말로 답하게
+/// 창 앱은 인자를 받지 않는다 — 인자가 하나라도 있으면 CLI 다. 틀린 명령 이름에 창이 뜨지 않고 도움말로 답하게.
+/// 2026.12.02 : 초대 링크는 뺀다. 브라우저 · 메신저에서 claudeppt://… 를 누르면 Windows 가 `claudeppt.exe "claudeppt://…"` 로 켠다(설치 프로그램이 적은 길).
+///              이것까지 CLI 로 받아 모르는 명령으로 곧바로 끝나서, 브라우저의 「ClaudePPT 열기」를 눌러도 아무 일이 없었다.
+///              창 앱으로 켜야 단일 실행이 떠 있는 앱에 링크를 넘기고(lib.rs), 떠 있지 않으면 deep-link 가 켜진 링크를 준다
 pub fn wants(args: &[String]) -> bool {
-	!args.is_empty()
+	!args.is_empty() && !is_link(&args[0])
+}
+
+/// 눌린 초대 링크인가 — 머리만 본다(대소문자 무관). 꼴 검사는 받는 쪽(collab.rs links_opened)이 한다
+fn is_link(arg: &str) -> bool {
+	arg.trim_start().get(..10).is_some_and(|h| h.eq_ignore_ascii_case("claudeppt:"))
+}
+
+#[cfg(test)]
+mod link_tests {
+	use super::wants;
+	#[test]
+	fn invite_links_start_the_window_app() {
+		let v = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+		assert!(!wants(&v(&["claudeppt://abc/j/tok"])));
+		assert!(!wants(&v(&["CLAUDEPPT://abc/j/tok"])));
+		assert!(!wants(&v(&[])));
+		assert!(wants(&v(&["export", "a.pptx"])));
+		assert!(wants(&v(&["claude"])));
+	}
 }
 
 pub fn main(args: Vec<String>) -> i32 {

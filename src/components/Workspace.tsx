@@ -4,9 +4,10 @@
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
 //                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //                 창 안쪽 왼 · 위 작업 영역은 넉넉히 두고 웬만해선 바꾸지 않는다(steadyBleed) · 무대 칸 크기는 그리기 전에 잰다(useBox) — 리본 · 대화 칸을 접고 펼 때 쪽이 튀지 않게
-//   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 쪽 목록 · 이어 보기가 쓴다 · 무대는 앞뒤 쪽을 미리 읽어 두어 휠로 넘기면 바로 바뀐다(warm)
+//   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 이어 보기가 쓴다 · 무대는 앞뒤 쪽을 미리 읽어 두어 휠로 넘기면 바로 바뀐다(warm)
+//   ThumbFrame    쪽 목록 미리보기 — 슬라이드 창을 잠깐 띄워 그림으로 굽고 내린다 (thumbs.ts · 2026.12.02)
 //                 처음 뜰 때는 다 그려질 때까지 쪽 크기의 빈 틀(스켈레톤)을 보인다
-//   useSlideRev · keepFrames   쪽 그림마다 제 rev 만 구독한다(쪽 목록은 잠잠해진 뒤) · 쪽 차례가 바뀌어도 쪽 그림 창을 다시 읽지 않고 옮긴다(moveBefore)
+//   useSlideRev · keepFrames   쪽 그림마다 제 rev 만 구독한다(쪽 목록은 잠잠해진 뒤 굽는다) · 이어 보기 차례가 바뀌어도 쪽 창을 다시 읽지 않고 옮긴다(moveBefore)
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
@@ -17,7 +18,7 @@
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
 //                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
 import { layerFor, useLayer } from "../lib/layer";
@@ -60,6 +61,7 @@ import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
+import { bakeWidth, digest, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
@@ -319,7 +321,7 @@ function useSlideRev(id: string, lag = 0): number {
 
 /** 쪽 그림 창(iframe)이 든 목록의 차례가 바뀌어도 창을 다시 읽지 않게 한다 — React 는 항목을 insertBefore · appendChild 로 옮기는데,
  *  iframe 은 DOM 에서 옮기면 처음부터 다시 읽혀 쪽 그림이 비었다가 다시 그려졌다. 브라우저가 상태를 지키는 옮기기(moveBefore · Chromium 133~)를
- *  주면 이 목록 안에서의 옮기기는 그것으로 한다. 없거나 거절하면 예전대로 옮긴다 (2026.12.02 · 쪽 목록 · 이어 보기에서 쪽을 끌어 옮길 때) */
+ *  주면 이 목록 안에서의 옮기기는 그것으로 한다. 없거나 거절하면 예전대로 옮긴다 (2026.12.02 · 이어 보기에서 쪽 차례가 바뀔 때) */
 function keepFrames(el: HTMLElement | null) {
 	const mv = (el as (HTMLElement & { moveBefore?: (n: Node, r: Node | null) => void }) | null)?.moveBefore;
 	if (!el || !mv) return;
@@ -528,6 +530,9 @@ export default function Workspace() {
 	useSync(remote || line?.sian ? null : deckDir);
 	// 확대/축소 미리 보기 — 가리키는 쪽이 바뀌면 다시 굽는다 (Zoom.tsx)
 	useZoomThumbs();
+	// 쪽 목록 그림은 덱을 닫거나 바꾸면 버린다 (thumbs.ts)
+	const deckId = useDeck((s) => s.id);
+	useEffect(() => () => dropShots(), [deckId]);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
@@ -705,8 +710,6 @@ function Rail() {
 	// 작업 과정(trail.ts)이 미리보기 위에 얹던 글 띠는 걷었다 — 작은 쪽 그림을 가렸다. 번호 칸의 ✻ 와 테두리로 보인다
 	const claudeAt = useClaudeRail();
 	const listRef = useRef<HTMLDivElement>(null);
-	// 쪽을 끌어 옮겨도 쪽 그림 창을 다시 읽지 않는다 (keepFrames)
-	useLayoutEffect(() => keepFrames(listRef.current), []);
 	// 구역 — 첫 쪽 자리마다 구역 머리. 접은 구역의 쪽은 목록에서 감춘다
 	const secs = useMemo(() => ranges(deck.slides, deck.sections), [deck.slides, deck.sections]);
 	const folded = useSections((s) => s.folded);
@@ -751,7 +754,7 @@ function Rail() {
 				const sec = secs.find((r) => i >= r.from && i < r.to);
 				const head = sec && sec.from === i ? <SectionHead key={"sec-" + sec.start} r={sec} readOnly={!!preview} /> : null;
 				// 쪽마다 쪽 id 로 키를 준 묶음 하나 — 배열([머리, 항목])로 돌려주면 바깥 목록이 자리 번호로 키가 잡혀, 쪽 차례가 바뀌면
-				// 같은 자리에 온 다른 쪽 항목을 지우고 새로 만들었다(쪽 그림 창도 새로 읽혔다 · 2026.12.02). 묶음이면 항목을 옮기기만 한다 (keepFrames)
+				// 같은 자리에 온 다른 쪽 항목을 지우고 새로 만들었다(미리보기도 새로 · 2026.12.02). 묶음이면 항목을 옮기기만 한다
 				if (sec && folded.has(sec.start)) return <Fragment key={sl.id}>{head}</Fragment>;
 				if (!shows(sl.id)) return <Fragment key={sl.id}>{head}</Fragment>;
 				const n = pinN.get(sl.id)?.open ?? 0;
@@ -775,7 +778,7 @@ function Rail() {
 						</div>
 						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={false} onPointerDown={(e) => railDrag(e, i)}
 							onClick={() => { if (!dragged.current) setCurrent(i); }} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
-							<ThumbFrame id={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
+							<ThumbFrame sid={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
 						</button>
 						{/* 쪽 사이 틈에 손을 대면 「+」 줄이 뜬다 — 끝에만 있는 빈 쪽 상자보다 원하는 자리에 바로 끼운다 */}
@@ -792,12 +795,27 @@ function Rail() {
 	);
 }
 
-/** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 iframe 을 띄운다.
+/** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 굽는다.
  *  쪽마다 늘 띄우면 큰 덱(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
- *  멀어지면 내린다 — 다시 오면 그때 새로 읽는다. 내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다. */
-function ThumbFrame({ id, ...p }: { id: string; file: string; w: number; h: number; revHash?: string }) {
+ *  내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다.
+ *  2026.12.02 : 미리보기를 늘 살아 있는 슬라이드 창으로 두던 것을 구운 그림으로 바꿨다 (thumbs.ts). 창은 구울 때만 잠깐 뜨고 내려간다.
+ *               보이는 언저리 쪽마다 원본 크기 문서 · 런타임이 돌아 덱 하나에 문서가 20개 남짓이었다 — 이제 무대와 앞뒤 쪽 셋만 남는다.
+ *               그림은 덱을 닫을 때까지 남아, 멀리 굴렸다 돌아와도 다시 굽지 않는다 */
+/** 미리보기를 굽는 창을 두는 자리 — 창 왼쪽 위 화면 안, 투명 · 누름 없음. 화면 안이어야 브라우저가 그 창을 그린다 */
+let bakeEl: HTMLDivElement | null = null;
+function bakeHost(): HTMLDivElement {
+	if (bakeEl?.isConnected) return bakeEl;
+	bakeEl = document.createElement("div");
+	bakeEl.className = "thumb-bake";
+	bakeEl.setAttribute("aria-hidden", "true");
+	document.body.append(bakeEl);
+	return bakeEl;
+}
+
+function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: number; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
-	const rev = useSlideRev(id, 350);
+	// 이 쪽의 rev 만 — 방향키로 요소를 한 칸씩 옮기는 동안은 굽지 않고 멈춘 뒤 한 번 굽는다 (useSlideRev)
+	const rev = useSlideRev(sid, 350);
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
 	useLayoutEffect(() => {
@@ -808,7 +826,54 @@ function ThumbFrame({ id, ...p }: { id: string; file: string; w: number; h: numb
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SwapFrame {...p} rev={rev} width={width} />}</div>;
+	const id = useDeck((s) => s.id);
+	// 층(마스터 · 레이아웃) · 머리글/바닥글이 바뀌어도 다시 굽는다 — 둘 다 쪽 파일 밖에 있어 rev 가 그대로다
+	// 깔 층이 없는 쪽은 null 로 남는다(useLayerHtml) — 빈 층으로 친다. 층이 늦게 읽히면 열쇠가 바뀌어 한 번 더 굽는다
+	const layer = useLayerHtml(p.file) ?? "";
+	const hf = useDeck((s) => {
+		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === p.file) : -1;
+		const v = d && i >= 0 ? hfOf(d, i) : null;
+		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
+	});
+	const bw = width > 0 ? bakeWidth(width) : 0;
+	const slot = `${id}|${p.file}|${p.revHash ?? ""}`;
+	const key = !bw ? null : `${rev}|${digest(layer)}|${digest(hf)}|${bw}`;
+	const shot = useThumbs((s) => s.shots[slot]);
+	const fresh = !!shot && shot.key === key;
+	// 구울 자리를 받은 동안만 슬라이드 창을 띄운다. done — 받은 자리를 돌려주기
+	const [baking, setBaking] = useState(false);
+	const done = useRef<() => void>(() => {});
+	useEffect(() => {
+		if (!near || !key || fresh || !p.file) return;
+		return takeSlot((release) => { done.current = release; setBaking(true); });
+	}, [near, key, fresh, p.file]);
+	useEffect(() => () => done.current(), []);
+	const finish = () => { setBaking(false); done.current(); done.current = () => {}; };
+	const bake = (win: Window) => {
+		const want = key!;
+		void (async () => {
+			try {
+				// 층은 이 쪽 창이 따로 읽어 늦게 깔 수 있다 — 구울 그림에 들어가게 먼저 깔고 기다린다
+				if (layer) await ask(win, { t: "layer", html: layer }, 8000).catch(() => {});
+				await ask(win, { t: "settle" }, 3000).catch(() => {});
+				const r: any = await ask(win, { t: "snapshot", scale: bw / p.w }, 20000);
+				if (r?.data) await putShot(slot, want, r.data);
+			} catch { /* 굽지 못하면 지난 그림을 그대로 둔다 — 다음에 쪽이 바뀌면 다시 굽는다 */ }
+			finally { finish(); }
+		})();
+	};
+	if (!p.file) return <div ref={ref} style={{ position: "absolute", inset: 0 }}><LockedSlide width={width} height={(width * p.h) / p.w} /></div>;
+	return (
+		<div ref={ref} style={{ position: "absolute", inset: 0 }}>
+			{shot ? <img className="thumb-img" src={shot.url} alt="" draggable={false} /> : <span className="thumb-wait" aria-hidden />}
+			{/* 굽는 창 — 쪽 목록 자리가 아니라 창 왼쪽 위의 굽는 자리(bakeHost)에 보이지 않게 띄운다.
+			    목록에서 화면 밖에 있는 쪽 자리에 두면 브라우저가 그 창의 그리기(rAF)를 멈춰 「다 그렸다」(settle) 답이 시한(3초)까지 오지 않았다 (2026.12.02 실측: 보이는 쪽 0.1초 · 화면 밖 쪽 3초) */}
+			{baking && width > 0 && createPortal(
+				<SlideFrame file={p.file} rev={rev} revHash={p.revHash} w={p.w} h={p.h} width={width} onView={bake} />,
+				bakeHost(),
+			)}
+		</div>
+	);
 }
 
 // ── 무대 ──

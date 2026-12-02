@@ -20,6 +20,8 @@ import { type Key, useT } from "../lib/i18n";
 import { deckTemplate, pageMargins } from "../lib/prompt";
 import { useSettings } from "../lib/settings";
 import { me, useDeck, verOf } from "../lib/store";
+import { type NameSuggestion, stopSuggest, suggestVersion } from "../lib/suggest";
+import { useCollab, useRole } from "../lib/collab";
 import { remote } from "../lib/transport";
 import { tell } from "../lib/frames";
 import { type WebOnly, webOnlyOf } from "../lib/exportHtml";
@@ -48,7 +50,9 @@ export default function DeckActions() {
 		addEventListener("keydown", k);
 		// 리본 「검토 › 점검」도 이 상자를 연다
 		const un = onAppCmd("audit", () => setOpen("audit"));
-		return () => { removeEventListener("keydown", k); un(); };
+		// 변경 기록의 「버전 저장」도 이 상자를 연다 — 버전을 남기면 이어서 파일 형식을 제안한다
+		const un2 = onAppCmd("versionSave", () => setOpen("export"));
+		return () => { removeEventListener("keydown", k); un(); un2(); };
 	}, []);
 	const busy = useDeck((s) => !!s.busy || !!s.running);
 	// 왜 막혔는지 — 2026.11.27 : 팀원 요청이 돌 때도 이유 없이 회색이었다
@@ -74,8 +78,12 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 		const st = useDeck.getState();
 		if (!st.deck || st.deck.target === v) return;
 		const { target: _, ...rest } = st.deck;
-		try { await st.saveDeck(v ? { ...rest, target: v } : rest); st.notify(t(v ? "targetWebDone" : "targetPptxDone"), "ok"); }
-		catch (e) { st.notify(String(e), "err"); }
+		try { await st.saveDeck(v ? { ...rest, target: v } : rest); }
+		catch (e) { return st.notify(String(e), "err"); }
+		// 방향은 다음 요청부터의 규칙일 뿐 지금 슬라이드는 그대로다 (2026.12.02) — 바꿀지는 사람이 정한다.
+		// 누르면 그 방향의 변환 요청을 범위 「프레젠테이션 전체」로 보낸다. 대화에 그대로 남아 무엇을 시켰는지 보이고, 변경 하나로 되돌린다
+		const ask = t(v ? "targetConvertWeb" : "targetConvertPptx");
+		st.notify(t(v ? "targetWebDone" : "targetPptxDone"), "ok", st.deck.slides.length ? { action: { label: t("targetConvert"), run: () => void useDeck.getState().send(ask) } } : {});
 	};
 	// 리본 「디자인 › 페이지 설정」
 	useEffect(() => onAppCmd("pageSetup", () => setOpen("page")), []);
@@ -104,85 +112,191 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 	);
 }
 
-/** PPTX · PDF 로 낼 때 달라지는 것 — 슬라이드 HTML 만 읽어 창이 열리자마자 보인다. 내보낸 뒤 알림이 실제로 굳힌 수를 다시 알린다 */
-function StillNote({ list }: { list: WebOnly[] }) {
-	const t = useT();
-	const nos = (xs: WebOnly[]) => t("stillSlides").replace("{s}", xs.map((x) => x.no).join(" · "));
-	const live = list.filter((x) => x.live), motion = list.filter((x) => x.motion);
-	return (
-		<div className="still" role="note">
-			<b>{t("stillHead")}</b>
-			{live.length > 0 && <span>{t("stillLive").replace("{n}", String(live.reduce((a, x) => a + x.live, 0))).replace("{s}", nos(live))}</span>}
-			{motion.length > 0 && <span>{t("stillMotion").replace("{s}", nos(motion))}</span>}
-			<span>{t("stillTail")}</span>
-		</div>
-	);
-}
-
-/** 내보내기 — 파일로 내기(PowerPoint · PDF · HTML · ClaudePPT 파일)와 그 아래 인쇄.
+/** 내보내기 — 버전을 남기고, 이어서 어느 파일로 낼지 한 번 제안한다. 아무것도 고르지 않으면 버전만 남는다.
  *  2026.12.02 : 맨 위의 「버전으로 남기기」(이름 · 설명 → PPTX 를 만들고 버전 목록에 남긴다)를 걷었다. 버전은 버전이고 내보내기는 내보내기다 —
  *    버전은 변경 기록(제목 줄 #n ▾)에서 이름을 붙여 남기고(History.tsx), 여기서는 파일만 낸다.
  *    줄마다 확장자를 붙이고, 지난번에 고른 형식을 표시 · 첫 초점으로 둔다(대개 같은 형식으로 거듭 낸다).
  *    파일 이름 꼬리는 지금이 버전이면 v<k>, 아니면 변경 번호 #n.
- *  2026.12.02 : 리본 「파일」을 걷으며 인쇄를 이리로 옮겼다. 파일이 아니라 프린터로 가므로 목록과 줄을 갈라 둔다 */
+ *  2026.12.02 : 리본 「파일」을 걷으며 인쇄를 이리로 옮겼다. 파일이 아니라 프린터로 가므로 목록과 줄을 갈라 둔다
+ *  2026.12.02 : 다시 한 흐름으로 묶었다(사용자 요청). 밖으로 내는 것은 늘 「이름 붙은 버전」이어야 나중에 어느 판을 보냈는지 찾는다.
+ *    단계 1 버전 — 이름 · 설명 모두 고르지 않아도 된다. 한 줄(이름)과 접힌 한 줄(설명)만 두고 Enter 로 저장한다.
+ *              마지막 버전 뒤로 바뀐 것이 없거나, 버전을 남길 수 없는 사람(담당 쪽만 · 의견 · 보기)이면 건너뛴다.
+ *    단계 2 파일 — 「파일로도 내보낼까요?」 지난번 형식에 초점이 있어 Enter 한 번이면 같은 형식으로 낸다. Esc · 바깥 누르기 · 「내보내지 않음」은 버전만 남긴다.
+ *    PowerPoint · PDF 로 낼 때 멈춘 그림이 되는 것(라이브 요소 · 움직임)은 상자 위 안내 칸이 아니라 그 형식 줄 밑에 흐린 글로 붙인다 — 칸으로 두니 단추로 읽혔다.
+ *    공유 덱 창 · 협업 브라우저도 같다. 버전은 덱 주인 PC 에 남고(collab.ts release 의도), 파일은 이 화면이 굽고 내려받는다(store writeOut) */
 type Fmt = "pptx" | "exact" | "pdf" | "html" | "cppt";
 const FMT_KEY = "cppt.exportLast";
-const FMTS: { k: Fmt; ext: string; label: Key; hint: Key }[] = [
-	{ k: "pptx", ext: "pptx", label: "pptxEditable", hint: "pptxEditableHint" },
-	{ k: "exact", ext: "pptx", label: "pptxExact", hint: "pptxExactHint" },
-	{ k: "pdf", ext: "pdf", label: "pdf", hint: "pdfHint" },
+const FMTS: { k: Fmt; ext: string; label: Key; hint: Key; still?: boolean }[] = [
+	{ k: "pptx", ext: "pptx", label: "pptxEditable", hint: "pptxEditableHint", still: true },
+	{ k: "exact", ext: "pptx", label: "pptxExact", hint: "pptxExactHint", still: true },
+	{ k: "pdf", ext: "pdf", label: "pdf", hint: "pdfHint", still: true },
 	{ k: "html", ext: "html", label: "html", hint: "htmlHint" },
 	{ k: "cppt", ext: "cppt", label: "cppt", hint: "cpptHint" },
 ];
 
+/** 버전 이름표 — 이름을 비워 저장하면 이름이 곧 v<k> 라 「v2 · v2」로 겹치지 않게 */
+const relLabel = (r: { tag: string; name: string }) => (r.name && r.name !== verOf(r.tag) ? `${verOf(r.tag)} · ${r.name}` : verOf(r.tag));
+
+/** 마지막 버전 뒤에 변경(#n)을 남긴 요청들 — 설명의 처음 글 · 제안의 재료 */
+const sinceOf = (s: ReturnType<typeof useDeck.getState>) => {
+	const last = s.releases[s.releases.length - 1];
+	return s.turns.filter((x) => x.version && x.request && (!last || x.version.n > last.n));
+};
+
+/** 지금이 버전인가 — 버전을 남기면 releases.json 을 담은 변경이 하나 더 붙는다(makeRelease). 그래서 그 바로 다음까지 같은 버전이다 */
+export function useCurrentRelease() {
+	const head = useDeck((s) => s.versions[0]);
+	const last = useDeck((s) => s.releases[s.releases.length - 1]);
+	return head && last && head.n - last.n <= 1 ? last : null;
+}
+
+/** 이 화면에서 버전을 남길 수 있나 — 가지에서는 못 남긴다(버전은 메인의 이름). 팀원은 편집 · 담당 권한이고 담당 쪽만 보는 사람이 아닐 때 */
+export function useCanVersion() {
+	const sian = useDeck((s) => !!s.line?.sian);
+	const role = useRole();
+	const limited = useCollab((c) => !!c.members.find((m) => m.conn === c.conn)?.limit);
+	return !sian && (!remote || ((role === "edit" || role === "assigned") && !limited));
+}
+
 function ExportPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
-	const { deck, dir, exportTo, exportPdf, exportHtml, notify } = useDeck.getState();
-	const versions = useDeck((s) => s.versions);
-	const releases = useDeck((s) => s.releases);
-	const n = versions[0]?.n ?? 0;
-	// 지금 변경이 버전이면 그 이름 — 파일 꼬리 · 머리에 쓴다
-	const rel = [...releases].reverse().find((r) => r.n === n);
-	const tail = rel ? verOf(rel.tag) : `#${n}`;
+	const deck = useDeck((s) => s.deck)!;
+	const dir = useDeck((s) => s.dir);
+	const head = useDeck((s) => s.versions[0]);
+	const cur = useCurrentRelease();
+	const can = useCanVersion();
+	// 처음 열 때 한 번 정한다 — 저장한 뒤에도 「저장됨」 머리를 보이려고
+	const [step, setStep] = useState<"ver" | "file">(() => (can && head && !cur ? "ver" : "file"));
+	const [saved, setSaved] = useState<string | null>(null);
 	// 라이브 요소 · CSS 움직임이 든 슬라이드 (2026.12.02)
 	const [still, setStill] = useState<WebOnly[]>([]);
 	useEffect(() => {
 		let on = true;
-		void webOnlyOf(deck!, (f) => api.readText(dir, f)).then((r) => { if (on) setStill(r); }, () => {});
+		void webOnlyOf(deck, (f) => api.readText(dir, f)).then((r) => { if (on) setStill(r); }, () => {});
 		return () => { on = false; };
 	}, [deck, dir]);
+	const tail = cur ? verOf(cur.tag) : `#${head?.n ?? 0}`;
+	const base = `${safeName(deck.title)}_${tail}`;
 	const last = (() => { try { return localStorage.getItem(FMT_KEY) as Fmt | null; } catch { return null; } })();
-	const base = `${safeName(deck!.title)}_${tail}`;
+	// 공유 덱 창 · 브라우저에서는 ClaudePPT 파일(덱 폴더를 묶는다)을 만들 수 없다
+	const list = FMTS.filter((f) => !(remote && f.k === "cppt"));
+	const first = last && list.some((x) => x.k === last) ? last : "pptx";
 	const go = async (f: (typeof FMTS)[number]) => {
 		onDone();
 		try { localStorage.setItem(FMT_KEY, f.k); } catch {}
-		const p = await save({ defaultPath: base + (f.k === "exact" ? "_exact" : "") + "." + f.ext, filters: [{ name: t(f.label), extensions: [f.ext] }] });
+		const { exportTo, exportPdf, exportHtml, notify } = useDeck.getState();
+		const name = base + (f.k === "exact" ? "_exact" : "") + "." + f.ext;
+		// 공유 덱 창에는 저장 대화 상자가 없다 — 그 이름으로 내려받는다
+		const p = remote ? name : await save({ defaultPath: name, filters: [{ name: t(f.label), extensions: [f.ext] }] });
 		if (!p) return;
 		if (f.k === "pptx" || f.k === "exact") exportTo(p, f.k === "exact");
 		else if (f.k === "pdf") await exportPdf(p);
 		else if (f.k === "html") await exportHtml(p);
 		else { await api.commit(dir, t("direct"), me()).catch(() => {}); await api.pack(dir, p).then(() => notify(p.split(/[\\/]/).pop()!), (e) => notify(String(e), "err")); }
 	};
-	const list = FMTS.filter((f) => !(remote && f.k === "html"));
+	// 멈춘 그림이 되는 슬라이드 번호 — 그 형식 줄 밑에 한 줄
+	const stillNos = still.map((x) => x.no).join(" · ");
+	const stillLine = still.length ? t("stillRow").replace("{s}", stillNos) : "";
+	const stillTip = still.length ? [t("stillHead"), ...still.map((x) => `${t("stillSlides").replace("{s}", String(x.no))}: ${[x.live ? t("stillLiveN").replace("{n}", String(x.live)) : "", x.motion ? t("stillMotionShort") : ""].filter(Boolean).join(" · ")}`), t("stillTail")].join("\n") : "";
+	// ↑ ↓ 로 형식 줄을 오간다 (Enter 는 단추가 받는다)
+	const arrows = (e: React.KeyboardEvent<HTMLDivElement>) => {
+		if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+		const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+		const i = items.indexOf(document.activeElement as HTMLButtonElement);
+		e.preventDefault();
+		items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+	};
+
+	if (step === "ver") return <VersionStep onSaved={(label) => { setSaved(label); setStep("file"); }} />;
 	return (
-		<div className="pop export" role="menu" aria-label={t("export")}>
+		<div className="pop export" role="menu" aria-label={t("export")} onKeyDown={arrows}>
 			<div className="ex-head">
-				<b>{t("export")}</b>
-				<span title={rel?.name}>{rel ? `${tail} · ${rel.name}` : tail}</span>
+				{saved
+					? <b className="saved"><i aria-hidden>✓</i>{saved}</b>
+					: <b>{t("export")}</b>}
+				{!saved && <span title={cur?.name}>{cur ? relLabel(cur) : tail}</span>}
 			</div>
-			{still.length > 0 && <StillNote list={still} />}
+			{saved && <p className="ex-ask">{t("exportAsk")}</p>}
 			<div className="list">
 				{list.map((f) => (
-					<button key={f.k} role="menuitem" autoFocus={f.k === (last && list.some((x) => x.k === last) ? last : "pptx")} onClick={() => void go(f)}>
-						<b>{t(f.label)}<i className="ext">.{f.ext}</i>{f.k === last && <i className="last">{t("exportLast")}</i>}</b>
+					<button key={f.k} role="menuitem" autoFocus={f.k === first} onClick={() => void go(f)}>
+						<b>{t(f.label)}<i className="ext">.{f.ext}</i>{f.still && stillLine && <i className="still-dot" title={stillTip} aria-hidden />}{f.k === last && <i className="last">{t("exportLast")}</i>}</b>
 						<span>{t(f.hint)}</span>
+						{f.still && stillLine && <span className="still" title={stillTip}>{stillLine}</span>}
 					</button>
 				))}
 			</div>
 			<div className="list paper">
 				<button role="menuitem" onClick={() => { onDone(); appCmd("print"); }}>{t("printTitle")}…<kbd>Ctrl+P</kbd><span>{t("printPick")}</span></button>
 			</div>
+			{/* 버전만 남기고 닫기 — Esc · 바깥 누르기와 같다. 방금 버전을 남긴 때만 둔다(그냥 열었으면 닫으면 그만이다) */}
+			{saved && <div className="ex-foot"><button className="ghost" onClick={onDone}>{t("exportSkip")}<kbd>Esc</kbd></button></div>}
 		</div>
+	);
+}
+
+/** 단계 1 — 버전 저장. 이름은 한 줄, 설명은 그동안의 요청으로 채운 접힌 한 줄(누르면 편다). 이름을 비우면 제안 · v<k> 가 이름이 된다.
+ *  덱 주인 앱이면 연결된 엔진에 이름 · 설명을 묻는다 (suggest.ts). 제안 이름은 칸의 흐린 글로 보이고 Tab 으로 받는다 */
+function VersionStep({ onSaved }: { onSaved: (label: string) => void }) {
+	const t = useT();
+	const releases = useDeck((s) => s.releases);
+	const head = useDeck((s) => s.versions[0]);
+	const since = useMemo(() => sinceOf(useDeck.getState()), []);
+	const [name, setName] = useState("");
+	const [notes, setNotes] = useState(() => since.map((x) => "- " + x.request.replace(/\s+/g, " ").slice(0, 80)).join("\n"));
+	const [openNotes, setOpenNotes] = useState(false);
+	const touched = useRef(false);
+	const [sug, setSug] = useState<NameSuggestion | null>(null);
+	const [asking, setAsking] = useState(false);
+	const [saving, setSaving] = useState(false);
+	useEffect(() => {
+		// 공유 덱 창은 이 PC 의 엔진을 부르지 못한다
+		const s = useDeck.getState();
+		if (remote || !s.deck) return;
+		setAsking(true);
+		suggestVersion({ title: s.deck.title, slides: s.deck.slides.map((x) => x.title || "").filter(Boolean), requests: since.map((x) => x.request), prev: s.releases.map((r) => r.name) })
+			.then((x) => { setSug(x); if (!touched.current && x.notes) setNotes(x.notes); }, () => {})
+			.finally(() => setAsking(false));
+		return stopSuggest;
+	}, []);
+	const next = `v${releases.length + 1}`;
+	const save = async () => {
+		if (saving) return;
+		stopSuggest();
+		setSaving(true);
+		const rel = await useDeck.getState().release(name.trim() || sug?.name || "", notes);
+		setSaving(false);
+		if (rel) onSaved(relLabel(rel));
+	};
+	// 접힌 설명 — 첫 줄과 남은 줄 수
+	const lines = notes.split("\n").map((x) => x.replace(/^-\s*/, "").trim()).filter(Boolean);
+	const peek = lines.length ? lines[0] + (lines.length > 1 ? ` ${t("versionMore").replace("{n}", String(lines.length - 1))}` : "") : t("versionNoteAdd");
+	return (
+		<form className="pop export ver" onSubmit={(e) => { e.preventDefault(); void save(); }} aria-label={t("versionSave")}>
+			<div className="ex-head">
+				<b>{t("versionFirst")}</b>
+				<span>#{head?.n ?? 0}{since.length ? ` · ${t("versionSince").replace("{n}", String(since.length))}` : ""}</span>
+			</div>
+			<label className="ver-name">
+				<i className="v mono">{next}</i>
+				<input autoFocus value={name} aria-label={t("name")} spellCheck={false} disabled={saving}
+					placeholder={sug?.name || (asking ? t("suggestBusy") : t("versionNamePh"))}
+					onChange={(e) => setName(e.target.value)}
+					onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && !name && sug) { e.preventDefault(); setName(sug.name); } }} />
+				{sug && !name && <kbd title={t("suggestTakeHint")}>Tab</kbd>}
+			</label>
+			{openNotes
+				? <textarea className="ver-notes" rows={Math.min(5, Math.max(2, lines.length))} autoFocus value={notes} aria-label={t("versionNote")} placeholder={t("versionNote")}
+					onChange={(e) => { touched.current = true; setNotes(e.target.value); }}
+					onKeyDown={(e) => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); void save(); } }} />
+				: <button type="button" className={"ver-peek" + (lines.length ? "" : " empty")} onClick={() => setOpenNotes(true)} title={notes || undefined}>
+					<span className="lbl">{t("versionNote")}</span><span className="txt">{peek}</span>
+				</button>}
+			<div className="ex-foot">
+				<span className="dim">{t("versionThenFile")}</span>
+				<button className="send" disabled={saving}>{saving ? t("versionSaving") : t("versionSaveAs").replace("{v}", next)}<kbd>↵</kbd></button>
+			</div>
+		</form>
 	);
 }
 
