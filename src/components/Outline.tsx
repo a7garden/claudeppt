@@ -4,7 +4,8 @@
 //   useOutline    개요 보기 켬 · 칸 너비는 Workspace 가 따로 기억한다
 //   Outline       쪽마다 번호 · 제목 줄 · 본문 줄. 누르면 그 쪽으로, 줄은 그 자리에서 고친다
 //   키            Enter: 제목이면 다음에 새 슬라이드 · 본문이면 다음 줄 / Shift+Enter: 줄 안 줄 바꿈 / Esc: 고치기 그만
-//                 Shift+Tab (본문 줄): 그 줄을 다음 새 슬라이드의 제목으로 올린다
+//                 Tab (본문 줄): 글머리 수준을 한 단계 내린다 · Shift+Tab (본문 줄): 한 단계 올린다 (outline.ts setLevel · 2026.12.02)
+//                 Shift+Tab (첫 수준 본문 줄): 그 줄을 다음 새 슬라이드의 제목으로 올린다
 //                 Tab (제목 줄): 그 쪽을 앞 쪽 본문으로 내린다 — 제목 · 본문 개체 틀만 있는 틀 쪽일 때만 (그림 · 도형이 있으면 합치면 잃는다)
 //                 Backspace (빈 본문 줄): 그 줄을 지운다
 //
@@ -17,7 +18,7 @@ import { api } from "../lib/api";
 import { type Deck, newId, slideHtml } from "../lib/deck";
 import { type Key, tNow, useT } from "../lib/i18n";
 import { layoutHtml, PH_PROMPT } from "../lib/layouts";
-import { addLineAfter, appendBody, type OLine, outlineOf, removeLine, setLine, titleOnlyBody } from "../lib/outline";
+import { addLineAfter, appendBody, type OLine, outlineOf, removeLine, setLevel, setLine, titleOnlyBody } from "../lib/outline";
 import { templateOf, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
@@ -126,8 +127,21 @@ export function Outline() {
 			reload();
 			return;
 		}
+		if (e.key === "Tab" && l.kind === "body" && (!e.shiftKey || l.level > 0)) {
+			// 본문 줄의 글머리 수준 — Tab 내리기 · Shift+Tab 올리기 (PowerPoint 개요와 같다). 고치던 글을 먼저 쓴다
+			e.preventDefault();
+			if (!(await commit(el, i, l, text))) return;
+			const src = await api.readText(dir, ref.file).catch(() => "");
+			const out = src && setLevel(src, l.idx, text, e.shiftKey ? -1 : 1);
+			// 맨 아래 수준(9단계)에서 Tab 은 할 것이 없다 — 그 사이 바뀐 것과 가르려고 줄 글이 같은지 본다
+			if (!out) { if (outlineOf(src || "")[l.idx]?.text !== text) stale(); return; }
+			await st().writeFiles([{ file: ref.file, text: out }]);
+			focusReq.current = { id: ref.id, idx: l.idx };
+			reload();
+			return;
+		}
 		if (e.key === "Tab" && e.shiftKey && l.kind === "body") {
-			// 본문 줄 → 다음 새 슬라이드의 제목 (올리기)
+			// 첫 수준 본문 줄 → 다음 새 슬라이드의 제목 (올리기)
 			e.preventDefault();
 			const d = st().deck!;
 			const src = await api.readText(dir, ref.file).catch(() => "");

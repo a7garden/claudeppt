@@ -17,6 +17,7 @@ import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2
 import { api } from "./api";
 import type { Section } from "./sections";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
+import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -232,6 +233,9 @@ export interface Deck {
 	hfNotes?: NotesHF;
 	/** 슬라이드 시작 번호 (PowerPoint 「슬라이드 크기 › 사용자 지정」) — 첫 쪽의 번호. 없으면 1. PPTX presentation.xml 의 firstSlideNum (headerFooter.ts firstNumOf) · 2026.12.02 */
 	firstNum?: number;
+	/** 이 덱의 슬라이드 레이아웃 (「보기 › 슬라이드 마스터」에서 새로 만들기 · 이름 바꾸기 · 삭제 · 복제) — 차례 · 이름과, 고친 틀이면 그 파일 layouts/<id>.html.
+	 *  없으면 기본 아홉 틀 (layouts.ts DeckLayout) · 2026.12.02 */
+	layouts?: DeckLayout[];
 	/** 안내선 (PowerPoint 「안내선」) — 세로 안내선의 x · 가로 안내선의 y (쪽 px). 덱에 두어 팀원 · PPTX 가 같은 안내선을 본다 (grid.ts) · 2026.12.01 */
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
@@ -410,6 +414,18 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
 	<h1 style="font-size:64px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 </section>`, s.lang));
+	// 템플릿이 레이아웃 목록을 주면 덱 레이아웃으로 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀은 파일로 옮겨 둔다 —
+	// 템플릿을 지우거나 고쳐도 이 덱의 틀은 그대로 남아야 한다. 기본 틀을 고친 HTML 은 템플릿에서 읽는다(지금까지와 같다)
+	if (tpl.layoutList?.length) {
+		const layouts: DeckLayout[] = [];
+		for (const l of tpl.layoutList) {
+			const html = tpl.layouts?.[l.id];
+			if (!isBuiltIn(l.id) && !html) continue;
+			if (!isBuiltIn(l.id) && html) await api.writeText(dir, layoutFile(l.id), slideHtml(html, s.lang));
+			layouts.push({ id: l.id, ...(l.name ? { name: l.name } : {}), ...(!isBuiltIn(l.id) ? { file: layoutFile(l.id) } : {}) });
+		}
+		if (layouts.length) deck.layouts = layouts;
+	}
 	await writeDeck(dir, deck);
 	return deck;
 }
