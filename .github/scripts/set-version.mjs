@@ -4,7 +4,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const path = "src-tauri/tauri.conf.json";
-const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "";
+// 2026.12.02 : automerge 는 main ref 로 부르고 태그를 입력으로 넘긴다. release.yml 이 둘을 RELEASE_TAG 하나로 모아 준다
+const tag = process.env.RELEASE_TAG || "";
 const m = /^v(\d+\.\d+\.\d+)$/.exec(tag);
 if (!m) process.exit(0);
 const text = readFileSync(path, "utf8");

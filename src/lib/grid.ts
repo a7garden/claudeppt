@@ -25,8 +25,8 @@ export const GRID_STEPS = [0.2, 0.25, 0.5, 1, 2];
 const KEY = "claudeppt.grid";
 type G = { ruler: boolean; grid: boolean; step: number; snap: boolean; tblGrid: boolean };
 const load = (): G => {
-	// 2026.12.02 : 표 눈금선 보기는 켠 채로 시작한다 — PowerPoint 기본값과 같다 (테두리 없는 표의 칸이 어디인지 보인다)
-	const d: G = { ruler: false, grid: false, step: 0.5, snap: true, tblGrid: true };
+	// 2026.12.02 : 표 눈금선 보기는 끈 채로 시작한다. PowerPoint 기본값(켬)과 다르지만, 켜 두면 테두리 없는 표가 있는 기존 덱에 점선이 새로 보여 낯설다 (사용자 결정)
+	const d: G = { ruler: false, grid: false, step: 0.5, snap: true, tblGrid: false };
 	try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return d; }
 };
 export const useGrid = create<G & { set: (p: Partial<G>) => void }>()((set, get) => ({

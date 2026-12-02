@@ -18,6 +18,7 @@
 //                         강조색으로 다시 칠하기(recolorDefs · SVG 필터) · 배경 제거 · 꾸밈 효과로 만든 그림으로 바꾸기(picFile)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
+//   마스터 · 레이아웃 층  앱이 보낸 마스터 · 레이아웃 도형(layer)을 쪽 바탕 위 · 쪽 내용 아래에 깐다 (#deck-layer). 자식 번호 길 · 고르기 · 선택 창 · 뽑기 · 점검에서 빠지고 굽기에는 든다 (2026.12.02)
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
 //   잉크                  리본 「그리기」 펜 · 연필 · 형광펜 · 지우개 · 점 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
 //                         · 점 지우개(inkErase → inkSplit) · 잉크를 수식으로(inkImage → eq {ink})
@@ -54,6 +55,7 @@
 //   tblGrid {on}        편집 화면에 표 눈금선 (리본 「레이아웃 › 눈금선 보기」 · mode 에도 tblGrid 로 온다)
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
 //   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
+//   layer {req?, html}  마스터 · 레이아웃 층 HTML (빈 글이면 걷는다) — 그림을 다 읽으면 layered {req} (layer.ts)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
 //   bleed {left, top}   무대 창만: 쪽 둘레 작업 영역 — 창 안에서 쪽을 그만큼 안쪽에 둔다. 주고받는 자리(hit · menu · selHit)는 그대로 쪽 기준
 //                                              eqEdit {src}          수식을 두 번 눌렀다 — 앱이 수식 편집 상자를 연다
@@ -98,15 +100,18 @@
 	document.documentElement.style.overflow = "hidden";
 
 	// 요소 → 슬라이드 뿌리부터의 자식 번호 길. 부모가 원본 HTML 을 DOMParser 로 읽어 같은 길로 찾아간다.
+	// 마스터 · 레이아웃 층(#deck-layer)은 원본에 없는 뿌리 자식이라 빼고 센다 (2026.12.02)
+	const LAYER = "deck-layer";
+	const kidsOf = (e) => [...e.children].filter((c) => c.id !== LAYER);
 	const pathOf = (el) => {
 		const p = [];
 		for (let e = el; e && e !== root; e = e.parentElement) {
-			if (!e.parentElement) return null;
-			p.unshift([...e.parentElement.children].indexOf(e));
+			if (!e.parentElement || e.id === LAYER) return null;
+			p.unshift(kidsOf(e.parentElement).indexOf(e));
 		}
 		return p;
 	};
-	const atPath = (p) => p.reduce((e, i) => e?.children[i] ?? null, root);
+	const atPath = (p) => p.reduce((e, i) => (e ? kidsOf(e)[i] ?? null : null), root);
 	// 고친 요소를 다시 그린 뒤에도 고른 채로 — 원본에 되쓰면 앱이 이 쪽을 새로 읽어(핫 리로드) 고른 것 · 키보드 자리가 사라진다.
 	// 그러면 Enter 로 마친 뒤 Enter · F2 로 이어 고치지 못한다. 되쓰기 직전에 길을 적어 두고, 다시 뜬 무대 쪽이 edit 모드를 받으면 되살린다.
 	// 쪽 목록 미리보기는 view 모드를 받으므로 되살리지 않는다 (2026.11.25)
@@ -158,6 +163,9 @@
 		[data-deck-ink=pen] .slide, [data-deck-ink=pen] .slide *, [data-deck-ink=pencil] .slide, [data-deck-ink=pencil] .slide *, [data-deck-ink=highlighter] .slide, [data-deck-ink=highlighter] .slide * { cursor: crosshair !important }
 		[data-deck-ink=eraser] .slide, [data-deck-ink=eraser] .slide *, [data-deck-ink=pointEraser] .slide, [data-deck-ink=pointEraser] .slide * { cursor: cell !important }
 		[data-deck-ink] .slide *:hover { outline: none !important }
+		#deck-layer { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; z-index: -1 !important; pointer-events: none !important; overflow: hidden }
+		#deck-layer * { pointer-events: none !important; outline: none !important }
+		.slide:has(> #deck-layer) { isolation: isolate }
 		#deck-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none }
 		#deck-ui .h { position: absolute; width: calc(10px / var(--deck-z, 1)); height: calc(10px / var(--deck-z, 1)); margin: calc(-5px / var(--deck-z, 1)) 0 0 calc(-5px / var(--deck-z, 1)); box-sizing: border-box; background: #fff; border: calc(1.5px / var(--deck-z, 1)) solid #e5482d; border-radius: calc(2px / var(--deck-z, 1)); pointer-events: auto }
 		#deck-ui .guide { position: absolute; background: #d6336c; display: none }
@@ -271,7 +279,7 @@
 		const S = root.getBoundingClientRect(), out = [];
 		const walk = (p) => {
 			for (const c of p.children) {
-				if (c.id === "deck-ui" || !visible(c)) continue;
+				if (c.id === "deck-ui" || c.id === LAYER || !visible(c)) continue;
 				const r = c.getBoundingClientRect();
 				if (r.width < 1 && r.height < 1) continue;
 				const x = r.left - S.left, y = r.top - S.top;
@@ -543,7 +551,8 @@
 		// 칸 · 고른 글자는 고르기(select) 뒤에 적는다: select 가 지난 것을 버린다
 		const td = el.closest("td, th");
 		if (td && root.contains(td)) lastCell = td;
-		if (rg && !cancel && el.innerHTML === before) lastRange = { el, range: rg };
+		// 글을 고치다 마쳐도 고른 글자는 남긴다 — 우클릭 메뉴 · 리본이 그 글자에만 서식을 입힌다. 글을 비워 버리면 범위는 죽는다
+		if (rg && !cancel && el.contains(rg.startContainer)) lastRange = { el, range: rg };
 		announce();
 	};
 	/** 글자만 끼운다 — 줄은 <br> 로 */
@@ -844,6 +853,7 @@
 	};
 	/** 켜고 끈다. on 을 주면 그 쪽으로 맞춘다 (여러 개를 고른 채 누르면 첫째를 기준으로 모두 같게) */
 	const toggle = (what, el = edit ? edit.el : sel, on) => {
+		if (!ranged() && !more.length) revive();
 		if (ranged()) return exec(what === "strike" ? "strikeThrough" : what);
 		const s = css(el), cur = toggled(el, what);
 		if (on !== undefined && on === cur) return;
@@ -940,6 +950,7 @@
 		return null;
 	};
 	const setScript = (el, kind) => {
+		if (!(edit && ranged()) && !more.length) revive();
 		if (edit && ranged()) return exec(kind === "sup" ? "superscript" : "subscript");
 		const host = edit ? edit.el : textAt(el, null);
 		if (!host) return;
@@ -1728,6 +1739,7 @@
 		select(box);
 	};
 	const clearFmt = (el) => {
+		if (!ranged() && !more.length) revive();
 		if (ranged()) return exec("removeFormat");
 		// 글 조각(span · b …)에 박힌 서식도 걷는다: 가져온 PPTX 글은 서식이 조각마다 붙어 있다
 		const runs = [...el.querySelectorAll("*")].filter((x) => INLINE.has(x.tagName) && !x.hasAttribute("data-bu") && x.getAttribute("style"));
@@ -1897,8 +1909,47 @@
 	};
 	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
 	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "shapeTo", "arrange", "fx", "qstyle", "tshadow", "tstroke", "tdir", "cols", "inset"]);
+	/** 고치기를 마친 뒤에도 고른 글자가 있으면 그 범위로 다시 들어간다.
+	 *  우클릭 메뉴는 창 포커스를 걷어 고치기가 끝나므로, 서식 명령 앞에서 고른 글자를 되돌린다 */
+	const revive = () => {
+		if (edit && ranged()) return true;
+		if (edit || more.length) return false;
+		const lr = lastRange;
+		if (!lr?.el.isConnected) return false;
+		let ok = false;
+		try { ok = lr.el.contains(lr.range.startContainer); } catch { ok = false; }
+		if (!ok) return false;
+		if (sel && sel !== lr.el && !sel.contains(lr.el) && !lr.el.contains(sel)) return false;
+		const range = lr.range;
+		startEdit(lr.el);
+		if (!edit) return false;
+		const s = getSelection();
+		s.removeAllRanges();
+		try { s.addRange(range); } catch { return false; }
+		return ranged();
+	};
+	/** 고른 글자 자리에 붙인다. 고른 글자가 없으면 그 글 끝에 */
+	const pasteIntoText = (text) => {
+		const s = String(text ?? "");
+		if (!s) return;
+		if (!edit && !revive()) {
+			const el = sel && (textAt(sel, null) || (editable(sel) ? sel : null));
+			if (!el) return;
+			startEdit(el, null, "end");
+		}
+		if (!edit) return;
+		document.execCommand("insertText", false, s);
+		announce();
+	};
+	const selectAllText = () => {
+		const el = edit ? edit.el : sel && (textAt(sel, null) || (editable(sel) ? sel : null));
+		if (el) startEdit(el, null, true);
+	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
+		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
+		if (cmd === "pasteText") return pasteIntoText(v);
+		if (cmd === "selectText") return selectAllText();
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
 		if (cmd === "image") return void putImage(v);
 		if (cmd === "icon") return putIcon(v);
@@ -1965,6 +2016,8 @@
 	};
 	/** 명령 하나를 요소 하나에 */
 	const one = (cmd, v, el, force) => {
+		// 글자 서식은 고른 범위가 있으면 그 글자만. 여러 개 고르기는 요소마다 전체를 입힌다
+		if (!more.length && ["toggle", "font", "spacing", "case", "size", "color", "highlight", "script", "clear", "tshadow", "tstroke"].includes(cmd)) revive();
 		const b = shapeOf(el);
 		if (cmd === "toggle") toggle(v, el, force);
 		else if (cmd === "pos") setPos(b, v);
@@ -2034,7 +2087,7 @@
 	/** 끌기 시작 때 붙을 자리를 모은다 — 쪽, 쪽의 자식들, 끄는 요소의 형제들 (끄는 요소 · 그 조상 · 자손은 빼고) */
 	const snapTargets = (el, group = [el]) => {
 		const S = root.getBoundingClientRect(), xs = [0, S.width / 2, S.width, ...snapCfg.guides.x], ys = [0, S.height / 2, S.height, ...snapCfg.guides.y], rects = [];
-		const near = new Set([...root.children, ...group.flatMap((g) => (g.parentElement ? [...g.parentElement.children] : []))]);
+		const near = new Set([...kidsOf(root), ...group.flatMap((g) => (g.parentElement ? [...g.parentElement.children] : []))]);
 		for (const o of near) {
 			if (group.some((g) => o === g || o.contains(g) || g.contains(o)) || o.id === "deck-ui" || !visible(o)) continue;
 			const r = o.getBoundingClientRect();
@@ -2424,7 +2477,7 @@
 		}
 		s.live.remove();
 		if (s.lasso) {
-			const kids = [...root.children].filter((el) => !["SCRIPT", "STYLE"].includes(el.tagName) && visible(el));
+			const kids = kidsOf(root).filter((el) => !["SCRIPT", "STYLE"].includes(el.tagName) && visible(el));
 			const got = kids.filter((el) => { const r = el.getBoundingClientRect(), S = root.getBoundingClientRect(); return inPoly(s.pts, r.left + r.width / 2 - S.left, r.top + r.height / 2 - S.top); });
 			if (got.length) { select(got[0], got.slice(1)); picked = Date.now(); }
 			return true;
@@ -2841,12 +2894,17 @@
 	// 링크는 PPTX 로 내보낸 뒤 PowerPoint 에서 쓴다 (2026.11.27)
 	addEventListener("click", (e) => { if (e.target.closest?.("a[href]")) e.preventDefault(); }, true);
 	// 휠 · 쪽 넘김 키는 앱으로 넘긴다 — 슬라이드 창이 받아 버리면 무대 위에서 휠을 굴리거나, 슬라이드를 한 번 누른 뒤 방향키를 눌러도 쪽이 안 넘어간다
-	// Ctrl+휠은 무대 확대/축소다 — 웹뷰가 슬라이드 창만 따로 키우지 않게 막는다
-	addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); post({ t: "wheel", dy: e.deltaY, dx: e.deltaX, ctrl: e.ctrlKey }); }, { passive: false });
-	// 우클릭도 앱으로 넘긴다 — 웹뷰 기본 메뉴(뒤로 · 새로 고침)는 슬라이드 창을 엉뚱한 곳으로 보낸다.
-	// 글자를 고치는 중이면 기본 메뉴(붙여 넣기 · 맞춤법)를 그대로 쓴다
+	// Ctrl+휠은 무대 확대/축소다 — 웹뷰가 슬라이드 창만 따로 키우지 않게 막는다. 커서 자리(쪽 px)도 보내 그 자리를 붙든 채 키운다
+	addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); post({ t: "wheel", dy: e.deltaY, dx: e.deltaX, mode: e.deltaMode, ctrl: e.ctrlKey, x: e.clientX - bleed.l, y: e.clientY - bleed.t }); }, { passive: false });
+	// 우클릭도 앱으로 넘긴다 — 웹뷰 기본 메뉴(뒤로 · 새로 고침 · 이모지)는 슬라이드 창을 엉뚱한 곳으로 보내거나, 글자 서식(크기 · 자간)이 없다.
+	// 글자를 고치는 중이면 글자 메뉴(textEdit)를 연다. 기본 메뉴는 쓰지 않는다
 	addEventListener("contextmenu", (e) => {
-		if (e.target.isContentEditable) return;
+		if (mode === "edit" && edit && (e.target === edit.el || edit.el.contains(e.target))) {
+			e.preventDefault();
+			const el = edit.el;
+			post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: label(el), textEdit: true });
+			return;
+		}
 		e.preventDefault();
 		const el = e.target.nodeType === 1 && root.contains(e.target) ? (sel && sel.contains(e.target) ? sel : e.target) : root;
 		// x · y 는 쪽 기준 자리, cx · cy 는 이 창 기준 자리 (작업 영역만큼 다르다 · frames.ts refire 가 우클릭을 다시 쏠 자리)
@@ -3981,7 +4039,7 @@
 	const animList = () => {
 		const out = [];
 		let i = 0;
-		for (const el of root.querySelectorAll("[data-anim]")) animsOf(el).forEach((anim, slot) => out.push({ owner: el, slot, anim, i: i++ }));
+		for (const el of root.querySelectorAll("[data-anim]")) if (!el.closest("#" + LAYER)) animsOf(el).forEach((anim, slot) => out.push({ owner: el, slot, anim, i: i++ }));
 		return out.sort((a, b) => (a.anim.order ?? Infinity) - (b.anim.order ?? Infinity) || a.i - b.i);
 	};
 	/** 효과 → 움직일 요소들. 단락별로면 단락마다 같은 효과 (둘째 단락부터도 같은 시작 — PowerPoint 와 같다) */
@@ -4266,7 +4324,7 @@
 	};
 	/** Tab · Shift+Tab — 맨 아래 개체부터 그린 차례로 돈다 (PowerPoint 와 같다). 숨긴 개체 · 흐름 배치 안의 글은 건너뛴다 */
 	const cycleSel = (d) => {
-		const all = [...root.children].filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-hide") && !x.hasAttribute("data-deck-gen") && visible(x));
+		const all = kidsOf(root).filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-hide") && !x.hasAttribute("data-deck-gen") && visible(x));
 		if (!all.length) return;
 		const at = sel ? all.indexOf(shapeOf(sel)) : -1;
 		const next = all[at < 0 ? (d > 0 ? 0 : all.length - 1) : (at + d + all.length) % all.length];
@@ -4748,8 +4806,8 @@
 			const name = el.dataset?.name || el.id || "";
 			out.push({ name, label: name || label(el) || el.tagName.toLowerCase(), path: pathOf(el) });
 		};
-		for (const el of root.querySelectorAll("[data-name], [id]")) add(el);
-		for (const el of root.children) add(el);
+		for (const el of root.querySelectorAll("[data-name], [id]")) if (!el.closest("#" + LAYER)) add(el);
+		for (const el of kidsOf(root)) add(el);
 		return out;
 	};
 	/** 이름 없는 개체를 트리거로 — 글에서 이름을 지어(겹치면 뒤에 수) data-name 으로 단다 */
@@ -4943,6 +5001,27 @@
 		animHeld = [];
 		for (const el of root.querySelectorAll("[" + HIDE + "]")) el.removeAttribute(HIDE);
 	};
+	// ── 마스터 · 레이아웃 층 (2026.12.02) ── 슬라이드 마스터 · 레이아웃에 그려 넣은 도형 · 글 · 그림 (앱 layer.ts 가 보낸 HTML).
+	// 쪽 뿌리의 첫 자식으로 깔고 z-index -1 · 뿌리 isolation 으로 쪽 바탕 위 · 쪽 내용 아래에 그린다 — PowerPoint 의 마스터 도형과 같은 겹침.
+	// 원본에는 없다: 자식 번호 길(kidsOf)에서 빠지고, 누를 수 없고(pointer-events), 뽑기 · 점검은 떼고 잰다. 굽기(쪽 그림 · 인쇄 · PDF)에는 그대로 든다
+	const layerBox = document.createElement("div");
+	layerBox.id = LAYER;
+	layerBox.setAttribute("aria-hidden", "true");
+	const putLayer = () => { if (root !== document.body && layerBox.parentElement !== root) root.insertBefore(layerBox, root.firstChild); };
+	const setLayer = async (html) => {
+		if (!html) return void layerBox.remove();
+		if (layerBox.innerHTML !== html) layerBox.innerHTML = html;
+		putLayer();
+		for (const el of layerBox.querySelectorAll("[data-chart]")) drawChart(el);
+		await within(Promise.all([...layerBox.querySelectorAll("img")].map((i) => i.decode().catch(() => {}))), 5000).catch(() => {});
+	};
+	const withoutLayer = async (fn) => {
+		const on = layerBox.isConnected;
+		if (on) layerBox.remove();
+		try { return await fn(); }
+		finally { if (on) putLayer(); }
+	};
+
 	// ── 머리글/바닥글 ── 쪽 뿌리 밖(<html> 바로 밑)에 쪽과 같은 자리 · 크기의 판을 깔고 그 위에 세 칸을 둔다.
 	// 쪽 안에 넣으면 편집이 원본에 되쓸 때 섞이고, 새로 넣은 요소의 자식 번호가 원본과 어긋난다.
 	// 자리는 PowerPoint 기본과 같다: 날짜 왼쪽 · 바닥글 가운데 · 번호 오른쪽, 쪽 여백 안쪽 아래
@@ -4996,7 +5075,7 @@
 		const out = new Map(), seen = new Map(), shapes = new Map();
 		const walk = (el, parentKey) => {
 			for (const ch of el.children) {
-				if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.id === "deck-ui" || ch.id === "deck-hf") continue;
+				if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.id === "deck-ui" || ch.id === "deck-hf" || ch.id === LAYER) continue;
 				let k = null;
 				const nm = ch.getAttribute("data-name");
 				if (nm) k = "n:" + nm;
@@ -5061,7 +5140,7 @@
 		const visit = (el) => {
 			let n = 0;
 			for (const ch of el.children) {
-				if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.id === "deck-ui") continue;
+				if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.id === "deck-ui" || ch.id === LAYER) continue;
 				const k = keys.get(ch), it = k && old.get(k);
 				if (it) { used.push(k); go(ch, it); n++; continue; }
 				const inner = visit(ch);
@@ -5196,6 +5275,9 @@
 			if (el && el !== root) { animSlotFor = shapeOf(el); animSlot = Math.max(0, m.slot | 0); select(el); }
 		} else if (m.t === "hf") {
 			drawHf(m);
+		} else if (m.t === "layer") {
+			await setLayer(m.html);
+			if (m.req) post({ t: "layered", req: m.req });
 		} else if (m.t === "snap") {
 			const nums = (a) => (Array.isArray(a) ? a.filter((v) => typeof v === "number" && isFinite(v)) : []);
 			snapCfg = { grid: Math.max(0, +m.grid || 0), guides: { x: nums(m.guides?.x), y: nums(m.guides?.y) } };
@@ -5235,10 +5317,11 @@
 				finally { if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); } }
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
-			try { post({ t: "extracted", req: m.req, data: await extract(m) }); }
+			// 층은 마스터 · 레이아웃 도형으로 따로 나간다(exportPptx layerParts) — 쪽 도형에 겹쳐 넣지 않게 떼고 잰다
+			try { post({ t: "extracted", req: m.req, data: await withoutLayer(() => extract(m)) }); }
 			catch (err) { post({ t: "extracted", req: m.req, error: String(err) }); }
 		} else if (m.t === "audit") {
-			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: auditNodes(m) }); }
+			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: await withoutLayer(() => auditNodes(m)) }); }
 			catch (err) { post({ t: "audited", req: m.req, error: String(err) }); }
 		}
 	});
@@ -5277,7 +5360,7 @@
 	// 묶은 요소가 쪽 대부분(60% 넘게)을 덮으면 묶지 않는다: 쪽 전체 테두리는 어디를 고치는지 알려 주지 못한다
 	const claudeBoxes = ({ texts = [], sels = [] }) => {
 		const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
-		const all = [...root.querySelectorAll("*")].filter((e) => !e.closest("script, style, #deck-ui") && e.namespaceURI !== "http://www.w3.org/2000/svg" && visible(e));
+		const all = [...root.querySelectorAll("*")].filter((e) => !e.closest("script, style, #deck-ui, #deck-layer") && e.namespaceURI !== "http://www.w3.org/2000/svg" && visible(e));
 		const own = new Map(all.map((e) => [e, norm(e.textContent)]));
 		let found = [];
 		for (const t of texts) {

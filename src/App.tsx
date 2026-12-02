@@ -9,6 +9,7 @@ import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
 import Workspace from "./components/Workspace";
 import { onAppCmd } from "./lib/appCmd";
+import { watchKeepInView } from "./lib/keepInView";
 import { useT } from "./lib/i18n";
 import { connect, resumeHost, useCollab } from "./lib/collab";
 import { startRemote } from "./lib/remote";
@@ -45,6 +46,8 @@ export default function App() {
 	useEffect(() => { load(); }, [load]);
 	useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 	useTheme();
+	// 띄운 메뉴 · 팝업이 창 · 좁은 칸 밖으로 나가 잘리면 안으로 당긴다 (keepInView.ts)
+	useEffect(() => watchKeepInView(), []);
 	useAutoUpdate(loaded);
 	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 덱을 만든다
 	useEffect(() => { if (loaded && !remote) startRemote().catch((e) => console.error("제어 통로", e)); }, [loaded]);

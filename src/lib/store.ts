@@ -29,6 +29,8 @@ import { applyOp, applyOpText, locate, type Op } from "./edits";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { baseName, type DeckLayout, isBuiltIn, layoutHtml, layoutLabel, layoutList, type PhName, PH_PROMPT, relayout, sectionOf, withLayoutId } from "./layouts";
 import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
+import { layerFor, placeholdersOnly, useLayer } from "./layer";
+import { setLayerSource } from "./frames";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
 import type { Built } from "./exportPptx";
 import type { Report } from "./check";
@@ -191,7 +193,7 @@ interface S {
 	/** 레이아웃 바꾸기 — 틀로 만든 쪽이면 개체 틀 내용을 옮겨 바로 바꾸고, 아니면 Claude 에게 배치를 맡긴다 (layouts.ts relayout) */
 	setLayout: (i: number, layout: string) => Promise<void>;
 	/** 덱 레이아웃 목록(deck.json layouts)과 틀 파일(layouts/<id>.html)을 한 걸음으로 쓴다 — 「보기 › 슬라이드 마스터」 (layouts.ts · 2026.12.02) */
-	editLayouts: (layouts: DeckLayout[], files: { file: string; text: string }[]) => Promise<void>;
+	editLayouts: (layouts: DeckLayout[], files: { file: string; text: string }[], patch?: { master?: string }) => Promise<void>;
 	/** 「레이아웃 › 다시 설정」 — 개체 틀의 자리 · 크기 · 서식을 틀대로 (내용 · 개체 틀 밖 요소는 그대로). 틀로 만든 쪽이 아니면 false */
 	resetLayout: (i: number) => Promise<boolean>;
 	/** 「디자인 › 슬라이드 크기」 — deck.json 크기 · theme.css .slide 크기와, 맞춤 · 최대화면 모든 쪽 내용의 배율 · 자리. 한 걸음 */
@@ -1206,6 +1208,8 @@ export const useDeck = create<S>()((set, get) => ({
 					else if (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) all = true;
 				}
 				if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
+				// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
+				if (paths.some((p) => p.startsWith("layouts/"))) useLayer.getState().bump();
 				if (paths.some((p) => p.endsWith(".css"))) {
 					for (const w of get().frames) tell(w, { t: "css" });
 					set({ cssRev: Date.now() });
@@ -1347,7 +1351,10 @@ export const useDeck = create<S>()((set, get) => ({
 		const lay = layout ?? (has(before) && before !== "title" ? before : has("titleContent") ? "titleContent" : (list.find((l) => l.id !== "title") ?? list[0]).id);
 		const id = newId();
 		const settings = useSettings.getState().s;
-		const section = (await layoutSection(dir, deck, lay)) ?? layoutHtml("titleContent", phPrompt, templateOf(settings, deck.template).layouts);
+		// 덱 파일인 틀의 그림(개체 틀이 아닌 요소)은 복사하지 않는다 — 쪽 뒤에 층으로 깔린다 (layer.ts)
+		const own = layoutList(deck).find((l) => l.id === lay)?.file;
+		const raw = (await layoutSection(dir, deck, lay)) ?? layoutHtml("titleContent", phPrompt, templateOf(settings, deck.template).layouts);
+		const section = own ? placeholdersOnly(raw) : raw;
 		await api.writeText(dir, `slides/${id}.html`, slideHtml(section, settings.lang));
 		const s = [...deck.slides];
 		s.splice(at, 0, { id, file: `slides/${id}.html`, layout: lay });
@@ -1406,10 +1413,10 @@ export const useDeck = create<S>()((set, get) => ({
 		await get().writeFiles([{ file: ref.file, text: out }]);
 		return true;
 	},
-	editLayouts: async (layouts, files) => {
+	editLayouts: async (layouts, files, patch) => {
 		const deck = get().deck;
 		if (!deck) return;
-		const next = { ...deck, layouts };
+		const next = { ...deck, layouts, ...(patch ?? {}) };
 		const { updated: _, ...plain } = next as Deck & { updated?: unknown };
 		await get().writeFiles([...files, { file: "deck.json", text: JSON.stringify(plain, null, 2) + "\n" }]);
 		set({ deck: next });
@@ -2102,3 +2109,12 @@ export async function makeRelease(dir: string, id: string, deck: Deck, prev: Rel
 	await api.tag(dir, tag);
 	return rel;
 }
+
+// 화면 밖 쪽 창(내보내기 · 쪽 그림 · 인쇄 · PDF · 점검)에도 마스터 · 레이아웃 층을 깐다 (frames.ts offscreen · layer.ts).
+// 틀 파일 자신(layouts/)에는 깔지 않는다 — 마스터 보기가 따로 보낸다
+setLayerSource(async (file) => {
+	const { dir, deck } = useDeck.getState();
+	if (!deck || file.startsWith("layouts/")) return "";
+	const i = deck.slides.findIndex((s) => s.file === file);
+	return i < 0 ? "" : layerFor(deck, i, (rel) => api.readText(dir, rel));
+});

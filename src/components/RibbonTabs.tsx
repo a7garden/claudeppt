@@ -154,12 +154,25 @@ function BackgroundPop({ t, vars, onPick }: Pick<Ctx, "t" | "vars"> & { onPick: 
 	return (
 		<span className="rb-bigpop">
 			<ColorPop label={t("rbBackground")} current={null} disabled={false} vars={vars} onPick={(v) => onPick(v, all.on)} onNone={() => onPick("", all.on)}
-				extra={<label className="rb-check"><input type="checkbox" checked={all.on} onChange={(e) => all.set(e.target.checked)} />{t("rbBgAll")}</label>}>
+				extra={<>
+					<label className="rb-check"><input type="checkbox" checked={all.on} onChange={(e) => all.set(e.target.checked)} />{t("rbBgAll")}</label>
+					<HideBgCheck t={t} all={all.on} />
+				</>}>
 				<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 10.5l3-3 2.5 2.5 2-2 3.5 3.5" /></Icon>
 				<span className="rb-bigtext">{t("rbBackground")}</span>
 			</ColorPop>
 		</span>
 	);
+}
+/** 「배경 그래픽 숨기기」 (PowerPoint 배경 서식의 같은 칸 · 2026.12.02) — 슬라이드 마스터 · 레이아웃에 그린 것을 이 쪽 뒤에 깔지 않는다.
+ *  deck.json 쪽의 hideBg · PPTX 는 showMasterSp="0" (layer.ts). 「모든 슬라이드에 적용」을 켜 두면 모든 쪽에 */
+function HideBgCheck({ t, all }: Pick<Ctx, "t"> & { all: boolean }) {
+	const on = useDeck((s) => !!s.deck?.slides[s.current]?.hideBg);
+	const put = (v: boolean) => {
+		const cur = st().current;
+		void st().editDeck((d) => ({ ...d, slides: d.slides.map((x, k) => (all || k === cur ? { ...x, hideBg: v || undefined } : x)) }));
+	};
+	return <label className="rb-check"><input type="checkbox" checked={on} onChange={(e) => put(e.target.checked)} />{t("rbHideBg")}</label>;
 }
 /** 「모든 슬라이드에 적용」 — 색 판을 닫았다 열어도 남게 판 밖에 둔다 (이 PC · 이 창에서만) */
 const useBgAll = create<{ on: boolean; set: (on: boolean) => void }>()((set) => ({ on: false, set: (on) => set({ on }) }));
