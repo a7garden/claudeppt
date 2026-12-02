@@ -19,6 +19,7 @@
 //     FontList    찾기 칸이 붙은 글꼴 목록
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
+//                 · 도형 편집(EditShapePop: 도형 모양 변경 · 점 편집) · 회전(흐름 배치 요소도 · info.turn)
 //     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
 //     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
@@ -134,9 +135,10 @@ export interface SelInfo {
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
 	groupable: boolean;
 	grouped: boolean;
-	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기 */
+	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기. turn 은 돌리고 뒤집을 수 있는가 (흐름 배치 요소도 · rt.js turnOf) */
 	x: number;
 	y: number;
+	turn?: boolean;
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
@@ -774,6 +776,34 @@ function LayoutGrid({ t, current, pick }: { t: Ctx["t"]; current?: string; pick:
 }
 
 /** 도형 갤러리 (PowerPoint 「도형」처럼 그림으로 고른다). 고른 뒤 쪽에서 끌어 그린다 — 홈 · 삽입이 함께 쓴다 */
+/** 도형 편집 — 도형 모양 변경(채우기 · 윤곽선 · 글 · 자리 · 크기는 그대로 꼴만) · 점 편집. PowerPoint 「도형 서식 › 도형 편집」 (2026.12.02).
+ *  선 · 화살표는 꼴을 바꾸지 않는다 (PowerPoint 도 선을 도형으로 바꾸지 못한다) */
+function EditShapePop({ t, info, send }: Ctx) {
+	const cur = info?.geom ?? (info?.round && info.radius >= 50 ? "ellipse" : (info?.radius ?? 0) > 0.5 ? "round" : "rect");
+	return (
+		<Pop label={t("rbEditShape")} big={t("rbEditShape")} disabled={!info?.box || !!info?.arrow || !!info?.image || !!info?.tbl || !!info?.chart}
+			icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>}>
+			{(close) => (
+				<>
+					<h4>{t("rbChangeShape")}</h4>
+					{SHAPE_SETS.filter(([head]) => head !== "rbShLines").map(([head, list]) => (
+						<div key={head} className="rb-grid rb-shapes" role="group" aria-label={t(head)}>
+							{list.map(([k, name, d]) => (
+								<button key={k} aria-pressed={cur === k} onMouseDown={hold} onClick={() => { send("shapeTo", k); close(); }} title={t(name)} aria-label={t(name)}>
+									<Icon d={d} />
+								</button>
+							))}
+						</div>
+					))}
+					<div className="rb-row rb-foot">
+						<button className="wide" aria-pressed={!!info?.pointEdit} disabled={(info?.count ?? 0) > 1} onMouseDown={hold} onClick={() => { send("points"); close(); }}>{t("rbEditPoints")}</button>
+					</div>
+				</>
+			)}
+		</Pop>
+	);
+}
+
 function ShapeGallery({ t, insert, placing }: Ctx) {
 	return (
 		<Pop label={t("rbShape")} big={t("rbShape")} current={null} icon={<Icon><rect x="2" y="2.5" width="7" height="7" rx="1" /><circle cx="10.5" cy="10.5" r="3.5" /></Icon>}>
@@ -916,7 +946,7 @@ async function pickFillPicture(title: string, send: Ctx["send"]) {
 /** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
 function OutlinePop({ t, info, send, vars }: Ctx) {
 	return (
-		<ColorPop label={t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
+		<ColorPop label={t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
 			extra={
 				<>
 					<h4>{t("rbWeight")}</h4>
@@ -1139,7 +1169,7 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 				])}>
 				<Icon d="M2.5 2v12M5 4.5h8v3H5zM5 9.5h5v3H5z" /><Caret />
 			</button>
-			<button disabled={!info?.abs} title={t("rbRotate")} aria-label={t("rbRotate")}
+			<button disabled={!info?.turn} title={t("rbRotate")} aria-label={t("rbRotate")}
 				onClick={(e) => openMenu(e, [
 					{ label: t("rbRotR"), run: () => send("rotate", 90) },
 					{ label: t("rbRotL"), run: () => send("rotate", -90) },
@@ -1351,9 +1381,7 @@ function ShapeTab(c: Ctx) {
 		<>
 			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
 			<Grp label={t("rbInsertShapes")}>
-				<Big icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>} label={t("rbEditShape")}
-					disabled={none || !info?.abs || !!info?.rot || (info?.count ?? 0) > 1}
-					menu={(e) => openMenu(e, [{ label: t("rbEditPoints"), checked: !!info?.pointEdit, run: () => send("points") }])} />
+				<EditShapePop {...c} />
 				<Big icon={<Icon><circle cx="6" cy="7" r="3.8" /><circle cx="10" cy="9" r="3.8" /></Icon>} label={t("rbMergeShapes")}
 					title={(info?.count ?? 0) < 2 ? t("rbMergeHint") : t("rbMergeShapes")} disabled={(info?.count ?? 0) < 2}
 					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
@@ -1415,7 +1443,7 @@ function ShapeTab(c: Ctx) {
 				{posField("y", "rbPosY")}
 				<label className="rb-dim" title={t("rbAngle")}>
 					<span aria-hidden>⟳</span>
-					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.abs} mono />
+					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.turn} mono />
 					<span className="unit">°</span>
 				</label>
 			</Grp>

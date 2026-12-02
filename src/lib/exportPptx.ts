@@ -24,6 +24,30 @@ const IN = (px: number) => px / 96;
 const GEOMS = new Set(["triangle", "rtTriangle", "diamond", "parallelogram", "trapezoid", "hexagon", "chevron", "homePlate", "rightArrow", "leftArrow", "upArrow", "downArrow"]);
 const PT = (px: number) => Math.round(px * 0.75 * 10) / 10;
 
+/** 사용자 지정 도형의 점 — rt.js parseNodes 꼴. 옛 뽑기 결과는 [x, y] 다 */
+type FreeNode = { x: number; y: number; ix: number; iy: number; ox: number; oy: number };
+const asNode = (p: FreeNode | [number, number]): FreeNode => (Array.isArray(p) ? { x: p[0], y: p[1], ix: p[0], iy: p[1], ox: p[0], oy: p[1] } : p);
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+/** 사용자 지정 도형의 고리들(0~1) → pptxgenjs 자유형 점 (w · h 를 곱한다 · 보통 인치).
+ *  고리마다 첫 점에서 새로 시작해(moveTo) 선분마다 lnTo · cubicBezTo 를 잇고 닫는다. 마지막 점 → 첫 점 선분이 곡선이면 그것도 긋는다.
+ *  선분은 앞 점의 나가는 손잡이(o)나 뒤 점의 들어오는 손잡이(i)가 점에서 떨어져 있으면 곡선이다 (rt.js curved).
+ *  2026.12.02 : 점 편집의 곡선 점 — 전에는 꺾은선(lnTo)만 썼다 */
+export function custPoints(rings: (FreeNode | [number, number])[][], w: number, h: number) {
+	const out: Record<string, unknown>[] = [];
+	for (const ring of rings) {
+		const r = ring.map(asNode);
+		if (r.length < 2) continue;
+		out.push({ x: r[0].x * w, y: r[0].y * h, moveTo: true });
+		r.forEach((a, i) => {
+			const b = r[(i + 1) % r.length];
+			if (!near(a.ox, a.x) || !near(a.oy, a.y) || !near(b.ix, b.x) || !near(b.iy, b.y)) out.push({ x: b.x * w, y: b.y * h, curve: { type: "cubic", x1: a.ox * w, y1: a.oy * h, x2: b.ix * w, y2: b.iy * h } });
+			else if (i < r.length - 1) out.push({ x: b.x * w, y: b.y * h });
+		});
+		out.push({ close: true });
+	}
+	return out;
+}
+
 // PowerPoint 는 「정확히」 줄 간격에서 첫 줄 기준선을 글상자 위에서 약 0.716 × 줄 높이 + 0.089 × 글자 크기 아래에 둔다.
 // 브라우저는 글꼴의 위 · 아래 높이로 정한다 — 그 차이만큼 글상자를 옮겨야 글자가 같은 높이에 선다.
 // 2026.11.17 : Pretendard 로 크기 12~56px × 줄 높이 1.0~1.8 의 28칸을 내보내 PowerPoint 쪽 그림과 견주어 맞췄다 (남은 어긋남 1px 안 — 줄 높이 1.0 은 글자가 상자 위로 넘쳐 재지 못했다).
@@ -204,19 +228,20 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 				const isRound = it.round;
 				// 모양 도형(서식 띠의 삼각형 · 화살표 …)은 data-shape 이름이 곧 PowerPoint 도형 이름이다 (rt.js GEOM)
 				const geom = it.geom && GEOMS.has(it.geom) ? (it.geom as any) : null;
-				// 사용자 지정 도형(도형 병합 · 점 편집) — PowerPoint 자유형(custGeom). 고리마다 처음 점에서 새로 시작하고 닫는다 (2026.12.01)
-				const free = it.geom === "custom" && Array.isArray(it.path) && it.path.length ? it.path as [number, number][][] : null;
+				// 사용자 지정 도형(도형 병합 · 점 편집) — PowerPoint 자유형(custGeom). 고리마다 처음 점에서 새로 시작하고 닫는다 (2026.12.01 · 곡선 2026.12.02 custPoints)
+				const free = it.geom === "custom" && Array.isArray(it.path) && it.path.length ? it.path as Parameters<typeof custPoints>[0] : null;
 				const shape = free ? ("custGeom" as any) : geom ?? (isRound ? pptx.ShapeType.ellipse : it.radius > 0.5 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect);
 				// 선은 PowerPoint 가 도형 테두리 가운데에 긋는다 — CSS border(안쪽)와 같은 자리가 되게 도형을 선 두께 반만큼 줄인다.
 				// 2026.11.24 : 줄이지 않아 테두리 있는 상자가 PPTX 에서 선 두께만큼 커졌다
-				const g = it.line ? it.line.w / 2 : 0;
+				// 모양 도형은 줄이지 않는다 — 화면도 선 가운데를 윤곽에 맞춰 긋는다 (rt.js 「모양 도형의 윤곽선 · 그림자」 · 2026.12.02)
+				const g = it.line && !free && !geom ? it.line.w / 2 : 0;
 				slide.addShape(shape, {
 					x: IN(it.x + g), y: IN(it.y + g), w: IN(Math.max(0, it.w - g * 2)), h: IN(Math.max(0, it.h - g * 2)),
 					// 그라데이션 · 그림 채우기는 첫 색으로 자리만 잡고 다 쓴 뒤 바꾼다 (putFill)
 					fill: it.fill && !it.bg ? { color: it.fill.hex, transparency: Math.round((1 - it.fill.alpha) * 100) } : it.bg ? { color: it.bg.grad?.stops[0].hex || "FFFFFF" } : { type: "none" },
 					line: it.line ? { color: it.line.hex, width: PT(it.line.w), dashType: dashOf(it.line.dash), transparency: Math.round((1 - it.line.alpha) * 100) } : { type: "none" },
 					rectRadius: !free && !geom && !isRound && it.radius > 0.5 ? IN(Math.max(0, Math.min(it.radius, Math.min(it.w, it.h) / 2) - g)) : undefined,
-					points: free ? free.flatMap((r) => [...r.map(([px, py], k) => ({ x: IN(px * it.w), y: IN(py * it.h), ...(k === 0 ? { moveTo: true } : {}) })), { close: true as const }]) : undefined,
+					points: free ? custPoints(free, IN(it.w), IN(it.h)) : undefined,
 					rotate: it.rot || undefined,
 					// 바깥 그림자 — 거리 · 방향은 x · y 어긋남에서, 흐림은 CSS blur 그대로 (가져오기가 blurRad 를 그대로 blur 로 썼다)
 					shadow: it.shadow ? shadowOf(it.shadow) : undefined,

@@ -17,6 +17,9 @@
 //   미디어                비디오 · 오디오 넣기(media) · 「재생」 탭(mediaSet · mediaPlay) · 쇼에서 클릭 순서 · 자동 실행
 //   잉크                  리본 「그리기」 펜 · 형광펜 · 지우개 · 올가미 — 그은 점을 앱에 넘기고(inkStroke) 다듬은 것을 받아(inkPut) 쪽에 넣는다
 //   도형 병합 · 점 편집    사용자 지정 도형(data-shape="custom" · data-path) · 병합 요청(mergeGeo) · 결과 넣기(mergeApply) · 꼭짓점 끌기
+//                         · 곡선 점(베지어 손잡이) · 점 추가 · 삭제 · 점 종류(ptOp) · 돌린 도형의 점 편집 · 도형 모양 변경(shapeTo)
+//   모양 도형 그리기       윤곽선 · 그림자가 있는 모양 도형(data-deck-geo)을 ::before(바탕) · ::after(윤곽선 SVG) · drop-shadow 로 모양대로 그린다 (paintGeo)
+//   회전 · 대칭            옮길 수 있는 요소면 흐름 배치도 돌리고 뒤집는다 (turnOf · 회전 손잡이 · rotate · rotateTo · flip)
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh)
@@ -32,7 +35,7 @@
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
-//                                              menu {x, y, path, tag, text}  우클릭 — 앱이 그 자리에 메뉴를 연다
+//                                              menu {x, y, path, tag, text, pt}  우클릭 — 앱이 그 자리에 메뉴를 연다 (pt: 점 편집 중 누른 점 · 선분)
 //   cmd {cmd, v}        서식 띠 명령           sel {info}                고른 것의 서식 (없으면 null)
 //   anim {req,shown,play}  쇼: 앞 shown 묶음만 보이기 · play 면 마지막 묶음을 재생     animed {req, n, auto}
 //   morphInfo {req}     형태 변환: 앞 쪽 개체의 자리 · 모양      morphed {req, items}
@@ -73,7 +76,19 @@
 			if (el) { placeHandles(); announce(); }
 		}
 	};
-	const css = (el) => getComputedStyle(el);
+	// 모양을 따라 그리는 도형(data-deck-geo · 「모양 도형의 윤곽선 · 그림자」)은 이 창에서 제 바탕 · 테두리 · 그림자를 끄고 ::before · ::after 로 그린다.
+	// 그 요소를 잴 때는 표시를 잠깐 떼고 원래 계산 값을 준다 — 서식 띠 · 내보내기 · 서식 복사가 늘 원본 style 의 값을 읽게 (2026.12.02)
+	const bare = (el, fn) => {
+		const g = el.getAttribute("data-deck-geo");
+		if (g == null) return fn();
+		el.removeAttribute("data-deck-geo");
+		try { return fn(); } finally { el.setAttribute("data-deck-geo", g); }
+	};
+	const css = (el) => {
+		const s = getComputedStyle(el);
+		if (!el.hasAttribute?.("data-deck-geo")) return s;
+		return new Proxy(s, { get: (t, k) => { const v = bare(el, () => t[k]); return typeof v === "function" ? (...a) => bare(el, () => v.apply(t, a)) : v; } });
+	};
 	document.documentElement.style.overflow = "hidden";
 
 	// 요소 → 슬라이드 뿌리부터의 자식 번호 길. 부모가 원본 HTML 을 DOMParser 로 읽어 같은 길로 찾아간다.
@@ -270,6 +285,10 @@
 	const boxOf = (el) => { for (let e = el; e && e !== root && e !== document.body; e = e.parentElement) if (movable(e)) return groupOf(e); return null; };
 	/** 채우기 · 윤곽선 · 세로 맞춤이 닿는 요소 — 도형 안 글(외동 자식)을 골랐거나 고치는 중이면 그 도형 */
 	const shapeOf = (el) => { let x = el; while (!movable(x) && x.parentElement && x.parentElement !== root && x.parentElement.children.length === 1) x = x.parentElement; return x; };
+	/** 돌리고 뒤집는 요소 — 옮길 수 있는 요소면 다 (절대 위치 상자 · 흐름 배치의 덩이). 도형 안 글을 골랐으면 그 도형, 흐름 요소면 고른 그 요소.
+	 *  transform 은 배치를 바꾸지 않아 흐름 요소를 돌려도 이웃 자리는 그대로다. shapeOf 는 외동 자식이면 감싼 칸까지 올라가 고른 것과 다른 것이 돈다.
+	 *  2026.12.02 : 절대 위치 상자만 돌렸다 — Claude 가 짓는 쪽은 대부분 흐름 배치라 거의 돌릴 수 없었다 (끌어 옮기기 2026.11.25 와 같은 기준으로 넓혔다) */
+	const turnOf = (el) => { const b = el && shapeOf(el); return b && movable(b) ? b : canMove(el) ? el : null; };
 	// 수식(data-eq)은 글로 고치지 않는다 — MathML 안을 글자 고치기로 건드리면 식이 깨지고 원문(data-eq)과 어긋난다. 두 번 누르면 수식 편집 상자가 뜬다
 	const NOTEXT = "img, svg, table, video, canvas, iframe, math, [data-eq], [data-media]";
 	const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
@@ -290,7 +309,7 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		return c;
@@ -324,7 +343,7 @@
 		const b = shapeOf(el), s = css(el), bs = css(b);
 		const side = ["Top", "Right", "Bottom", "Left"].find((k) => bs["border" + k + "Style"] !== "none" && parseFloat(bs["border" + k + "Width"]) > 0);
 		// 크기 · 위치는 돌리기 전 상자로 잰다 (PowerPoint 의 크기 칸과 같다). 돌린 요소의 감싼 네모는 크기 칸에 넣으면 커진다
-		const br = posBox(b), mk = listOf(el);
+		const br = posBox(b), mk = listOf(el), tb = turnOf(el);
 		post({ t: "sel", info: {
 			font: s.fontFamily.split(",")[0].replace(/["']/g, "").trim(), strike: s.textDecorationLine.includes("line-through"),
 			ls: Math.round((parseFloat(s.letterSpacing) || 0) * 0.75 * 10) / 10, tt: s.textTransform,
@@ -358,7 +377,8 @@
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
 			count: edit ? 1 : picks().length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
-			x: Math.round(br.x), y: Math.round(br.y), rot: rotOf(b), flipH: flipOf(b, "x"), flipV: flipOf(b, "y"),
+			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
+			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
 			size: parseFloat(s.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +s.fontWeight >= 600, italic: s.fontStyle === "italic", underline: s.textDecorationLine.includes("underline"),
 			color: color(s.color)?.hex || null, align: s.textAlign,
 			// 세로 맞춤은 띠의 세 값으로 — 계산 값 표기가 엔진마다 다르다 (WebView2 는 flex-start 를 flow-start 로 돌려준다)
@@ -377,8 +397,8 @@
 		// 점 편집 중에는 크기 손잡이 대신 꼭짓점만 (PowerPoint 와 같다)
 		if (mode !== "edit" || !sel || edit || !sel.isConnected || !canMove(sel) || more.length || (pts && pts.el === sel)) return;
 		const r = sel.getBoundingClientRect();
-		// 회전 손잡이: 위 가운데에서 24px 위, 돌린 만큼 함께 돈다. 흐름 요소는 돌리면 이웃과 겹쳐 보이므로 절대 위치 상자만
-		if (movable(sel) && r.width >= 8 && r.height >= 8 && cropping !== sel) {
+		// 회전 손잡이: 위 가운데에서 24px 위, 돌린 만큼 함께 돈다. 흐름 요소도 (2026.12.02 · turnOf) — 이웃 자리는 그대로이고 돌린 모양만 겹쳐 보인다
+		if (r.width >= 8 && r.height >= 8 && cropping !== sel) {
 			const b = posBox(sel), a = (rotOf(sel) * Math.PI) / 180, S = root.getBoundingClientRect(), d = b.h / 2 + 24;
 			spin.style.left = S.left + b.x + b.w / 2 + Math.sin(a) * d + "px";
 			spin.style.top = S.top + b.y + b.h / 2 - Math.cos(a) * d + "px";
@@ -1548,7 +1568,7 @@
 		keep(kids[0]);
 	};
 	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
-	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "arrange", "fx", "qstyle", "tshadow", "tstroke"]);
+	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "shapeTo", "arrange", "fx", "qstyle", "tshadow", "tstroke"]);
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
@@ -1566,7 +1586,7 @@
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
-		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "group", "ungroup", "distribute", "anim", "fit", "shapeLink", "alt"].includes(cmd) && edit) edit.el.blur();
+		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "shapeTo", "points", "ptOp", "group", "ungroup", "distribute", "anim", "fit", "shapeLink", "alt"].includes(cmd) && edit) edit.el.blur();
 		if (cmd === "anim") {
 			// 트리거를 이름 없는 개체로 — 그 개체에 이름부터 달고 그 이름을 쓴다
 			if (v && v.trigger && typeof v.trigger === "object") { const el = atPath(v.trigger.path || []); if (!el || el === root) return; return together(() => animCmd({ ...v, trigger: trigName(el) })); }
@@ -1580,6 +1600,7 @@
 		if (cmd === "merge") return mergeReq(v);
 		if (cmd === "mergeApply") return mergeApply(v);
 		if (cmd === "points") return pointsToggle();
+		if (cmd === "ptOp") return ptOp(v);
 		if (cmd === "fit") return fitCmd(v);
 		if (PIC_CMDS.has(cmd)) { const b = sel && shapeOf(sel); return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined; }
 		if (cmd === "selectAll") return selectAll();
@@ -1617,9 +1638,10 @@
 		if (cmd === "toggle") toggle(v, el, force);
 		else if (cmd === "pos") setPos(b, v);
 		else if (cmd === "link") putLink(el, v);
-		else if (cmd === "rotate") { if (movable(b)) setRot(b, rotOf(b) + v); }
-		else if (cmd === "rotateTo") { if (movable(b)) setRot(b, v); }
-		else if (cmd === "flip") { if (movable(b)) setFlip(b, v); }
+		else if (cmd === "rotate") { const x = turnOf(el); if (x) setRot(x, rotOf(x) + v); }
+		else if (cmd === "rotateTo") { const x = turnOf(el); if (x) setRot(x, v); }
+		else if (cmd === "flip") { const x = turnOf(el); if (x) setFlip(x, v); }
+		else if (cmd === "shapeTo") shapeTo(b, v);
 		else if (cmd === "painter") startPaint(el, v === "lock");
 		else if (cmd === "clear") clearFmt(el);
 		else if (cmd === "symbol") putSymbol(v);
@@ -1993,14 +2015,24 @@
 		// 크기 손잡이
 		// 점 편집의 꼭짓점 — 크기 손잡이(.h)보다 먼저 본다
 		const ph = e.target.closest?.("#deck-ui .pt");
+		// 꼭짓점을 누르면 그 점을 고르고(손잡이가 보인다) 끈다. 손잡이(side)를 누르면 손잡이를 끈다. Ctrl+클릭한 점은 지운다 (PowerPoint 와 같다).
+		// 끄는 동안 점 · 손잡이를 다시 그리므로(drawPts) 누른 손잡이가 아니라 문서가 포인터를 붙잡는다
 		if (ph && pts && e.button === 0) {
-			const rings = parseD(pts.el.getAttribute("data-path")), ri = +ph.dataset.ri, pi = +ph.dataset.pi;
+			const rings = parseNodes(pts.el.getAttribute("data-path")), ri = +ph.dataset.ri, pi = +ph.dataset.pi, side = ph.dataset.side || "";
 			if (rings[ri]?.[pi]) {
-				ptDrag = { el: pts.el, rings, ri, pi, x0: rings[ri][pi][0], y0: rings[ri][pi][1], cx: e.clientX, cy: e.clientY };
-				ph.setPointerCapture(e.pointerId);
+				if (e.ctrlKey && !side) { ptOp({ op: "del", ri, pi }); e.preventDefault(); return; }
+				if (!side) pts.cur = { ri, pi };
+				ptDrag = { el: pts.el, rings, ri, pi, side, n0: { ...rings[ri][pi] }, F: ptFrame(pts.el), cx: e.clientX, cy: e.clientY, moved: false };
+				try { document.documentElement.setPointerCapture(e.pointerId); } catch {}
+				drawPts();
 			}
 			e.preventDefault();
 			return;
+		}
+		// 점 편집 중 선분을 Ctrl+클릭하면 그 자리에 점을 더한다
+		if (pts && e.button === 0 && e.ctrlKey && sel === pts.el) {
+			const s = segAt(e.clientX, e.clientY);
+			if (s) { ptOp({ op: "add", ri: s.ri, pi: s.pi, t: s.t }); e.preventDefault(); return; }
 		}
 		const hd = e.target.closest?.("#deck-ui .h");
 		if (hd) {
@@ -2334,7 +2366,19 @@
 		e.preventDefault();
 		const el = e.target.nodeType === 1 && root.contains(e.target) ? (sel && sel.contains(e.target) ? sel : e.target) : root;
 		// x · y 는 쪽 기준 자리, cx · cy 는 이 창 기준 자리 (작업 영역만큼 다르다 · frames.ts refire 가 우클릭을 다시 쏠 자리)
-		post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el) });
+		// 점 편집 중이면 누른 점 · 선분을 함께 보낸다 — 앱이 PowerPoint 의 점 편집 메뉴(점 추가 · 점 삭제 · 부드러운 점 …)를 연다 (2026.12.02)
+		let pt = null;
+		if (pts && sel === pts.el) {
+			const ph = e.target.closest?.("#deck-ui .pt");
+			if (ph && !ph.dataset.side) {
+				const ri = +ph.dataset.ri, pi = +ph.dataset.pi, n = parseNodes(pts.el.getAttribute("data-path"))[ri]?.[pi];
+				if (n) { pt = { kind: "v", ri, pi, k: n.k }; pts.cur = { ri, pi }; drawPts(); }
+			} else if (!ph) {
+				const s = segAt(e.clientX, e.clientY);
+				if (s) pt = { kind: "s", ri: s.ri, pi: s.pi, t: s.t, curved: s.curved };
+			}
+		}
+		post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el), pt });
 	});
 	// 아직 파일에 쓰지 않은 방향키 이동을 바로 쓴다 — 되돌리기 · 쪽 넘김 전에 (늦게 쓰이면 되돌림을 덮거나, 쪽을 넘긴 뒤에 쓰인다)
 	// ── PowerPoint 단축키 ── Ctrl+E · L · R · J 맞춤, Ctrl+] · [ (Ctrl+Shift+> · <) 글자 크기, Ctrl+Shift+C · V 서식 복사 · 붙여 넣기
@@ -2371,6 +2415,8 @@
 	addEventListener("keydown", (e) => {
 		// 점 편집을 마친다
 		if (pts && (e.key === "Escape" || e.key === "Enter")) { pts = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }
+		// 고른 점이 있으면 Delete 는 그 점만 지운다 — 도형째 지우지 않는다
+		if (pts && pts.cur && (e.key === "Delete" || e.key === "Backspace")) { ptOp({ op: "del", ...pts.cur }); e.preventDefault(); e.stopPropagation(); return; }
 		if (cropping && (e.key === "Escape" || e.key === "Enter")) { cropping = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }
 		const k = e.key.toLowerCase(), ctrl = e.ctrlKey && !e.altKey;
 		// 끄는 중 Esc — 끌기를 그만두고 제자리로 (PowerPoint 와 같다). 복제 끌기면 복제본을 걷는다
@@ -3489,16 +3535,48 @@
 			select(el);
 		}
 	};
-	// ── 도형 병합 · 점 편집 ── PowerPoint 「도형 서식 › 도형 병합 · 도형 편집 › 점 편집」 (2026.12.01)
-	//   사용자 지정 도형  data-shape="custom" + data-path(0~1 로 맞춘 고리들, 「x,y x,y …;다음 고리」). clip-path: path(evenodd …) 로 그리고 크기가 바뀌면 다시 깎는다 (reshape).
-	//                     내보내면 PowerPoint 자유형(custGeom)이 된다. 윤곽선 · 그림자는 네모 상자 것이라 쓰지 않는다 (채우기만)
-	//   병합              고른 도형마다 꼭짓점 고리(쪽 px)를 앱에 보내고(mergeGeo), 앱이 불 연산한 조각(mergeApply)으로 바꾼다 — 계산 라이브러리는 앱에 있다 (merge.ts)
-	//   점 편집           사용자 지정 도형의 꼭짓점을 끌어 옮긴다. 다른 도형이면 먼저 사용자 지정 도형으로 바꾼다 (PowerPoint 와 같다). 돌린 도형은 하지 않는다
+	// ── 도형 병합 · 점 편집 · 모양 변경 ── PowerPoint 「도형 서식 › 도형 병합 · 도형 편집 › 점 편집 · 도형 모양 변경」 (2026.12.01)
+	//   사용자 지정 도형  data-shape="custom" + data-path(0~1 로 맞춘 고리들, 「점 점 …;다음 고리」). clip-path: path(evenodd …) 로 그리고 크기가 바뀌면 다시 깎는다 (reshape).
+	//                     점 하나는 「x,y」(꼭짓점) 또는 「x,y,ix,iy,ox,oy[,s|t]」 — 들어오는(i) · 나가는(o) 베지어 손잡이와 점 종류(s 부드러운 점 · t 직선 점 · 없으면 꼭짓점).
+	//                     두 점 사이는 앞 점의 나가는 손잡이나 뒤 점의 들어오는 손잡이가 점에서 떨어져 있으면 곡선이다 (2026.12.02 · 전에는 꺾은선만).
+	//                     내보내면 PowerPoint 자유형(custGeom · lnTo · cubicBezTo)이 된다. 윤곽선 · 그림자는 모양을 따라 그린다 (아래 「모양 도형의 윤곽선 · 그림자」)
+	//   병합              고른 도형마다 꼭짓점 고리(쪽 px · 곡선은 꺾은선으로 편다)를 앱에 보내고(mergeGeo), 앱이 불 연산한 조각(mergeApply)으로 바꾼다 — 계산 라이브러리는 앱에 있다 (merge.ts)
+	//   점 편집           꼭짓점 · 손잡이 끌기, 선분 Ctrl+클릭은 점 추가 · 점 Ctrl+클릭 · Delete 는 점 삭제. 우클릭하면 앱이 점 편집 메뉴를 연다(menu pt → ptOp).
+	//                     다른 도형이면 먼저 사용자 지정 도형으로 바꾼다 (PowerPoint 와 같다). 돌리거나 뒤집은 도형도 된다 — 손잡이 자리 · 끈 거리를 도형 안 좌표로 돌려 잰다 (ptFrame)
+	//   모양 변경         shapeTo — 꼴(data-shape · 둥근 모서리)만 바꾸고 채우기 · 윤곽선 · 글 · 자리 · 크기는 그대로 둔다
 	const isGeom = (k) => !!GEOM[k] || k === "custom";
-	const parseD = (d) => (d || "").split(";").map((r) => r.trim().split(/\s+/).map((p) => p.split(",").map(Number))).filter((r) => r.length >= 3 && r.every((p) => p.length === 2 && p.every(Number.isFinite)));
-	const fmtD = (rings) => rings.map((r) => r.map(([x, y]) => `${Math.round(x * 10000) / 10000},${Math.round(y * 10000) / 10000}`).join(" ")).join(";");
-	const customClip = (d, w, h) => `path(evenodd, '${parseD(d).map((r) => "M" + r.map(([x, y]) => `${Math.round(x * w * 10) / 10} ${Math.round(y * h * 10) / 10}`).join(" L") + " Z").join(" ")}')`;
-	/** 도형의 꼭짓점 고리 — 돌리기 전 상자 안 px (local). 타원 · 둥근 모서리는 꺾은선으로 */
+	const near = (a, b) => Math.abs(a - b) < 1e-6;
+	const node = (x, y) => ({ x, y, ix: x, iy: y, ox: x, oy: y, k: "c" });
+	/** a → b 선분이 곡선인가 (curved(n, n) 은 「n 에 손잡이가 있는가」) */
+	const curved = (a, b) => !near(a.ox, a.x) || !near(a.oy, a.y) || !near(b.ix, b.x) || !near(b.iy, b.y);
+	const parseNodes = (d) => (d || "").split(";").map((r) => r.trim().split(/\s+/).map((tok) => {
+		const p = tok.split(","), k = /^[st]$/.test(p[p.length - 1]) ? p.pop() : "c", n = p.map(Number);
+		if (!n.every(Number.isFinite)) return null;
+		if (n.length === 2) return { ...node(n[0], n[1]), k };
+		return n.length === 6 ? { x: n[0], y: n[1], ix: n[2], iy: n[3], ox: n[4], oy: n[5], k } : null;
+	})).filter((r) => r.every(Boolean) && (r.length >= 3 || (r.length === 2 && (curved(r[0], r[1]) || curved(r[1], r[0])))));
+	const R4 = (v) => Math.round(v * 10000) / 10000;
+	const fmtNodes = (rings) => rings.map((r) => r.map((n) => (n.k === "c" && !curved(n, n) ? `${R4(n.x)},${R4(n.y)}` : [n.x, n.y, n.ix, n.iy, n.ox, n.oy].map(R4).join(",") + (n.k === "c" ? "" : "," + n.k))).join(" ")).join(";");
+	/** a → b 곡선 위 점 (0 ≤ t ≤ 1) */
+	const bezAt = (a, b, t) => { const u = 1 - t; return [u * u * u * a.x + 3 * u * u * t * a.ox + 3 * u * t * t * b.ix + t * t * t * b.x, u * u * u * a.y + 3 * u * u * t * a.oy + 3 * u * t * t * b.iy + t * t * t * b.y]; };
+	/** 고리를 꺾은선으로 편다 — 곡선 선분은 n 토막. 병합 · 상자 맞추기가 쓴다 */
+	const flatRing = (r, n = 16) => r.flatMap((a, i) => { const b = r[(i + 1) % r.length]; return curved(a, b) ? Array.from({ length: n }, (_, k) => bezAt(a, b, k / n)) : [[a.x, a.y]]; });
+	const parseD = (d) => parseNodes(d).map((r) => flatRing(r)).filter((r) => r.length >= 3);
+	const fmtD = (rings) => fmtNodes(rings.map((r) => r.map(([x, y]) => node(x, y))));
+	const f1 = (v) => Math.round(v * 10) / 10;
+	/** 고리들 → SVG 경로(px) */
+	const ringsD = (rings, w, h) => rings.map((r) => `M${f1(r[0].x * w)} ${f1(r[0].y * h)}` + r.map((a, i) => {
+		const b = r[(i + 1) % r.length];
+		return curved(a, b) ? ` C${f1(a.ox * w)} ${f1(a.oy * h)} ${f1(b.ix * w)} ${f1(b.iy * h)} ${f1(b.x * w)} ${f1(b.y * h)}` : ` L${f1(b.x * w)} ${f1(b.y * h)}`;
+	}).join("") + " Z").join(" ");
+	const customClip = (d, w, h) => `path(evenodd, '${ringsD(parseNodes(d), w, h)}')`;
+	/** 모양 도형의 윤곽 경로(px) — 사용자 지정 도형 · 모양 도형. 아니면 null */
+	const shapeD = (el, w, h) => {
+		const k = el.getAttribute("data-shape");
+		if (k === "custom") return ringsD(parseNodes(el.getAttribute("data-path")), w, h);
+		return GEOM[k] ? "M" + GEOM[k](w, h, Math.min(w, h)).map(([x, y]) => `${f1(x)} ${f1(y)}`).join(" L") + " Z" : null;
+	};
+	/** 도형의 꼭짓점 고리 — 돌리기 전 상자 안 px (local). 타원 · 둥근 모서리 · 곡선은 꺾은선으로 */
 	const localRings = (el) => {
 		const w = el.offsetWidth, h = el.offsetHeight, k = el.getAttribute("data-shape"), s = css(el);
 		if (k === "custom") return parseD(el.getAttribute("data-path")).map((r) => r.map(([x, y]) => [x * w, y * h]));
@@ -3511,6 +3589,24 @@
 		const q = Math.PI / 2;
 		return [[...ell(w - r, r, r, r, -q, 0, 8), ...ell(w - r, h - r, r, r, 0, q, 8), ...ell(r, h - r, r, r, q, 2 * q, 8), ...ell(r, r, r, r, 2 * q, 3 * q, 8)]];
 	};
+	/** 점 편집을 시작할 때의 점들 (0~1) — 타원은 부드러운 점 넷, 둥근 네모는 모서리마다 곡선 하나 (PowerPoint 와 같다). 그 밖은 꼭짓점 고리 */
+	const KAPPA = 0.5523;
+	const nodeRings = (el) => {
+		const w = el.offsetWidth || 1, h = el.offsetHeight || 1, k = el.getAttribute("data-shape"), rad = css(el).borderTopLeftRadius || "0";
+		if (k === "custom") return parseNodes(el.getAttribute("data-path"));
+		const N = (x, y, ix, iy, ox, oy, kind = "c") => ({ x: x / w, y: y / h, ix: ix / w, iy: iy / h, ox: ox / w, oy: oy / h, k: kind });
+		if (!GEOM[k] && rad.includes("%") && parseFloat(rad) >= 50) {
+			const a = (w / 2) * KAPPA, b = (h / 2) * KAPPA;
+			return [[N(w / 2, 0, w / 2 - a, 0, w / 2 + a, 0, "s"), N(w, h / 2, w, h / 2 - b, w, h / 2 + b, "s"), N(w / 2, h, w / 2 + a, h, w / 2 - a, h, "s"), N(0, h / 2, 0, h / 2 + b, 0, h / 2 - b, "s")]];
+		}
+		const r = GEOM[k] ? 0 : Math.min(parseFloat(rad) || 0, w / 2, h / 2);
+		if (r >= 0.5) {
+			const c = r * KAPPA;
+			return [[N(r, 0, r - c, 0, r, 0), N(w - r, 0, w - r, 0, w - r + c, 0), N(w, r, w, r - c, w, r), N(w, h - r, w, h - r, w, h - r + c),
+				N(w - r, h, w - r + c, h, w - r, h), N(r, h, r, h, r - c, h), N(0, h - r, 0, h - r + c, 0, h - r), N(0, r, 0, r, 0, r - c)]];
+		}
+		return localRings(el).map((ring) => ring.map(([x, y]) => node(x / w, y / h)));
+	};
 	/** 쪽 px 고리 — 자리 · 돌리기를 넣는다 */
 	const slideRings = (el) => {
 		const b = posBox(el), a = (rotOf(el) * Math.PI) / 180, cx = b.w / 2, cy = b.h / 2, cs = Math.cos(a), sn = Math.sin(a);
@@ -3522,7 +3618,8 @@
 		if (all.length < 2) return;
 		post({ t: "mergeGeo", op, paths: all.map(pathOf), shapes: all.map(slideRings) });
 	};
-	/** 병합 결과로 바꾼다 — 첫째의 서식(채우기 · 투명도 · 글)을 따른 사용자 지정 도형. 조각이 여럿이면 글은 비운다 */
+	/** 병합 결과로 바꾼다 — 첫째의 서식(채우기 · 윤곽선 · 그림자 · 투명도 · 글)을 따른 사용자 지정 도형. 조각이 여럿이면 글은 비운다.
+	 *  2026.12.02 : 윤곽선 · 그림자도 남긴다 (PowerPoint 와 같다) — 전에는 네모로 그려져 걷었다 */
 	const mergeApply = (v) => {
 		const src = (v?.paths || []).map(atPath).filter((x) => x && x !== root);
 		const pieces = (v?.pieces || []).filter((p) => p && p.d && p.w > 0 && p.h > 0);
@@ -3530,7 +3627,7 @@
 		const first = src[0];
 		const make = (p, keepText) => {
 			const c = clean(first);
-			for (const k of ["clip-path", "border-radius", "border", "border-top", "border-right", "border-bottom", "border-left", "box-shadow", "transform", "rotate"]) c.style.removeProperty(k);
+			for (const k of ["clip-path", "border-radius", "transform", "rotate"]) c.style.removeProperty(k);
 			Object.assign(c.style, { position: "absolute", left: P(p.x), top: P(p.y), width: P(p.w), height: P(p.h), boxSizing: "border-box" });
 			c.style.setProperty("clip-path", customClip(p.d, p.w, p.h));
 			c.setAttribute("data-shape", "custom");
@@ -3556,67 +3653,262 @@
 		});
 		select(made[0], made.slice(1));
 	};
+	/** 도형 모양 변경 — kind 는 삽입 › 도형의 이름 (rect · round · ellipse · GEOM 의 모양). 점 편집 중이었으면 끝낸다.
+	 *  네모는 border-radius 0 을 적는다 — 비우면 class 의 둥근 모서리가 되살아나 네모가 되지 않는다 */
+	const shapeTo = (el, kind) => {
+		if (!el || el === root || !canMove(el) || el.matches(NOTEXT) || el.hasAttribute("data-arrow") || el.hasAttribute("data-group")) return;
+		if (!GEOM[kind] && !["rect", "round", "ellipse"].includes(kind)) return;
+		if (pts?.el === el) pts = null;
+		const geo = !!GEOM[kind];
+		together(() => {
+			if (geo) el.setAttribute("data-shape", kind); else el.removeAttribute("data-shape");
+			el.removeAttribute("data-path");
+			post({ t: "attr", path: pathOf(el), attrs: { "data-shape": geo ? kind : null, "data-path": null } });
+			setStyle(el, { "clip-path": geo ? clipOf(kind, el.offsetWidth, el.offsetHeight) : "", "border-radius": kind === "ellipse" ? "50%" : kind === "round" ? "16px" : geo ? "" : "0" });
+		});
+	};
 
-	// 점 편집 — pts: 고치는 도형 · 끄는 꼭짓점
+	// 점 편집 — pts: 고치는 도형 · 고른 점(cur { ri, pi } — 그 점의 손잡이를 보인다)
 	let pts = null, ptDrag = null;
 	const ptHandles = [];
+	const ptLines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	ptLines.setAttribute("style", "position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;display:none");
+	ui.appendChild(ptLines);
+	/** 도형 안 좌표(0~1) ↔ 창 좌표. 돌리기 · 뒤집기는 가운데를 축으로 한다 — transform 의 rotate() scaleX(-1) 차례대로 뒤집은 뒤 돌린다 */
+	const ptFrame = (el) => {
+		const S = root.getBoundingClientRect(), b = posBox(el), p = tfOf(el), a = (p.rot * Math.PI) / 180;
+		const w = el.offsetWidth || 1, h = el.offsetHeight || 1;
+		return { w, h, cx: S.left + b.x + w / 2, cy: S.top + b.y + h / 2, cs: Math.cos(a), sn: Math.sin(a), fx: p.x ? -1 : 1, fy: p.y ? -1 : 1 };
+	};
+	const toScreen = (F, x, y) => { const lx = (x - 0.5) * F.w * F.fx, ly = (y - 0.5) * F.h * F.fy; return [F.cx + lx * F.cs - ly * F.sn, F.cy + lx * F.sn + ly * F.cs]; };
+	const toLocal = (F, X, Y) => { const dx = X - F.cx, dy = Y - F.cy, lx = dx * F.cs + dy * F.sn, ly = -dx * F.sn + dy * F.cs; return [(lx * F.fx) / F.w + 0.5, (ly * F.fy) / F.h + 0.5]; };
 	const drawPts = () => {
 		for (const h of ptHandles) h.remove();
 		ptHandles.length = 0;
+		ptLines.style.display = "none";
 		if (!pts || !pts.el.isConnected || mode !== "edit" || sel !== pts.el) { if (pts && sel !== pts.el) pts = null; return; }
-		const S = root.getBoundingClientRect(), b = posBox(pts.el), w = pts.el.offsetWidth, h = pts.el.offsetHeight;
-		parseD(pts.el.getAttribute("data-path")).forEach((r, ri) => r.forEach(([x, y], pi) => {
-			const d = document.createElement("div");
+		const F = ptFrame(pts.el), rings = parseNodes(pts.el.getAttribute("data-path"));
+		if (pts.cur && !rings[pts.cur.ri]?.[pts.cur.pi]) pts.cur = null;
+		const dot = (X, Y, data, kind) => {
+			const d = document.createElement("div"), hd = kind === "hd", sz = hd ? 8 : 9;
 			d.className = "h pt";
-			d.dataset.ri = ri;
-			d.dataset.pi = pi;
-			Object.assign(d.style, { left: S.left + b.x + x * w + "px", top: S.top + b.y + y * h + "px", width: "9px", height: "9px", margin: "-4.5px 0 0 -4.5px", background: "#000", borderColor: "#fff", cursor: "move" });
+			for (const [k, v] of Object.entries(data)) d.dataset[k] = v;
+			Object.assign(d.style, { left: X + "px", top: Y + "px", width: sz + "px", height: sz + "px", margin: `${-sz / 2}px 0 0 ${-sz / 2}px`, background: hd ? "#fff" : kind === "on" ? "#e5482d" : "#000", borderColor: hd ? "#000" : "#fff", borderRadius: "0", cursor: "move" });
 			ui.appendChild(d);
 			ptHandles.push(d);
+		};
+		let lines = "";
+		rings.forEach((r, ri) => r.forEach((n, pi) => {
+			const [X, Y] = toScreen(F, n.x, n.y), on = !!pts.cur && pts.cur.ri === ri && pts.cur.pi === pi;
+			// 고른 점의 손잡이 — 점에서 떨어진 것만 (곧은 선분 쪽 손잡이는 점 위에 겹쳐 있다)
+			if (on) for (const s of ["i", "o"]) {
+				if (near(n[s + "x"], n.x) && near(n[s + "y"], n.y)) continue;
+				const [HX, HY] = toScreen(F, n[s + "x"], n[s + "y"]);
+				lines += `<line x1="${X}" y1="${Y}" x2="${HX}" y2="${HY}"/>`;
+				dot(HX, HY, { ri, pi, side: s }, "hd");
+			}
+			dot(X, Y, { ri, pi }, on ? "on" : "pt");
 		}));
+		if (lines) { ptLines.innerHTML = `<g stroke="#e5482d" stroke-width="1">${lines}</g>`; ptLines.style.display = ""; }
 	};
-	/** 점 편집 켜고 끄기 — 사용자 지정 도형이 아니면 먼저 바꾼다(지금 모양 그대로의 꼭짓점으로) */
+	/** 점 편집 켜고 끄기 — 사용자 지정 도형이 아니면 먼저 바꾼다(지금 모양 그대로의 점으로). 흐름 배치 · 돌린 도형도 된다 (2026.12.02) */
 	const pointsToggle = () => {
-		const el = sel && shapeOf(sel);
+		const el = sel && turnOf(sel);
 		if (pts) { pts = null; drawPts(); placeHandles(); return announce(); }
-		if (!el || el === root || !movable(el) || rotOf(el)) return;
+		if (!el || el === root || el.matches(NOTEXT) || el.hasAttribute("data-arrow") || el.hasAttribute("data-group")) return;
 		if (el.getAttribute("data-shape") !== "custom") {
-			const w = el.offsetWidth, h = el.offsetHeight, d = fmtD(localRings(el).map((r) => r.map(([x, y]) => [x / w, y / h])));
+			const w = el.offsetWidth, h = el.offsetHeight, d = fmtNodes(nodeRings(el));
 			together(() => {
 				el.setAttribute("data-shape", "custom");
 				el.setAttribute("data-path", d);
 				post({ t: "attr", path: pathOf(el), attrs: { "data-shape": "custom", "data-path": d } });
-				setStyle(el, { "clip-path": customClip(d, w, h), "border-radius": "", border: "", "box-shadow": "" });
+				// 윤곽선 · 그림자는 남긴다 — 모양을 따라 그린다 (2026.12.02 · 전에는 네모 상자 것이라 걷었다)
+				setStyle(el, { "clip-path": customClip(d, w, h), "border-radius": "" });
 			});
 		}
-		pts = { el };
+		if (sel !== el) select(el);
+		pts = { el, cur: null };
 		placeHandles();
 		announce();
 	};
-	/** 꼭짓점을 끈다 — 상자 밖으로 나가면 놓을 때 상자를 넓히고 고리를 다시 맞춘다 */
+	/** 꼭짓점 · 손잡이를 끈다. 원본에는 놓을 때 쓴다 (ptUp) — 끄는 동안은 이 창의 data-path · clip-path 만 바꾼다 */
 	const ptMove = (e) => {
-		const g = ptDrag, w = g.el.offsetWidth, h = g.el.offsetHeight;
-		g.rings[g.ri][g.pi] = [g.x0 + (e.clientX - g.cx) / w, g.y0 + (e.clientY - g.cy) / h];
-		g.el.style.setProperty("clip-path", customClip(fmtD(g.rings), w, h));
-		const hd = ptHandles.find((x) => +x.dataset.ri === g.ri && +x.dataset.pi === g.pi);
-		if (hd) { hd.style.left = e.clientX + "px"; hd.style.top = e.clientY + "px"; }
+		const g = ptDrag, n = g.rings[g.ri][g.pi], n0 = g.n0;
+		if (!g.moved && Math.hypot(e.clientX - g.cx, e.clientY - g.cy) < 2) return;
+		g.moved = true;
+		const [ax, ay] = toLocal(g.F, g.cx, g.cy), [bx, by] = toLocal(g.F, e.clientX, e.clientY), dx = bx - ax, dy = by - ay;
+		if (!g.side) Object.assign(n, { x: n0.x + dx, y: n0.y + dy, ix: n0.ix + dx, iy: n0.iy + dy, ox: n0.ox + dx, oy: n0.oy + dy });
+		else {
+			const s = g.side, o = s === "i" ? "o" : "i", W = g.F.w, H = g.F.h;
+			n[s + "x"] = n0[s + "x"] + dx;
+			n[s + "y"] = n0[s + "y"] + dy;
+			// 부드러운 점은 맞은편 손잡이를 같은 길이로 마주 세우고, 직선 점은 맞은편 길이는 두고 방향만 맞춘다. 꼭짓점은 따로 논다 (PowerPoint 와 같다)
+			if (n.k !== "c") {
+				const vx = (n[s + "x"] - n.x) * W, vy = (n[s + "y"] - n.y) * H, len = Math.hypot(vx, vy);
+				const keep = n.k === "s" ? len : Math.hypot((n0[o + "x"] - n.x) * W, (n0[o + "y"] - n.y) * H);
+				if (len > 0.01) { n[o + "x"] = n.x - ((vx / len) * keep) / W; n[o + "y"] = n.y - ((vy / len) * keep) / H; }
+			}
+		}
+		const d = fmtNodes(g.rings);
+		g.el.setAttribute("data-path", d);
+		g.el.style.setProperty("clip-path", customClip(d, g.F.w, g.F.h));
+		drawPts();
 	};
 	const ptUp = () => {
 		const g = ptDrag;
 		ptDrag = null;
-		const el = g.el, w = el.offsetWidth, h = el.offsetHeight, p = posOf(el);
-		// 꼭짓점이 상자 밖으로 나갔으면 상자를 꼭짓점에 맞춰 늘이고 줄인다 (PowerPoint 자유형과 같다)
-		const all = g.rings.flat(), x0 = Math.min(...all.map((q) => q[0])), y0 = Math.min(...all.map((q) => q[1]));
-		const x1 = Math.max(...all.map((q) => q[0])), y1 = Math.max(...all.map((q) => q[1]));
-		const nw = Math.max(1, (x1 - x0) * w), nh = Math.max(1, (y1 - y0) * h);
-		const d = fmtD(g.rings.map((r) => r.map(([x, y]) => [(x - x0) / (x1 - x0 || 1), (y - y0) / (y1 - y0 || 1)])));
+		if (!g.moved) return void drawPts();
+		ptCommit(g.el, g.rings, g.F);
+	};
+	/** 고친 점들을 원본에 쓴다 — 점이 상자 밖으로 나갔거나 상자가 남으면 상자를 모양에 맞춰 늘이고 줄인다 (PowerPoint 자유형과 같다).
+	 *  돌리거나 뒤집은 도형은 새 상자 가운데가 옮긴 만큼을 쪽 방향으로 돌려 left · top 을 민다 — 그래야 건드리지 않은 점이 제자리에 남는다 */
+	const ptCommit = (el, rings, F = ptFrame(el)) => {
+		const w = F.w, h = F.h, p = posOf(el), all = rings.flatMap((r) => flatRing(r, 24));
+		const x0 = Math.min(...all.map((q) => q[0])), y0 = Math.min(...all.map((q) => q[1])), x1 = Math.max(...all.map((q) => q[0])), y1 = Math.max(...all.map((q) => q[1]));
+		const sx = x1 - x0 || 1, sy = y1 - y0 || 1, nw = Math.max(1, sx * w), nh = Math.max(1, sy * h);
+		const fx = (v) => (v - x0) / sx, fy = (v) => (v - y0) / sy;
+		const d = fmtNodes(rings.map((r) => r.map((n) => ({ ...n, x: fx(n.x), ix: fx(n.ix), ox: fx(n.ox), y: fy(n.y), iy: fy(n.iy), oy: fy(n.oy) }))));
+		const lx = ((x0 + x1) / 2 - 0.5) * w * F.fx, ly = ((y0 + y1) / 2 - 0.5) * h * F.fy;
+		const dx = lx * F.cs - ly * F.sn, dy = lx * F.sn + ly * F.cs;
+		// 칸 값은 그린 크기다 — 안쪽 여백 · 테두리가 크기에 더해지는 상자면 그만큼 뺀다 (dim 과 같다)
+		const s = css(el), cw = (parseFloat(s.width) || w) + nw - w, ch = (parseFloat(s.height) || h) + nh - h;
 		together(() => {
 			el.setAttribute("data-path", d);
 			post({ t: "attr", path: pathOf(el), attrs: { "data-path": d } });
-			setStyle(el, { ...(p.rel ? { position: "relative" } : {}), left: P(p.l + x0 * w), top: P(p.t + y0 * h), width: P(nw), height: P(nh), "clip-path": customClip(d, nw, nh) });
+			setStyle(el, { ...(p.rel ? { position: "relative" } : {}), left: P(p.l + dx + (w - nw) / 2), top: P(p.t + dy + (h - nh) / 2), width: P(cw), height: P(ch), "clip-path": customClip(d, nw, nh) });
 		});
 		placeHandles();
 	};
+	/** 창 자리 (X, Y) 가까이(8px)의 선분 — { ri, pi(앞 점), t(선분 위 자리 0~1), curved } 또는 null */
+	const segAt = (X, Y) => {
+		if (!pts || !pts.el.isConnected) return null;
+		const F = ptFrame(pts.el), rings = parseNodes(pts.el.getAttribute("data-path"));
+		let best = null;
+		rings.forEach((r, ri) => r.forEach((a, pi) => {
+			const b = r[(pi + 1) % r.length], cv = curved(a, b), N = cv ? 48 : 1;
+			let prev = toScreen(F, a.x, a.y);
+			for (let k = 1; k <= N; k++) {
+				const q = cv ? bezAt(a, b, k / N) : [b.x, b.y], cur = toScreen(F, q[0], q[1]);
+				const vx = cur[0] - prev[0], vy = cur[1] - prev[1], L2 = vx * vx + vy * vy || 1;
+				const u = Math.max(0, Math.min(1, ((X - prev[0]) * vx + (Y - prev[1]) * vy) / L2));
+				const dist = Math.hypot(prev[0] + vx * u - X, prev[1] + vy * u - Y);
+				if (dist < 8 && (!best || dist < best.d)) best = { ri, pi, t: (k - 1 + u) / N, curved: cv, d: dist };
+				prev = cur;
+			}
+		}));
+		return best;
+	};
+	/** 점 편집 명령 — 앱의 점 편집 메뉴(우클릭) · Ctrl+클릭 · Delete. PowerPoint 와 같은 이름:
+	 *  add 점 추가 · del 점 삭제 · smooth 부드러운 점 · straight 직선 점 · corner 꼭짓점 · line 직선 선분 · curve 곡선 선분 · exit 점 편집 끝내기 */
+	const ptOp = (v) => {
+		if (!v || !pts || !pts.el.isConnected) return;
+		if (v.op === "exit") return pointsToggle();
+		const el = pts.el, F = ptFrame(el), W = F.w, H = F.h, rings = parseNodes(el.getAttribute("data-path")), r = rings[v.ri], n = r?.[v.pi];
+		if (!n) return;
+		const nx = r[(v.pi + 1) % r.length], pv = r[(v.pi - 1 + r.length) % r.length];
+		if (v.op === "add") {
+			// 곡선이면 그 자리에서 둘로 나눈다(드 카스텔조) — 모양은 그대로이고 새 점은 부드러운 점
+			const t = Math.min(0.99, Math.max(0.01, +v.t || 0.5));
+			const L = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+			let m;
+			if (curved(n, nx)) {
+				const a = L([n.x, n.y], [n.ox, n.oy]), b = L([n.ox, n.oy], [nx.ix, nx.iy]), c = L([nx.ix, nx.iy], [nx.x, nx.y]), ab = L(a, b), bc = L(b, c), q = L(ab, bc);
+				[n.ox, n.oy] = a;
+				[nx.ix, nx.iy] = c;
+				m = { x: q[0], y: q[1], ix: ab[0], iy: ab[1], ox: bc[0], oy: bc[1], k: "s" };
+			} else { const q = L([n.x, n.y], [nx.x, nx.y]); m = node(q[0], q[1]); }
+			r.splice(v.pi + 1, 0, m);
+			pts.cur = { ri: v.ri, pi: v.pi + 1 };
+		} else if (v.op === "del") {
+			// 점이 셋 아래로 줄면 모양이 없어진다 — 고리가 여럿이면 그 고리를 지우고, 하나뿐이면 지우지 않는다
+			if (r.length <= 3) { if (rings.length < 2) return; rings.splice(v.ri, 1); }
+			else r.splice(v.pi, 1);
+			pts.cur = null;
+		} else if (v.op === "smooth" || v.op === "straight") {
+			// 손잡이가 없으면 앞뒤 이웃을 잇는 방향으로 세운다 (길이는 각 이웃까지의 1/3). 있으면 마주 보게 펴고, 부드러운 점은 길이도 같게
+			const X = n.x * W, Y = n.y * H;
+			let ux, uy, li, lo;
+			if (!curved(n, n)) {
+				const ax = pv.x * W, ay = pv.y * H, bx = nx.x * W, by = nx.y * H;
+				ux = bx - ax; uy = by - ay;
+				li = Math.hypot(X - ax, Y - ay) / 3; lo = Math.hypot(bx - X, by - Y) / 3;
+			} else {
+				const ix = n.ix * W, iy = n.iy * H, ox = n.ox * W, oy = n.oy * H;
+				ux = ox - ix; uy = oy - iy;
+				li = Math.hypot(X - ix, Y - iy); lo = Math.hypot(ox - X, oy - Y);
+			}
+			if (v.op === "smooth") li = lo = (li + lo) / 2;
+			const len = Math.hypot(ux, uy) || 1;
+			ux /= len; uy /= len;
+			Object.assign(n, { ix: (X - ux * li) / W, iy: (Y - uy * li) / H, ox: (X + ux * lo) / W, oy: (Y + uy * lo) / H, k: v.op === "smooth" ? "s" : "t" });
+			pts.cur = { ri: v.ri, pi: v.pi };
+		} else if (v.op === "corner") { n.k = "c"; pts.cur = { ri: v.ri, pi: v.pi }; }
+		else if (v.op === "line") { n.ox = n.x; n.oy = n.y; nx.ix = nx.x; nx.iy = nx.y; n.k = nx.k = "c"; }
+		else if (v.op === "curve") { n.ox = n.x + (nx.x - n.x) / 3; n.oy = n.y + (nx.y - n.y) / 3; nx.ix = nx.x - (nx.x - n.x) / 3; nx.iy = nx.y - (nx.y - n.y) / 3; }
+		else return;
+		ptCommit(el, rings, F);
+	};
+
+	// ── 모양 도형의 윤곽선 · 그림자 ── (2026.12.02)
+	// clip-path 로 깎은 도형(모양 도형 · 사용자 지정 도형)은 테두리 · 그림자까지 깎여, 윤곽선은 네모 테두리 조각만 남고 그림자는 보이지 않았다.
+	// 윤곽선(네 변 border)이나 그림자(box-shadow)가 있으면 그 요소에 data-deck-geo 를 달아 이 창에서만 제 바탕 · 테두리 · 그림자 · 깎기를 끄고
+	//   ::before  바탕(색 · 그라데이션 · 그림)을 모양대로 깎아 칠한다
+	//   ::after   윤곽선을 SVG 로 긋는다 — PowerPoint 처럼 선 가운데가 윤곽에 온다
+	//   filter    그림자 · 네온을 drop-shadow 로 — 깎인 바탕 · 윤곽선을 따라 드리운다
+	// 값은 늘 원본 style(background · border · box-shadow)에 있다. css() 는 표시를 잠깐 떼고 재고(bare), 원본에 쓸 때는 clean() 이 걷는다.
+	// 내보내면 PowerPoint 도형의 윤곽선(ln) · 그림자(effectLst)가 된다 (뽑기 「상자」 · exportPptx)
+	const geoSheet = document.createElement("style");
+	document.head.appendChild(geoSheet);
+	const GEO_BASE = `[data-deck-geo] { background: none !important; border-color: transparent !important; box-shadow: none !important; clip-path: none !important; isolation: isolate }
+[data-deck-geo]::before, [data-deck-geo]::after { content: "" !important; position: absolute !important; display: block !important; pointer-events: none; z-index: -1; box-sizing: border-box; margin: 0; padding: 0; border: 0; transform: none }`;
+	const geoIds = new WeakMap();
+	let geoNext = 0, geoTick = 0;
+	/** box-shadow 한 층 → drop-shadow. 퍼짐은 뺀다 (drop-shadow 에는 없다) */
+	const dropOf = (part) => {
+		const n = (part.match(/-?[\d.]+px/g) || []).map(parseFloat), c = part.replace(/-?[\d.]+px/g, "").trim();
+		return n.length >= 2 ? `drop-shadow(${n[0]}px ${n[1]}px ${n[2] || 0}px ${c || "rgba(0, 0, 0, 0.3)"})` : "";
+	};
+	/** 한 도형의 그리기 규칙 — 모양 도형에 윤곽선이나 그림자가 있을 때만. 아니면 null (전처럼 clip-path 로 깎는다) */
+	const geoRule = (el, id) => {
+		if (!isGeom(el.getAttribute("data-shape"))) return null;
+		const s = css(el), W = el.offsetWidth, H = el.offsetHeight;
+		const full = ["Top", "Right", "Bottom", "Left"].every((k) => (parseFloat(s["border" + k + "Width"]) || 0) > 0 && s["border" + k + "Style"] !== "none");
+		const lw = full ? parseFloat(s.borderTopWidth) : 0;
+		const shadow = s.boxShadow && s.boxShadow !== "none" ? s.boxShadow.split(/,(?![^(]*\))/).filter((p) => !/\binset\b/.test(p)).map(dropOf).filter(Boolean) : [];
+		if ((!lw && !shadow.length) || W < 1 || H < 1) return null;
+		const d = shapeD(el, W, H);
+		if (!d) return null;
+		const at = `[data-deck-geo="${id}"]`, bl = parseFloat(s.borderLeftWidth) || 0, bt = parseFloat(s.borderTopWidth) || 0;
+		let r = `${at}::before { left: ${-bl}px; top: ${-bt}px; width: ${W}px; height: ${H}px; background-color: ${s.backgroundColor}; background-image: ${s.backgroundImage}; background-size: ${s.backgroundSize}; background-position: ${s.backgroundPosition}; background-repeat: ${s.backgroundRepeat}; clip-path: path(evenodd, '${d}') }\n`;
+		if (lw) {
+			// 꺾인 모서리(miter)는 선 굵기의 두 배까지 나간다 — 그만큼 넉넉히 그린다
+			const pad = Math.ceil(lw * 2 + 2), st = s.borderTopStyle;
+			const dash = st === "dashed" ? ` stroke-dasharray="${lw * 3} ${lw * 2}"` : st === "dotted" ? ` stroke-dasharray="0 ${lw * 2}" stroke-linecap="round"` : "";
+			const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W + pad * 2}" height="${H + pad * 2}" viewBox="${-pad} ${-pad} ${W + pad * 2} ${H + pad * 2}"><path d="${d}" fill="none" stroke-width="${lw}" stroke-linejoin="miter" style="stroke:${s.borderTopColor}"${dash}/></svg>`;
+			r += `${at}::after { left: ${-bl - pad}px; top: ${-bt - pad}px; width: ${W + pad * 2}px; height: ${H + pad * 2}px; background: url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / 100% 100% no-repeat }\n`;
+		}
+		if (shadow.length) r += `${at} { filter: ${s.filter && s.filter !== "none" ? s.filter + " " : ""}${shadow.join(" ")} !important }\n`;
+		return r;
+	};
+	const paintGeo = () => {
+		if (geoTick) cancelAnimationFrame(geoTick);
+		geoTick = 0;
+		let out = "";
+		for (const el of root.querySelectorAll("[data-shape], [data-deck-geo]")) {
+			let id = geoIds.get(el);
+			if (!id) geoIds.set(el, (id = ++geoNext));
+			const r = geoRule(el, id);
+			if (r) { out += r; if (el.getAttribute("data-deck-geo") !== String(id)) el.setAttribute("data-deck-geo", id); }
+			else el.removeAttribute("data-deck-geo");
+		}
+		const text = out ? GEO_BASE + "\n" + out : "";
+		if (geoSheet.textContent !== text) geoSheet.textContent = text;
+	};
+	const geoSoon = () => { if (!geoTick) geoTick = requestAnimationFrame(paintGeo); };
+	// 글을 고치면 「도형을 텍스트 크기에 맞춤」 도형의 높이가 바뀐다 — 글자 바뀜도 본다
+	new MutationObserver(geoSoon).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "class", "data-shape", "data-path"] });
+	addEventListener("resize", geoSoon);
+	paintGeo();
 	/** 리본에 보일 고른 효과 — 효과 · 차례 번호 · 몇째(slot) · 요소의 효과 수 */
 	const animInfo = (b) => {
 		const effs = animsOf(b);
@@ -4336,7 +4628,8 @@
 		return { bg, ink: mixHex(c.hex, Math.min(1, c.alpha * opa(el)), bg) };
 	};
 	/** ::before · ::after 가 바탕을 그린다 (색 · 그림 · 안쪽 그림자) */
-	const paintsPseudo = (e) => ["::before", "::after"].some((k) => {
+	// 모양 도형의 ::before · ::after 는 런타임이 그린 바탕 · 윤곽선이다 (data-deck-geo) — 원본에 없으니 치지 않는다
+	const paintsPseudo = (e) => !e.hasAttribute?.("data-deck-geo") && ["::before", "::after"].some((k) => {
 		const ps = getComputedStyle(e, k);
 		if (ps.content === "none" || ps.content === "normal" || ps.display === "none") return false;
 		return (color(ps.backgroundColor)?.alpha ?? 0) > 0.05 || ps.backgroundImage !== "none" || ps.boxShadow !== "none";
@@ -4436,7 +4729,8 @@
 			const s = srcs[i], d = dsts[i];
 			d.removeAttribute("data-deck-sel");
 			d.removeAttribute("contenteditable");
-			d.setAttribute("style", await styleText(css(s)));
+			// 보이는 그대로 굽는다 — 모양 도형(data-deck-geo)은 css() 가 원래 값(깎기 · 네모 테두리)을 주므로 화면에 그린 계산 값을 쓴다
+			d.setAttribute("style", await styleText(getComputedStyle(s)));
 			if (s.tagName === "IMG") d.setAttribute("src", await toData(s.currentSrc || s.src));
 			if (s.tagName === "image" || s.tagName === "use") {
 				const h = s.getAttribute("href") || s.getAttribute("xlink:href");
@@ -4462,6 +4756,8 @@
 	}
 	/** 요소 하나를 굽는다. box 는 슬라이드 좌표로 그릴 영역(그림자가 넘치면 넓힌다). */
 	async function bake(el, box, deep, scale = 2) {
+		// 숨은 창에서는 다음 그림 틀이 늦게 온다 — 모양 도형 그리기가 밀려 있으면 먼저 한다
+		if (geoTick) paintGeo();
 		const S = root.getBoundingClientRect();
 		// 변형 전 자리 — 복제본을 같은 자리에 두면 변형 · 그림자가 원래대로 그려진다
 		const old = el.style.transform;
@@ -4513,7 +4809,7 @@
 		if (s.filter !== "none") pad = Math.max(pad, 40);
 		return Math.ceil(pad);
 	};
-	const pseudoOn = (el, w) => { const c = getComputedStyle(el, w).content; return !!c && c !== "none" && c !== "normal"; };
+	const pseudoOn = (el, w) => { if (el.hasAttribute?.("data-deck-geo")) return false; const c = getComputedStyle(el, w).content; return !!c && c !== "none" && c !== "normal"; };
 	/** 자식까지 통째로 구워야 하는가 — 그 요소의 효과가 자식의 모양까지 바꾼다 */
 	/** 글자 그림자 하나(퍼짐 없음) — PowerPoint 글상자 그림자로 옮긴다. 여럿이면 null (굽는다) */
 	const simpleTextShadow = (s) => {
@@ -4897,7 +5193,8 @@
 			if (bg?.pic) { try { bg = { pic: { ...bg.pic, ...(await picFill(bg.pic.url)), alpha: op } }; } catch (e) { fails.push(`fill ${String(e)}`); bg = null; } }
 			if (!shallow && (fill || bg || (full && bc && bw))) {
 				const geom = isGeom(ch.getAttribute("data-shape")) ? ch.getAttribute("data-shape") : undefined;
-				items.push({ type: "box", ...r, geom, path: geom === "custom" ? parseD(ch.getAttribute("data-path")) : undefined, bg, fill: fill ? { ...fill, alpha: fill.alpha * op } : null, line: !geom && full && bc && bw ? { ...bc, w: bw, dash: s.borderTopStyle } : null, radius: parseFloat(s.borderTopLeftRadius) || 0, round: s.borderTopLeftRadius.includes("%") && parseFloat(s.borderTopLeftRadius) >= 50, shadow: simpleShadow(s), fx: fxItem(ch) });
+				// 모양 도형의 윤곽선도 넘긴다 — 화면이 모양을 따라 긋는다 (2026.12.02 「모양 도형의 윤곽선 · 그림자」). 사용자 지정 도형의 점은 곡선 손잡이째 (parseNodes)
+				items.push({ type: "box", ...r, geom, path: geom === "custom" ? parseNodes(ch.getAttribute("data-path")) : undefined, bg, fill: fill ? { ...fill, alpha: fill.alpha * op } : null, line: full && bc && bw ? { ...bc, w: bw, dash: s.borderTopStyle } : null, radius: parseFloat(s.borderTopLeftRadius) || 0, round: s.borderTopLeftRadius.includes("%") && parseFloat(s.borderTopLeftRadius) >= 50, shadow: simpleShadow(s), fx: fxItem(ch) });
 			}
 			// 한 변만 그은 선 (구분선 · 밑줄 강조)
 			if (!shallow && !full) {
