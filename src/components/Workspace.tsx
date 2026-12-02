@@ -577,6 +577,68 @@ function Rail() {
 	const removeSlide = useDeck((s) => s.removeSlide);
 	const [drag, setDrag] = useState<number | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
+	// 쪽 끌어 옮기기 — 포인터로 (2026.12.02). 전에는 HTML 끌기(draggable · dragover · drop)였는데, 창에 파일 끌어 놓기(tauri dragDropEnabled)를 켜 두면
+	//   Windows WebView2 가 페이지 안 끌기의 dragover · drop 을 보내지 않아 7번을 1번 자리로 끌어도 옮겨지지 않았다.
+	//   5px 넘게 움직이면 끌기로 본다. 쪽 위에 놓으면 그 쪽의 위 반이면 앞, 아래 반이면 뒤로 옮기고, 요청칸에 놓으면 그 쪽을 요청에 넣는다(전의 끌어 놓기와 같다)
+	const press = useRef<{ i: number; x: number; y: number; on: boolean } | null>(null);
+	const dragged = useRef(false);
+	const railDrag = (e: React.PointerEvent, i: number) => {
+		if (e.button !== 0 || preview) return;
+		press.current = { i, x: e.clientX, y: e.clientY, on: false };
+		const box = () => document.querySelector(".talk .box");
+		/** 놓을 자리 — 쪽 번호(「이 자리 앞에」) · 요청칸이면 "talk" · 그 밖이면 null */
+		const target = (x: number, y: number): number | "talk" | null => {
+			const el = document.elementFromPoint(x, y);
+			if (!el) return null;
+			if (box()?.contains(el)) return "talk";
+			const item = el.closest<HTMLElement>(".rail-item[data-i]");
+			if (item) {
+				const r = item.getBoundingClientRect();
+				return Number(item.dataset.i) + (y > r.top + r.height / 2 ? 1 : 0);
+			}
+			return el.closest(".rail-end") ? deck.slides.length : null;
+		};
+		const move_ = (ev: PointerEvent) => {
+			const p = press.current;
+			if (!p) return;
+			if (!p.on) {
+				if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < 5) return;
+				p.on = true;
+				setDrag(p.i);
+				document.body.classList.add("rail-dragging");
+			}
+			// 목록 끝에 닿으면 굴린다 — 긴 덱에서 아래 쪽을 위로 끌 때
+			const r = listRef.current?.getBoundingClientRect();
+			if (r && ev.clientY < r.top + 32) listRef.current!.scrollBy(0, -14);
+			else if (r && ev.clientY > r.bottom - 32) listRef.current!.scrollBy(0, 14);
+			const at = target(ev.clientX, ev.clientY);
+			setDropAt(typeof at === "number" ? at : null);
+			box()?.classList.toggle("dropping", at === "talk");
+		};
+		const up = (ev: PointerEvent) => {
+			removeEventListener("pointermove", move_);
+			removeEventListener("pointerup", up);
+			removeEventListener("pointercancel", up);
+			const p = press.current;
+			press.current = null;
+			if (!p?.on) return;
+			document.body.classList.remove("rail-dragging");
+			box()?.classList.remove("dropping");
+			setDrag(null);
+			setDropAt(null);
+			// 끌기 뒤에 따라오는 누르기(click)가 놓은 자리의 쪽을 고르지 않게
+			dragged.current = true;
+			setTimeout(() => { dragged.current = false; }, 0);
+			if (ev.type === "pointercancel") return;
+			const at = target(ev.clientX, ev.clientY);
+			if (at === "talk") return mentionSlide(p.i + 1);
+			// 제 자리(바로 앞 · 바로 뒤)에 놓으면 그대로
+			if (typeof at === "number" && at !== p.i && at !== p.i + 1) move(p.i, at);
+		};
+		addEventListener("pointermove", move_);
+		addEventListener("pointerup", up);
+		addEventListener("pointercancel", up);
+	};
 	const lastFiles = useMemo(() => new Set(lastTools?.map((x) => x.file).filter(Boolean)), [lastTools]);
 	// Claude 가 지금 만지는 쪽 (2026.12.01 live.ts) — 읽는 중 · 고치는 중 · 고침(반영 대기) · 방금 바뀜
 	// 작업 과정(trail.ts)이 미리보기 위에 얹던 글 띠는 걷었다 — 작은 쪽 그림을 가렸다. 번호 칸의 ✻ 와 테두리로 보인다
@@ -632,9 +694,7 @@ function Rail() {
 				// 판 비교 중이면 고른 판과 다른 쪽에 점선 테두리 · 그 뒤에 생긴 쪽에 「새」 — 바뀐 쪽만 골라 넘겨 볼 수 있게
 				const vs = !preview ? vdiff?.slides[sl.id] : undefined;
 				return [head,
-					<div key={sl.id} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
-						onDragOver={(e) => { if (drag != null) { e.preventDefault(); setDropAt(i); } }}
-						onDrop={() => { if (drag != null) move(drag, i); setDrag(null); setDropAt(null); }}
+					<div key={sl.id} data-i={i} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (drag === i ? " dragging" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
 						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다
 						onContextMenu={(e) => { setCurrent(i); openMenu(e, preview ? previewItems(t) : [...slideItems(i, live.slides.length, t), "-", ...sectionItems(t, i), ...assignItems(sl.id, t)]); }}>
 						<div className="no">
@@ -648,8 +708,8 @@ function Rail() {
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
 						</div>
-						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={!preview} onDragStart={(e) => { setDrag(i); dragSlide(e, sl.id); }} onDragEnd={() => { setDrag(null); setDropAt(null); }}
-							onClick={() => setCurrent(i)} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
+						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={false} onPointerDown={(e) => railDrag(e, i)}
+							onClick={() => { if (!dragged.current) setCurrent(i); }} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
 							<ThumbFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
 						</button>
@@ -659,7 +719,7 @@ function Rail() {
 				];
 			})}
 			{!preview && (
-				<div className="rail-end" onDragOver={(e) => { if (drag != null) { e.preventDefault(); setDropAt(deck.slides.length); } }} onDrop={() => { if (drag != null) move(drag, deck.slides.length); setDrag(null); setDropAt(null); }}>
+				<div className={"rail-end" + (dropAt === deck.slides.length ? " drop-before" : "")}>
 					<button onClick={() => addSlide(deck.slides.length)}>+ {t("addSlide")}</button>
 				</div>
 			)}
