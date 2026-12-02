@@ -6,6 +6,7 @@
 //   편집                  고르기 · 글자 고치기 · 옮기기 · 크기 손잡이 · 넣기 · 순서 · 맞춤 · 복제 · 복사 · 서식 (서식 띠 명령 cmd)
 //                         · 글머리 기호 · 번호 · 표 넣기와 행 · 열 · 서식 복사 · 서식 지우기 · 기호 · 수식(eq · 두 번 누르면 eqEdit)
 //                         · 표 디자인 · 레이아웃 (tableSet: 선택 범위 · 표 스타일 · 음영 · 테두리 · 맞춤 · 여백 · 텍스트 방향 · 크기 · 셀 분할)
+//                         · 표 그리기 · 지우개(tdraw: 끌어 칸 나누기 · 선 눌러 두 칸 합치기) · 눈금선 보기(drawTblGrid: 편집 화면에만 점선)
 //   message               부모 창이 보낸 말 처리
 //   굽기                  bake — 브라우저가 그린 그대로 PNG (PowerPoint 가 같게 못 그리는 것 · 비교 검사)
 //   PPTX 좌표 뽑기        color · runsOf(글자 조각과 줄 바꿈 자리) · extract — 도형으로 같게 그릴 수 있으면 도형, 아니면 굽기
@@ -20,7 +21,7 @@
 //   도형 병합 · 점 편집    사용자 지정 도형(data-shape="custom" · data-path) · 병합 요청(mergeGeo) · 결과 넣기(mergeApply) · 꼭짓점 끌기
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
-//                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh)
+//                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh) · 「확대/축소」 서식 탭(zoomSet: 돌아가기 · 전환 시간 · 그림)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
 //
 // 받는 말                         보내는 말
@@ -44,6 +45,7 @@
 //   animPreview {from}  편집 화면에서 쪽의 효과를 차례로 한 번 (from 효과부터)        attr {path, attrs}    애니메이션 속성을 바꿨다
 //   animPick {path,slot}  애니메이션 창에서 효과를 골랐다                            anims {list}          쪽의 효과 목록 (애니메이션 창)
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
+//   tblGrid {on}        편집 화면에 표 눈금선 (리본 「레이아웃 › 눈금선 보기」 · mode 에도 tblGrid 로 온다)
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
 //   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
@@ -95,7 +97,9 @@
 	// 여러 개를 골랐으면 함께 고른 것도 적는다 — 옮긴 뒤 다시 읽은 쪽에서 하나만 남으면 이어서 맞춤 · 채우기를 할 수 없다
 	// 그림 자르기 중이면 그것도 적는다 — 손잡이를 놓을 때마다 원본에 써서 쪽이 다시 읽히는데, 그때마다 자르기가 풀리면 한 번에 한 변씩만 자를 수 있다
 	const keep = (el, others = el === sel ? more : []) => post({ t: "keep", key: KEEP, k: { path: pathOf(el), more: others.filter((x) => x.isConnected).map(pathOf), at: Date.now(), crop: cropping === el,
-		cell: lastCell?.isConnected && el.contains(lastCell) ? pathOf(lastCell) : null, scope: tscope?.table === el ? tscope.kind : null } });
+		cell: lastCell?.isConnected && el.contains(lastCell) ? pathOf(lastCell) : null, scope: tscope?.table === el ? tscope.kind : null,
+		// 표 그리기 · 지우개 — 선 하나를 그을 때마다 표를 되써 쪽이 다시 읽히므로, 그 도구를 든 채로 이어 긋게 한다
+		tdraw: tdraw?.table === el ? { kind: tdraw.kind, pen: tdraw.pen } : null } });
 	const label = (el) => {
 		const t = (el.innerText || el.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
 		return t.length > 60 ? t.slice(0, 60) + "…" : t;
@@ -119,6 +123,8 @@
 	// 마지막으로 고친 표 칸 · 고치다 마친 자리에서 골라 둔 글자: 띠의 입력칸 · 메뉴를 누르면 고치기가 끝나(포커스가 떠나) 칸 · 고른 글자를 잃는다.
 	// 그 뒤에 온 표 · 글꼴 명령이 그 자리에 닿게 기억해 둔다. 쪽을 다시 누르거나 다른 것을 고르면 버린다 (2026.11.27)
 	let lastCell = null, lastRange = null;
+	// 표 그리기 · 지우개 (테이블 디자인 › 테두리 그리기) — { kind: "draw" | "erase", table, pen } · 끄는 중인 선 tline · 눈금선 보기 (2026.12.02)
+	let tdraw = null, tline = null, tblGridOn = false;
 	// 글을 고치는 동안 서식 띠가 바꾼 서식 (요소 → style). 고치는 중에 파일을 쓰면 앱이 쪽을 다시 읽어 고치던 글이 끊긴다 — 마칠 때 함께 쓴다
 	const pending = new Map();
 	const style = document.createElement("style");
@@ -151,6 +157,12 @@
 		[data-fit="grow"] { height: auto !important }
 		[data-deck-edit] [data-ph] { outline: 1px dashed rgba(128,128,128,.5); outline-offset: -1px }
 		[data-deck-edit] [data-ph]:empty::before { content: attr(data-ph-text); color: var(--muted, #999); opacity: .75 }
+		[data-deck-tdraw=draw] .slide, [data-deck-tdraw=draw] .slide * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M2 18l1.5-5L14 2.5l3.5 3.5L7 16.5z' fill='%23fff' stroke='%23222' stroke-width='1.3'/%3E%3C/svg%3E") 2 18, crosshair !important }
+		[data-deck-tdraw=erase] .slide, [data-deck-tdraw=erase] .slide * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M3 13l8-8 6 6-5 5H7z' fill='%23f3b8c0' stroke='%23222' stroke-width='1.3'/%3E%3C/svg%3E") 4 16, cell !important }
+		[data-deck-tdraw] .slide *:hover { outline: none !important }
+		#deck-ui .tg { position: absolute; box-sizing: border-box; border: 0 dashed rgba(70,110,200,.65) }
+		#deck-ui .tg.h { height: 0; margin-top: -.5px; border-top-width: 1px } #deck-ui .tg.v { width: 0; margin-left: -.5px; border-left-width: 1px }
+		#deck-ui .tline { position: absolute; background: #2f6fde }
 		#deck-ui.crop .h { background: #111; border-color: #fff; border-radius: 0 }
 		#deck-ui .cropbg { position: absolute; opacity: .35; pointer-events: none; outline: 1px dashed #e5482d }
 		#deck-hf { position: absolute; pointer-events: none; z-index: 2147483646; font-family: var(--font, sans-serif); color: var(--muted, #888); font-size: 14px; line-height: 1.3 }
@@ -189,6 +201,11 @@
 	const [gx, gy] = ["v", "h"].map((k) => { const g = document.createElement("div"); g.className = "guide " + k; ui.appendChild(g); return g; });
 	// 같은 간격 표시 — 간격마다 양 끝 눈금이 있는 짧은 선 (PowerPoint 의 간격 맞춤 표시). 한 번에 넷까지 (가로 둘 · 세로 둘)
 	const gaps = [0, 1, 2, 3].map(() => { const g = document.createElement("div"); g.className = "gap"; ui.appendChild(g); return g; });
+	// 표 그리기로 끄는 동안의 선 (tdraw)
+	const tlineEl = document.createElement("div");
+	tlineEl.className = "tline";
+	tlineEl.style.display = "none";
+	ui.appendChild(tlineEl);
 	document.documentElement.appendChild(ui);
 	const P = (v) => Math.round(v) + "px";
 	// 화면 배율 — 이 창은 쪽 픽셀로 그려져 앱이 통째로 줄여 보인다(transform). 앱이 알려 준다 (Workspace.tsx SlideFrame scale).
@@ -322,6 +339,7 @@
 		return {
 			style: table.getAttribute("data-tbl-style"), opts: (table.getAttribute("data-tbl-opts") ?? "hdr brow").split(/\s+/).filter(Boolean),
 			shadow: s.boxShadow !== "none", w: Math.round(b.width), h: Math.round(b.height), scope: tscope?.table === table ? tscope.kind : "cell",
+			draw: tdraw?.table === table ? tdraw.kind : null,
 			cell: td ? {
 				dir, align: cs.textAlign === "start" ? "left" : cs.textAlign === "end" ? "right" : cs.textAlign, valign: cs.verticalAlign,
 				pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((x) => Math.round(parseFloat(x) * 10) / 10),
@@ -365,6 +383,8 @@
 			link: b.getAttribute?.("data-link") || null, linkHover: b.getAttribute?.("data-link-hover") || null,
 			textLink: (() => { const a = (edit && getSelection().anchorNode?.parentElement?.closest?.("a[href]")) || (textAt(el, null) || el).querySelector?.("a[href]"); return a && root.contains(a) ? a.getAttribute("href") : null; })(),
 			alt: altOf(b), deco: b.hasAttribute?.("data-deco") || false,
+			// 확대/축소 — 「확대/축소」 서식 탭이 선다 (zoomOf)
+			zoom: zoomOf(b) && { ...zoomOf(b), ids: [...new Set(picks().map(shapeOf).map(zoomOf).map((z) => z?.id).filter(Boolean))] },
 			anim: animInfo(b),
 			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
 			// 배경 제거 · 꾸밈 효과 — 그림 주소 · 원본 · 값 (앱이 원본에서 새 그림을 만든다 · PicTools.tsx)
@@ -385,6 +405,7 @@
 	};
 	const placeHandles = () => {
 		drawBadges();
+		drawTblGrid();
 		drawPts();
 		placeCrop();
 		for (const h of handles) h.style.display = "none";
@@ -1095,7 +1116,8 @@
 	const OPP = { top: "bottom", bottom: "top", left: "right", right: "left" };
 	const setBorders = (table, cells, b) => {
 		const g = grid(table);
-		const val = b.which === "none" ? "none" : `${b.w || 1}px ${b.style || "solid"} ${b.color || "var(--ink, #1a1a1a)"}`;
+		// off — 고른 변만 걷는다 (지우개가 표 바깥 선을 지울 때)
+		const val = b.which === "none" || b.off ? "none" : `${b.w || 1}px ${b.style || "solid"} ${b.color || "var(--ink, #1a1a1a)"}`;
 		const ps = cells.map((el) => ({ el, ...g.pos.get(el), r2: g.pos.get(el).r + el.rowSpan - 1, c2: g.pos.get(el).c + el.colSpan - 1 }));
 		const minR = Math.min(...ps.map((x) => x.r)), maxR = Math.max(...ps.map((x) => x.r2)), minC = Math.min(...ps.map((x) => x.c)), maxC = Math.max(...ps.map((x) => x.c2));
 		const nbs = (x, side) => {
@@ -1223,6 +1245,10 @@
 		}
 		if ("shadow" in v) own["box-shadow"] = v.shadow ? "0 4px 14px rgba(0,0,0,0.22)" : "";
 		if (v.split && td) splitCell(table, td, v.split.r, v.split.c);
+		tblWrite(table, td, own, attrs);
+	};
+	/** 고친 표를 되쓴다 — 칸은 innerHTML 째로, 표 자체의 속성 · 서식(own)은 attr · patch 로 함께 (묶음 하나 · 되돌리기 한 칸) */
+	const tblWrite = (table, td, own = {}, attrs = {}) => {
 		for (const [k, x] of Object.entries(own)) { if (x) table.style.setProperty(k, x); else table.style.removeProperty(k); }
 		for (const [k, x] of Object.entries(attrs)) table.setAttribute(k, x);
 		select(table);
@@ -1236,6 +1262,244 @@
 		markScope();
 		announce();
 	};
+	/** 칸 td 를 side 쪽 건너편 칸들과 합친다 — 합친 것이 네모일 때만 (넓이의 합 = 감싼 네모). 왼쪽 위 칸이 남고 글은 읽는 차례로 줄을 바꿔 잇는다.
+	 *  pair 면 건너편이 한 칸일 때만 — 지우개가 누른 선 하나만 지운다 (선이 칸 둘 사이 전부가 아니면 PowerPoint 도 합치지 않는다) */
+	const mergeSide = (table, td, side, pair = false) => {
+		const g = grid(table), at = g.pos.get(td);
+		if (!at) return false;
+		const r2 = at.r + td.rowSpan - 1, c2 = at.c + td.colSpan - 1, nbs = new Set();
+		if (side === "right") for (let k = at.r; k <= r2; k++) nbs.add(g.map[k]?.[c2 + 1]);
+		if (side === "left") for (let k = at.r; k <= r2; k++) nbs.add(g.map[k]?.[at.c - 1]);
+		if (side === "bottom") for (let k = at.c; k <= c2; k++) nbs.add(g.map[r2 + 1]?.[k]);
+		if (side === "top") for (let k = at.c; k <= c2; k++) nbs.add(g.map[at.r - 1]?.[k]);
+		const list = [...nbs];
+		if (!list.length || list.some((x) => !x || x === td) || (pair && list.length > 1)) return false;
+		const box = [td, ...list].map((c) => { const p = g.pos.get(c); return { c, r: p.r, col: p.c, rs: c.rowSpan, cs: c.colSpan }; });
+		const R0 = Math.min(...box.map((x) => x.r)), R1 = Math.max(...box.map((x) => x.r + x.rs)), C0 = Math.min(...box.map((x) => x.col)), C1 = Math.max(...box.map((x) => x.col + x.cs));
+		if (box.reduce((s, x) => s + x.rs * x.cs, 0) !== (R1 - R0) * (C1 - C0)) return false;
+		const keeper = box.find((x) => x.r === R0 && x.col === C0)?.c;
+		if (!keeper) return false;
+		// 합친 칸의 아래 · 오른쪽 변은 그 가장자리에 있던 칸의 테두리를 물려받는다 — 남는 칸의 옛 안쪽 선(펜으로 그은 선)이 합친 칸 바깥에 남지 않게
+		const edge = { bottom: box.find((x) => x.r + x.rs === R1), right: box.find((x) => x.col + x.cs === C1) };
+		for (const [side, x] of Object.entries(edge)) {
+			if (!x || x.c === keeper) continue;
+			splitBorder(x.c);
+			const v = x.c.style.getPropertyValue("border-" + side);
+			if (v) { splitBorder(keeper); keeper.style.setProperty("border-" + side, v); }
+		}
+		// 남는 칸이 왼쪽 위라 읽는 차례의 맨 앞이다 — 나머지 글을 차례로 뒤에 잇는다
+		box.sort((a, b) => a.r - b.r || a.col - b.col);
+		for (const { c } of box) {
+			if (c === keeper) continue;
+			if ((c.innerText || "").trim()) { if ((keeper.innerText || "").trim()) keeper.append(document.createElement("br")); keeper.append(...c.childNodes); }
+			c.remove();
+		}
+		keeper.colSpan = C1 - C0;
+		keeper.rowSpan = R1 - R0;
+		return true;
+	};
+
+	// ── 표 그리기 · 지우개 · 눈금선 보기 ── 테이블 디자인 › 테두리 그리기 · 레이아웃 › 눈금선 보기 (2026.12.02)
+	//   표 그리기   표 안에서 끌면 가로 · 세로 선 하나 — 지나는 칸을 그 자리에서 나눈다(눈금 줄이 없으면 한 줄 더 낸다). 이미 있는 칸 경계를 따라 그으면 그 변에 펜 테두리.
+	//               새로 낸 선에도 펜(스타일 · 두께 · 색) 테두리를 입힌다 — PowerPoint 와 같다
+	//   지우개      칸 사이 선을 누르면 그 두 칸을 합친다 (mergeSide pair). 표 바깥 선이면 그 변의 테두리를 걷는다
+	//   눈금선      테두리가 없는 칸 경계를 편집 화면에만 점선으로 (#deck-ui · 쪽 · 굽기 · 뽑기에는 없다)
+	// 칸 자리는 창 좌표로 잰다. 가까움(TBL_TOL)은 쪽 px — 배율이 작으면 화면에서는 더 좁다
+	const TBL_TOL = 6;
+	/** 눈금 줄의 자리(창 좌표) — 가로(h)면 행 경계 y, 세로(v)면 열 경계 x. 칸 상자에서 잰다: 칸 없는 빈 행(tr)의 높이는 믿을 수 없다 */
+	const gridLines = (table, axis, g = grid(table)) => {
+		const n = axis === "h" ? g.map.length : Math.max(...g.map.map((r) => r.length)), at = Array(n + 1).fill(null);
+		for (const c of new Set(g.map.flat())) {
+			if (!c) continue;
+			const p = g.pos.get(c), r = c.getBoundingClientRect();
+			const [i0, i1, v0, v1] = axis === "h" ? [p.r, p.r + c.rowSpan, r.top, r.bottom] : [p.c, p.c + c.colSpan, r.left, r.right];
+			at[i0] ??= v0;
+			at[i1] ??= v1;
+		}
+		// 어느 칸도 그 줄에서 시작 · 끝나지 않으면(모두 걸쳐 지난다) 앞뒤 줄 사이를 고르게 나눈다
+		for (let i = 1; i < n; i++) {
+			if (at[i] != null) continue;
+			let j = i;
+			while (j < n && at[j] == null) j++;
+			for (let k = i; k < j; k++) at[k] = at[i - 1] + ((at[j] - at[i - 1]) * (k - i + 1)) / (j - i + 1);
+			i = j;
+		}
+		return at;
+	};
+	/** at 자리에 눈금 줄을 하나 더 낸다 — 그 행(열)을 둘로 나누고, 그 행(열)을 지나는 칸은 모두 한 칸 더 덮는다. 새 줄 번호 (못 내면 -1) */
+	const addLine = (table, axis, at, L, own) => {
+		const g = grid(table), j = L.findIndex((v, i) => i < L.length - 1 && at > v && at < L[i + 1]);
+		if (j < 0) return -1;
+		if (axis === "h") {
+			for (const c of new Set(g.map[j])) if (c) c.rowSpan += 1;
+			const row = table.rows[j], tr = document.createElement("tr");
+			row.after(tr);
+			row.style.height = P(at - L[j]);
+			tr.style.height = P(L[j + 1] - at);
+		} else {
+			for (const c of new Set(g.map.map((r) => r[j]))) if (c) c.colSpan += 1;
+			const W = L.slice(1).map((v, i) => v - L[i]);
+			W.splice(j, 1, at - L[j], L[j + 1] - at);
+			setCols(table, W, own);
+		}
+		return j + 1;
+	};
+	/** 칸 td 를 눈금 줄 k 에서 둘로 — 뒤쪽(아래 · 오른쪽)에 같은 서식의 빈 칸을 둔다. 줄이 칸 안을 지나지 않으면 null */
+	const cutAt = (table, td, axis, k) => {
+		const g = grid(table), p = g.pos.get(td), x = td.cloneNode(false);
+		for (const a of ["id", "colspan", "rowspan", "data-deck-sel", "data-deck-tsel"]) x.removeAttribute(a);
+		if (axis === "h") {
+			if (k <= p.r || k >= p.r + td.rowSpan) return null;
+			x.colSpan = td.colSpan;
+			x.rowSpan = p.r + td.rowSpan - k;
+			td.rowSpan = k - p.r;
+			// 그 행에서 이 칸보다 오른쪽에서 시작하는 첫 칸 앞에
+			const row = table.rows[k], after = [...row.cells].find((c) => g.pos.get(c)?.c > p.c);
+			if (after) after.before(x); else row.appendChild(x);
+		} else {
+			if (k <= p.c || k >= p.c + td.colSpan) return null;
+			x.rowSpan = td.rowSpan;
+			x.colSpan = p.c + td.colSpan - k;
+			td.colSpan = k - p.c;
+			td.after(x);
+		}
+		return x;
+	};
+	/** 표 그리기 — 가로(h: y = at, x 는 a~b) · 세로(v: x = at, y 는 a~b) 선 하나. 창 좌표. 바뀐 것이 없으면 false */
+	const tblDrawLine = (table, axis, at, a, b, pen) => {
+		const H = axis === "h", own = {};
+		const L = gridLines(table, axis);
+		// 선이 지나는 칸 — 선 길이 방향으로 8px 넘게 겹치고, 선이 칸 안이나 가장자리를 지난다
+		const hit = [...new Set(grid(table).map.flat())].filter((c) => {
+			if (!c) return false;
+			const r = c.getBoundingClientRect(), [lo, hi, p0, p1] = H ? [r.left, r.right, r.top, r.bottom] : [r.top, r.bottom, r.left, r.right];
+			return Math.min(hi, b) - Math.max(lo, a) > 8 && at > p0 - TBL_TOL && at < p1 + TBL_TOL;
+		});
+		if (!hit.length) return false;
+		// 가까운 눈금 줄이 있으면 거기에 맞춘다 — 손으로 그은 선이 1~2px 어긋나 얇은 행이 생기지 않게
+		let k = L.findIndex((v) => Math.abs(v - at) <= TBL_TOL), L2 = L;
+		if (k < 0) {
+			k = addLine(table, axis, at, L, own);
+			if (k < 0) return false;
+			L2 = [...L.slice(0, k), at, ...L.slice(k)];
+		}
+		const sides = [];
+		for (const c of hit) {
+			const p = grid(table).pos.get(c), s0 = H ? p.r : p.c, s1 = s0 + (H ? c.rowSpan : c.colSpan);
+			if (k === s0) sides.push([c, H ? "top" : "left"]);
+			else if (k === s1) sides.push([c, H ? "bottom" : "right"]);
+			else if (k > s0 && k < s1 && cutAt(table, c, axis, k)) sides.push([c, H ? "bottom" : "right"]);
+		}
+		if (!sides.length) return false;
+		// 세로로 나눴으면 열 너비를 줄 자리대로 다시 — 복제한 칸이 옛 너비를 들고 있다
+		if (!H) setCols(table, L2.slice(1).map((v, i) => v - L2[i]), own);
+		const p = pen || {};
+		for (const [c, side] of sides) setBorders(table, [c], { which: side, w: p.w || 1, style: p.style || "solid", color: p.color || "var(--ink, #1a1a1a)" });
+		tblWrite(table, null, own);
+		return true;
+	};
+	/** 지우개 — (x, y) 에 가장 가까운 칸 경계. 안쪽 선이면 두 칸을 합치고, 바깥 선이면 그 변의 테두리를 걷는다 */
+	const tblErase = (table, x, y) => {
+		let best = null;
+		for (const c of new Set(grid(table).map.flat())) {
+			if (!c) continue;
+			const r = c.getBoundingClientRect();
+			const near = [["top", Math.abs(y - r.top), x > r.left && x < r.right], ["bottom", Math.abs(y - r.bottom), x > r.left && x < r.right],
+				["left", Math.abs(x - r.left), y > r.top && y < r.bottom], ["right", Math.abs(x - r.right), y > r.top && y < r.bottom]];
+			for (const [side, d, along] of near) if (along && d <= TBL_TOL && (!best || d < best.d)) best = { c, side, d };
+		}
+		if (!best) return false;
+		const g = grid(table), p = g.pos.get(best.c), rows = g.map.length, cols = Math.max(...g.map.map((r) => r.length));
+		const outer = (best.side === "top" && p.r === 0) || (best.side === "left" && p.c === 0) || (best.side === "bottom" && p.r + best.c.rowSpan >= rows) || (best.side === "right" && p.c + best.c.colSpan >= cols);
+		if (outer) setBorders(table, [best.c], { which: best.side, off: true });
+		else if (!mergeSide(table, best.c, best.side, true)) return false;
+		tblWrite(table, null);
+		return true;
+	};
+	/** 표 그리기 · 지우개를 들고 놓는다 — v: { kind: "draw" | "erase", pen } · null. 고른 표(또는 고치던 칸의 표)에 건다 */
+	const tdrawSet = (v, table) => {
+		const at = edit ? edit.el : sel;
+		table ||= at?.closest?.("table") || (lastCell?.isConnected ? lastCell.closest("table") : null);
+		const kind = v && (v.kind === "draw" || v.kind === "erase") ? v.kind : null;
+		tdraw = kind && table && root.contains(table) ? { kind, table, pen: v.pen || tdraw?.pen || null } : null;
+		if (tdraw && edit) edit.el.blur();
+		if (tdraw) document.documentElement.setAttribute("data-deck-tdraw", tdraw.kind); else document.documentElement.removeAttribute("data-deck-tdraw");
+		tline = null;
+		tlineEl.style.display = "none";
+		announce();
+	};
+	/** 누름 — 표 위(가장자리 둘레 포함)면 긋기 · 지우기를 하고 true. 표 밖이면 도구를 놓고 늘 하던 대로 (PowerPoint 는 표 밖에 새 표를 그리지만 여기서는 놓는다) */
+	const tdrawDown = (e) => {
+		const t = tdraw.table;
+		const r = t.isConnected ? t.getBoundingClientRect() : null;
+		if (!r || e.button !== 0 || e.clientX < r.left - TBL_TOL || e.clientX > r.right + TBL_TOL || e.clientY < r.top - TBL_TOL || e.clientY > r.bottom + TBL_TOL) { tdrawSet(null); return false; }
+		e.preventDefault();
+		if (tdraw.kind === "erase") { tblErase(t, e.clientX, e.clientY); return true; }
+		tline = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+		return true;
+	};
+	/** 끄는 선 — 더 많이 간 쪽(가로 · 세로)으로 곧게, 표 안으로 묶는다 */
+	const tlineOf = () => {
+		const r = tdraw.table.getBoundingClientRect(), L = tline, H = Math.abs(L.x1 - L.x0) >= Math.abs(L.y1 - L.y0);
+		const clampX = (v) => Math.max(r.left, Math.min(r.right, v)), clampY = (v) => Math.max(r.top, Math.min(r.bottom, v));
+		return H ? { axis: "h", at: clampY(L.y0), a: clampX(Math.min(L.x0, L.x1)), b: clampX(Math.max(L.x0, L.x1)) }
+			: { axis: "v", at: clampX(L.x0), a: clampY(Math.min(L.y0, L.y1)), b: clampY(Math.max(L.y0, L.y1)) };
+	};
+	const tdrawMove = (e) => {
+		tline.x1 = e.clientX;
+		tline.y1 = e.clientY;
+		const l = tlineOf(), w = Math.max(1, (tdraw.pen?.w || 1));
+		Object.assign(tlineEl.style, l.axis === "h"
+			? { display: "", left: l.a + "px", top: l.at - w / 2 + "px", width: l.b - l.a + "px", height: w + "px" }
+			: { display: "", left: l.at - w / 2 + "px", top: l.a + "px", width: w + "px", height: l.b - l.a + "px" });
+	};
+	const tdrawUp = () => {
+		const l = tlineOf(), t = tdraw.table;
+		tline = null;
+		tlineEl.style.display = "none";
+		// 그냥 누른 것은 긋지 않는다
+		if (l.b - l.a >= 8) tblDrawLine(t, l.axis, l.at, l.a, l.b, tdraw.pen);
+	};
+	/** 표 눈금선 — 테두리 없는 칸 경계에 점선. 안쪽 선은 위 · 왼쪽 칸이 아래 · 오른쪽 변으로 한 번만 긋고, 건너편 칸에 테두리가 있으면 그 몫은 건너뛴다 */
+	const noLine = (s, side) => { const k = "border" + side[0].toUpperCase() + side.slice(1); return s[k + "Style"] === "none" || s[k + "Style"] === "hidden" || !(parseFloat(s[k + "Width"]) > 0); };
+	const drawTblGrid = () => {
+		for (const x of ui.querySelectorAll(".tg")) x.remove();
+		if (!tblGridOn || mode !== "edit") return;
+		const seg = (axis, at, a, b) => {
+			if (b - a < 1) return;
+			const d = document.createElement("div");
+			d.className = "tg " + axis;
+			Object.assign(d.style, axis === "h" ? { left: a + "px", top: at + "px", width: b - a + "px" } : { left: at + "px", top: a + "px", height: b - a + "px" });
+			ui.appendChild(d);
+		};
+		for (const table of root.querySelectorAll("table")) {
+			if (!visible(table)) continue;
+			const g = grid(table);
+			for (const c of new Set(g.map.flat())) {
+				if (!c) continue;
+				const p = g.pos.get(c), r = c.getBoundingClientRect(), s = css(c), r2 = p.r + c.rowSpan, c2 = p.c + c.colSpan;
+				for (const side of ["top", "right", "bottom", "left"]) {
+					if (!noLine(s, side)) continue;
+					const H = side === "top" || side === "bottom", nbs = new Set();
+					if (side === "top") for (let k = p.c; k < c2; k++) nbs.add(g.map[p.r - 1]?.[k]);
+					if (side === "bottom") for (let k = p.c; k < c2; k++) nbs.add(g.map[r2]?.[k]);
+					if (side === "left") for (let k = p.r; k < r2; k++) nbs.add(g.map[k]?.[p.c - 1]);
+					if (side === "right") for (let k = p.r; k < r2; k++) nbs.add(g.map[k]?.[c2]);
+					const list = [...nbs].filter(Boolean), at = { top: r.top, bottom: r.bottom, left: r.left, right: r.right }[side];
+					if (!list.length) { seg(H ? "h" : "v", at, H ? r.left : r.top, H ? r.right : r.bottom); continue; }
+					if (side === "top" || side === "left") continue;
+					for (const nb of list) {
+						if (!noLine(css(nb), side === "bottom" ? "top" : "left")) continue;
+						const q = nb.getBoundingClientRect();
+						seg(H ? "h" : "v", at, H ? Math.max(r.left, q.left) : Math.max(r.top, q.top), H ? Math.min(r.right, q.right) : Math.min(r.bottom, q.bottom));
+					}
+				}
+			}
+		}
+	};
+	// 칸 글을 고치면 칸 크기가 바뀐다 — 눈금선을 따라 옮긴다
+	addEventListener("input", () => { if (tblGridOn) drawTblGrid(); }, true);
+	document.fonts?.ready.then(() => { if (tblGridOn) drawTblGrid(); });
 	const tableOp = (how) => {
 		const at = edit ? edit.el : sel;
 		const td = at?.closest?.("td, th") || (lastCell?.isConnected && at?.contains(lastCell) ? lastCell : null);
@@ -1268,23 +1532,8 @@
 			if (Math.max(...rows.map((x) => x.cells.length)) < 2) { post({ t: "remove", path: pathOf(table) }); table.remove(); return select(null); }
 			for (const row of rows) row.cells[ci]?.remove();
 		} else if (how === "mergeRight" || how === "mergeDown") {
-			// 오른쪽 · 아래로 붙은 칸들과 합친다 (PowerPoint 「셀 병합」). 붙은 칸들이 지금 칸의 높이(너비)를 꼭 맞게 덮고 같은 두께일 때만 — 그래야 네모가 된다.
-			// 글은 줄을 바꿔 잇는다
-			const g = grid(table), at = g.pos.get(td), right = how === "mergeRight";
-			const span = right ? td.rowSpan : td.colSpan, line = right ? at.c + td.colSpan : at.r + td.rowSpan;
-			const nbs = [...new Set(Array.from({ length: span }, (_, k) => (right ? g.map[at.r + k]?.[line] : g.map[line]?.[at.c + k])))];
-			const fits = nbs.length && nbs.every((x) => {
-				if (!x || x === td) return false;
-				const p = g.pos.get(x);
-				return right ? p.c === line && p.r >= at.r && p.r + x.rowSpan <= at.r + span && x.colSpan === nbs[0].colSpan
-					: p.r === line && p.c >= at.c && p.c + x.colSpan <= at.c + span && x.rowSpan === nbs[0].rowSpan;
-			});
-			if (!fits) return;
-			if (right) td.colSpan += nbs[0].colSpan; else td.rowSpan += nbs[0].rowSpan;
-			for (const nb of nbs) {
-				if ((nb.innerText || "").trim()) { if ((td.innerText || "").trim()) td.append(document.createElement("br")); td.append(...nb.childNodes); }
-				nb.remove();
-			}
+			// 오른쪽 · 아래로 붙은 칸들과 합친다 (PowerPoint 「셀 병합」) — mergeSide
+			if (!mergeSide(table, td, how === "mergeRight" ? "right" : "bottom")) return;
 		} else if (how === "split") {
 			// 합친 칸을 다시 나눈다 — 칸마다 빈 칸을 채워 넣는다
 			if (td.colSpan < 2 && td.rowSpan < 2) return;
@@ -1579,6 +1828,8 @@
 		if (cmd === "mediaSet") return mediaSet(v);
 		if (cmd === "mediaPlay") return mediaPlay();
 		if (cmd === "tbl") return tableOp(v);
+		if (cmd === "tblDraw") return tdrawSet(v);
+		if (cmd === "zoomSet") return zoomSet(v);
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
@@ -1968,6 +2219,7 @@
 		if (mode !== "edit") return;
 		flushNudge();
 		if (inkDown(e)) return;
+		if (tdraw && tdrawDown(e)) return;
 		if (tscope) { tscope = null; markScope(); }
 		if (place) {
 			if (e.button !== 0) return setPlace(null);
@@ -2119,7 +2371,7 @@
 		if (cap) try { if (e.pointerId != null && !document.documentElement.hasPointerCapture(e.pointerId)) document.documentElement.setPointerCapture(e.pointerId); } catch {}
 		if (!grabbed) { grabbed = true; post({ t: "grab", on: true }); }
 	};
-	const busy = () => !!(drag || band || size || turn || ptDrag || stroke || (place && place.x0 != null));
+	const busy = () => !!(drag || band || size || turn || ptDrag || stroke || tline || (place && place.x0 != null));
 	// 끄는 자리를 이 창(무대의 작업 영역) 안으로 묶는다 — 포인터가 쪽 목록 · 대화 칸까지 나가도 개체는 보이는 작업 영역 끝에 선다.
 	// 묶지 않으면 보이지 않는 곳에 놓여 다시 잡을 수 없다 (무대는 쪽 밖으로 굴러가지 않는다)
 	const inView = (e) => {
@@ -2135,6 +2387,7 @@
 		if (e.buttons && busy()) hold(e, !(size || turn || ptDrag));
 		if (pathDraw) { pathDraw.at = slideXY(e); drawPathDraft(); return; }
 		if (inkMove(e)) return;
+		if (tline) return tdrawMove(e);
 		if (ptDrag) return ptMove(e);
 		if (place && place.x0 != null) {
 			const r = placeRect(e), S = root.getBoundingClientRect();
@@ -2244,6 +2497,7 @@
 		e = inView(e);
 		if (grabbed) { grabbed = false; post({ t: "grab", on: false }); }
 		if (inkUp()) return;
+		if (tline) return tdrawUp();
 		if (ptDrag) return ptUp();
 		if (place && place.x0 != null) return finishPlace(e);
 		if (size) {
@@ -2340,7 +2594,7 @@
 	// 그래서 직접 고른다 (2026.11.25 : 낱말이 안 골라져 두 번 누른 뒤 굵게를 누르면 글 전체가 굵어졌다)
 	addEventListener("dblclick", (e) => {
 		if (pathDraw) { endPathDraw(true); e.preventDefault(); return; }
-		if (mode !== "edit" || edit || place || e.target.closest?.("#deck-ui")) return;
+		if (mode !== "edit" || edit || place || tdraw || e.target.closest?.("#deck-ui")) return;
 		const eq = e.target.closest?.("[data-eq]");
 		if (eq && root.contains(eq)) { select(eq); return post({ t: "eqEdit", src: eq.getAttribute("data-eq") || "" }); }
 		const tt = textAt(e.target, null);
@@ -2399,6 +2653,8 @@
 		// 점 편집을 마친다
 		if (pts && (e.key === "Escape" || e.key === "Enter")) { pts = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }
 		if (cropping && (e.key === "Escape" || e.key === "Enter")) { cropping = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }
+		// 표 그리기 · 지우개를 놓는다
+		if (tdraw && e.key === "Escape") { tdrawSet(null); e.preventDefault(); e.stopPropagation(); return; }
 		const k = e.key.toLowerCase(), ctrl = e.ctrlKey && !e.altKey;
 		// 끄는 중 Esc — 끌기를 그만두고 제자리로 (PowerPoint 와 같다). 복제 끌기면 복제본을 걷는다
 		if (e.key === "Escape" && drag?.moved) {
@@ -3364,6 +3620,31 @@
 		});
 		if (made.length) { select(made[0], made.slice(1)); keep(made[0], made.slice(1)); }
 	};
+	/** 확대/축소 서식 탭이 보일 값 — 확대/축소 그림이 아니면 null. id 는 가리키는 쪽, src 는 지금 그림(앱이 미리 보기 · 바탕 없는 미리 보기 · 바꾼 그림을 가린다) */
+	const zoomOf = (el) => {
+		if (el?.tagName !== "IMG" || !el.hasAttribute("data-zoom")) return null;
+		return { kind: el.getAttribute("data-zoom") === "section" ? "section" : "slide", id: /^#slide:(.+)$/.exec(el.getAttribute("data-link") || "")?.[1] || null,
+			ret: el.getAttribute("data-zoom-return") !== "0", dur: parseFloat(el.getAttribute("data-zoom-dur")) || null, src: (el.getAttribute("src") || "").split("?")[0] };
+	};
+	/** 확대/축소 서식 — 고른 확대/축소 그림 모두에. v: { ret 돌아가기 · dur 전환 시간(초 · 0 이면 기본) · src 그림 (문자열 또는 가리키는 쪽 id → 그림) } */
+	const zoomSet = (v) => {
+		if (!v || typeof v !== "object") return;
+		const targets = [...new Set(picks().map(shapeOf))].filter((x) => zoomOf(x));
+		if (!targets.length) return;
+		if (edit) edit.el.blur();
+		together(() => {
+			for (const el of targets) {
+				const attrs = {};
+				if ("ret" in v) attrs["data-zoom-return"] = v.ret ? null : "0";
+				if ("dur" in v) attrs["data-zoom-dur"] = v.dur > 0 ? String(Math.round(v.dur * 100) / 100) : null;
+				const src = typeof v.src === "string" ? v.src : v.src && typeof v.src === "object" ? v.src[zoomOf(el).id] : null;
+				if (typeof src === "string" && src) attrs.src = src;
+				for (const [k, x] of Object.entries(attrs)) { if (x == null) el.removeAttribute(k); else el.setAttribute(k, x); }
+				if (Object.keys(attrs).length) { later = el; post({ t: "attr", path: pathOf(el), attrs }); }
+			}
+		});
+		announce();
+	};
 	/** 대체 텍스트 · 장식용으로 표시 — 고른 상자에 */
 	const altCmd = (v) => {
 		if (!v || typeof v !== "object") return;
@@ -4129,8 +4410,10 @@
 			mode = m.mode;
 			if (m.ink) setInk(mode === "edit" ? m.ink : null);
 			if (typeof m.badges === "boolean") { badges = m.badges; drawBadges(); }
+			if (typeof m.tblGrid === "boolean") tblGridOn = m.tblGrid;
 			document.documentElement.toggleAttribute("data-deck-edit", mode === "edit");
-			if (mode !== "edit") { if (place) setPlace(null); select(null); }
+			drawTblGrid();
+			if (mode !== "edit") { if (place) setPlace(null); if (tdraw) tdrawSet(null); select(null); }
 			else {
 				post({ t: "keepAsk", key: KEEP });
 			}
@@ -4144,6 +4427,7 @@
 				// 표 — 되쓰기 전에 고르던 칸 · 「선택」 범위 (select 가 지난 칸을 버리므로 그 뒤에)
 				const cell = k.cell ? atPath(k.cell) : null;
 				if (cell && el.contains(cell)) { lastCell = cell; tscope = k.scope ? { table: el, kind: k.scope } : null; markScope(); announce(); }
+				if (k.tdraw && el.tagName === "TABLE") tdrawSet(k.tdraw, el);
 				picked = Date.now(); window.focus();
 			}
 			// 다시 읽은 쪽이면 띠에 지금 고른 것(없으면 없음)을 알린다: 띠가 옛 쪽의 고른 것을 들고 있지 않게
@@ -4190,7 +4474,7 @@
 			// 확대/축소 — 쇼가 그 미리 보기 자리에서 확대해 들어가고, 끝나면 돌아온다
 			const z = !m.hover && !a ? el?.closest?.("[data-zoom]") : null;
 			const S = root.getBoundingClientRect(), zr = z?.getBoundingClientRect();
-			const zoom = z && zr ? { kind: z.getAttribute("data-zoom") === "section" ? "section" : "slide", ret: z.getAttribute("data-zoom-return") !== "0", x: zr.left - S.left, y: zr.top - S.top, w: zr.width, h: zr.height } : null;
+			const zoom = z && zr ? { kind: z.getAttribute("data-zoom") === "section" ? "section" : "slide", ret: z.getAttribute("data-zoom-return") !== "0", dur: parseFloat(z.getAttribute("data-zoom-dur")) || null, x: zr.left - S.left, y: zr.top - S.top, w: zr.width, h: zr.height } : null;
 			post({ t: "linkAt", req: m.req, href: href || null, any, zoom });
 		} else if (m.t === "zoomRefresh") {
 			// 확대/축소 미리 보기를 새로 구웠다 — 같은 주소라 그림을 다시 읽게 한다 (원본 HTML 은 그대로)
@@ -4230,6 +4514,9 @@
 		} else if (m.t === "badges") {
 			badges = !!m.on;
 			drawBadges();
+		} else if (m.t === "tblGrid") {
+			tblGridOn = !!m.on;
+			drawTblGrid();
 		} else if (m.t === "hit") {
 			// 앱이 주는 자리는 쪽 기준이다 — 작업 영역만큼 밀어 창 기준으로
 			const el = document.elementFromPoint(m.x + bleed.l, m.y + bleed.t) || root;
@@ -4247,7 +4534,11 @@
 			try {
 				await within(document.fonts.ready, 3000);
 				const S = root.getBoundingClientRect();
-				post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) });
+				// clear — 쪽 바탕을 비우고 굽는다 (확대/축소 「확대/축소 배경」: 미리 보기가 놓인 쪽의 바탕에 녹아든다). 이 창은 미리 보기용으로 띄운 창이라 되돌리지 않아도 되지만 되돌린다
+				const bg0 = root.style.getPropertyValue("background"), pr0 = root.style.getPropertyPriority("background");
+				if (m.clear) root.style.setProperty("background", "transparent", "important");
+				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) }); }
+				finally { if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); } }
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
 			try { post({ t: "extracted", req: m.req, data: await extract(m) }); }

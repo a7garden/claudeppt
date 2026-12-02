@@ -25,7 +25,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
 import { ask, tell } from "../lib/frames";
 import { linkIndex, parseLink } from "../lib/links";
-import { type ZoomKind, zoomUntil } from "../lib/zoom";
+import { type ZoomKind, ZOOM_SEC, zoomUntil } from "../lib/zoom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { remote } from "../lib/transport";
 import type { AudienceMsg } from "./Audience";
@@ -39,10 +39,8 @@ import { trClass, useMorph } from "./TransitionFx";
 import { SlideFrame } from "./Workspace";
 
 const NOTES_KEY = "claudeppt.notes";
-/** 확대/축소 — 미리 보기 자리(쪽 px) · 갈래 · 돌아오기 (rt.js linkAt) */
-type Zoom = { kind: ZoomKind; ret: boolean; x: number; y: number; w: number; h: number };
-/** 확대해 들어가는 시간(초) — PowerPoint 기본 확대/축소 전환과 같은 1초보다 조금 짧게 */
-const ZOOM_SEC = 0.6;
+/** 확대/축소 — 미리 보기 자리(쪽 px) · 갈래 · 돌아오기 · 기간(data-zoom-dur · 없으면 ZOOM_SEC) (rt.js linkAt) */
+type Zoom = { kind: ZoomKind; ret: boolean; dur?: number | null; x: number; y: number; w: number; h: number };
 /** preview — 「전환 › 미리 보기」: 쇼를 창 안에서만 열어 지금 쪽의 전환을 한 번 보이고 저절로 닫는다 */
 /** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
 /** presenter — 지금 쇼가 발표자 보기다 · usePresenter — 「발표자 보기 사용」(F5 도 발표자 보기로 연다 · 이 PC 에 기억) */
@@ -251,8 +249,8 @@ export function SlideShow() {
 	const [anim, setAnim] = useState<{ from: SlideRef | null } | null>(() =>
 		drawsTransition(tr) ? { from: preview ? deck!.slides[current - 1] ?? null : null } : null);
 	// 확대/축소 (2026.12.01) — 미리 보기를 누르면 그 자리(쪽 px)에서 들어오는 쪽을 키워 그린다(zoomIn). 들어간 쪽 · 구역이 끝나면 돌아온다(zoomBack)
-	const [zoomIn, setZoomIn] = useState<{ x: number; y: number; w: number } | null>(null);
-	const zoomNext = useRef<{ x: number; y: number; w: number } | null>(null);
+	const [zoomIn, setZoomIn] = useState<{ x: number; y: number; w: number; dur: number } | null>(null);
+	const zoomNext = useRef<{ x: number; y: number; w: number; dur: number } | null>(null);
 	const zoomBack = useRef<{ to: number; from: number; until: number } | null>(null);
 	// 형태 변환 — 앞 쪽이 있을 때만. 두 쪽의 창이 떠서 맞춘 뒤(run) 그리기 시작하고, 그때부터 전환 시간을 잰다
 	const morphOn = !!anim && tr?.kind === "morph" && !!anim.from && !zoomIn;
@@ -360,7 +358,7 @@ export function SlideShow() {
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
 	useEffect(() => {
 		if (!anim || (morphOn && !morph.run)) return;
-		const id = setTimeout(() => { setAnim(null); setZoomIn(null); if (preview) setShow(false); }, (zoomIn ? ZOOM_SEC : tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
+		const id = setTimeout(() => { setAnim(null); setZoomIn(null); if (preview) setShow(false); }, (zoomIn ? zoomIn.dur : tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
 		return () => clearTimeout(id);
 	}, [anim, morph.run]);
 	useEffect(() => {
@@ -503,7 +501,7 @@ export function SlideShow() {
 		const i = linkIndex(t, st.current, slides);
 		if (i < 0) return false;
 		if (zoom && i !== st.current) {
-			zoomNext.current = { x: zoom.x, y: zoom.y, w: zoom.w };
+			zoomNext.current = { x: zoom.x, y: zoom.y, w: zoom.w, dur: zoom.dur || ZOOM_SEC };
 			zoomBack.current = zoom.ret ? { to: st.current, from: i, until: zoomUntil(zoom.kind, i, slides, st.deck?.sections) } : null;
 		}
 		setEnded(false);
@@ -558,7 +556,7 @@ export function SlideShow() {
 					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
 					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
 						<div key={r.id} className={"show-layer" + (zoomIn ? (r === slide ? " zoom-in" : "") : anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "")}
-							style={zoomIn && r === slide ? { "--zx": `${(zoomIn.x * w) / deck.size.w}px`, "--zy": `${(zoomIn.y * h) / deck.size.h}px`, "--zk": zoomIn.w / deck.size.w } as React.CSSProperties : undefined}>
+							style={zoomIn && r === slide ? { "--zx": `${(zoomIn.x * w) / deck.size.w}px`, "--zy": `${(zoomIn.y * h) / deck.size.h}px`, "--zk": zoomIn.w / deck.size.w, animationDuration: `${zoomIn.dur}s` } as React.CSSProperties : undefined}>
 							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w}
 								onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} onView={preview ? (win) => morph.register(r.id, win) : undefined} />
 						</div>

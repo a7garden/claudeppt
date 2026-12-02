@@ -43,6 +43,7 @@ import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, startShow, useView, useWheelNav, zoomStep } from "./Show";
 import { StageGuides, useSnapSync } from "./Rulers";
+import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
 import { FontReplaceDialog } from "./FontReplace";
 import { SlideSizeDialog } from "./DesignTools";
@@ -137,8 +138,8 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				if (!win) return;
 				winRef.current = win;
 				frames.add(win);
-				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다
-				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState() }, "*");
+				// 리본 「애니메이션」 탭이 열려 있으면 편집 쪽에 효과 차례 번호를 단다 — 고칠 때마다 쪽이 다시 읽혀도 남게 여기서 알린다. 표 눈금선 보기도 같다
+				win.postMessage({ __deck: 1, t: "mode", mode: onWin ? mode : "view", badges: useView.getState().badges, ink: inkState(), tblGrid: useGrid.getState().tblGrid }, "*");
 				win.postMessage(hfMsg(), "*");
 				win.postMessage(scaleMsg(), "*");
 				if (bleed) win.postMessage(bleedMsg(), "*");
