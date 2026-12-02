@@ -52,6 +52,15 @@ export async function addTemplateFromPath(path: string): Promise<Template> {
 	return t;
 }
 
+/** 샘플 템플릿(presets.ts)을 설정에 들인다 — id 를 그대로 둬서 이미 들였으면 그것을 돌려준다(두 벌이 되지 않게) */
+export function addPreset(p: Template): Template {
+	const have = useSettings.getState().s.templates.find((x) => x.id === p.id);
+	if (have) return have;
+	const t = { ...normalizeTemplate(p), id: p.id, name: freeName(p.name) };
+	useSettings.getState().set((x) => ({ ...x, templates: [...x.templates, t] }));
+	return t;
+}
+
 export async function saveTemplateFile(t: Template, path: string) {
 	await api.absWriteBytes(path, new TextEncoder().encode(templateJson(t)));
 }

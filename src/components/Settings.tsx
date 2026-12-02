@@ -10,7 +10,8 @@ import { api, type RemoteInfo, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
 import { themeVars } from "../lib/deck";
 import { ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
-import { addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
+import { freshPresets } from "../lib/presets";
+import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
 import { SharePanel } from "./Collab";
@@ -209,9 +210,13 @@ function Templates() {
 	const dir = useDeck((x) => x.dir);
 	const notify = useDeck((x) => x.notify);
 	const [edit, setEdit] = useState(() => (deck?.template && s.templates.some((x) => x.id === deck.template) ? deck.template : s.template));
-	const sh = s.templates.find((x) => x.id === edit) || s.templates[0];
+	// 샘플 템플릿(presets.ts)은 누르면 미리 보기만 한다 — 「내 템플릿에 추가」를 누르거나 한 칸이라도 고치면 설정에 들어가 처음 화면에도 보인다 (2026.12.02).
+	//   눌러 보기만 해도 들어가던 때는 둘러본 것이 모두 처음 화면 템플릿 줄에 쌓였다. 들일 때 id 를 그대로 두므로 고치던 칸이 이어서 같은 템플릿을 고친다
+	const recs = freshPresets(s);
+	const peek = recs.find((x) => x.id === edit);
+	const sh = peek || s.templates.find((x) => x.id === edit) || s.templates[0];
 	const nameRef = useRef<HTMLInputElement>(null);
-	const put = (p: Partial<Template>) => set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
+	const put = (p: Partial<Template>) => peek ? void addPreset({ ...peek, ...p }) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
 	const add = (from: Template, name: string) => {
 		const n: Template = { ...from, id: templateId(), name };
 		set((x) => ({ ...x, templates: [...x.templates, n] }));
@@ -289,6 +294,16 @@ function Templates() {
 						</div>
 					);
 				})}
+				{/* 아직 들이지 않은 샘플 템플릿 (presets.ts · 2026.12.02) — 처음 화면에는 내지 않고 여기에만 둔다. 누르면 미리 보기 */}
+				{recs.map((x) => (
+					<div key={x.id} className={"tpl-tile rec" + (x.id === peek?.id ? " on" : "")}>
+						<button className="pick" role="option" aria-selected={x.id === peek?.id} onClick={() => setEdit(x.id)} title={`${x.name}\n${t("tplRecHint")}`}>
+							<Cover tpl={x} title={t("tplSampleTitle")} />
+							<span className="nm">{x.name}</span>
+							<span className="meta">{t("tplSample")}</span>
+						</button>
+					</div>
+				))}
 				<button className="tpl-tile add" onClick={(e) => newMenu(below(e.currentTarget.querySelector(".cover") || e.currentTarget))} title={t("tplDropHint")}>
 					<span className="cover">+</span>
 					<span className="nm">{t("tplNew")}</span>
@@ -296,15 +311,18 @@ function Templates() {
 				</button>
 			</div>
 
+			{/* 머리는 하나로 둔다 — 샘플 템플릿을 미리 보다 이름을 치면 첫 글자에 내 템플릿으로 들어가는데, 머리를 갈아 끼우면 이름 칸이 새로 그려져 커서가 빠진다 */}
 			<div className="tpl-top">
 				<div className="tpl-id">
 					<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
 					<div className="tpl-state">
-						{isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
-						{sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
+						{peek ? <span className="peek">{t("tplRecPeek")}</span>
+							: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
+						{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
 					</div>
 				</div>
-				{deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
+				{peek ? <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>
+					: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
 			</div>
 
 			<div className="tpl-edit">
