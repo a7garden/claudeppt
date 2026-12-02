@@ -26,7 +26,7 @@ function parseTemplate(text: string): Template {
 }
 
 /** 이름이 겹치지 않게 — 「회사 양식」이 있으면 「회사 양식 2」 */
-function freeName(name: string) {
+export function freeName(name: string) {
 	const used = new Set(useSettings.getState().s.templates.map((x) => x.name));
 	const base = name.trim() || tNow("untitled");
 	let n = base, i = 2;

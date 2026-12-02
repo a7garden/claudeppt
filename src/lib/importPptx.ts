@@ -3,7 +3,7 @@
 // 목차
 //   readPptx        zip 을 풀고 쪽 순서 · 크기 · 테마(색 · 글꼴)를 읽는다
 //   convertSlide    마스터 → 레이아웃 → 쪽 순서로 도형을 그린다. 자리 표시자(placeholder)는 위치 · 글자 서식을 위에서 물려받는다
-//   shapeHtml       도형 · 글상자 · 그림 · 그룹 · 표 · 연결선
+//   shapeHtml       도형 · 글상자 · 그림 · 그룹 · 표 · 연결선. 글상자의 텍스트 방향 · 단은 bodyCss (2026.12.02)
 //   importPptx      프로젝트 폴더에 파일로 쓴다 (그림은 assets/, 원본은 source/original.pptx)
 //
 // 못 옮기는 것(차트 · SmartArt · 수식 · 애니메이션)은 자리만 점선 상자로 남긴다. 그런 쪽은 원본 쪽 그림(source/pages)을 보고
@@ -259,6 +259,16 @@ function fontName(f: string | undefined | null, ctx: Ctx) {
 	if (f === "+mj-ea") return ctx.theme.majorEa || ctx.theme.major;
 	if (f === "+mn-ea") return ctx.theme.minorEa || ctx.theme.minor;
 	return f;
+}
+
+/** 글상자 bodyPr 의 텍스트 방향 · 단 → 글 자리 CSS (2026.12.02). 앱의 리본 · 내보내기와 같은 값이다 (rt.js TDIRS · exportPptx putCols).
+ *  vert 는 글 자리(flex 세로 묶음)에 — 세로쓰기에서 flex-direction: column 은 가로로 쌓여 anchor(justify-content)가 PowerPoint 처럼 좌우가 된다.
+ *  단은 flex 상자에 먹지 않아 문단을 감싼 안쪽 덩이에 단다 */
+export function bodyCss(bodyPr: El | null | undefined, k: number): { dir: string; cols: string } {
+	const v = bodyPr?.getAttribute("vert") || "horz";
+	const dir = ({ vert: "writing-mode:vertical-rl;text-orientation:sideways", vert270: "writing-mode:sideways-lr", wordArtVert: "writing-mode:vertical-lr;text-orientation:upright", wordArtVertRtl: "writing-mode:vertical-rl;text-orientation:upright", eaVert: "writing-mode:vertical-rl" } as Record<string, string>)[v] || "";
+	const n = Math.min(16, num(bodyPr?.getAttribute("numCol"), 1));
+	return { dir, cols: n > 1 ? `column-count:${n};column-gap:${r1(num(bodyPr?.getAttribute("spcCol")) * k)}px` : "" };
 }
 
 function textHtml(txBody: El, ctx: Ctx, inh: TextDefaults[]): { html: string; anchor: string; ins: number[] } {
@@ -685,7 +695,8 @@ async function shapeHtml(el: El, ctx: Ctx, rel: Record<string, string>, tx: Tx, 
 			const anchor = kid(txBody, "a:bodyPr")?.getAttribute("anchor") || phBody?.getAttribute("anchor") || (info.kind === "title" ? "ctr" : t.anchor);
 			const jc = ({ t: "flex-start", ctr: "center", b: "flex-end" } as Record<string, string>)[anchor] || "flex-start";
 			// 글 자리는 원래 도형 상자 기준 — border 안쪽(넓힌 상자 − 선 두께)에서 선 두께 반만큼 다시 밖으로
-			text = `<div style="position:absolute;inset:${grow ? r1(-grow) + "px" : "0"};display:flex;flex-direction:column;justify-content:${jc};padding:${t.ins.map((v) => r1(v) + "px").join(" ").replace(/^(\S+) (\S+) (\S+) (\S+)$/, "$2 $3 $4 $1")};line-height:1.2">${t.html}</div>`;
+			const bc = bodyCss(kid(txBody, "a:bodyPr"), ctx.k);
+			text = `<div style="position:absolute;inset:${grow ? r1(-grow) + "px" : "0"};display:flex;flex-direction:column;justify-content:${jc};padding:${t.ins.map((v) => r1(v) + "px").join(" ").replace(/^(\S+) (\S+) (\S+) (\S+)$/, "$2 $3 $4 $1")};line-height:1.2${bc.dir ? ";" + bc.dir : ""}">${bc.cols ? `<div style="${bc.cols}">${t.html}</div>` : t.html}</div>`;
 		}
 		if (!svg && !text && !solid && !line) return "";
 		// 그림자 — 상자는 box-shadow (내보낼 때 PowerPoint 도형 그림자가 된다), SVG 도형은 그 모양을 따르는 drop-shadow.

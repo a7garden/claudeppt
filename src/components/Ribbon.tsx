@@ -13,12 +13,15 @@
 //   Grp · Big · Field   묶음(이름은 아래 · 좁아도 묶음째 접힌다) · 큰 단추(그림 위 · 이름 아래) · 값 칸(Enter 입힘 · Esc 되돌림)
 //     HomeTab     클립보드(붙여넣기 · 잘라내기 · 복사 · 서식 복사) · 슬라이드(새 슬라이드 · 복제 · 숨기기 · 삭제)
 //                 · 글꼴(두 줄: 이름 · 크기 · 크게 · 작게 · 서식 지우기 / 굵게 … 취소선 · 문자 간격 · 대/소문자 · 강조 색 · 글꼴 색)
-//                 · 단락(두 줄: 글머리 기호 · 번호 · 수준 · 줄 간격 / 가로 맞춤 · 텍스트 맞춤) · 그리기(도형 · 정렬 · 채우기 · 윤곽선 · 복제 · 삭제)
+//                 · 단락(두 줄: 글머리 기호 · 번호 · 수준 · 줄 간격 · 텍스트 방향 / 가로 맞춤 · 단 · 텍스트 맞춤) · 그리기(도형 · 정렬 · 채우기 · 윤곽선 · 복제 · 삭제)
 //                 · 편집(찾기 · 바꾸기 · 선택)
 //                 글꼴 · 크기 · 간격 · 대소문자 · 색 · 강조 색은 글자를 골라 두었으면 그 글자에만 (rt.js textStyle)
 //     FontList    찾기 칸이 붙은 글꼴 목록
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
-//     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 정렬 · 맞춤 · 크기(cm)
+//     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 텍스트 상자(자동 맞춤 · 텍스트 방향 · 여백 · 단) · 정렬 · 맞춤 · 크기(cm)
+//                 · 도형 편집(EditShapePop: 도형 모양 변경 · 점 편집) · 회전(흐름 배치 요소도 · info.turn)
+//     TextDirBtn · ColumnsPop · InsetPop   텍스트 방향 · 단 · 텍스트 상자 여백 — 홈 › 단락과 도형 서식 › 텍스트 상자가 함께 쓴다 (2026.12.02)
+//     ZoomTab     확대/축소를 고르면 「그림 서식」 대신 — 이미지 변경 · 확대/축소로 돌아가기 · 확대/축소 배경 · 기간 · 테두리 · 효과 · 정렬 · 크기 (2026.12.02)
 //     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
 //     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
@@ -43,18 +46,22 @@ import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
 import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
-import { LAYOUTS, type LayoutId } from "../lib/layouts";
 import { fontIndex } from "../lib/fonts";
-import type { TblInfo } from "../lib/tableStyle";
+import type { TblDir, TblInfo } from "../lib/tableStyle";
 import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openMenu } from "./ContextMenu";
+import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
+import { BgRemoveDialog, picFile, usePicBg } from "./PicTools";
+import { ARTISTIC, type Artistic } from "../lib/picEffects";
+import { InkMath } from "./InkMath";
 import { useFind } from "./Find";
-import { useZoomKind } from "./Zoom";
+import { useZoomKind, zoomBackground, zoomChangeImage, zoomResetImage } from "./Zoom";
+import { type ZoomKind, ZOOM_SEC, zoomPicKind } from "../lib/zoom";
 import { sectionItems } from "./Sections";
 import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
@@ -62,7 +69,7 @@ import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
 import { useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, FileTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
-import { TableDesignTab, TableLayoutTab } from "./TableTabs";
+import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
 
 export interface SelInfo {
@@ -123,20 +130,23 @@ export interface SelInfo {
 	heads: { begin: string; end: string; size: string } | null;
 	/** 바탕이 그라데이션 · 그림 · 질감이면 그 갈래 */
 	fillKind: "gradient" | "picture" | "texture" | null;
-	/** 도형 효과 (rt.js fxOf) — 네온 · 부드러운 가장자리(px) · 반사 · 그림자(box-shadow 층) */
-	fx: { glow: { r: number; color: string } | null; soft: number; reflect: string | null; shadow: string | null } | null;
+	/** 도형 효과 (rt.js fxOf) — 네온 · 부드러운 가장자리(px) · 반사 · 입체 효과 · 3차원 회전(PowerPoint 미리 설정 이름) · 그림자(box-shadow 층) */
+	fx: { glow: { r: number; color: string } | null; soft: number; reflect: string | null; bevel?: string | null; cam?: string | null; shadow: string | null } | null;
 	/** 글자 효과 — 텍스트 그림자 · 텍스트 윤곽선 · 위/아래 첨자 */
 	tshadow: boolean;
 	tstroke: { w: number; hex: string | null } | null;
 	script: "sup" | "sub" | null;
 	/** 함께 고른 수 (Shift · Ctrl 누르기 · 범위 끌기 · Ctrl+A). 서식 띠에 보이는 값은 첫째 것 */
 	count: number;
+	/** 고른 것 가운데 잉크 획 수 — 「잉크를 수식으로」가 선다 (2026.12.02) */
+	inks?: number;
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
 	groupable: boolean;
 	grouped: boolean;
-	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기 */
+	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기. turn 은 돌리고 뒤집을 수 있는가 (흐름 배치 요소도 · rt.js turnOf) */
 	x: number;
 	y: number;
+	turn?: boolean;
 	rot: number;
 	flipH: boolean;
 	flipV: boolean;
@@ -152,27 +162,35 @@ export interface SelInfo {
 	textLink?: string | null;
 	alt?: string;
 	deco?: boolean;
+	/** 고른 것이 확대/축소(data-zoom) 그림이면 — 「확대/축소」 서식 탭이 선다. id 는 가리키는 쪽 · ids 는 함께 고른 확대/축소들이 가리키는 쪽 (rt.js zoomOf · 2026.12.02) */
+	zoom?: { kind: ZoomKind; id: string | null; ret: boolean; dur: number | null; src: string; ids: string[] } | null;
 	/** 애니메이션 복사 중 (rt.js animPainter) */
 	animPaint?: boolean;
 	/** 고른 것이 차트(data-chart) 상자면 그 값 — 「차트 디자인」 탭이 선다 */
 	chart: ChartSpec | null;
 	/** 표(또는 그 칸)를 골랐을 때 — 「테이블 디자인 · 레이아웃」 탭이 보일 값 (rt.js tblInfo) */
 	tbl: TblInfo | null;
-	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로 */
-	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number } | null;
+	/** 그림 서식 (그림을 골랐을 때) — crop 은 [위, 오른쪽, 아래, 왼쪽] 원본에 대한 비율 · bright · contrast 는 -1~1 · ratio 는 원본 가로/세로.
+	 *  recolor 는 강조색으로 다시 칠하기(accent1-dark …) · src 는 그림 주소 · orig/bg/art 는 배경 제거 · 꾸밈 효과로 만든 그림의 원본 · 값 · 효과 이름 (PicTools.tsx) */
+	pic: { crop: number[]; bright: number; contrast: number; gray: boolean; sat: number; sepia: boolean; blur: number; cropping: boolean; ratio: number;
+		recolor: string | null; src: string; orig: string | null; bg: string | null; art: string | null } | null;
 	/** 자동 맞춤 (data-fit) — shrink 넘칠 때 텍스트 크기 조정 · grow 도형을 텍스트 크기에 맞춤. fitScale 은 지금 줄인 비율 */
 	fit: "shrink" | "grow" | null;
 	fitScale: number;
+	/** 텍스트 방향 (rt.js dirOf · 넷 밖의 세로쓰기면 null) · 단 (단을 달 글 덩이가 없으면 null) · 상자 안쪽 여백 [위, 오른쪽, 아래, 왼쪽] px (2026.12.02) */
+	tdir?: TblDir | null;
+	cols?: { n: number; gap: number } | null;
+	pad?: number[];
 	/** 점 편집 중 (rt.js pts) */
 	pointEdit?: boolean;
 }
 
-type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "table" | "tableLayout" | "chart" | "playback";
+type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" | "show" | "review" | "view" | "addins" | "shape" | "picture" | "zoom" | "table" | "tableLayout" | "chart" | "playback";
 /** 늘 서는 탭 — PowerPoint 차례. 파일은 탭이 아니라 메뉴를 여는 단추라 따로 둔다 */
 /** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
-const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "table", "tableLayout", "chart", "playback"]);
+const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "zoom", "table", "tableLayout", "chart", "playback"]);
 
 // PowerPoint 글꼴 크기 목록 (pt) — 크게 · 작게가 이 차례로 오르내린다
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
@@ -224,7 +242,7 @@ const MINI_KEY = "claudeppt.ribbonMini";
 const TAB_KEY = "claudeppt.ribbonTab";
 export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
-	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
+	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || v === "zoom" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
 	setMini: (mini) => {
 		set({ mini });
 		try { localStorage.setItem(MINI_KEY, mini ? "1" : "0"); } catch {}
@@ -372,9 +390,12 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 		done();
 	};
 	const inTable = !!info?.cell || info?.tag === "table";
-	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTblDesign"] as [Tab, Key], ["tableLayout", "rbTblLayout"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
+	// 2026.12.02 : 확대/축소를 고르면 「그림 서식」 대신 「확대/축소」 탭이 선다 (PowerPoint 와 같다 · ZoomTab)
+	const tabs: [Tab, Key][] = [...MAIN, ...(info ? [info.zoom ? ["zoom", "rbZoomFmt"] as [Tab, Key] : info.image ? ["picture", "rbPicFmt"] as [Tab, Key] : ["shape", "rbShapeFmt"] as [Tab, Key]] : []), ...(inTable ? [["table", "rbTblDesign"] as [Tab, Key], ["tableLayout", "rbTblLayout"] as [Tab, Key]] : []), ...(info?.chart ? [["chart", "rbChartDesign"] as [Tab, Key]] : []), ...(info?.media ? [["playback", "rbPlayback"] as [Tab, Key]] : [])];
 	// 서식 탭을 보다가 그림 ↔ 도형으로 고른 것이 바뀌면 그 짝 탭으로 (PowerPoint 와 같다)
-	const want: Tab = info?.image && saved === "shape" ? "picture" : info && !info.image && saved === "picture" ? "shape" : saved;
+	// 확대/축소 ↔ 그림 · 도형도 그 짝 탭으로 (셋 다 「고른 것의 서식」 자리다)
+	const fmt: Tab | null = info ? (info.zoom ? "zoom" : info.image ? "picture" : "shape") : null;
+	const want: Tab = fmt && (saved === "shape" || saved === "picture" || saved === "zoom") ? fmt : saved;
 	const tab: Tab = tabs.some(([k]) => k === want) ? want : "home";
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert, placing, win, onDone: done };
 	const dim = off && EDIT_TABS.has(tab);
@@ -409,7 +430,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 			<div className="rb-tabs" role="tablist">
 				<FileTab t={t} />
 				{tabs.map(([k, label], i) => (
-					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "table" || k === "tableLayout" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
+					<button key={k} id={`rb-tab-${k}`} role="tab" className={k === "shape" || k === "picture" || k === "zoom" || k === "table" || k === "tableLayout" || k === "chart" || k === "playback" ? "ctx" : undefined} aria-selected={open && tab === k} aria-controls="rb-panel" tabIndex={tab === k ? 0 : -1}
 						title={t("rbTabHint")} onMouseDown={hold} onClick={() => go(k)} onDoubleClick={flip} onKeyDown={(e) => arrow(e, i)}>{t(label)}</button>
 				))}
 				<button className="rb-fold" onMouseDown={hold} onClick={flip} title={`${mini ? t("rbExpand") : t("rbCollapse")} (Ctrl+F1)`} aria-label={mini ? t("rbExpand") : t("rbCollapse")} aria-expanded={!mini}>
@@ -437,6 +458,7 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 					{tab === "addins" && <AddinsTab t={t} />}
 					{tab === "shape" && <ShapeTab {...c} />}
 					{tab === "picture" && <PictureTab {...c} />}
+					{tab === "zoom" && <ZoomTab {...c} />}
 					{tab === "table" && <TableDesignTab {...c} />}
 					{tab === "tableLayout" && <TableLayoutTab {...c} />}
 					{tab === "chart" && <ChartTab {...c} />}
@@ -444,6 +466,8 @@ export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: R
 				</HScroll>
 			)}
 			<EqEditor win={win} />
+			<BgRemoveDialog win={win} />
+			<InkMath win={win} />
 		</div>
 	);
 });
@@ -645,11 +669,14 @@ function HomeTab(c: Ctx) {
 						onClick={(e) => openMenu(e, LINE_HEIGHTS.map((v) => ({ label: Number.isInteger(v) ? v.toFixed(1) : String(v), checked: info?.lh != null && Math.abs(info.lh - v) < 0.03, run: () => send("lineHeight", v) })))}>
 						<Icon d="M7 4h7M7 8h7M7 12h7M3.5 3v10M2 4.5L3.5 3 5 4.5M2 11.5L3.5 13 5 11.5" /><Caret />
 					</button>
+					<i className="sep thin" />
+					<TextDirBtn {...c} />
 				</Line>
 				<Line>
 					{ALIGNS.map(([v, k, d]) => (
 						<button key={v} disabled={noText} aria-pressed={align === v} onMouseDown={hold} onClick={() => send("align", v)} title={t(k)} aria-label={t(k)}><Icon d={d} /></button>
 					))}
+					<ColumnsPop {...c} />
 					<i className="sep thin" />
 					<button disabled={noText || !info?.flex} title={t("rbVAlign")} aria-label={t("rbVAlign")}
 						onClick={(e) => openMenu(e, ([["flex-start", "rbTop"], ["center", "rbMiddle"], ["flex-end", "rbBottom"]] as const).map(([v, k]) => ({ label: t(k), checked: info?.valign === v, run: () => send("valign", v) })))}>
@@ -707,7 +734,7 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const layout = useDeck((s) => s.deck?.slides[s.current]?.layout);
 	const st = () => useDeck.getState();
-	const add = (lay?: LayoutId) => { void st().addSlide(st().current + 1, lay); onDone(); };
+	const add = (lay?: string) => { void st().addSlide(st().current + 1, lay); onDone(); };
 	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
 	const hide = () => { st().toggleSkip(st().current); onDone(); };
 	const del = () => { st().removeSlide(st().current); onDone(); };
@@ -757,16 +784,16 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	);
 }
 
-/** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리). 자리 수는 layouts.ts 와 같다 */
-function LayoutGrid({ t, current, pick }: { t: Ctx["t"]; current?: string; pick: (id: LayoutId) => void }) {
+/** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리).
+ *  2026.12.02 : 덱 레이아웃(마스터 보기에서 만든 · 고친 · 이름 바꾼 틀)을 차례대로 보인다 (SlideMaster useDeckLayouts) */
+function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (id: string) => void }) {
+	const views = useDeckLayouts();
 	return (
 		<div className="rb-layouts">
-			{LAYOUTS.map((l) => (
-				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={t(`lay_${l.id}` as Key)}>
-					<span className="lt">
-						{l.phs.map((p) => <i key={p.name} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}
-					</span>
-					<span className="ln">{t(`lay_${l.id}` as Key)}</span>
+			{views.map((l) => (
+				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={l.label}>
+					<LayoutThumb phs={l.phs} />
+					<span className="ln">{l.label}</span>
 				</button>
 			))}
 		</div>
@@ -774,6 +801,34 @@ function LayoutGrid({ t, current, pick }: { t: Ctx["t"]; current?: string; pick:
 }
 
 /** 도형 갤러리 (PowerPoint 「도형」처럼 그림으로 고른다). 고른 뒤 쪽에서 끌어 그린다 — 홈 · 삽입이 함께 쓴다 */
+/** 도형 편집 — 도형 모양 변경(채우기 · 윤곽선 · 글 · 자리 · 크기는 그대로 꼴만) · 점 편집. PowerPoint 「도형 서식 › 도형 편집」 (2026.12.02).
+ *  선 · 화살표는 꼴을 바꾸지 않는다 (PowerPoint 도 선을 도형으로 바꾸지 못한다) */
+function EditShapePop({ t, info, send }: Ctx) {
+	const cur = info?.geom ?? (info?.round && info.radius >= 50 ? "ellipse" : (info?.radius ?? 0) > 0.5 ? "round" : "rect");
+	return (
+		<Pop label={t("rbEditShape")} big={t("rbEditShape")} disabled={!info?.box || !!info?.arrow || !!info?.image || !!info?.tbl || !!info?.chart}
+			icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>}>
+			{(close) => (
+				<>
+					<h4>{t("rbChangeShape")}</h4>
+					{SHAPE_SETS.filter(([head]) => head !== "rbShLines").map(([head, list]) => (
+						<div key={head} className="rb-grid rb-shapes" role="group" aria-label={t(head)}>
+							{list.map(([k, name, d]) => (
+								<button key={k} aria-pressed={cur === k} onMouseDown={hold} onClick={() => { send("shapeTo", k); close(); }} title={t(name)} aria-label={t(name)}>
+									<Icon d={d} />
+								</button>
+							))}
+						</div>
+					))}
+					<div className="rb-row rb-foot">
+						<button className="wide" aria-pressed={!!info?.pointEdit} disabled={(info?.count ?? 0) > 1} onMouseDown={hold} onClick={() => { send("points"); close(); }}>{t("rbEditPoints")}</button>
+					</div>
+				</>
+			)}
+		</Pop>
+	);
+}
+
 function ShapeGallery({ t, insert, placing }: Ctx) {
 	return (
 		<Pop label={t("rbShape")} big={t("rbShape")} current={null} icon={<Icon><rect x="2" y="2.5" width="7" height="7" rx="1" /><circle cx="10.5" cy="10.5" r="3.5" /></Icon>}>
@@ -913,10 +968,10 @@ async function pickFillPicture(title: string, send: Ctx["send"]) {
 	send("fill", `url("../${rel.split("/").map(encodeURIComponent).join("/")}") center / cover no-repeat`);
 }
 
-/** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 …)은 잘라 그려서 테두리를 그을 수 없다 */
-function OutlinePop({ t, info, send, vars }: Ctx) {
+/** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 · 자유형)도 모양을 따라 긋는다 (rt.js 「모양 도형의 윤곽선 · 그림자」 · 2026.12.02) */
+function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: string }) {
 	return (
-		<ColorPop label={t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info || !!info?.geom} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
+		<ColorPop label={label ?? t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
 			extra={
 				<>
 					<h4>{t("rbWeight")}</h4>
@@ -966,7 +1021,7 @@ function OutlinePop({ t, info, send, vars }: Ctx) {
 
 // ── 빠른 스타일 · 도형 효과 (2026.12.01) ──
 // 빠른 스타일은 PowerPoint 처럼 테마 색 × 여섯 세기(윤곽선 · 채우기 · 채우기만 · 연한 채우기 · 그라데이션 · 강한 효과). 고르면 채우기 · 윤곽선 · 글자 색 · 그림자를 한 번에 (되돌리기 한 칸)
-// 도형 효과는 그림자 · 네온 · 부드러운 가장자리 · 반사 — 내보내면 PowerPoint 도형 효과(effectLst)가 된다 (rt.js setFx · exportPptx putEffects)
+// 도형 효과는 미리 설정 · 그림자 · 네온 · 부드러운 가장자리 · 반사 · 입체 효과 · 3차원 회전 — 내보내면 PowerPoint 도형 효과(effectLst · sp3d · scene3d)가 된다 (rt.js setFx · exportPptx putEffects · put3d)
 type QStyle = { fill: string; line: { w: number; color: string } | null; text: string; shadow?: boolean };
 const QS_NAMES: Key[] = ["qs_outline", "qs_fill", "qs_fillOnly", "qs_light", "qs_grad", "qs_intense"];
 /** 밝은 색 위에는 짙은 글자, 짙은 색 위에는 흰 글자 */
@@ -1016,6 +1071,37 @@ const SHADOWS: [string, Key][] = [["0 4px 8px rgba(0,0,0,0.3)", "sh_down"], ["4p
 const GLOWS = [5, 8, 11];
 const SOFTS = [1.25, 2.5, 5, 10, 25];
 const REFLECTS: [string, Key][] = [["tight", "rf_tight"], ["half", "rf_half"], ["full", "rf_full"]];
+// 2026.12.02 : 입체 효과 · 3차원 회전 · 미리 설정. 이름은 PowerPoint 미리 설정 이름(bevelT · camera prst) 그대로 쪽에 적힌다 (rt.js BEVEL · CAM).
+//   칸 그림은 작은 네모에 그린 견본이라 쪽에서 그리는 층(rt.js)을 줄여 따로 둔다
+const BEVELS: [string, Key, string][] = [
+	["circle", "bv_circle", "inset 1px 1px 1px rgba(255,255,255,.7), inset -2px -2px 2px rgba(0,0,0,.45)"],
+	["relaxedInset", "bv_relaxedInset", "inset 2px 2px 2px rgba(0,0,0,.4), inset -1px -1px 1px rgba(255,255,255,.5)"],
+	["angle", "bv_angle", "inset 3px 3px 0 -1px rgba(255,255,255,.35), inset -3px -3px 0 -1px rgba(0,0,0,.45)"],
+	["softRound", "bv_softRound", "inset 0 0 2px 2px rgba(0,0,0,.35)"],
+	["convex", "bv_convex", "inset 0 4px 4px -2px rgba(255,255,255,.6), inset 0 -4px 4px -2px rgba(0,0,0,.45)"],
+	["slope", "bv_slope", "inset 2px 2px 0 rgba(0,0,0,.35), inset -2px -2px 0 rgba(255,255,255,.35)"],
+];
+/** 3차원 회전 미리 설정 — [이름 · X 회전 · Y 회전 · 원근]. 값은 rt.js CAM 과 같다 (PowerPoint 로 그려 맞춘 각) */
+const CAMS: [string, Key, number, number, boolean][] = [
+	["isometricLeftDown", "c3_isoLeftDown", 45, 35.3, false], ["isometricRightUp", "c3_isoRightUp", 315, 35.3, false],
+	["isometricOffAxis1Left", "c3_off1Left", 64, 18, false], ["isometricOffAxis1Right", "c3_off1Right", 334, 18, false],
+	["isometricOffAxis2Left", "c3_off2Left", 26, 18, false], ["isometricOffAxis2Right", "c3_off2Right", 296, 18, false],
+	["perspectiveLeft", "c3_pLeft", 20, 0, true], ["perspectiveRight", "c3_pRight", 340, 0, true],
+	["perspectiveAbove", "c3_pAbove", 0, 340, true], ["perspectiveBelow", "c3_pBelow", 0, 20, true],
+	["perspectiveRelaxed", "c3_pRelaxed", 0, 309.6, true], ["perspectiveRelaxedModerately", "c3_pRelaxedMod", 0, 324.8, true],
+];
+const signedDeg = (d: number) => (((d + 180) % 360) + 360) % 360 - 180;
+/** 견본 칸의 3차원 회전 — 원근은 칸 크기에 맞춰 줄인다 (쪽에서는 1500px) */
+const camTile = (lon: number, lat: number, p: boolean) => `${p ? "perspective(60px) " : ""}rotateX(${signedDeg(-lat)}deg) rotateY(${signedDeg(-lon)}deg)`;
+/** 미리 설정 — 그림자 · 입체 효과 · 3차원 회전을 한 번에. PowerPoint 「미리 설정 1~12」의 짜임을 그대로 옮긴 것은 아니고, 같은 갈래의 조합을 골랐다 */
+const PRESETS: { shadow: string | null; bevel: string; cam: string | null }[] = [
+	{ shadow: null, bevel: "circle", cam: null },
+	{ shadow: SHADOWS[0][0], bevel: "relaxedInset", cam: null },
+	{ shadow: SHADOWS[1][0], bevel: "angle", cam: null },
+	{ shadow: SHADOWS[0][0], bevel: "softRound", cam: "perspectiveAbove" },
+	{ shadow: null, bevel: "convex", cam: "isometricOffAxis2Left" },
+	{ shadow: SHADOWS[1][0], bevel: "circle", cam: "perspectiveRelaxedModerately" },
+];
 /** 두 CSS 색이 같은가 — 표기(0.6 · .6 · 띄어쓰기)가 달라도 캔버스가 같은 꼴로 읽는다 */
 const sameColor = (a: string, b: string) => { const x = document.createElement("canvas").getContext("2d")!; x.fillStyle = a; const p = String(x.fillStyle); x.fillStyle = b; return p === String(x.fillStyle); };
 const rgba = (hex: string, a: number) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")}, ${a})`;
@@ -1031,6 +1117,16 @@ function EffectsPop({ t, info, send, vars }: Ctx) {
 			icon={<Icon><rect x="3" y="3" width="8.5" height="8.5" rx="1.5" /><path d="M13.5 5.5v8h-8" /><path d="M12.5 1.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z" strokeWidth="1" /></Icon>}>
 			{(close) => (
 				<>
+					<h4>{t("rbFxPreset")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxPresetNone"), {}, !fx?.bevel && !fx?.cam, () => send("fx", { shadow: null, bevel: null, cam: null }), close)}
+						{PRESETS.map((p, i) => {
+							const b = BEVELS.find((x) => x[0] === p.bevel)!, c = CAMS.find((x) => x[0] === p.cam);
+							const name = t("rbFxPresetN").replace("{n}", String(i + 1));
+							return tile("p" + i, name, { boxShadow: [p.shadow?.replace(/(\d+)px/g, (_, n) => `${Math.round(+n / 2)}px`), b[2]].filter(Boolean).join(", "), background: "var(--accent)", transform: c ? camTile(c[2], c[3], c[4]) : undefined },
+								fx?.bevel === p.bevel && (fx?.cam || null) === p.cam, () => send("fx", { shadow: p.shadow, bevel: p.bevel, cam: p.cam }), close);
+						})}
+					</div>
 					<h4>{t("rbFxShadow")}</h4>
 					<div className="rb-row rb-fxrow">
 						{tile("none", t("rbFxNone"), {}, !fx?.shadow, () => send("fx", { shadow: null }), close)}
@@ -1054,6 +1150,21 @@ function EffectsPop({ t, info, send, vars }: Ctx) {
 					<div className="rb-row rb-fxrow">
 						{tile("none", t("rbFxNone"), {}, !fx?.reflect, () => send("fx", { reflect: null }), close)}
 						{REFLECTS.map(([k, name]) => tile(k, t(name), { WebkitBoxReflect: `below ${k === "half" ? 2 : 0}px linear-gradient(transparent ${k === "tight" ? 65 : k === "half" ? 45 : 10}%, rgba(255,255,255,.5))` } as React.CSSProperties, fx?.reflect === k, () => send("fx", { reflect: k }), close))}
+					</div>
+					<h4>{t("rbFxBevel")}</h4>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFxNone"), {}, !fx?.bevel, () => send("fx", { bevel: null }), close)}
+						{BEVELS.map(([k, name, sh]) => tile(k, t(name), { boxShadow: sh, background: "var(--accent)" }, fx?.bevel === k, () => send("fx", { bevel: k }), close))}
+					</div>
+					<h4>{t("rbFx3d")}</h4>
+					<h5 className="rb-fxsub">{t("rbFx3dParallel")}</h5>
+					<div className="rb-row rb-fxrow">
+						{tile("none", t("rbFx3dNone"), {}, !fx?.cam, () => send("fx", { cam: null }), close)}
+						{CAMS.filter((c) => !c[4]).map(([k, name, lon, lat, p]) => tile(k, t(name), { transform: camTile(lon, lat, p) }, fx?.cam === k, () => send("fx", { cam: k }), close))}
+					</div>
+					<h5 className="rb-fxsub">{t("rbFx3dPersp")}</h5>
+					<div className="rb-row rb-fxrow">
+						{CAMS.filter((c) => c[4]).map(([k, name, lon, lat, p]) => tile(k, t(name), { transform: camTile(lon, lat, p) }, fx?.cam === k, () => send("fx", { cam: k }), close))}
 					</div>
 				</>
 			)}
@@ -1139,7 +1250,7 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 				])}>
 				<Icon d="M2.5 2v12M5 4.5h8v3H5zM5 9.5h5v3H5z" /><Caret />
 			</button>
-			<button disabled={!info?.abs} title={t("rbRotate")} aria-label={t("rbRotate")}
+			<button disabled={!info?.turn} title={t("rbRotate")} aria-label={t("rbRotate")}
 				onClick={(e) => openMenu(e, [
 					{ label: t("rbRotR"), run: () => send("rotate", 90) },
 					{ label: t("rbRotL"), run: () => send("rotate", -90) },
@@ -1326,6 +1437,79 @@ function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	return <>{dimField("height", "rbHeight")}{dimField("width", "rbWidth")}</>;
 }
 
+// ── 텍스트 방향 · 단 · 여백 (2026.12.02) ── 홈 › 단락 과 도형 서식 › 텍스트 상자 가 함께 쓴다. 값은 rt.js setDir · setTextCols · setInset 이 쪽 HTML 에 쓴다
+/** 텍스트 방향 — 가로 · 90° · 270° · 스택형 (표 칸과 같은 넷). 표 칸 안이면 표 레이아웃 탭의 것을 쓴다 */
+function TextDirBtn({ t, info, send, wide }: Ctx & { wide?: boolean }) {
+	const dis = !info || !!info.image || !!info.cell;
+	const d = TEXT_DIRS.find(([v]) => v === (info?.tdir ?? "horz")) ?? TEXT_DIRS[0];
+	return (
+		<button className={wide ? "wide" : undefined} disabled={dis} title={t("rbTextDir")} aria-label={t("rbTextDir")}
+			onClick={(e) => openMenu(e, TEXT_DIRS.map(([v, k]) => ({ label: t(k), checked: info?.tdir === v, run: () => send("tdir", v) })))}>
+			<Icon d={d[2]} />{wide && t("rbTextDir")}<Caret />
+		</button>
+	);
+}
+
+// 단 그림 — 한 단 · 두 단 · 세 단
+const COL_ICONS = ["M3 4h10M3 7h10M3 10h10M3 13h10", "M2.5 4h4.5M2.5 7h4.5M2.5 10h4.5M9 4h4.5M9 7h4.5M9 10h4.5", "M2 4h3M2 7h3M2 10h3M6.5 4h3M6.5 7h3M6.5 10h3M11 4h3M11 7h3M11 10h3"];
+
+/** 단 — 한 단 · 두 단 · 세 단과 기타 단(개수 · 간격 cm). PowerPoint 처럼 단 수를 바꿔도 지금 간격은 그대로 둔다 (처음은 PowerPoint 와 같이 0) */
+function ColumnsPop({ t, info, send, wide }: Ctx & { wide?: boolean }) {
+	const cur = info?.cols;
+	const [v, setV] = useState<{ n: string; gap: string } | null>(null);
+	const form = v ?? { n: String(cur?.n ?? 1), gap: ((cur?.gap ?? 0) * CM).toFixed(2) };
+	const ok = () => {
+		const n = Math.round(+form.n), g = parseFloat(form.gap.replace(",", "."));
+		if (n >= 1 && n <= 16 && g >= 0 && g < 100) send("cols", { n, gap: g / CM });
+	};
+	return (
+		<Pop label={t("rbColumns")} disabled={!cur || !!info?.cell} icon={<Icon d={COL_ICONS[Math.min(3, cur?.n ?? 1) - 1]} />} wide={wide ? t("rbColumns") : undefined}>
+			{(close) => (
+				<>
+					<div className="rb-flist">
+						{[1, 2, 3].map((n) => (
+							<button key={n} aria-selected={(cur?.n ?? 1) === n} onMouseDown={hold} onClick={() => { send("cols", { n, gap: cur?.gap ?? 0 }); setV(null); close(); }}>
+								<Icon d={COL_ICONS[n - 1]} />{t(`col_${n}` as Key)}
+							</button>
+						))}
+					</div>
+					<h4>{t("col_more")}</h4>
+					<div className="rb-form">
+						<label>{t("colCount")}<input type="number" min={1} max={16} value={form.n} onChange={(e) => setV({ ...form, n: e.target.value })} /></label>
+						<label>{t("colGap")}<input value={form.gap} onChange={(e) => setV({ ...form, gap: e.target.value })} /><span className="unit">cm</span></label>
+						<button className="send" onClick={() => { ok(); setV(null); close(); }}>{t("rbOk")}</button>
+					</div>
+				</>
+			)}
+		</Pop>
+	);
+}
+
+/** 텍스트 상자 여백 — 왼쪽 · 오른쪽 · 위쪽 · 아래쪽 (cm · PowerPoint 도형 서식 창 차례). 상자 크기는 그대로 두고 안쪽에서 덜어 낸다 (rt.js setInset) */
+function InsetPop({ t, info, send }: Ctx) {
+	const pad = info?.pad ?? [0, 0, 0, 0];
+	const [v, setV] = useState<string[] | null>(null);
+	// 칸 차례 → pad 차례 [위, 오른쪽, 아래, 왼쪽]
+	const ORDER: [number, Key][] = [[3, "padLeft"], [1, "padRight"], [0, "padTop"], [2, "padBottom"]];
+	const cur = v ?? pad.map((x) => (x * CM).toFixed(2));
+	const ok = () => {
+		const px = cur.map((x) => parseFloat(x.replace(",", ".")) / CM);
+		if (px.every((x) => x >= 0 && x < 100 / CM)) send("inset", px);
+	};
+	return (
+		<Pop label={t("rbMargins")} disabled={!info || !!info.image || !!info.cell || !!info.arrow || !info.box} icon={<Icon d="M2.5 2.5h11v11h-11zM5 5h6v6H5z" />} wide={t("rbMargins")}>
+			{(close) => (
+				<div className="rb-form">
+					{ORDER.map(([i, k]) => (
+						<label key={k}>{t(k)}<input value={cur[i]} onChange={(e) => { const n = [...cur]; n[i] = e.target.value; setV(n); }} /><span className="unit">cm</span></label>
+					))}
+					<button className="send" onClick={() => { ok(); setV(null); close(); }}>{t("rbOk")}</button>
+				</div>
+			)}
+		</Pop>
+	);
+}
+
 function ShapeTab(c: Ctx) {
 	const { t, info, send } = c;
 	const none = !info;
@@ -1351,9 +1535,7 @@ function ShapeTab(c: Ctx) {
 		<>
 			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
 			<Grp label={t("rbInsertShapes")}>
-				<Big icon={<Icon><path d="M3 12.5L6 3.5l7 3-4 7z" /><rect x="5" y="2.5" width="2" height="2" /><rect x="12" y="5.5" width="2" height="2" /><rect x="8" y="12.5" width="2" height="2" /></Icon>} label={t("rbEditShape")}
-					disabled={none || !info?.abs || !!info?.rot || (info?.count ?? 0) > 1}
-					menu={(e) => openMenu(e, [{ label: t("rbEditPoints"), checked: !!info?.pointEdit, run: () => send("points") }])} />
+				<EditShapePop {...c} />
 				<Big icon={<Icon><circle cx="6" cy="7" r="3.8" /><circle cx="10" cy="9" r="3.8" /></Icon>} label={t("rbMergeShapes")}
 					title={(info?.count ?? 0) < 2 ? t("rbMergeHint") : t("rbMergeShapes")} disabled={(info?.count ?? 0) < 2}
 					menu={(e) => openMenu(e, (["union", "combine", "fragment", "intersect", "subtract"] as const).map((k) => ({ label: t(`mg_${k}` as Key), run: () => send("merge", k) })))} />
@@ -1402,6 +1584,12 @@ function ShapeTab(c: Ctx) {
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5 6.5h6M5 9h4" /><path d="M13.5 10.5l-2 2.5M11.5 13h2" strokeWidth="1" /></Icon>} label={t("rbAutofit")} disabled={none || !info?.box}
 					title={info?.fit === "shrink" && (info.fitScale ?? 1) < 1 ? `${t("rbAutofit")} · ${Math.round((info.fitScale ?? 1) * 100)}%` : t("rbAutofit")}
 					menu={(e) => openMenu(e, ([[null, "rbFitNone"], ["shrink", "rbFitShrink"], ["grow", "rbFitGrow"]] as const).map(([v, k]) => ({ label: t(k), checked: (info?.fit ?? null) === v, run: () => send("fit", v) })))} />
+				{/* PowerPoint 도형 서식 창 › 텍스트 상자의 텍스트 방향 · 여백 · 단 (2026.12.02) */}
+				<Col>
+					<TextDirBtn {...c} wide />
+					<InsetPop {...c} />
+					<ColumnsPop {...c} wide />
+				</Col>
 			</Grp>
 			<Grp label={t("rbArrange")}>
 				<Arrange t={t} info={info} send={send} />
@@ -1415,7 +1603,7 @@ function ShapeTab(c: Ctx) {
 				{posField("y", "rbPosY")}
 				<label className="rb-dim" title={t("rbAngle")}>
 					<span aria-hidden>⟳</span>
-					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.abs} mono />
+					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.turn} mono />
 					<span className="unit">°</span>
 				</label>
 			</Grp>
@@ -1427,15 +1615,31 @@ function ShapeTab(c: Ctx) {
 const PIC_STEPS = [-0.4, -0.2, 0, 0.2, 0.4];
 const CROP_RATIOS: [string, number][] = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["3:4", 3 / 4], ["4:3", 4 / 3], ["9:16", 9 / 16], ["16:9", 16 / 9]];
 
-/** 그림 서식 — PowerPoint 차례대로 조정(수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비) */
+// 꾸밈 효과 이름 (picEffects ARTISTIC 차례) — PowerPoint 「꾸밈 효과」 갤러리의 이름
+const ARTISTIC_KEYS: Record<Artistic, Key> = {
+	pencilGrayscale: "fxPencilGrayscale", pencilSketch: "fxPencilSketch", lineDrawing: "fxLineDrawing", glowEdges: "fxGlowEdges",
+	mosaicBubbles: "fxMosaicBubbles", glass: "fxGlass", cement: "fxCement", texturizer: "fxTexturizer",
+};
+
+/** 그림 서식 — PowerPoint 차례대로 조정(배경 제거 · 수정 · 색 · 꾸밈 효과 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비)
+ *  2026.12.02 : 배경 제거 · 강조색으로 다시 칠하기(강조 1~6 × 어둡게 · 밝게) · 꾸밈 효과 여덟을 더했다. 배경 제거 · 꾸밈 효과는 새 그림을 assets/ 에 만들어
+ *  덱 폴더에 써야 해서 협업 화면(remote)에서는 흐린다 */
 function PictureTab(c: Ctx) {
-	const { t, info, send } = c;
+	const { t, info, send, win } = c;
 	const pic = info?.pic;
+	// 꾸밈 효과 — 하나만 고른다. 흐리게는 CSS 필터, 나머지는 새 그림이라 서로 바꿀 때 다른 쪽을 걷는다
+	const artTo = async (fx: Artistic | null, blur = 0) => {
+		if (!pic) return;
+		if ((pic.art ?? null) !== fx) await picFile(win.current, pic, { fx });
+		if ((pic.blur ?? 0) !== blur) send("picAdjust", { blur });
+	};
 	const sign = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}%`;
 	const transparency = info ? 100 - info.opacity : 0;
 	return (
 		<>
 			<Grp label={t("rbAdjust")}>
+				<Big icon={<Icon><path d="M3 13.5c1.5-3 3-4.5 5-4.5s3.5 1.5 5 4.5" /><circle cx="8" cy="5.5" r="2.5" /><path d="M1.5 1.5h3M1.5 1.5v3M14.5 1.5h-3M14.5 1.5v3" strokeWidth="1" /></Icon>} label={t("rbRemoveBg")} title={t("rbRemoveBgHint")} disabled={!pic || remote}
+					onClick={() => pic && usePicBg.getState().show(pic)} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" /></Icon>} label={t("rbCorrections")} disabled={!pic}
 					menu={(e) => openMenu(e, [
 						...PIC_STEPS.map((v) => ({ label: `${t("rbBrightness")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.bright ?? 0) - v) < 0.05, run: () => send("picAdjust", { bright: v }) })),
@@ -1447,14 +1651,22 @@ function PictureTab(c: Ctx) {
 						// 채도 — PowerPoint 「색 채도」와 같은 일곱 걸음
 						...[0, 0.33, 0.66, 1, 1.33, 1.66, 2].map((v) => ({ label: `${t("rbSaturation")} ${Math.round(v * 100)}%`, checked: Math.abs((pic?.sat ?? 1) - v) < 0.05, run: () => send("picAdjust", { sat: v }) })),
 						"-" as const,
-						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia, run: () => send("picRecolor", "none") },
+						{ label: t("rbOriginalColor"), checked: !pic?.gray && !pic?.sepia && !pic?.recolor, run: () => send("picRecolor", "none") },
 						{ label: t("rbGrayscale"), checked: !!pic?.gray, run: () => send("picRecolor", "gray") },
 						{ label: t("rbSepia"), checked: !!pic?.sepia, run: () => send("picRecolor", "sepia") },
 						// 희미하게 — PowerPoint 가 밝기 +70% · 대비 -70% 로 쓰는 것과 같다
 						{ label: t("rbWashout"), checked: Math.abs((pic?.bright ?? 0) - 0.7) < 0.05 && Math.abs((pic?.contrast ?? 0) + 0.7) < 0.05, run: () => send("picAdjust", { bright: 0.7, contrast: -0.7 }) },
+						// 강조색으로 다시 칠하기 — PowerPoint 갤러리의 둘째 · 셋째 줄 (강조 1~6 어둡게 · 밝게). 색은 덱 테마의 강조색 · 보조 색
+						...(["dark", "light"] as const).flatMap((k) => ["-" as const, ...[1, 2, 3, 4, 5, 6].map((n) => ({
+							label: t(k === "dark" ? "rbRecolorDark" : "rbRecolorLight").replace("{n}", String(n)), checked: pic?.recolor === `accent${n}-${k}`, run: () => send("picRecolor", `accent${n}-${k}`),
+						}))]),
 					])} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" strokeDasharray="1.5 1.5" /><circle cx="8" cy="8" r="2.5" /></Icon>} label={t("rbArtistic")} disabled={!pic}
-					menu={(e) => openMenu(e, [0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => send("picAdjust", { blur: v }) })))} />
+					menu={(e) => openMenu(e, [
+						...[0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : t("chNone"), checked: !pic?.art && Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => void artTo(null, v) })),
+						"-" as const,
+						...ARTISTIC.map((k) => ({ label: t(ARTISTIC_KEYS[k]), checked: pic?.art === k, disabled: remote, run: () => void artTo(k) })),
+					])} />
 				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 13.5l11-11M2.5 9l6.5-6.5M7 13.5l6.5-6.5" strokeWidth="1" /></Icon>} label={t("rbPicTransparency")} disabled={!pic}
 					menu={(e) => openMenu(e, [0, 15, 30, 50, 65, 80].map((v) => ({ label: `${v}%`, checked: Math.abs(transparency - v) < 3, run: () => send("opacity", 100 - v) })))} />
 				<Col>
@@ -1487,6 +1699,56 @@ function PictureTab(c: Ctx) {
 						"-",
 						...CROP_RATIOS.map(([k, v]) => ({ label: `${t("rbAspect")} ${k}`, run: () => send("cropRatio", v) })),
 					])} />
+				<Col>
+					<DimFields t={t} info={info} send={send} />
+				</Col>
+			</Grp>
+		</>
+	);
+}
+
+/** 확대/축소 서식 — PowerPoint 「확대/축소」 탭 차례대로 확대/축소 옵션(이미지 변경 · 돌아가기 · 배경 · 기간) · 확대/축소 스타일(테두리 · 효과) · 정렬 · 크기 (2026.12.02).
+ *  테두리 · 효과는 그림 테두리 · 그림자 그대로라 PPTX 에서도 그림 서식으로 열린다. 돌아가기 · 기간은 이 앱의 쇼에서만 쓴다 (PPTX 는 그림 + 슬라이드 링크) */
+function ZoomTab(c: Ctx) {
+	const { t, info, send } = c;
+	const z = info?.zoom;
+	const pic = z ? zoomPicKind(z.src, z.id) : null;
+	const ids = z?.ids.length ? z.ids : z?.id ? [z.id] : [];
+	const dur = (text: string) => { const v = parseFloat(text.replace(",", ".")); if (v > 0) send("zoomSet", { dur: Math.min(10, Math.max(0.1, v)) }); };
+	return (
+		<>
+			<Grp label={t("rbZoomOpts")}>
+				<Big icon={<Icon><rect x="2.5" y="3.5" width="11" height="9" rx="1" /><path d="M2.5 11l3.5-3.5 3 3 2-2 2.5 2.5" /><circle cx="10.5" cy="6.3" r="1" /></Icon>} label={t("rbZoomImage")} disabled={!z}
+					onClick={() => void zoomChangeImage(send, t("rbZoomImage"))}
+					menu={(e) => openMenu(e, [
+						{ label: t("rbZoomImage"), run: () => void zoomChangeImage(send, t("rbZoomImage")) },
+						{ label: t("rbZoomImageReset"), disabled: pic !== "custom", run: () => void zoomResetImage(send, ids) },
+					])} />
+				<Col>
+					<label className="rb-check" title={t("rbZoomReturnHint")}><input type="checkbox" checked={!!z?.ret} disabled={!z} onChange={(e) => send("zoomSet", { ret: e.target.checked })} />{t("rbZoomReturn")}</label>
+					{/* 바꾼 그림에는 쓰지 않는다 — 쪽의 바탕을 비우고 다시 구워야 해서다 (PowerPoint 도 미리 보기에만 쓴다) */}
+					<button className="wide" disabled={!z || pic === "custom"} aria-pressed={pic === "clear"} onMouseDown={hold} title={t("rbZoomBgHint")}
+						onClick={() => void zoomBackground(send, pic !== "clear", ids)}>
+						<Icon><rect x="2.5" y="3.5" width="11" height="9" rx="1" strokeDasharray="2 1.5" /><rect x="5" y="6" width="6" height="4" /></Icon>{t("rbZoomBg")}
+					</button>
+					<label className="rb-dim" title={t("rbZoomDurHint")}><Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></Icon><span>{t("rbZoomDur")}</span><Field value={z ? (z.dur ?? ZOOM_SEC).toFixed(2) : ""} commit={dur} label={t("rbZoomDur")} disabled={!z} mono /><span className="unit">s</span></label>
+				</Col>
+			</Grp>
+			<Grp label={t("rbZoomStyles")}>
+				<OutlinePop {...c} label={t("rbZoomBorder")} />
+				<button disabled={!z} title={t("rbZoomEffects")} aria-label={t("rbZoomEffects")}
+					onClick={(e) => openMenu(e, [
+						{ label: t("rbShadow"), checked: !!info?.shadow, run: () => send("shadow", !info?.shadow) },
+						"-",
+						...RADII.map(([v, k]) => ({ label: t(k), checked: info ? (v === "9999px" ? info.round || info.radius >= 999 : !info.round && Math.abs(info.radius - parseFloat(v)) < 1) : false, run: () => send("radius", v) })),
+					])}>
+					<Icon><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="2" /><path d="M13.5 5.5v8h-8" /></Icon><Caret />
+				</button>
+			</Grp>
+			<Grp label={t("rbArrange")}>
+				<Arrange t={t} info={info} send={send} />
+			</Grp>
+			<Grp label={t("rbSizeGrp")}>
 				<Col>
 					<DimFields t={t} info={info} send={send} />
 				</Col>

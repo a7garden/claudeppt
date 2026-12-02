@@ -2,7 +2,8 @@
 // 확대/축소 — 미리 보기 자리 · 돌아올 쪽 · 요약의 구역 (2026.12.01)
 import { describe, expect, it } from "vitest";
 import type { Deck } from "./deck";
-import { summarySections, zoomGrid, zoomHtml, zoomUntil } from "./zoom";
+import { applyOpText } from "./edits";
+import { summarySections, zoomGrid, zoomHtml, zoomPicKind, zoomRel, zoomSrc, zoomUntil } from "./zoom";
 
 const deck = (sections?: Deck["sections"]): Deck => ({
 	format: "claudeppt/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
@@ -42,5 +43,37 @@ describe("확대/축소", () => {
 		expect(h).toContain(`data-zoom="section" data-link="#slide:b" src="../assets/zoom/b.png"`);
 		expect(h).toContain(`alt="&quot;시장&quot; &lt;요약>"`);
 		expect(h).toContain("left:10px;top:20px;width:320px;height:180px");
+	});
+});
+
+// 「확대/축소」 서식 탭 (2026.12.02) — 바탕을 비운 미리 보기 · 바꾼 그림 가리기 · 되쓰기가 받는 속성
+describe("확대/축소 서식", () => {
+	it("바탕을 비운 미리 보기는 같은 폴더의 -clear 그림", () => {
+		expect(zoomRel("b")).toBe("assets/zoom/b.png");
+		expect(zoomRel("b", true)).toBe("assets/zoom/b-clear.png");
+		expect(zoomSrc("b", true)).toBe("../assets/zoom/b-clear.png");
+	});
+	it("지금 그림 — 미리 보기 · 바탕 없는 미리 보기 · 바꾼 그림 (다시 읽기 꼬리 ?t= 는 본다)", () => {
+		expect(zoomPicKind("../assets/zoom/b.png", "b")).toBe("thumb");
+		expect(zoomPicKind("../assets/zoom/b-clear.png?t=1", "b")).toBe("clear");
+		expect(zoomPicKind("../assets/zoom/c.png", "b")).toBe("custom");
+		expect(zoomPicKind("../assets/k1-photo.png", "b")).toBe("custom");
+		expect(zoomPicKind("../assets/zoom/b.png", null)).toBe("custom");
+	});
+	const SRC = `<!doctype html><html><head></head><body><section class="slide">${zoomHtml("slide", "b", "시장", { x: 0, y: 0, w: 320, h: 180 })}<img src="../assets/a.png"><script src="../assets/x.js"></script></section></body></html>`;
+	it("돌아가기 끄기 · 기간 · 그림 바꾸기를 확대/축소 그림에 되쓴다", () => {
+		const out = applyOpText(SRC, [0], { t: "attr", attrs: { "data-zoom-return": "0", "data-zoom-dur": "1.5", src: "../assets/zoom/b-clear.png" } })!;
+		expect(out).toContain(`data-zoom-return="0"`);
+		expect(out).toContain(`data-zoom-dur="1.5"`);
+		expect(out).toContain(`src="../assets/zoom/b-clear.png"`);
+		const back = applyOpText(out, [0], { t: "attr", attrs: { "data-zoom-return": null, "data-zoom-dur": null, src: "../assets/k1-%EC%82%AC%EC%A7%84.png" } })!;
+		expect(back).not.toContain("data-zoom-return");
+		expect(back).toContain(`src="../assets/k1-%EC%82%AC%EC%A7%84.png"`);
+	});
+	it("그림 주소는 덱 assets/ 안 · 확대/축소 그림에만", () => {
+		for (const bad of ["https://x.kr/a.png", "../../etc/a.png", "../assets/../../a.png", "../assets/a.png\" onerror=\"x", "javascript:alert(1)", "data:image/png;base64,AA"])
+			expect(applyOpText(SRC, [0], { t: "attr", attrs: { src: bad } }), bad).toBeNull();
+		expect(applyOpText(SRC, [1], { t: "attr", attrs: { src: "../assets/b.png" } })).toBeNull();
+		expect(applyOpText(SRC, [2], { t: "attr", attrs: { src: "../assets/y.js" } })).toBeNull();
 	});
 });

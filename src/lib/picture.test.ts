@@ -18,6 +18,12 @@ describe("그림 서식 → PowerPoint", () => {
 		expect(picParts({ ...base, alpha: 0.7, gray: true, bright: 0.2, contrast: -0.4 }, 400, 300).fx)
 			.toBe(`<a:alphaModFix amt="70000"/><a:grayscl/><a:lum bright="20000" contrast="-40000"/>`);
 	});
+	it("강조색으로 다시 칠하기는 PowerPoint 와 같은 duotone 두 색 (어둡게 · 밝게)", () => {
+		expect(picParts({ ...base, recolor: { hex: "2F6FDE", dark: true } }, 400, 300).fx)
+			.toBe(`<a:duotone><a:srgbClr val="2F6FDE"><a:shade val="45000"/><a:satMod val="135000"/></a:srgbClr><a:prstClr val="white"/></a:duotone>`);
+		expect(picParts({ ...base, recolor: { hex: "2F6FDE", dark: false } }, 400, 300).fx)
+			.toBe(`<a:duotone><a:prstClr val="black"/><a:srgbClr val="2F6FDE"><a:tint val="45000"/><a:satMod val="400000"/></a:srgbClr></a:duotone>`);
+	});
 	it("타원 · 둥근 사각형의 모서리는 짧은 변에 대한 비율", () => {
 		expect(picParts({ ...base, round: true }, 400, 300).geom.prst).toBe("ellipse");
 		expect(picParts({ ...base, radius: 30 }, 400, 300).geom).toEqual({ prst: "roundRect", adj: 10000 });

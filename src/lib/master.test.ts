@@ -19,3 +19,12 @@ describe("마스터 읽기 · 쓰기", () => {
 		expect(out.match(/@template start/g)?.length).toBe(1);
 	});
 });
+
+describe("템플릿으로 저장 — 레이아웃 목록", () => {
+	it("차례 · 이름만 남기고 틀린 칸은 버린다 · 빈 목록은 없앤다", () => {
+		const t = normalizeTemplate({ name: "회사", layoutList: [{ id: "title", name: "표지" }, { id: "Labc" }, { id: "../x" }, { name: "이름만" }], layouts: { Labc: "<section class=\"slide\" data-layout=\"Labc\"></section>" } });
+		expect(t.layoutList).toEqual([{ id: "title", name: "표지" }, { id: "Labc" }]);
+		expect(t.layouts?.Labc).toContain("Labc");
+		expect("layoutList" in normalizeTemplate({ name: "빈", layoutList: [] })).toBe(false);
+	});
+});

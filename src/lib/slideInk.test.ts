@@ -1,6 +1,6 @@
-// 쪽 잉크 — 다듬기 · 「잉크를 도형으로」 알아보기 · 자유형 점 (slideInk.ts)
+// 쪽 잉크 — 다듬기 · 「잉크를 도형으로」 알아보기 · 자유형 점 · 점 지우개 (slideInk.ts)
 import { describe, expect, it } from "vitest";
-import { inkPoints, recognize, smoothPath, thin } from "./slideInk";
+import { inkPoints, recognize, smoothPath, splitStroke, thin } from "./slideInk";
 
 type Pt = [number, number];
 /** 꼭짓점들을 따라 n 걸음씩 — 손으로 그은 것처럼 조금 흔든다 */
@@ -56,5 +56,26 @@ describe("자유형 점", () => {
 	it("M · Q · L → 인치, 크기를 바꿨으면 그만큼", () => {
 		const p = inkPoints("M0 0 Q96 0 96 96 L192 96", 0.5, 1);
 		expect(p).toEqual([{ x: 0, y: 0, moveTo: true }, { x: 0.5, y: 1, curve: { type: "quadratic", x1: 0.5, y1: 0 } }, { x: 1, y: 1 }]);
+	});
+});
+
+describe("점 지우개", () => {
+	/** 0 ~ 200 을 2px 간격으로 가로지른 획 */
+	const line: Pt[] = Array.from({ length: 101 }, (_, i) => [i * 2, 50]);
+	it("가운데를 세로로 지나가면 두 토막", () => {
+		const out = splitStroke(line, [[100, 0], [100, 100]], 10)!;
+		expect(out).toHaveLength(2);
+		expect(out[0][out[0].length - 1][0]).toBe(88);
+		expect(out[1][0][0]).toBe(112);
+	});
+	it("끝을 지우면 한 토막 · 다 지우면 빈 목록", () => {
+		expect(splitStroke(line, [[0, 50]], 20)!.map((r) => r[0][0])).toEqual([22]);
+		expect(splitStroke(line, [[-10, 50], [210, 50]], 5)).toEqual([]);
+	});
+	it("닿지 않으면 null (그 획은 그대로)", () => {
+		expect(splitStroke(line, [[100, 80], [150, 90]], 10)).toBeNull();
+	});
+	it("점 하나만 남은 토막은 버린다", () => {
+		expect(splitStroke([[0, 0], [10, 0], [20, 0]], [[0, 0], [10, 3]], 5)!.map((r) => r.length)).toEqual([]);
 	});
 });

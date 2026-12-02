@@ -12,7 +12,7 @@
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
 //   PlaybackTab     (비디오 · 오디오를 골랐을 때) 재생 미리 듣기 · 볼륨 · 시작(클릭할 때 · 자동 실행) · 쇼 동안 숨기기 · 반복 재생
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
-//   ReviewTab       맞춤법(Claude) · 점검 · Claude 의견 표시(핀 · 펜 · 화살표: 쪽에 남지 않고 Claude 에게 가리킨다) · 스케치 · 비교 · 변경 기록
+//   ReviewTab       맞춤법(Claude) · 점검 · 번역(Claude · TranslatePop) · Claude 의견 표시(핀 · 펜 · 화살표: 쪽에 남지 않고 Claude 에게 가리킨다) · 스케치 · 비교 · 변경 기록
 //   ViewTab         기본 · 개요 · 이어 보기 · 읽기용 보기 · 슬라이드 마스터 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
@@ -38,7 +38,7 @@ import { setViewMode } from "./Sections";
 import { savePdf } from "./DeckActions";
 import { SlideSizeBtn, VariantsGrp } from "./DesignTools";
 import { useShowSetup } from "./ShowSetup";
-import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line } from "./Ribbon";
+import { Big, Caret, Col, ColorPop, type Ctx, Field, Grp, Icon, Line, Pop } from "./Ribbon";
 import { useOutline } from "./Outline";
 import { previewTransition, startReading, startShow, useView } from "./Show";
 
@@ -531,6 +531,10 @@ export function ReviewTab({ t, info }: Ctx) {
 				<Big icon={<Icon><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M4.5 10l2-4 2 4M5.2 8.6h2.6M10 6v4M10 10h2" /></Icon>} label={t("rbAltText")} disabled={!info}
 					onClick={() => useFind.getState().show("alt")} />
 			</Grp>
+			{/* 언어 › 번역 (2026.12.02) — 맞춤법 검사처럼 Claude 에게 맡긴다 */}
+			<Grp label={t("rbLanguage")}>
+				<TranslatePop t={t} />
+			</Grp>
 			{/* Claude 의견 — PowerPoint 검토 탭의 「메모」 자리 (2026.12.01 그리기 탭에서 옮겨 왔다) */}
 			<MarkGroups t={t} />
 			<Grp label={t("compare")}>
@@ -538,6 +542,41 @@ export function ReviewTab({ t, info }: Ctx) {
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></Icon>} label={t("versions")} onClick={() => appCmd("history")} />
 			</Grp>
 		</>
+	);
+}
+
+/** 번역할 언어 단추 — 그 밖의 언어는 칸에 적는다 */
+const LANGS: Key[] = ["lang_ko", "lang_en", "lang_ja", "lang_zh"];
+/** 번역 — 범위(이 슬라이드 · 모든 슬라이드)와 언어를 골라 Claude 에게 요청 글을 보낸다. 배치 · 서식은 그대로 두고, 글이 늘어 넘치면 자동 맞춤을 쓰라고 함께 적는다 */
+function TranslatePop({ t }: Pick<Ctx, "t">) {
+	const [all, setAll] = useState(false);
+	const [other, setOther] = useState("");
+	const go = (lang: string, close: () => void) => {
+		const name = lang.trim();
+		if (!name) return;
+		void st().send(all ? tNow("rbTlAll").replace("{lang}", name) : `@${st().current + 1} ${tNow("rbTlOne").replace("{lang}", name)}`);
+		setOther("");
+		close();
+	};
+	return (
+		<Pop label={t("rbTranslateHint")} big={t("rbTranslate")} icon={<Icon d="M2.5 3.5h6.5M5.75 2v1.5M3.5 3.5c.6 2.2 2.3 3.8 4.5 4.8M8 3.5c-.6 2.2-2.3 3.8-4.5 4.8M8.5 14l2.75-6.5L14 14M9.4 11.9h3.7" />}>
+			{(close) => (
+				<div className="rb-tr">
+					<h4>{t("rbTlScope")}</h4>
+					<label className="rb-check"><input type="radio" name="tr-scope" checked={!all} onChange={() => setAll(false)} />{t("rbTlThis").replace("{n}", String(st().current + 1))}</label>
+					<label className="rb-check"><input type="radio" name="tr-scope" checked={all} onChange={() => setAll(true)} />{t("rbTlEvery").replace("{n}", String(st().deck?.slides.length || 0))}</label>
+					<h4>{t("rbTlTo")}</h4>
+					<div className="rb-row">
+						{LANGS.map((k) => <button key={k} className="wide" onClick={() => go(tNow(k), close)}>{t(k)}</button>)}
+					</div>
+					<div className="rb-row">
+						<input value={other} placeholder={t("rbTlOtherPh")} aria-label={t("rbTlOther")} title={t("rbTlOther")}
+							onChange={(e) => setOther(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(other, close); if (e.key !== "Escape") e.stopPropagation(); }} />
+						<button className="wide" disabled={!other.trim()} onClick={() => go(other, close)}>{t("rbTlGo")}</button>
+					</div>
+				</div>
+			)}
+		</Pop>
 	);
 }
 
