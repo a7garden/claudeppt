@@ -54,10 +54,14 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|path|trigger|more))?$/.test(k);
 /** attr 연산이 쓸 수 있는 속성 — 애니메이션 · 미디어 재생 설정 · 차트 값 · 자동 맞춤 · 선택 창 · 도형 링크와 동작 · 대체 텍스트(2026.12.01) */
 // 2026.12.01 : 선택 창의 숨기기(data-hide) · 이름(data-name), 표 스타일 이름 · 켠 옵션(data-tbl-style · data-tbl-opts — 표 디자인 탭 · tableStyle.ts)을 더했다
+// 2026.12.02 : 「확대/축소」 서식 탭 — 돌아가기 · 기간(data-zoom-return · data-zoom-dur) · 그림(src: 덱 assets/ 안의 그림만 · isAssetSrc)
 export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|vol|hide))?$/.test(k) || k === "data-chart" || k === "data-fit" || k === "data-hide" || k === "data-name" ||
-	k === "data-link" || k === "data-link-hover" || k === "alt" || k === "aria-label" || k === "data-deco" || k === "data-shape" || k === "data-path" || k === "data-tbl-style" || k === "data-tbl-opts";
+	k === "data-link" || k === "data-link-hover" || k === "alt" || k === "aria-label" || k === "data-deco" || k === "data-shape" || k === "data-path" || k === "data-tbl-style" || k === "data-tbl-opts" ||
+	k === "data-zoom-return" || k === "data-zoom-dur" || k === "src";
 /** 그 속성에 쓸 수 있는 값인가 — 링크는 웹 · 메일 · 이 문서의 슬라이드 주소만 (javascript: 같은 주소를 심지 못하게) */
-export const okRibbonValue = (k: string, v: string | null) => v == null || ((k !== "data-link" && k !== "data-link-hover") || isLinkHref(v));
+/** 덱 assets/ 안의 그림 주소 (쪽 HTML 에서 본 ../assets/…) — 밖 주소 · 위로 올라가는 길 · 따옴표를 막는다 */
+export const isAssetSrc = (v: string) => /^\.\.\/assets\/(?:[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*\/)*[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*$/.test(v) && !v.includes("/../");
+export const okRibbonValue = (k: string, v: string | null) => v == null || (k === "src" ? isAssetSrc(v) : (k !== "data-link" && k !== "data-link-hover") || isLinkHref(v));
 
 export async function applyOp(dir: string, file: string, p: number[] | null, op: Op) {
 	const out = applyOpText(await api.readText(dir, file), p, op);
@@ -97,6 +101,8 @@ function applyOne(root: Element, p: number[] | null, op: Op) {
 	else if (op.t === "attr") {
 		// 애니메이션 속성만 — 슬라이드 창이 보낸 말로 이벤트 속성(onclick …)이나 주소를 심지 못하게
 		if (!Object.entries(op.attrs).every(([k, v]) => isRibbonAttr(k) && okRibbonValue(k, v))) return false;
+		// 그림 주소는 확대/축소 그림에만 — 다른 요소(스크립트 · 틀)의 주소를 바꾸지 못하게
+		if ("src" in op.attrs && !(el.tagName === "IMG" && el.hasAttribute("data-zoom"))) return false;
 		for (const [k, v] of Object.entries(op.attrs)) if (v == null) el.removeAttribute(k); else el.setAttribute(k, String(v));
 	} else return false;
 	return true;

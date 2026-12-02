@@ -2,6 +2,7 @@
 //
 // 무엇을 어디에 두나
 //   눈금자 · 눈금선을 켜는지 · 눈금 간격 · 「개체를 눈금에 맞춤」 은 보는 사람의 취향이라 이 PC 에 기억한다 (useGrid).
+//   표 「레이아웃 › 눈금선 보기」(테두리 없는 칸 경계를 편집 화면에 점선으로 · rt.js drawTblGrid)도 같은 까닭으로 여기 둔다 (2026.12.02)
 //   안내선은 덱에 둔다 — deck.json guides { x: [세로 안내선의 x], y: [가로 안내선의 y] } (쪽 px). PowerPoint 도 안내선을 프레젠테이션 파일에 두어
 //   팀원 · 지난 판 · 내보낸 PPTX 가 같은 안내선을 본다. 안내선을 옮기는 것도 고치기라 되돌리기 한 칸이다.
 //   켜고 끄기는 「안내선」 하나다 — 쪽 여백 테두리(PageGuides)와 끌어 만든 안내선을 함께 보이고, 보일 때만 끌기가 안내선에 붙는다.
@@ -9,7 +10,7 @@
 // 자리 셈은 PowerPoint 처럼 쪽 가운데가 0 이다 — 눈금자 숫자가 가운데에서 양쪽으로 커지고, 눈금선도 가운데에서 간격마다 긋는다.
 //
 // 목차
-//   useGrid       눈금자 · 눈금선 · 간격(cm) · 눈금에 맞춤
+//   useGrid       눈금자 · 눈금선 · 간격(cm) · 눈금에 맞춤 · 표 눈금선 보기
 //   CM · GRID_STEPS   1cm 의 쪽 px · 간격 고르기
 //   ticks         눈금자 눈금 — 배율에 따라 0.25 · 0.5 · 1 · 2 cm 마다
 //   snapAxis      한 축의 값을 가운데 기준 눈금에 붙인다 (rt.js 와 같은 셈)
@@ -22,17 +23,18 @@ export const CM = 96 / 2.54;
 export const GRID_STEPS = [0.2, 0.25, 0.5, 1, 2];
 
 const KEY = "claudeppt.grid";
-type G = { ruler: boolean; grid: boolean; step: number; snap: boolean };
+type G = { ruler: boolean; grid: boolean; step: number; snap: boolean; tblGrid: boolean };
 const load = (): G => {
-	const d: G = { ruler: false, grid: false, step: 0.5, snap: true };
+	// 2026.12.02 : 표 눈금선 보기는 켠 채로 시작한다 — PowerPoint 기본값과 같다 (테두리 없는 표의 칸이 어디인지 보인다)
+	const d: G = { ruler: false, grid: false, step: 0.5, snap: true, tblGrid: true };
 	try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return d; }
 };
 export const useGrid = create<G & { set: (p: Partial<G>) => void }>()((set, get) => ({
 	...load(),
 	set: (p) => {
 		set(p);
-		const { ruler, grid, step, snap } = get();
-		try { localStorage.setItem(KEY, JSON.stringify({ ruler, grid, step, snap })); } catch {}
+		const { ruler, grid, step, snap, tblGrid } = get();
+		try { localStorage.setItem(KEY, JSON.stringify({ ruler, grid, step, snap, tblGrid })); } catch {}
 	},
 }));
 
