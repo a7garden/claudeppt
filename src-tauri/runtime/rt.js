@@ -304,12 +304,45 @@
 		walk(root);
 		return [...new Set(out)];
 	};
-	/** 쪽의 개체들 — 쪽을 가득 덮는 틀 하나뿐이면(Claude 가 짓는 쪽에 흔하다) 그 안의 요소들. 모두 고르기 · Tab 이 쓴다 */
-	const topItems = () => {
-		const S = root.getBoundingClientRect();
+	// ── 덩이 ── 선택 창 · 묶기 · 모두 고르기가 함께 쓰는 단위 (2026.12.02 · #176).
+	//   덩이   옮길 수 있는 요소(canMove). 자식 하나뿐인 감싸기 칸은 그 자식과 한 덩이로 접고 바깥 것으로 센다 (shapeOf 와 같은 기준)
+	//   틀     쪽을 가득 덮는 틀(Claude 가 짓는 쪽에 흔하다). 모두 고르기는 건너뛰고 그 안의 덩이를 첫 단위로 본다
+	/** 쪽을 가득 덮는 틀들 — 바깥부터. 쪽 넓이의 90% 넘게 덮고 그 안에 덩이가 있는 요소 하나뿐일 때 한 겹씩 들어간다.
+	 *  전에는 「자식이 둘 넘는 외톨이」였다 — 쪽에 문단 둘인 글상자 하나만 있어도 그 글상자를 틀로 보고 문단을 골랐다 */
+	let frameMemo = null;
+	const frames = () => {
+		// 고를 때마다 선택 창 목록이 부른다 — 잠깐 동안은 지난 값을 쓴다 (안을 훑는 inside 는 요소마다 네모를 잰다)
+		if (frameMemo && performance.now() - frameMemo.at < 250) return frameMemo.v;
+		const S = root.getBoundingClientRect(), out = [];
 		let all = inside({ x: 0, y: 0, w: S.width, h: S.height });
-		while (all.length === 1 && [...all[0].children].filter((c) => canMove(c) && visible(c)).length > 1 && !all[0].hasAttribute("data-group")) all = [...all[0].children].filter((c) => canMove(c) && visible(c));
-		return all;
+		while (all.length === 1 && !all[0].hasAttribute("data-group") && !all[0].matches(NOTEXT)) {
+			const r = all[0].getBoundingClientRect(), kids = [...all[0].children].filter((c) => canMove(c) && visible(c));
+			if (!kids.length || r.width < S.width * 0.9 || r.height < S.height * 0.9) break;
+			out.push(all[0]);
+			all = kids;
+		}
+		frameMemo = { at: performance.now(), v: out, top: all };
+		return out;
+	};
+	/** 쪽의 개체들 — 틀 안의 덩이들. 모두 고르기의 단위 */
+	const topItems = () => { frames(); return frameMemo.top.filter((x) => x.isConnected); };
+	const isFrame = (el) => frames().includes(el);
+	/** 덩이의 바깥 것 — 자식 하나뿐인 감싸기 칸까지 오른다. 쪽 뿌리 · 틀에서 멈춘다 */
+	const outerOf = (x) => {
+		while (!movable(x) && x.parentElement && x.parentElement !== root && root.contains(x.parentElement) && x.parentElement.children.length === 1 && !isFrame(x.parentElement)) x = x.parentElement;
+		return x;
+	};
+	/** 덩이의 안쪽 것 — 자식 하나뿐이면 그 자식까지 내려간다 (outerOf 의 거꾸로) */
+	const innerOf = (x) => {
+		while (x.children.length === 1 && canMove(x.children[0]) && !movable(x.children[0])) x = x.children[0];
+		return x;
+	};
+	/** 덩이 안의 덩이들 (그린 차례). 런타임이 만든 것 · 스크립트 · 마스터 층은 뺀다 */
+	const unitKids = (u) => [...innerOf(u).children].filter((c) => c.id !== LAYER && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(c.tagName) && !c.hasAttribute("data-deck-gen") && canMove(c));
+	/** 바탕 · 테두리 · 그림자로 그려지는 상자인가 — 풀면 그 꾸밈이 사라진다 */
+	const decorated = (el) => {
+		const s = css(el);
+		return !!color(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((k) => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0);
 	};
 	const selectAll = () => { const all = topItems(); if (all.length) select(all[0], all.slice(1)); };
 	/** 요소가 든 묶음 중 가장 바깥 묶음 (묶음 안 요소를 누르면 묶음째 고른다) */
@@ -2055,14 +2088,81 @@
 			at += r[Z] + gap;
 		}));
 	};
-	/** 묶을 수 있다 — 둘 이상이고, 모두 절대 위치이며 한 부모 아래 있다. 흐름 배치 요소를 묶으면 빠진 자리로 이웃이 밀려든다 */
-	const canGroup = () => { const a = picks(); return a.length > 1 && a.every((x) => movable(x) && x.parentElement === a[0].parentElement); };
-	/** 묶음 풀기 — 묶음으로 만든 것, 또는 바탕 · 테두리 없이 절대 위치 요소만 둔 상자 (가져온 PPTX 의 그룹). 돌린 묶음은 풀면 자식 자리가 어긋난다 */
+	/** 묶을 수 있다 — 둘 이상이고 한 부모 아래 있으며, 모두 절대 위치이거나 모두 흐름 배치의 이웃한 덩이다.
+	 *  흐름 배치는 감싸는 칸을 그 자리에 끼워 묶는다 (groupFlow). 떨어진 덩이를 감싸면 사이의 것을 건너뛸 수 없어 막는다 (2026.12.02 · #176 · 전에는 절대 위치만) */
+	const canGroup = () => {
+		const a = picks();
+		if (a.length < 2 || !a.every((x) => x.parentElement === a[0].parentElement)) return false;
+		if (a.every(movable)) return true;
+		if (!a.every((x) => canMove(x) && !movable(x))) return false;
+		const kids = [...a[0].parentElement.children], at = a.map((x) => kids.indexOf(x)).sort((x, y) => x - y);
+		return at[at.length - 1] - at[0] === at.length - 1;
+	};
+	/** 묶음 풀기 — 묶음으로 만든 것, 바탕 · 테두리 없이 절대 위치 요소만 둔 상자 (가져온 PPTX 의 그룹), 꾸밈 없는 흐름 배치 칸.
+	 *  돌린 묶음은 풀면 자식 자리가 어긋난다. 꾸민 상자는 풀면 바탕 · 테두리가 사라져 막는다. 흐름 칸은 풀어서 자리가 바뀌면 그때 막는다 (ungroupFlow) */
 	const canUngroup = (el) => {
-		if (!el || !movable(el) || el.children.length < 1 || rotOf(el) || flipOf(el, "x") || flipOf(el, "y") || ![...el.children].every((c) => movable(c))) return false;
+		if (!el || !canMove(el) || el.children.length < 1 || rotOf(el) || flipOf(el, "x") || flipOf(el, "y")) return false;
+		if (el.getAttribute("data-group") === "flow") return true;
+		if (!movable(el)) return !decorated(el) && !isFrame(el) && el.children.length > 1 && [...el.children].every(canMove);
+		if (![...el.children].every((c) => movable(c))) return false;
 		if (el.hasAttribute("data-group")) return true;
-		const s = css(el);
-		return el.children.length > 1 && !color(s.backgroundColor) && s.backgroundImage === "none" && !["Top", "Right", "Bottom", "Left"].some((k) => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0);
+		return el.children.length > 1 && !decorated(el);
+	};
+	/** 묶기 · 풀기로 자리가 바뀌는지 — 부모의 자식들(과 풀린 자식들)이 그 자리 그대로인가. 화면 1px 안팎은 같다고 본다 */
+	const keepsPlace = (els) => {
+		const rs = els.map((x) => x.getBoundingClientRect());
+		return () => els.every((x, i) => { const r = x.getBoundingClientRect(), b = rs[i]; return Math.abs(r.left - b.left) + Math.abs(r.top - b.top) + Math.abs(r.width - b.width) + Math.abs(r.height - b.height) < 2; });
+	};
+	/** 격자(grid) 부모 안에서 네모 U 가 덮는 칸 줄 번호 — 「grid-column: a / b; grid-row: c / d」. 칸 경계에 맞지 않으면 null */
+	const gridSpan = (par, U) => {
+		const s = css(par), R = par.getBoundingClientRect();
+		/** 칸마다 [시작, 끝] (화면 좌표). 계산 값은 칸 너비를 px 로 풀어 준다 */
+		const cells = (list, gap, at) => list.split(/\s+/).map(parseFloat).map((v) => { const c = [at, at + v]; at += v + gap; return c; });
+		const cx = cells(s.gridTemplateColumns, parseFloat(s.columnGap) || 0, R.left + par.clientLeft + (parseFloat(s.paddingLeft) || 0));
+		const cy = cells(s.gridTemplateRows, parseFloat(s.rowGap) || 0, R.top + par.clientTop + (parseFloat(s.paddingTop) || 0));
+		const at = (cs, k, v) => cs.findIndex((c) => Math.abs(c[k] - v) < 1.5);
+		const a = at(cx, 0, U.l), b = at(cx, 1, U.r), c = at(cy, 0, U.t), d = at(cy, 1, U.b);
+		return a < 0 || b < a || c < 0 || d < c ? null : `;grid-column:${a + 1} / ${b + 2};grid-row:${c + 1} / ${d + 2}`;
+	};
+	/** 흐름 배치의 이웃한 덩이들을 자리 그대로 감싼다 — 감싸는 칸을 그 자리에 끼우고, 이웃 · 자기 자리가 바뀌지 않는 꼴을 차례로 해 본다.
+	 *    ① 꾸밈 없는 칸 (보통 흐름 · 세로 쌓기)  ② 부모의 flex 줄 · 간격 · 맞춤을 그대로 옮긴 칸  ③ 그린 자리로 굳힌 칸(안은 절대 위치 · 격자면 덮던 칸을 그대로)
+	 *  모두 자리가 바뀌면 묶지 않는다. 고른 것을 절대 위치로 굳혀 빼내면 빈자리로 이웃이 밀려들고, 부모째 굳히면 Claude 가 지은 배치가 사라진다 */
+	const groupFlow = (order, par) => {
+		const kids = [...par.children], same = keepsPlace(kids), ps = css(par);
+		const rs = order.map((x) => x.getBoundingClientRect());
+		const U = { l: Math.min(...rs.map((r) => r.left)), t: Math.min(...rs.map((r) => r.top)), r: Math.max(...rs.map((r) => r.right)), b: Math.max(...rs.map((r) => r.bottom)) };
+		const ways = [];
+		if (!/flex|grid/.test(ps.display)) ways.push({ g: "" });
+		if (ps.display.includes("flex")) ways.push({ g: `display:flex;flex-direction:${ps.flexDirection};flex-wrap:${ps.flexWrap};align-items:${ps.alignItems};row-gap:${ps.rowGap};column-gap:${ps.columnGap};flex:none` });
+		const span = ps.display.includes("grid") ? gridSpan(par, U) : "";
+		if (span != null) ways.push({ g: `position:relative;flex:none;box-sizing:border-box;width:${P(U.r - U.l)};height:${P(U.b - U.t)};margin:0${span}`,
+			kid: (x, i) => `position:absolute;box-sizing:border-box;margin:0;left:${P(rs[i].left - U.l)};top:${P(rs[i].top - U.t)};width:${P(rs[i].width)};height:${P(rs[i].height)}` });
+		const st0 = order.map((x) => x.getAttribute("style"));
+		const g = document.createElement("div");
+		order[0].before(g);
+		g.append(...order);
+		let ok = null;
+		for (const w of ways) {
+			g.setAttribute("style", w.g);
+			order.forEach((x, i) => { if (w.kid) x.setAttribute("style", (st0[i] ? st0[i].replace(/;?\s*$/, ";") : "") + w.kid(x, i)); });
+			const good = same() && order.every((x, i) => { const r = x.getBoundingClientRect(); return Math.abs(r.left - rs[i].left) + Math.abs(r.top - rs[i].top) < 2; });
+			order.forEach((x, i) => { if (st0[i] == null) x.removeAttribute("style"); else x.setAttribute("style", st0[i]); });
+			if (good) { ok = w; break; }
+		}
+		// 해 본 것을 걷는다 — 원본에 쓰는 것은 아래에서 groupSel 과 같은 차례로
+		for (const x of order) g.before(x);
+		g.remove();
+		if (!ok) return null;
+		const out = document.createElement("div");
+		out.setAttribute("data-group", "flow");
+		if (ok.g) out.setAttribute("style", ok.g);
+		out.append(...order.map((x, i) => {
+			const c = clean(x);
+			// 굳힌 칸이면 풀 때 흐름 배치로 돌아가게 원래 style 을 적어 둔다 (ungroupSel)
+			if (ok.kid) { c.setAttribute("data-flow-style", st0[i] ?? ""); c.setAttribute("style", (st0[i] ? st0[i].replace(/;?\s*$/, ";") : "") + ok.kid(x, i)); }
+			return c;
+		}));
+		return out;
 	};
 	/** 자식을 옮겨 심을 때의 style — 퍼센트 크기는 새 부모 기준이 되면 달라지므로 px 로 굳힌다. 오른쪽 · 아래 기준 자리는 걷는다 */
 	const replant = (x, left, top) => {
@@ -2078,12 +2178,15 @@
 	const groupSel = () => {
 		if (edit || !canGroup()) return;
 		const all = picks(), par = all[0].parentElement, order = [...par.children].filter((c) => all.includes(c));
-		const L = Math.min(...order.map((x) => x.offsetLeft)), T = Math.min(...order.map((x) => x.offsetTop));
-		const R = Math.max(...order.map((x) => x.offsetLeft + x.offsetWidth)), B = Math.max(...order.map((x) => x.offsetTop + x.offsetHeight));
-		const g = document.createElement("div");
-		g.setAttribute("data-group", "");
-		g.setAttribute("style", `position:absolute;left:${P(L)};top:${P(T)};width:${P(R - L)};height:${P(B - T)}`);
-		g.append(...order.map((x) => replant(x, x.offsetLeft - L, x.offsetTop - T)));
+		let g;
+		if (all.every(movable)) {
+			const L = Math.min(...order.map((x) => x.offsetLeft)), T = Math.min(...order.map((x) => x.offsetTop));
+			const R = Math.max(...order.map((x) => x.offsetLeft + x.offsetWidth)), B = Math.max(...order.map((x) => x.offsetTop + x.offsetHeight));
+			g = document.createElement("div");
+			g.setAttribute("data-group", "");
+			g.setAttribute("style", `position:absolute;left:${P(L)};top:${P(T)};width:${P(R - L)};height:${P(B - T)}`);
+			g.append(...order.map((x) => replant(x, x.offsetLeft - L, x.offsetTop - T)));
+		} else if (!(g = groupFlow(order, par))) return post({ t: "notice", key: "groupKeepFail" });
 		const last = order[order.length - 1];
 		together(() => {
 			post({ t: "after", path: pathOf(last), html: g.outerHTML });
@@ -2096,8 +2199,32 @@
 	const ungroupSel = () => {
 		const g = sel;
 		if (edit || more.length || !canUngroup(g)) return;
-		const gl = g.offsetLeft + g.clientLeft, gt = g.offsetTop + g.clientTop;
-		const kids = [...g.children].map((x) => replant(x, gl + x.offsetLeft, gt + x.offsetTop));
+		let kids;
+		if (g.getAttribute("data-group") === "flow") {
+			// 흐름 배치를 감싼 묶음 — 자식을 그 자리에 돌려놓는다. 굳힌 칸이었으면 적어 둔 원래 style 로 (groupFlow)
+			kids = [...g.children].map((x) => {
+				const c = clean(x);
+				if (c.hasAttribute("data-flow-style")) {
+					const s = c.getAttribute("data-flow-style");
+					if (s) c.setAttribute("style", s); else c.removeAttribute("style");
+					c.removeAttribute("data-flow-style");
+				}
+				return c;
+			});
+		} else if (!movable(g)) {
+			// 꾸밈 없는 흐름 칸 — 풀어서 안의 것 · 이웃 자리가 그대로일 때만 (아니면 Claude 가 지은 배치가 흐트러진다)
+			const inner = [...g.children], same = keepsPlace([...g.parentElement.children].filter((x) => x !== g).concat(inner)), at = g.nextSibling, par = g.parentElement;
+			g.before(...inner);
+			g.remove();
+			const ok = same();
+			par.insertBefore(g, at);
+			g.append(...inner);
+			if (!ok) return post({ t: "notice", key: "ungroupKeepFail" });
+			kids = inner.map((x) => clean(x));
+		} else {
+			const gl = g.offsetLeft + g.clientLeft, gt = g.offsetTop + g.clientTop;
+			kids = [...g.children].map((x) => replant(x, gl + x.offsetLeft, gt + x.offsetTop));
+		}
 		together(() => {
 			post({ t: "after", path: pathOf(g), html: kids.map((c) => c.outerHTML).join("") });
 			g.after(...kids);
@@ -4662,15 +4789,16 @@
 			: el.hasAttribute("data-eq") ? "equation" : /^(VIDEO|AUDIO)$/.test(el.tagName) || el.hasAttribute("data-media") ? "media" : el.hasAttribute("data-arrow") ? "arrow" : "shape";
 		return { kind, i: i + 1 };
 	};
-	/** 쪽의 개체 — 맨 위부터, 그룹은 안의 개체를 한 단계 들여서 바로 뒤에 */
+	/** 쪽의 개체 — 맨 위부터 쪽의 실제 짜임대로. 덩이마다 그 안의 덩이를 한 단계 들여서 바로 뒤에 (펼침 · 접기는 앱이 kids 로 한다).
+	 *  2026.12.02 : 쪽 뿌리의 자식과 묶음 안 한 단계만 보였다 — 쪽 전체를 덮는 틀로 짠 쪽은 개체가 하나뿐이고 카드 안의 요소는 없었다 (#176) */
 	const objTree = () => {
-		const out = [], cur = new Set(sel ? [shapeOf(sel), ...more.map(shapeOf)] : []);
-		const walk = (parent, depth) => {
-			const kids = [...parent.children].filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-deck-gen"));
+		const out = [], cur = new Set(picks().map(outerOf)), fr = frames();
+		const walk = (u, depth) => {
+			const kids = u === root ? kidsOf(root).filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-deck-gen")) : unitKids(u);
 			for (let i = kids.length - 1; i >= 0; i--) {
-				const el = kids[i];
-				out.push({ path: pathOf(el), name: objName(el, i), named: !!el.dataset?.name, hidden: el.hasAttribute("data-hide"), on: cur.has(el), abs: movable(el), depth, group: el.hasAttribute("data-group") });
-				if (el.hasAttribute("data-group")) walk(el, depth + 1);
+				const el = kids[i], sub = unitKids(el);
+				out.push({ path: pathOf(el), name: objName(el, i), named: !!el.dataset?.name, hidden: el.hasAttribute("data-hide"), on: cur.has(el), abs: movable(el), depth, group: el.hasAttribute("data-group"), kids: sub.length, frame: fr.includes(el) });
+				if (sub.length) walk(el, depth + 1);
 			}
 		};
 		walk(root, 0);
@@ -4714,7 +4842,8 @@
 			if (v.hide.on && sel && (el === sel || el.contains(sel))) select(null);
 			together(() => post(attr(el, "data-hide", v.hide.on ? "" : null)));
 		} else if ("hideAll" in v) {
-			const els = objTree().map((o) => atPath(o.path)).filter((el) => el && el.parentElement === root && el.hasAttribute("data-hide") !== !!v.hideAll);
+			// 모두 숨기기는 맨 윗단만 (안의 것은 따라 숨는다) · 모두 표시는 어느 단계에 숨긴 것이든
+			const els = objTree().filter((o) => !v.hideAll || o.depth === 0).map((o) => atPath(o.path)).filter((el) => el && el.hasAttribute("data-hide") !== !!v.hideAll);
 			if (!els.length) return;
 			if (v.hideAll) select(null);
 			together(() => { for (const el of els) post(attr(el, "data-hide", v.hideAll ? "" : null)); });
@@ -4723,14 +4852,38 @@
 			if (!el || (el.dataset?.name || "") === name) return;
 			together(() => post(attr(el, "data-name", name || null)));
 		} else if (v.move) {
-			// 겹침 순서는 절대 위치 상자끼리만 — 흐름 배치 요소의 차례를 바꾸면 겹침이 아니라 배치가 바뀐다 (arrange 와 같다)
-			const el = at(v.move.path), over = at(v.move.over);
-			if (!el || !over || el === over || el.parentElement !== over.parentElement || !movable(el) || !movable(over)) return;
-			const p = el.parentElement, from = pathOf(el);
-			el.remove();
-			const to = [...p.children].indexOf(over) + 1;
-			p.insertBefore(el, p.children[to] ?? null);
-			post({ t: "order", path: from, to });
+			// 끌어 놓은 줄의 위(below 면 아래)로 옮긴다. 목록은 나중에 그린 것부터라 「위」는 원본에서 그 요소 바로 뒤다.
+			// 같은 부모 안이면 차례만 — 절대 위치는 겹침 순서, 흐름 배치는 배치 차례가 바뀐다 (선택 창에서 일부러 끌었으니 받는다 · 2026.12.02 #176).
+			// 다른 묶음 안으로 넣거나 밖으로 빼면 절대 위치 요소는 쪽에서 보이던 자리 그대로 두고(새 부모 기준으로 left · top 을 다시 잰다), 흐름 배치는 새 자리의 배치를 따른다
+			const el = at(v.move.path), over = at(v.move.over), below = !!v.move.below;
+			if (!el || !over || el === over || el.contains(over)) return;
+			const p = over.parentElement, from = pathOf(el);
+			if (el.parentElement === p) {
+				el.remove();
+				const to = [...p.children].indexOf(over) + (below ? 0 : 1);
+				p.insertBefore(el, p.children[to] ?? null);
+				post({ t: "order", path: from, to });
+			} else {
+				const r0 = el.getBoundingClientRect(), abs = movable(el);
+				el.remove();
+				over.after(el);
+				if (abs) {
+					const r1 = el.getBoundingClientRect(), s = css(el);
+					el.style.left = P((parseFloat(s.left) || el.offsetLeft) + r0.left - r1.left);
+					el.style.top = P((parseFloat(s.top) || el.offsetTop) + r0.top - r1.top);
+					el.style.removeProperty("right");
+					el.style.removeProperty("bottom");
+				}
+				const html = clean(el).outerHTML;
+				el.remove();
+				// 원본에도 같은 차례로: 옛 자리에서 지우고 → over 뒤에 넣고 → 아래면 over 앞으로. 길은 앞의 것을 한 뒤의 문서에서 잰다 (edits.ts batch)
+				together(() => {
+					post({ t: "remove", path: from });
+					post({ t: "after", path: pathOf(over), html });
+					over.after(el);
+					if (below) { post({ t: "order", path: pathOf(el), to: [...p.children].indexOf(over) }); over.before(el); }
+				});
+			}
 			keep(el);
 			select(el);
 		}
