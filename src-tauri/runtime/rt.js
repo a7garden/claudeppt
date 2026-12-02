@@ -38,6 +38,7 @@
 //   extract {req}       PPTX 용 좌표 뽑기      patch {path, style}       끌어 옮겼다 · 크기를 바꿨다
 //   snapshot {req}      슬라이드 전체 굽기     snapshot {req, data}
 //   audit {req}         감사용 서식 재기       audited {req, data}
+//   settle {req}        다 그려지면 답         settled {req}             글꼴 · 자동 맞춤까지 끝났다 (앱이 옛 쪽 창을 걷는다)
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
@@ -5525,6 +5526,11 @@
 		} else if (m.t === "audit") {
 			try { await within(document.fonts.ready, 3000); post({ t: "audited", req: m.req, data: await withoutLayer(() => auditNodes(m)) }); }
 			catch (err) { post({ t: "audited", req: m.req, error: String(err) }); }
+		} else if (m.t === "settle") {
+			// 다 그려졌는가 — 글꼴을 다 읽고 자동 맞춤(맨 아래 fitAll · 먼저 걸어 두어 먼저 돈다)까지 한 뒤 두 프레임.
+			// 앱은 이 답을 받고서야 옛 쪽 창을 걷는다 (Workspace.tsx SwapFrame). 글꼴이 늦으면 1초만 기다린다 — 그동안 옛 쪽이 보인다
+			await within(document.fonts.ready, 1000);
+			requestAnimationFrame(() => requestAnimationFrame(() => post({ t: "settled", req: m.req })));
 		}
 	});
 

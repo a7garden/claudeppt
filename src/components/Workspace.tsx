@@ -4,6 +4,7 @@
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
 //                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //                 창 안쪽 왼 · 위 작업 영역은 넉넉히 두고 웬만해선 바꾸지 않는다(steadyBleed) · 무대 칸 크기는 그리기 전에 잰다(useBox) — 리본 · 대화 칸을 접고 펼 때 쪽이 튀지 않게
+//   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 쪽 목록 · 이어 보기가 쓴다
 //   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
@@ -217,30 +218,39 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	);
 }
 
-/** 무대 슬라이드 — 쪽을 넘기거나 다시 그릴 때 새 iframe 을 옛 것 밑에서 읽고, 다 그려진 뒤에 옛 것을 걷는다.
+/** 갈아 끼우는 슬라이드 — 쪽을 넘기거나 다시 그릴 때 새 iframe 을 옛 것 밑에서 읽고, 다 그려진 뒤에 옛 것을 걷는다.
  *  iframe 하나를 바로 갈아 끼우면 새 문서가 그려지기 전의 빈 흰 바탕이 매번 번쩍인다.
- *  읽는 중에 또 넘기면 읽던 것은 버리고 마지막 쪽만 읽는다 — 보이는 것은 끝까지 옛 쪽이다 */
+ *  읽는 중에 또 넘기면 읽던 것은 버리고 마지막 쪽만 읽는다 — 보이는 것은 끝까지 옛 쪽이다.
+ *  2026.12.02 : 무대에만 썼더니 요소를 옮길 때마다 쪽 목록 · 이어 보기의 같은 쪽 그림이 하얗게 번쩍였다 — 그곳들도 이것으로 그린다.
+ *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다) */
 type Layer = { k: string; file: string; rev: number; revHash?: string };
-function SwapFrame({ file, rev, revHash, onWin, ...size }: { file: string; rev: number; revHash?: string; width: number; w: number; h: number; bleed?: Bleed; onWin: (win: Window, file: string, rev: number) => void }) {
+export function SwapFrame({ file, rev, revHash, onWin, onGone, ...size }: { file: string; rev: number; revHash?: string; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void }) {
 	const cur: Layer = { k: `${file}|${rev}|${revHash || ""}`, file, rev, revHash };
 	const [shown, setShown] = useState<Layer | null>(null);
 	const latest = useRef(cur.k);
 	latest.current = cur.k;
+	const gone = useRef(onGone);
+	gone.current = onGone;
+	useEffect(() => () => gone.current?.(), []);
+	// 옛 쪽을 새 쪽 뒤(DOM 순서)에 두어 위에 그린다. z-index 를 주면 이 틀 밖의 덮개(이어 보기 flow-cover 등)까지 덮어 누름을 옛 창이 삼킨다.
+	// 새 쪽은 늘 앞에 끼워지고 옛 쪽은 자리를 지켜 React 가 iframe 을 옮기지 않는다 — iframe 은 DOM 에서 옮기면 다시 읽힌다
 	const layers = shown && shown.k !== cur.k ? [cur, shown] : [cur];
 	// 잠긴 쪽은 읽을 창이 없어 「다 그려지면 갈아 끼우기」가 끝나지 않는다 — 바로 보인다
-	if (!file) return <LockedSlide width={size.width} height={(size.width * size.h) / size.w} />;
+	if (!file) return <LockedSlide width={size.width} height={size.height ?? (size.width * size.h) / size.w} />;
 	return (
 		<>
 			{layers.map((l) => {
 				const top = l !== cur;
 				return (
-					<div key={l.k} style={{ position: "absolute", left: 0, top: 0, zIndex: top ? 1 : 0 }}>
+					<div key={l.k} style={{ position: "absolute", left: 0, top: 0 }}>
 						<SlideFrame file={l.file} rev={l.rev} revHash={l.revHash} {...size}
-							onWin={top ? undefined : (win) => {
-								if (!win) return; // 걷히는 옛 창이 null 을 알려도 지금 창을 지우지 않는다
-								onWin(win, l.file, l.rev);
-								// load 직후는 아직 첫 그림이 화면에 안 올라왔을 수 있어 두 프레임 기다린다. 그 사이 또 넘겼으면 이 쪽은 버린다
-								requestAnimationFrame(() => requestAnimationFrame(() => { if (latest.current === l.k) setShown(l); }));
+							// 걷히는 옛 창이 null 을 알려도 지금 창을 지우지 않는다 (통째로 내려갈 때는 onGone)
+							onWin={top || !onWin ? undefined : (win) => { if (win) onWin(win, l.file, l.rev); }}
+							onView={top ? undefined : (win) => {
+								// 새 창이 글꼴을 다 읽고 자동 맞춤까지 그린 뒤 옛 창을 걷는다 (rt.js settle).
+								// load 만 보고 걷으면 대신 글꼴로 그린 글이 한 번 출렁이고, 넘치는 글은 줄어들기 전 크기로 잠깐 보였다.
+								// 답이 없어도 1.5초 뒤에는 바꾼다. 그 사이 또 넘겼으면 이 쪽은 버린다
+								ask(win, { t: "settle" }, 1500).catch(() => {}).then(() => { if (latest.current === l.k) setShown(l); });
 							}} />
 					</div>
 				);
@@ -633,7 +643,7 @@ function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHas
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SlideFrame {...p} width={width} />}</div>;
+	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SwapFrame {...p} width={width} />}</div>;
 }
 
 // ── 무대 ──
@@ -1325,7 +1335,8 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 		return () => io.disconnect();
 	}, []);
 	// 쪽 위의 덮개 — 누름 · 두 번 누름을 iframe 이 삼키지 않게 한다. 휠은 덮개를 지나 스크롤 상자로 간다
-	return <div ref={ref} className="flow-sheet">{near && <SlideFrame {...p} />}<div className="flow-cover" /></div>;
+	const { onWin, ...rest } = p;
+	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.
