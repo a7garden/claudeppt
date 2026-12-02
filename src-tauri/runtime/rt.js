@@ -138,6 +138,10 @@
 	//   마치기 · 취소   Enter 또는 밖을 누르면 원본에 되쓴다 · Esc 는 고치기 전으로 · Shift+Enter 는 줄 바꿈(<br>)
 	//   붙여 넣기       글자만 — 다른 문서의 서식(style · 글꼴 · 색)이 섞이면 PPTX 로 나갈 때 모양이 틀어진다
 	//   옮기기 · 크기   끌기 · 방향키 1px(Shift 10px) · 손잡이 8개(모서리 + Shift 는 비율 지킴, 그림은 늘 지킴)
+	//                   손잡이 위는 크기(손잡이가 채워지고 ↔ 커서), 상자 안 나머지는 옮기기(✥ 커서) 두 갈래뿐이다. 글을 고치는 동안에도 손잡이가 남고
+	//                   테두리는 점선이 된다 — 그때 손잡이를 끌면 크기, 테두리 띠를 끌면 옮기기, 글 위는 글자 고르기(I 커서)
+	// 2026.12.02 : 글 위 커서가 I자인데 끌면 상자가 옮겨지고, 글을 고치기 시작하면 손잡이가 사라져 언제 크기 · 옮기기가 되는지 알 수 없었다
+	//              (사용자: 「선택된 글상자가 언제 크기 조정이 활성화되고 언제 이동이 활성화되는지 명확하지 않다」)
 	//   넣기            서식 띠가 place 를 보내면 끌어서 글상자 · 도형 · 선을 그린다(누르기만 하면 기본 크기). 그림은 쪽 가운데에 바로
 	//   요소            Delete 지우기 · Ctrl+D 복제 · Ctrl+C · Ctrl+V 복사 · 붙여 넣기(다른 쪽에도) · Ctrl+B · I · U
 	// 2026.11.25 : 두 번 누르기만 있었고 Enter 가 <div> 를 끼워 넣고 Esc 도 저장했다 — 제목을 고치다 Enter 로 마치려 하면 구조가 깨졌다
@@ -159,9 +163,11 @@
 		[data-deck-edit] .slide *:hover { outline: calc(1px / var(--deck-z, 1)) solid rgba(229,72,45,.32); outline-offset: calc(1px / var(--deck-z, 1)); cursor: default }
 		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
-		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; cursor: text }
+		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; cursor: text }
+		[data-deck-edit] [data-deck-ebox] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
+		[data-deck-edit] [data-deck-ebox] [contenteditable=true]:not(td, th) { outline: none !important }
 		[data-deck-edit][data-deck-cur=text] .slide *:hover { cursor: text }
-		[data-deck-edit][data-deck-cur=move] .slide *:hover { cursor: move }
+		[data-deck-edit][data-deck-cur=move] .slide:hover, [data-deck-edit][data-deck-cur=move] .slide *:hover { cursor: move }
 		[data-deck-place], [data-deck-place] * { cursor: crosshair !important }
 		[data-deck-paint], [data-deck-paint] * { cursor: copy !important }
 		[data-deck-ink=pen] .slide, [data-deck-ink=pen] .slide *, [data-deck-ink=pencil] .slide, [data-deck-ink=pencil] .slide *, [data-deck-ink=highlighter] .slide, [data-deck-ink=highlighter] .slide * { cursor: crosshair !important }
@@ -172,6 +178,8 @@
 		.slide:has(> #deck-layer) { isolation: isolate }
 		#deck-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none }
 		#deck-ui .h { position: absolute; width: calc(10px / var(--deck-z, 1)); height: calc(10px / var(--deck-z, 1)); margin: calc(-5px / var(--deck-z, 1)) 0 0 calc(-5px / var(--deck-z, 1)); box-sizing: border-box; background: #fff; border: calc(1.5px / var(--deck-z, 1)) solid #e5482d; border-radius: calc(2px / var(--deck-z, 1)); pointer-events: auto }
+		#deck-ui .h[data-dir]::before, #deck-ui .spin::before { content: ""; position: absolute; inset: calc(-5px / var(--deck-z, 1)) }
+		#deck-ui:not(.crop) .h[data-dir]:hover, #deck-ui .spin:hover { background: #e5482d }
 		#deck-ui .guide { position: absolute; background: #d6336c; display: none }
 		#deck-ui .guide.gv { width: calc(1px / var(--deck-z, 1)) !important } #deck-ui .guide.gh { height: calc(1px / var(--deck-z, 1)) !important }
 		#deck-ui .gap { position: absolute; display: none; box-sizing: border-box; border: 0 solid #d6336c }
@@ -336,6 +344,9 @@
 	};
 	/** 상자 — 그 요소부터 위로 처음 만나는 절대 위치 요소. 글상자 · 도형 · 카드처럼 통째로 옮기는 단위 */
 	const boxOf = (el) => { for (let e = el; e && e !== root && e !== document.body; e = e.parentElement) if (movable(e)) return groupOf(e); return null; };
+	/** 글을 고치는 동안 손잡이를 다는 상자 — 고치는 글을 담은 가장 가까운 절대 위치 요소, 없으면 옮길 수 있는 그 글 요소.
+	 *  boxOf 와 달리 묶음째가 아니다: 묶음 안 도형의 글을 고치다 손잡이를 끌면 그 도형만 바뀐다 (PowerPoint 와 같다) */
+	const editBoxOf = (el) => { for (let e = el; e && e !== root && e !== document.body; e = e.parentElement) if (movable(e)) return e; return canMove(el) ? el : null; };
 	/** 채우기 · 윤곽선 · 세로 맞춤이 닿는 요소 — 도형 안 글(외동 자식)을 골랐거나 고치는 중이면 그 도형 */
 	const shapeOf = (el) => { let x = el; while (!movable(x) && x.parentElement && x.parentElement !== root && x.parentElement.children.length === 1) x = x.parentElement; return x; };
 	/** 돌리고 뒤집는 요소 — 옮길 수 있는 요소면 다 (절대 위치 상자 · 흐름 배치의 덩이). 도형 안 글을 골랐으면 그 도형, 흐름 요소면 고른 그 요소.
@@ -362,7 +373,7 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("data-deck-ebox"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		// 점 지우개가 긋는 동안 씌운 가림 — 화면에서만 쓴다 (eraseMask)
@@ -496,21 +507,23 @@
 		for (const h of handles) h.style.display = "none";
 		spin.style.display = "none";
 		// 점 편집 중에는 크기 손잡이 대신 꼭짓점만 (PowerPoint 와 같다)
-		if (mode !== "edit" || !sel || edit || !sel.isConnected || (pts && pts.el === sel)) return;
+		// 글을 고치는 동안에는 고치는 상자에 — 손잡이가 사라져 크기를 바꾸려면 고치기부터 마쳐야 했다 (2026.12.02)
+		const s = edit ? edit.box : sel;
+		if (mode !== "edit" || !s || !s.isConnected || (pts && pts.el === s)) return;
 		// 여러 개를 골랐으면 모두를 감싼 네모에 손잡이 — 끌면 모두 함께 늘고 준다 (2026.12.02 : 전에는 테두리만 있어 하나씩 바꿔야 했다)
-		if (more.length) return placeGroupHandles();
-		if (!canMove(sel)) return;
-		const r = sel.getBoundingClientRect();
+		if (!edit && more.length) return placeGroupHandles();
+		if (!canMove(s)) return;
+		const r = s.getBoundingClientRect();
 		// 회전 손잡이: 위 가운데에서 조금 위, 돌린 만큼 함께 돈다. 흐름 요소도 (2026.12.02 · turnOf) — 이웃 자리는 그대로이고 돌린 모양만 겹쳐 보인다
-		if (r.width >= 8 && r.height >= 8 && cropping !== sel) {
-			const b = posBox(sel), a = (rotOf(sel) * Math.PI) / 180, S = root.getBoundingClientRect(), d = b.h / 2 + scr(22);
+		if (r.width >= 8 && r.height >= 8 && cropping !== s) {
+			const b = posBox(s), a = (rotOf(s) * Math.PI) / 180, S = root.getBoundingClientRect(), d = b.h / 2 + scr(22);
 			spin.style.left = S.left + b.x + b.w / 2 + Math.sin(a) * d + "px";
 			spin.style.top = S.top + b.y + b.h / 2 - Math.cos(a) * d + "px";
 			spin.style.display = "";
 		}
 		// 돌린 요소는 손잡이를 돌린 상자의 모서리 · 변 가운데에 둔다 (rotGeo). 2026.12.02 : 전에는 손잡이를 감췄다
-		if (rotOf(sel) % 360) {
-			const g = rotGeo(sel);
+		if (rotOf(s) % 360) {
+			const g = rotGeo(s);
 			if (!g) return;
 			const flatH = g.h < 8, flatW = g.w < 8, [ox, oy] = pushOf(g.w, g.h);
 			for (const h of handles) {
@@ -727,7 +740,9 @@
 	/** 글 고치기를 시작한다. at 이 있으면 그 자리에 커서, all 이면 글 전체를 고른다. 둘 다 없으면 브라우저가 고른 그대로(두 번 누르기의 낱말) */
 	const startEdit = (el, at, all) => {
 		if (edit || place || !(el === fresh || editable(el))) return;
-		edit = { el, before: el.innerHTML, cancel: false, cols: holdCols(el) };
+		// box: 고치는 동안 점선 테두리와 손잡이를 다는 상자 (editBoxOf)
+		edit = { el, before: el.innerHTML, cancel: false, cols: holdCols(el), box: editBoxOf(el) };
+		edit.box?.setAttribute("data-deck-ebox", "");
 		eh = { undo: [], redo: [], kind: "", at: 0, base: new Map(chainOf(el).map((x) => [x, x.getAttribute("style")])) };
 		select(null);
 		// 빈 요소는 높이가 없어 커서가 서지 않는다 — 고치는 동안만 <br> 로 한 줄을 세운다 (마칠 때 글이 없으면 걷는다)
@@ -766,8 +781,11 @@
 	const finishEdit = () => {
 		if (!edit) return;
 		const rg = ranged() ? getSelection().getRangeAt(0).cloneRange() : null;
-		const { el, before, cancel, cols } = edit;
+		const { el, before, cancel, cols, box: ebox } = edit;
 		edit = null;
+		// 고치던 상자의 점선 · 손잡이를 걷는다 — 원본에 쓰기(clean) 전에. 마친 뒤 고를 것이 없으면(빈 새 글상자) 손잡이가 빈자리에 남는다
+		ebox?.removeAttribute("data-deck-ebox");
+		placeHandles();
 		if (cols) letCols(cols);
 		el.removeAttribute("contenteditable");
 		for (const m of el.querySelectorAll("[data-bu]")) m.removeAttribute("contenteditable");
@@ -1752,7 +1770,8 @@
 		}
 	};
 	// 칸 글을 고치면 칸 크기가 바뀐다 — 눈금선을 따라 옮긴다
-	addEventListener("input", () => { if (tblGridOn) drawTblGrid(); }, true);
+	// 글을 치는 동안 상자가 자라면 손잡이도 따라간다 (고치는 동안 손잡이가 남는다 · placeHandles)
+	addEventListener("input", () => { if (edit) placeHandles(); else if (tblGridOn) drawTblGrid(); }, true);
 	document.fonts?.ready.then(() => { if (tblGridOn) drawTblGrid(); });
 	const tableOp = (how) => {
 		const at = edit ? edit.el : sel;
@@ -2375,6 +2394,22 @@
 	// 상자 가장자리 띠 — 이 안을 누르면 글이 아니라 상자를 잡는다 (PowerPoint 의 테두리 잡기).
 	// 화면 5px — 작은 상자는 글 자리가 남게 짧은 변의 1/4 까지만 (2026.12.02 : 전에는 쪽 6px 라 줄여 보면 2~3px 이었다)
 	const rimOf = (b) => Math.min(scr(5), Math.min(b.width, b.height) / 4);
+	/** 글을 고치는 중 (x, y) 가 그 상자의 테두리 띠인가 — 테두리 안쪽 rimOf 부터 바깥 화면 5px 까지. 눌러 끌면 상자를 옮긴다.
+	 *  고치는 글이 상자를 가득 채우면 상자 안 띠가 화면 1~2px 라 바깥으로도 넓힌다. 돌린 상자는 감싼 네모와 테두리가 달라 보지 않는다 */
+	const onRim = (el, x, y) => {
+		if (!el?.isConnected || rotOf(el) % 360) return false;
+		const r = el.getBoundingClientRect(), o = scr(5), i = rimOf(r);
+		return x >= r.left - o && x <= r.right + o && y >= r.top - o && y <= r.bottom + o && !(x > r.left + i && x < r.right - i && y > r.top + i && y < r.bottom - i);
+	};
+	/** 글 고치기를 마치고 고치던 상자를 고른다 — 손잡이 · 테두리를 잡아 크기를 바꾸거나 옮기기 직전에. 마친 글은 원본에 쓴다 (finishEdit) */
+	const leaveEdit = () => {
+		const b = edit?.box;
+		if (!edit) return null;
+		edit.el.blur();
+		if (edit) finishEdit();
+		if (b?.isConnected && sel !== b) select(b);
+		return b?.isConnected ? b : null;
+	};
 	/** (x, y) 에서 누르면 고칠 글 요소 — 글 요소의 네모 안이고 상자 가장자리 띠 밖일 때만. 아직 고르지 않은 그룹 · 표는 빼고 지금처럼 고르기부터 한다 */
 	const textHit = (t, m, x, y) => {
 		// 그룹은 PowerPoint 처럼 그룹 → 안의 도형 → 글 차례로 들어간다: 그룹 안 도형을 이미 골라 둔 때만 글을 바로 고친다
@@ -2754,6 +2789,7 @@
 		}
 		// 회전 손잡이 — 가운데를 축으로 누른 자리 쪽을 향해 돈다
 		if (e.target === spin) {
+			if (edit && e.button === 0) leaveEdit();
 			if (sel && e.button === 0) {
 				const r = sel.getBoundingClientRect();
 				turn = { el: sel, cx: r.left + r.width / 2, cy: r.top + r.height / 2, tf: tfOf(sel), moved: false, style0: sel.getAttribute("style") };
@@ -2786,6 +2822,8 @@
 		}
 		const hd = e.target.closest?.("#deck-ui .h");
 		if (hd) {
+			// 글을 고치는 중 손잡이 — 고치기를 마치고 그 상자의 크기를 바꾼다 (PowerPoint 와 같다)
+			if (edit && e.button === 0 && !hd.classList.contains("pt")) leaveEdit();
 			const gb = sel && more.length && e.button === 0 ? groupBox() : null;
 			if (gb) {
 				// 여러 개 — 저마다의 자리 · 크기 · 가운데(쪽 좌표)를 잡아 둔다. 돌린 것도 가운데는 감싼 네모의 가운데다
@@ -2802,6 +2840,16 @@
 			}
 			e.preventDefault();
 			return;
+		}
+		// 글을 고치는 중 상자 테두리 띠를 누름 — 고치기를 마치고 상자를 옮긴다. 끌지 않고 떼면 상자를 고른 채로 둔다 (PowerPoint 의 테두리 잡기)
+		if (edit && e.button === 0 && !e.shiftKey && !e.ctrlKey && onRim(edit.box, e.clientX, e.clientY)) {
+			const b = leaveEdit();
+			if (b) {
+				picked = Date.now();
+				drag = { el: b, x: e.clientX, y: e.clientY, ...posOf(b), moved: false };
+				e.preventDefault();
+				return;
+			}
 		}
 		let t = e.target.closest("[contenteditable=true]") ? null : e.target;
 		// 2026.12.02 : 글 없는 도형(바탕 판 · 띠) 위를 눌렀어도 화면 6px 안에 글 요소가 있으면 그것을 잡는다 — 한 줄짜리 글상자는 줄여 보면 화면 20px 남짓이라
@@ -2989,10 +3037,21 @@
 			return;
 		}
 		if (!drag) {
-			// 손을 떼고 움직이는 중 — 누르면 무엇이 될지 커서로 보인다: 글 위는 I자(고치기), 상자 가장자리 띠는 이동
-			if (mode === "edit" && !edit && !e.buttons) {
-				const t = e.target, m = t && t !== root && root.contains(t) ? boxOf(t) : null;
-				const cur = textHit(t, m, e.clientX, e.clientY) ? "text" : m && canMove(m) && !(m.hasAttribute("data-group") && m !== sel) ? "move" : "";
+			// 손을 떼고 움직이는 중 — 끌면 무엇이 될지 커서로 보인다. 손잡이는 자기 커서(↔)를 쓴다.
+			//   고치는 중: 테두리 띠는 이동(✥), 글 위는 I자(글자 고르기)
+			//   고치지 않을 때: 옮길 수 있는 상자는 글 위까지 이동(✥) — 끌면 상자가 옮겨진다. 끌지 않고 떼면 그 자리에 커서가 선다.
+			//   옮길 수 없는 글만 I자 (누르자마자 고치기)
+			// 2026.12.02 : 글 위를 I자로 보여 끌면 글자가 골라질 것처럼 보였는데 상자가 옮겨졌다 — 이동 커서는 테두리 5px 띠에서만 보였다
+			if (mode === "edit" && !e.buttons) {
+				const t = e.target, x = e.clientX, y = e.clientY;
+				let cur = "";
+				if (t?.closest?.("#deck-ui")) cur = "";
+				else if (edit) cur = onRim(edit.box, x, y) ? "move" : "";
+				else {
+					const m = t && t !== root && root.contains(t) ? boxOf(t) : null, tt = textHit(t, m, x, y);
+					if (tt) cur = (m && canMove(m)) || canMove(tt) ? "move" : "text";
+					else if (m && canMove(m) && !(m.hasAttribute("data-group") && m !== sel)) cur = "move";
+				}
 				if (document.documentElement.dataset.deckCur !== cur) document.documentElement.dataset.deckCur = cur;
 			}
 			return;
@@ -5930,7 +5989,7 @@
 		if (geoTick) paintGeo();
 		const doc = document.documentElement.cloneNode(true);
 		for (const el of doc.querySelectorAll("#deck-ui, #deck-bleed, script")) el.remove();
-		for (const el of doc.querySelectorAll("[data-deck-sel], [data-deck-tsel], [contenteditable]")) for (const a of ["data-deck-sel", "data-deck-tsel", "contenteditable"]) el.removeAttribute(a);
+		for (const el of doc.querySelectorAll("[data-deck-sel], [data-deck-tsel], [data-deck-ebox], [contenteditable]")) for (const a of ["data-deck-sel", "data-deck-tsel", "data-deck-ebox", "contenteditable"]) el.removeAttribute(a);
 		for (const a of ["data-deck-edit", "data-deck-cur", "data-deck-live", "data-deck-showall", "data-deck-place", "data-deck-paint", "data-deck-ink"]) doc.removeAttribute(a);
 		return { html: "<!doctype html>\n" + doc.outerHTML, base: location.href.split(/[?#]/)[0] };
 	}
