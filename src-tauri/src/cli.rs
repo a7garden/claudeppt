@@ -388,7 +388,7 @@ fn pick(a: &Args) -> R<(PathBuf, Via)> {
 			return Ok((PathBuf::from(d), Via::App));
 		}
 	}
-	Err("덱을 고르지 않았다 — --deck <폴더 | 제목> 을 주거나 덱 폴더 안에서 부른다 (list 로 찾는다)".into())
+	Err("프레젠테이션을 고르지 않았다 — --deck <폴더 | 제목> 을 주거나 프레젠테이션 폴더 안에서 부른다 (list 로 찾는다)".into())
 }
 
 /// --deck 값 → 덱 폴더. 폴더 · deck.json → 저장 폴더 안 폴더 이름 → 덱 제목 순서
@@ -412,8 +412,8 @@ fn named(d: &str) -> R<PathBuf> {
 		.collect();
 	match hits.len() {
 		1 => Ok(PathBuf::from(&hits[0])),
-		0 => Err(format!("덱을 찾지 못했다: {d} (폴더 · deck.json · 저장 폴더 안 이름 · 제목 — list 로 찾는다)")),
-		_ => Err(format!("제목이 같은 덱이 {}개다 — 폴더로 준다: {}", hits.len(), hits.join(" · "))),
+		0 => Err(format!("프레젠테이션을 찾지 못했다: {d} (폴더 · deck.json · 저장 폴더 안 이름 · 제목 — list 로 찾는다)")),
+		_ => Err(format!("제목이 같은 프레젠테이션이 {}개다 — 폴더로 준다: {}", hits.len(), hits.join(" · "))),
 	}
 }
 
@@ -430,7 +430,7 @@ fn deck_dir(a: &Args) -> R<PathBuf> {
 fn deck_own(a: &Args) -> R<PathBuf> {
 	let (d, via) = pick(a)?;
 	if via == Via::App {
-		return Err(format!("덱을 바꾸는 명령은 --deck 으로 덱을 정한다 — 앱에 열린 덱으로 넘겨짚지 않는다 (지금 앱에 열린 덱: {})", d.display()));
+		return Err(format!("프레젠테이션을 바꾸는 명령은 --deck 으로 프레젠테이션을 정한다 — 앱에 열린 프레젠테이션으로 넘겨짚지 않는다 (지금 앱에 열린 프레젠테이션: {})", d.display()));
 	}
 	used(Some(d.clone()));
 	Ok(d)
@@ -642,7 +642,7 @@ fn add(dir: &Path, a: &Args) -> R<Value> {
 	let mut entry = json!({ "id": id, "file": file });
 	let html = if a.has("copy") {
 		let k = a.num(Err("copy"), "--copy")?;
-		let src = slide_list(&mut deck)?.get(k - 1).cloned().ok_or(format!("없는 쪽: {k} (이 덱은 {n}쪽)"))?;
+		let src = slide_list(&mut deck)?.get(k - 1).cloned().ok_or(format!("없는 쪽: {k} (이 프레젠테이션은 {n}쪽)"))?;
 		if let Some(t) = src.get("title") {
 			entry["title"] = t.clone();
 		}
@@ -670,7 +670,7 @@ fn remove(dir: &Path, a: &Args) -> R<Value> {
 	let list = slide_list(&mut deck)?;
 	let n = list.len();
 	if k > n {
-		return Err(format!("없는 쪽: {k} (이 덱은 {n}쪽)"));
+		return Err(format!("없는 쪽: {k} (이 프레젠테이션은 {n}쪽)"));
 	}
 	if n < 2 {
 		return Err("마지막 한 쪽은 뺄 수 없다".into());
@@ -688,7 +688,7 @@ fn move_slide(dir: &Path, a: &Args) -> R<Value> {
 	let list = slide_list(&mut deck)?;
 	let n = list.len();
 	if from > n || to > n {
-		return Err(format!("없는 쪽: {} (이 덱은 {n}쪽)", from.max(to)));
+		return Err(format!("없는 쪽: {} (이 프레젠테이션은 {n}쪽)", from.max(to)));
 	}
 	let x = list.remove(from - 1);
 	list.insert(to - 1, x.clone());
@@ -704,7 +704,7 @@ fn guard(dir: &Path, a: &Args) -> R<()> {
 	let Some(c) = connect().filter(|c| c.enabled) else { return Ok(()) };
 	let st = c.call("status", json!({}))?;
 	if st["running"].as_bool() == Some(true) && st["dir"].as_str().is_some_and(|d| same(Path::new(d), dir)) {
-		return Err("앱 안 Claude 가 이 덱을 고치는 중이다 — status --wait 로 기다린 뒤 다시 하거나 --force".into());
+		return Err("앱 안 Claude 가 이 프레젠테이션을 고치는 중이다 — status --wait 로 기다린 뒤 다시 하거나 --force".into());
 	}
 	Ok(())
 }

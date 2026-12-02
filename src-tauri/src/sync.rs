@@ -138,7 +138,7 @@ pub fn read_prop(d: &Path, r: &str) -> Option<Prop> {
 /// 제안이 이 덱 · 이 명부에서 맞는가 : 서명 · 덱 · 고칠 권한 · 제안 커밋의 부모가 tip
 fn check_prop(d: &Path, st: &State, commit: &str, p: &Prop) -> Result<(), String> {
 	if p.v != 1 || p.deck != st.deck {
-		return Err("다른 덱의 제안".into());
+		return Err("다른 프레젠테이션의 제안".into());
 	}
 	if !check(PROP_DOMAIN, p, &p.by, &p.sig) {
 		return Err("제안의 서명이 맞지 않는다".into());
@@ -193,7 +193,7 @@ fn export(d: &Path, out: &Path, full: bool, base: &str) -> Res<Option<PathBuf>> 
 	let _l = vcs::lock(d)?;
 	vcs::commit_all(d, "남아 있던 변경", None)?;
 	trust::seal(d);
-	let st = trust::load(d)?.ok_or("이 덱에는 아직 승인 기록이 없다")?;
+	let st = trust::load(d)?.ok_or("이 프레젠테이션에는 아직 승인 기록이 없다")?;
 	make_prop(d, &st)?;
 	let names = names(d);
 	let sent = refs(d, base);
@@ -277,7 +277,7 @@ pub(crate) fn haves(d: &Path) -> Vec<String> {
 
 /// 상대(key)에게 줄 묶음을 쓴다. 상대가 이 덱의 명부에서 사본을 받는 사람이 아니면 Err. 줄 것이 없으면 false
 pub(crate) fn serve_bundle(d: &Path, key: &str, haves: &[String], out: &Path) -> Res<bool> {
-	let st = trust::load(d)?.ok_or("승인 기록이 없는 덱")?;
+	let st = trust::load(d)?.ok_or("승인 기록이 없는 프레젠테이션")?;
 	if !st.roster.person_of(key).is_some_and(|p| p.replica) {
 		return Err("명부에 없는 사람".into());
 	}
@@ -310,7 +310,7 @@ fn mark_given(d: &Path, names: &[String], haves: &[String]) {
 
 /// 상대가 묶음을 받아 들인 뒤 알려 온 끝들 : 이제 그 PC 에도 있는 것을 적는다
 pub(crate) fn acknowledge(d: &Path, key: &str, haves: &[String]) -> Res<()> {
-	let st = trust::load(d)?.ok_or("승인 기록이 없는 덱")?;
+	let st = trust::load(d)?.ok_or("승인 기록이 없는 프레젠테이션")?;
 	if !st.roster.person_of(key).is_some_and(|p| p.replica) {
 		return Err("명부에 없는 사람".into());
 	}
@@ -523,11 +523,11 @@ fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
 	let r = prop_ref(key, vcs::plain(id)?);
 	let c = rev(d, &r).ok_or("제안을 찾지 못했다")?;
 	let p = read_prop(d, &r).ok_or("제안을 읽지 못했다")?;
-	let st = trust::load(d)?.ok_or("이 덱에는 아직 승인 기록이 없다")?;
+	let st = trust::load(d)?.ok_or("이 프레젠테이션에는 아직 승인 기록이 없다")?;
 	check_prop(d, &st, &c, &p)?;
 	let me = trust::key_id(&trust::my_key());
 	if st.roster.person_of(&me).is_none_or(|x| x.role != Role::Approve) {
-		return Err("이 PC 는 이 덱의 승인자가 아니다".into());
+		return Err("이 PC 는 이 프레젠테이션의 승인자가 아니다".into());
 	}
 	if Git(d).is_ancestor(&p.tip, &st.head) {
 		return Err("이미 줄기에 들어간 제안이다".into());
@@ -602,7 +602,7 @@ pub struct Ran {
 
 fn mailbox_run(d: &Path) -> Res<Ran> {
 	let root = mailbox(d).ok_or("우편함 폴더를 정하지 않았다")?;
-	let st = trust::load(d)?.ok_or("이 덱에는 아직 승인 기록이 없다")?;
+	let st = trust::load(d)?.ok_or("이 프레젠테이션에는 아직 승인 기록이 없다")?;
 	let folder = root.join(&st.deck[..12]);
 	std::fs::create_dir_all(&folder).map_err(|e| format!("우편함 폴더를 열지 못했다: {e}"))?;
 	let me = trust::key_id(&trust::my_key());
@@ -822,7 +822,7 @@ pub fn sync_approve(dir: String, key: String, id: String) -> Res<Vec<String>> {
 #[tauri::command(async)]
 pub fn sync_join(dir: String, name: String) -> Res<()> {
 	let d = Path::new(&dir);
-	let st = trust::load(d)?.ok_or("이 덱에는 아직 승인 기록이 없다")?;
+	let st = trust::load(d)?.ok_or("이 프레젠테이션에는 아직 승인 기록이 없다")?;
 	let k = trust::my_key();
 	let key = trust::key_id(&k);
 	if st.roster.person_of(&key).is_some() {
@@ -882,17 +882,17 @@ pub fn sync_mailbox_run(dir: String) -> Res<Ran> {
 pub fn sync_open(file: String, dest: String) -> Res<String> {
 	let to = Path::new(&dest);
 	if to.exists() && std::fs::read_dir(to).map_err(err)?.next().is_some() {
-		return Err("덱을 둘 폴더가 비어 있지 않다".into());
+		return Err("프레젠테이션을 둘 폴더가 비어 있지 않다".into());
 	}
 	std::fs::create_dir_all(to).map_err(err)?;
 	let r = (|| -> Res<()> {
 		vcs::run(to, &["init", "-q", "-b", "main"])?;
 		let got = import(to, Path::new(&file))?;
 		if !got.adopted {
-			return Err("묶음 파일에 덱의 승인 기록이 없거나 맞지 않는다".into());
+			return Err("묶음 파일에 프레젠테이션의 승인 기록이 없거나 맞지 않는다".into());
 		}
 		if !to.join("deck.json").is_file() {
-			return Err("묶음 파일에 덱이 없다".into());
+			return Err("묶음 파일에 프레젠테이션이 없다".into());
 		}
 		Ok(())
 	})();

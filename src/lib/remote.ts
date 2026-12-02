@@ -62,7 +62,7 @@ function pick(deck: Deck, nums: number[] | null) {
 	const all = deck.slides.map((ref, i) => ({ no: i + 1, ref }));
 	if (!nums) return all;
 	const bad = nums.filter((n) => n < 1 || n > all.length);
-	if (bad.length) throw new Error(`없는 쪽: ${bad.join(", ")} (이 덱은 ${all.length}쪽)`);
+	if (bad.length) throw new Error(`없는 쪽: ${bad.join(", ")} (이 프레젠테이션은 ${all.length}쪽)`);
 	return nums.map((n) => all[n - 1]);
 }
 
@@ -94,7 +94,7 @@ function status() {
 async function show(dir: string, slide?: number | null) {
 	const st = useDeck.getState();
 	if (!sameDir(st.dir, dir)) {
-		if (st.running) throw new Error("앱 안 Claude 가 다른 덱을 고치는 중이라 화면을 바꾸지 않았다");
+		if (st.running) throw new Error("앱 안 Claude 가 다른 프레젠테이션을 고치는 중이라 화면을 바꾸지 않았다");
 		await st.openProject(dir);
 	}
 	if (slide) useDeck.getState().setCurrent(slide - 1);
@@ -166,7 +166,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const s = useSettings.getState().s;
 		if (s.image.provider === "svg") throw new Error("그림 생성 방식이 SVG 라 그림을 만들지 않는다 — 인라인 SVG 로 그린다 (사용자가 앱 설정에서 바꿀 수 있다)");
 		const st = useDeck.getState();
-		if (st.running && sameDir(st.dir, dir)) throw new Error("앱 안 Claude 가 이 덱을 고치는 중이다 — status --wait 뒤에 다시 한다");
+		if (st.running && sameDir(st.dir, dir)) throw new Error("앱 안 Claude 가 이 프레젠테이션을 고치는 중이다 — status --wait 뒤에 다시 한다");
 		const deck = await readDeck(dir);
 		let tried = 0;
 		const errors = await job(`${titleOf(dir, deck)} · ${tNow("generating")}`, (step) => fillGenerated(dir, deck, s, () => step(++tried, 0)));

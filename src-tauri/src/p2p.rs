@@ -196,10 +196,10 @@ async fn gate(app: &AppHandle, id: &str) -> Res<Arc<Gate>> {
 	if let Some(g) = app.state::<P2p>().gates.lock().unwrap().get(id) {
 		return Ok(g.clone());
 	}
-	let host = EndpointId::from_z32(id).map_err(|_| "초대 링크의 덱 주인 열쇠가 올바르지 않다".to_string())?;
+	let host = EndpointId::from_z32(id).map_err(|_| "초대 링크의 소유자 열쇠가 올바르지 않다".to_string())?;
 	let ep = endpoint(app).await?;
 	if ep.id() == host {
-		return Err("내 앱의 링크다 — 이 덱은 이미 이 앱에서 열려 있다".into());
+		return Err("내 앱의 링크다 — 이 프레젠테이션은 이미 이 앱에서 열려 있다".into());
 	}
 	let mut listener = None;
 	for i in 0..20 {
@@ -249,7 +249,7 @@ async fn stream(g: &Gate, ep: &Endpoint, host: EndpointId) -> Res<(SendStream, R
 		}
 	}
 	*slot = None;
-	let c = tokio::time::timeout(DIAL, ep.connect(host, ALPN)).await.map_err(|_| "덱 주인 앱에 닿지 못했다 (시간 초과)".to_string())?.map_err(|e| format!("덱 주인 앱에 닿지 못했다: {e}"))?;
+	let c = tokio::time::timeout(DIAL, ep.connect(host, ALPN)).await.map_err(|_| "소유자의 앱에 닿지 못했다 (시간 초과)".to_string())?.map_err(|e| format!("소유자의 앱에 닿지 못했다: {e}"))?;
 	let s = c.open_bi().await.map_err(err)?;
 	*slot = Some(c);
 	Ok(s)
@@ -258,7 +258,7 @@ async fn stream(g: &Gate, ep: &Endpoint, host: EndpointId) -> Res<(SendStream, R
 /// 닿지 못했으면 공유 덱 창에 까닭을 보인다 — 빈 창 · 브라우저 오류 화면 대신
 async fn unreachable_page(mut tcp: TcpStream, why: &str) {
 	let body = format!(
-		"<!doctype html><meta charset=utf-8><title>ClaudePPT</title><body style=\"font:15px system-ui,sans-serif;padding:48px;max-width:460px;margin:auto;color:#222\"><h2 style=\"font-size:18px\">덱 주인 앱에 닿지 못했습니다</h2><p>덱 주인의 ClaudePPT 가 켜져 있고 공유 중인지 확인해 주세요. 확인한 뒤 이 창을 새로 고치면(F5) 다시 잇습니다.</p><p style=\"color:#888;font-size:13px\">{}</p>",
+		"<!doctype html><meta charset=utf-8><title>ClaudePPT</title><body style=\"font:15px system-ui,sans-serif;padding:48px;max-width:460px;margin:auto;color:#222\"><h2 style=\"font-size:18px\">소유자의 앱에 닿지 못했습니다</h2><p>소유자의 ClaudePPT 가 켜져 있고 공유 중인지 확인해 주세요. 확인한 뒤 이 창을 새로 고치면(F5) 다시 잇습니다.</p><p style=\"color:#888;font-size:13px\">{}</p>",
 		why.replace('<', "&lt;")
 	);
 	let head = format!("HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());

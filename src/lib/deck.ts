@@ -314,7 +314,7 @@ export function templateBlock(sh: Template) {
 	const s = sh.scale;
 	const step = (l: keyof Template["scale"], extra: string) =>
 		`.t-${l} { font-size: var(--fs-${l}); font-weight: var(--fw-${l}); ${extra} }`;
-	return `${TPL_START} 「${sh.name.replace(/\*\//g, "")}」 · 설정 › 템플릿이 쓰는 구획. 고치려면 템플릿을 바꾸고 「이 덱에 적용」 */
+	return `${TPL_START} 「${sh.name.replace(/\*\//g, "")}」 · 설정 › 템플릿이 쓰는 구획. 고치려면 템플릿을 바꾸고 「이 프레젠테이션에 적용」 */
 :root {
 	--ink: ${sh.ink};
 	--paper: ${sh.paper};

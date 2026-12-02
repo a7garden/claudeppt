@@ -32,7 +32,7 @@ const COOKIE: &str = "cppt_d";
 /// 「내 Claude」 열쇠를 싣는 머리글 (collab.rs RUNNER_KEY)
 const KEY_HEADER: &str = "x-cppt-runner";
 /// 덱 주인이 열쇠 · 쿠키를 거절했다 — 열쇠면 지우고 쿠키로 다시 해 본다
-const UNAUTHORIZED: &str = "덱 주인이 이 기기를 받지 않았다";
+const UNAUTHORIZED: &str = "소유자가 이 기기를 받지 않았다";
 
 /// 덱 주인에게 보이는 이 기기 — 기기 쿠키(공유 덱 창에서 읽음) 또는 「내 Claude」 열쇠
 #[derive(Clone)]
@@ -451,13 +451,13 @@ async fn session(app: &AppHandle, canon: &str, origin: &str, cred: &Cred, status
 	let up = match gate {
 		Some(addr) => match tokio::net::TcpStream::connect(addr).await {
 			Ok(tcp) => tokio_tungstenite::client_async(req, tokio_tungstenite::MaybeTlsStream::Plain(tcp)).await,
-			Err(e) => return Err(format!("덱 주인에게 붙지 못했다: {e}")),
+			Err(e) => return Err(format!("소유자에게 붙지 못했다: {e}")),
 		},
 		None => tokio_tungstenite::connect_async(req).await,
 	};
 	let (ws, _) = up.map_err(|e| match e {
 		tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == 401 || r.status() == 403 => UNAUTHORIZED.to_string(),
-		e => format!("덱 주인에게 붙지 못했다: {e}"),
+		e => format!("소유자에게 붙지 못했다: {e}"),
 	})?;
 	let (mut sink, mut stream) = ws.split();
 	// 처음 붙었으면(쿠키) 열쇠를 받아 둔다 — 다음에는 공유 덱 창 없이 붙는다
@@ -495,13 +495,13 @@ async fn session(app: &AppHandle, canon: &str, origin: &str, cred: &Cred, status
 			_ = stop.changed() => break Ok(()),
 			m = outbox.recv() => {
 				let Some(m) = m else { break Ok(()) };
-				if sink.send(Message::Text(m.into())).await.is_err() { break Err("덱 주인과 연결이 끊겼다".into()); }
+				if sink.send(Message::Text(m.into())).await.is_err() { break Err("소유자와 연결이 끊겼다".into()); }
 			}
 			m = stream.next() => {
 				let text = match m {
 					Some(Ok(Message::Text(t))) => t.to_string(),
-					Some(Ok(Message::Close(_))) | None => break Err("덱 주인이 연결을 닫았다".into()),
-					Some(Err(e)) => break Err(format!("덱 주인과 연결이 끊겼다: {e}")),
+					Some(Ok(Message::Close(_))) | None => break Err("소유자가 연결을 닫았다".into()),
+					Some(Err(e)) => break Err(format!("소유자와 연결이 끊겼다: {e}")),
 					_ => continue,
 				};
 				let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
@@ -561,7 +561,7 @@ async fn run(app: AppHandle, host: Host, mirror: Arc<tokio::sync::Mutex<Mirror>>
 	let dir = {
 		let mut m = mirror.lock().await;
 		if let Err(e) = m.sync(&host).await {
-			let _ = out.send(exit(&turn, -1, format!("덱을 받지 못했다: {e}"), None, (0, None, None)));
+			let _ = out.send(exit(&turn, -1, format!("프레젠테이션을 받지 못했다: {e}"), None, (0, None, None)));
 			return;
 		}
 		m.dir.clone()

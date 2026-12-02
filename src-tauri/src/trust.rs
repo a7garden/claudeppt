@@ -368,7 +368,7 @@ pub fn apply(st: Option<&State>, e: &Entry, repo: &dyn Repo) -> Result<State, St
 		return Ok(State { deck: hash(e), n: 0, tip: hash(e), head: head.clone(), roster: roster.clone(), roster_n: 0 });
 	};
 	if e.deck != st.deck {
-		return Err("다른 덱의 기록이다".into());
+		return Err("다른 프레젠테이션의 기록이다".into());
 	}
 	if e.n != st.n + 1 || e.prev.as_deref() != Some(st.tip.as_str()) {
 		return Err("앞 칸과 이어지지 않는다".into());
@@ -629,7 +629,7 @@ pub fn load(d: &Path) -> Res<Option<State>> {
 		if Git(d).is_ancestor(&c.commit, &commit) {
 			let mut st = c.state;
 			for e in read_chain(d, &format!("{}..{CHAIN}", c.commit))? {
-				st = apply(Some(&st), &e, &Git(d)).map_err(|why| format!("이 덱의 서명 기록 {}번 칸이 맞지 않는다: {why}", e.n))?;
+				st = apply(Some(&st), &e, &Git(d)).map_err(|why| format!("이 프레젠테이션의 서명 기록 {}번 칸이 맞지 않는다: {why}", e.n))?;
 			}
 			remember(d, commit, &st);
 			return Ok(Some(st));
@@ -637,7 +637,7 @@ pub fn load(d: &Path) -> Res<Option<State>> {
 	}
 	let v = verify(&read_chain(d, CHAIN)?, &Git(d));
 	if let Some((n, why)) = v.bad {
-		return Err(format!("이 덱의 서명 기록 {n}번 칸이 맞지 않는다: {why}"));
+		return Err(format!("이 프레젠테이션의 서명 기록 {n}번 칸이 맞지 않는다: {why}"));
 	}
 	let st = v.state;
 	if let Some(s) = &st {
@@ -807,10 +807,10 @@ pub(crate) fn approve_at(d: &Path, head: &str, proposal: Proposal) -> Res<State>
 	if !key_kept() {
 		return Err("앱 열쇠를 저장하지 못해 서명하지 않는다".into());
 	}
-	let st = load(d)?.ok_or("이 덱에는 아직 승인 기록이 없다")?;
+	let st = load(d)?.ok_or("이 프레젠테이션에는 아직 승인 기록이 없다")?;
 	let k = my_key();
 	if st.roster.person_of(&key_id(&k)).is_none_or(|p| p.role != Role::Approve) {
-		return Err("이 PC 는 이 덱의 승인자가 아니다".into());
+		return Err("이 PC 는 이 프레젠테이션의 승인자가 아니다".into());
 	}
 	let tree = Git(d).tree(head).ok_or("합친 커밋을 읽지 못했다")?;
 	let mut e = Entry { v: 1, deck: st.deck.clone(), n: st.n + 1, prev: Some(st.tip.clone()), at: now(), body: Body::Approve { base: st.head.clone(), head: head.into(), tree, proposal: Some(proposal), rewind: false }, sigs: vec![] };
@@ -911,7 +911,7 @@ pub(crate) fn change(d: &Path, signer: &SecretKey, f: impl FnOnce(&mut Roster) -
 	}
 	let _l = vcs::lock(d)?;
 	seal(d);
-	let st = load(d)?.ok_or("이 덱에는 아직 서명 기록이 없다: 판을 하나 남기면 생긴다")?;
+	let st = load(d)?.ok_or("이 프레젠테이션에는 아직 서명 기록이 없다: 판을 하나 남기면 생긴다")?;
 	let mut roster = st.roster.clone();
 	f(&mut roster)?;
 	if roster == st.roster {
@@ -935,7 +935,7 @@ pub(crate) fn change(d: &Path, signer: &SecretKey, f: impl FnOnce(&mut Roster) -
 pub fn trust_cosign(dir: String, hash_: String) -> Res<View> {
 	let d = Path::new(&dir);
 	let _l = vcs::lock(d)?;
-	let st = load(d)?.ok_or("이 덱에는 아직 서명 기록이 없다")?;
+	let st = load(d)?.ok_or("이 프레젠테이션에는 아직 서명 기록이 없다")?;
 	let mut e = pendings(d, &st).into_iter().find(|e| proposal_id(e) == hash_).ok_or("서명을 기다리는 명부 판이 없다 (그 사이 명부가 바뀌었다)")?;
 	let k = my_key();
 	if st.roster.person_of(&key_id(&k)).is_none_or(|p| p.role != Role::Approve) {
@@ -1218,7 +1218,7 @@ pub fn trust_recover(dir: String, secret: String) -> Res<View> {
 		if r.person_of(&mine).is_some() {
 			return Err("이 앱은 이미 명부에 있다".into());
 		}
-		let p = r.people.iter_mut().find(|p| p.keys.contains(&rid)).ok_or("이 덱의 복구 열쇠가 아니다")?;
+		let p = r.people.iter_mut().find(|p| p.keys.contains(&rid)).ok_or("이 프레젠테이션의 복구 열쇠가 아니다")?;
 		p.keys.push(mine);
 		Ok(())
 	})?;
@@ -1353,7 +1353,7 @@ mod tests {
 		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("이어지지"));
 		let mut e = approve(&d, &st2, &c3);
 		e.deck = "x".repeat(64);
-		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("다른 덱"));
+		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("다른 프레젠테이션"));
 		let old = chain(&d)[1].clone();
 		assert!(apply(Some(&st2), &old, &Git(&d)).is_err());
 		// 맞는 것은 들어간다

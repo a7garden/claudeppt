@@ -375,7 +375,7 @@ pub fn vcs_work_finish(dir: String, key: String, turn: String, message: String, 
 /// 묶음 하나를 덱 위에 얹는다 (잠근 채로 부른다). 못 얹으면 덱은 그대로 두고 보류 갈래로 남긴다
 fn land(d: &Path, c: &str, name: &str) -> Res<Landed> {
 	// 덱에 판으로 남지 않은 것(앱 밖에서 고친 것)이 있으면 먼저 — 얹기는 깨끗한 덱 위에서만 한다. 섞이면 되돌릴 때 함께 날아간다
-	commit_all(d, "덱에 남아 있던 변경", None)?;
+	commit_all(d, "프레젠테이션에 남아 있던 변경", None)?;
 	let files = files_of(d, c)?;
 	let hold = format!("{HOLD}{name}");
 	match run(d, &["cherry-pick", c]) {
@@ -446,7 +446,7 @@ pub fn vcs_hold_take(dir: String, name: String, message: String, author: Option<
 	let r = format!("{HOLD}{}", plain(&name)?);
 	let c = run(d, &["rev-parse", &r])?;
 	let _l = lock(d)?;
-	commit_all(d, "덱에 남아 있던 변경", None)?;
+	commit_all(d, "프레젠테이션에 남아 있던 변경", None)?;
 	for line in run(d, &["diff-tree", "--no-commit-id", "--name-status", "-r", &c])?.lines() {
 		let Some((st, rel)) = line.split_once('\t') else { continue };
 		if st.starts_with('D') {

@@ -59,7 +59,7 @@ pub struct Where {
 pub fn vcs_where(dir: String) -> Res<Where> {
 	let d = Path::new(&dir);
 	let common = run(d, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-	let main = Path::new(common.trim()).parent().ok_or("덱 폴더를 찾지 못했다")?.to_path_buf();
+	let main = Path::new(common.trim()).parent().ok_or("프레젠테이션 폴더를 찾지 못했다")?.to_path_buf();
 	let sian = run(d, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().and_then(|b| b.strip_prefix(SIAN).map(String::from));
 	let name = sian.as_deref().and_then(|id| conf(&main, id, "description"));
 	let origin = run(&main, &["remote", "get-url", "origin"]).ok().filter(|s| !s.is_empty());
@@ -371,10 +371,10 @@ pub fn vcs_fork(dir: String, dest: String) -> Res<()> {
 #[tauri::command(async)]
 pub fn vcs_fork_send(dir: String, name: String, by: Option<String>) -> Res<String> {
 	let d = Path::new(&dir);
-	let origin = run(d, &["remote", "get-url", "origin"]).map_err(|_| "원본을 모르는 덱이다 (사본이 아니다)".to_string())?;
+	let origin = run(d, &["remote", "get-url", "origin"]).map_err(|_| "원본을 모르는 프레젠테이션이다 (사본이 아니다)".to_string())?;
 	let o = Path::new(origin.trim());
 	if !o.join(".git").exists() {
-		return Err("원본 덱을 이 PC 에서 찾지 못했다. CPPT 로 보내 원본에서 「사본에서 가져오기」로 받는다".into());
+		return Err("원본 프레젠테이션을 이 PC 에서 찾지 못했다. CPPT 로 보내 원본에서 「사본에서 가져오기」로 받는다".into());
 	}
 	{
 		let _l = lock(d)?;
@@ -402,14 +402,14 @@ pub fn vcs_fork_fetch(dir: String, from: String, name: String, by: Option<String
 	let d = Path::new(&dir);
 	let f = Path::new(&from);
 	if !f.join(".git").exists() || !f.join("deck.json").is_file() {
-		return Err("덱 폴더가 아니다".into());
+		return Err("프레젠테이션 폴더가 아니다".into());
 	}
 	let id = new_id();
 	let b = format!("{SIAN}{id}");
 	run(d, &["fetch", "-q", "--no-tags", &f.to_string_lossy(), &format!("HEAD:refs/heads/{b}")])?;
 	if run(d, &["merge-base", &main_branch(d), &b]).is_err() {
 		let _ = run(d, &["branch", "-D", &b]);
-		return Err("이 덱과 이력이 이어지지 않은 덱이다 — 이 덱에서 떼어 간 사본만 가져온다".into());
+		return Err("이력이 이어지지 않은 프레젠테이션이다 — 이 프레젠테이션에서 떼어 간 사본만 가져온다".into());
 	}
 	name_sian(d, &b, &name, by.as_deref(), &id)?;
 	let mut s = sian_of(d, &id, &worktrees(d))?;

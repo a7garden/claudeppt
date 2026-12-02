@@ -1085,7 +1085,7 @@ const ko = {
 	msPh_text: "텍스트",
 	msPh_picture: "그림",
 	msEditHint: "그린 도형 · 글 · 그림은 이 레이아웃을 쓰는 모든 슬라이드 뒤에 깔립니다. 개체 틀 자리는 새 슬라이드부터 따릅니다",
-	msBuiltInHint: "누르면 이 레이아웃을 덱에 따로 두고 고칩니다",
+	msBuiltInHint: "누르면 이 레이아웃을 프레젠테이션에 따로 두고 고칩니다",
 	msSaveTpl: "템플릿으로 저장",
 	msSaveTplHint: "지금 테마 값과 레이아웃을 새 템플릿으로 저장합니다 (설정 › 템플릿)",
 	msTplName: "템플릿 이름",

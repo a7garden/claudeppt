@@ -532,10 +532,10 @@ fn pool_view(patch: &Value, want: Option<&str>, s: &Shared) -> Value {
 pub async fn collab_start(app: AppHandle, dir: String, title: String) -> Res<Info> {
 	let dir = PathBuf::from(dir);
 	if let Some(h) = hub(&app) {
-		return if h.dir == dir { Ok(h.info()) } else { Err(format!("「{}」 덱을 공유하고 있다", h.title)) };
+		return if h.dir == dir { Ok(h.info()) } else { Err(format!("「{}」 프레젠테이션을 공유하고 있다", h.title)) };
 	}
 	if dir.as_os_str().is_empty() || !app.state::<AppState>().projects.lock().unwrap().values().any(|p| *p == dir) {
-		return Err("공유할 덱을 먼저 연다".into());
+		return Err("공유할 프레젠테이션을 먼저 연다".into());
 	}
 	let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(err)?;
 	let port = listener.local_addr().map_err(err)?.port();
@@ -764,7 +764,7 @@ pub async fn collab_join(app: AppHandle, url: String) -> Res<String> {
 	let canon = crate::p2p::canon(&url)?;
 	let origin = crate::p2p::reach(&app, &canon).await?;
 	let u = tauri::Url::parse(&format!("{origin}{}", path_of(&url))).map_err(|_| "링크가 올바르지 않다".to_string())?;
-	let host = if crate::p2p::id_of(&canon).is_some() { "공유 덱".to_string() } else { u.host_str().unwrap_or("").to_string() };
+	let host = if crate::p2p::id_of(&canon).is_some() { "공유 프레젠테이션".to_string() } else { u.host_str().unwrap_or("").to_string() };
 	let label = join_label(&canon);
 	if let Some(w) = app.get_webview_window(&label) {
 		let _ = w.unminimize();
@@ -1187,7 +1187,7 @@ async fn rpc(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<Who>, ax
 	let cmd = q["cmd"].as_str().unwrap_or("");
 	let a = &q["args"];
 	let dir = a["id"].as_str().and_then(|id| h.shared_dir(id));
-	let Some(dir) = dir else { return (StatusCode::NOT_FOUND, "덱이 열려 있지 않다").into_response() };
+	let Some(dir) = dir else { return (StatusCode::NOT_FOUND, "프레젠테이션이 열려 있지 않다").into_response() };
 	let rel = a["rel"].as_str().unwrap_or("");
 	// 담당 쪽만 보는 사람 — 읽어도 되는 파일만, 변경 기록은 빈 것
 	if let Some(al) = h.allow_for(&who.device) {
@@ -1507,7 +1507,7 @@ fn hash_of(cache: &Mutex<HashMap<PathBuf, (u64, std::time::SystemTime, String)>>
 
 /// 사본에 넣을 파일 목록과 내용 지문
 async fn runner_manifest(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<Who>) -> Response {
-	let Some((id, dir)) = h.deck_dir() else { return (StatusCode::NOT_FOUND, "덱이 열려 있지 않다").into_response() };
+	let Some((id, dir)) = h.deck_dir() else { return (StatusCode::NOT_FOUND, "프레젠테이션이 열려 있지 않다").into_response() };
 	let h2 = h.clone();
 	let allow = h.allow_for(&who.device);
 	let files = tokio::task::spawn_blocking(move || {

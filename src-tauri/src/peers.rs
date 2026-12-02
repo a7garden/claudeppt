@@ -52,7 +52,7 @@ pub async fn serve(conn: Connection) {
 			let made = {
 				let out = out.clone();
 				tauri::async_runtime::spawn_blocking(move || {
-					let d = sync::deck_dir(&ask.deck).ok_or("이 PC 에 없는 덱")?;
+					let d = sync::deck_dir(&ask.deck).ok_or("이 PC 에 없는 프레젠테이션")?;
 					if ask.ack {
 						return sync::acknowledge(&d, &who, &ask.haves).map(|_| false);
 					}
