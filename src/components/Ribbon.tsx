@@ -77,6 +77,9 @@ import { useGlide } from "../lib/glide";
 
 export interface SelInfo {
 	tag: string;
+	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
+	inside?: boolean;
+	inner?: boolean;
 	/** 고른 것의 자리(자식 번호 길) — 값 칸이 열릴 때 잡아 두는 대상 */
 	target?: number[] | null;
 	editing: boolean;

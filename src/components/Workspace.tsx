@@ -1446,6 +1446,8 @@ function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { t
 	if (sel.editing) return t("hintText");
 	if ((sel.count ?? 0) > 1) return t("hintMany").replace("{n}", String(sel.count));
 	if (sel.tag === "table" && !sel.cell) return t("rbCellHint");
+	if (sel.inside) return t("hintInside");
+	if (sel.inner) return t("hintInner");
 	return t("hintOne");
 }
 
