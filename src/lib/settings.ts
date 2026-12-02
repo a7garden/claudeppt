@@ -61,8 +61,10 @@ export interface Settings {
 	/** 덱 폴더들이 쌓이는 저장 폴더 */
 	library: string;
 	recent: string[];
-	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리 */
-	claude: { path: string; model: string; effort: string; isolated: boolean };
+	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리
+	 *  engine — 앱 안 요청을 돌릴 CLI (2026.12.02 · engine.rs). path · model 은 Claude Code 의 것이고, codex · gemini 는 그 CLI 의 경로 · 모델이다.
+	 *  팀원 PC 실행(runner.rs)은 엔진과 상관없이 path · model 로 Claude 를 쓴다 */
+	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli };
 	image: { provider: ImageProvider; openaiKey: string; geminiKey: string; openaiModel: string; geminiModel: string };
 	templates: Template[];
 	/** 새 덱에 쓰는 템플릿 id */
@@ -81,6 +83,19 @@ export interface Settings {
 	/** 앱으로 들어간 공유 덱 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
 	shared: SharedDeck[];
 }
+export type Engine = "claude" | "codex" | "gemini";
+export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
+/** 화면에 보이는 엔진 이름 */
+export const ENGINE_NAME: Record<Engine, string> = { claude: "Claude Code", codex: "Codex CLI", gemini: "Gemini CLI" };
+/** path 가 비면 저절로 찾는다 · model 이 비면 그 CLI 의 기본 모델 */
+export interface EngineCli { path: string; model: string }
+
+/** 앱 안 요청을 돌릴 엔진과 그 실행 파일 · 모델 — claude_run 에 그대로 넘긴다 (api.claudeRun) */
+export function engineRun(s: Settings): { engine: Engine; claudePath: string; model: string } {
+	const c = s.claude;
+	return c.engine === "claude" ? { engine: "claude", claudePath: c.path, model: c.model } : { engine: c.engine, claudePath: c[c.engine].path, model: c[c.engine].model };
+}
+
 /** mine — 이 덱 주인에게 내 PC 의 Claude 를 쓰게 한다 (runner.rs). 앱으로 들어가면 켜진다(2026.11.27, join.ts) · 사람이 끈 것(false)은 그대로. 없으면 아직 정하지 않았다 */
 export interface SharedDeck { url: string; at: number; mine?: boolean; title?: string }
 
@@ -122,7 +137,7 @@ export const DEFAULTS: Settings = {
 	theme: "system",
 	library: "",
 	recent: [],
-	claude: { path: "", model: "", effort: "", isolated: true },
+	claude: { path: "", model: "", effort: "", isolated: true, engine: "claude", codex: { path: "", model: "" }, gemini: { path: "", model: "" } },
 	image: { provider: "svg", openaiKey: "", geminiKey: "", openaiModel: "gpt-image-1", geminiModel: "gemini-2.5-flash-image" },
 	templates: [BASIC],
 	template: BASIC.id,
@@ -140,7 +155,8 @@ export function templateOf(s: Settings, id?: string): Template {
 	return s.templates.find((x) => x.id === id) || s.templates.find((x) => x.id === s.template) || s.templates[0] || BASIC;
 }
 
-const merge = (v: any): Settings => {
+/** 저장된 설정(옛 꼴 포함) → 지금 꼴. 시험이 부른다 (settings.test.ts) */
+export const merge = (v: any): Settings => {
 	// 2026.11.24 : 「도형」 탭 · 「추가 지침」 · 이미지 화풍을 템플릿 하나로 모았다. 옛 설정은 「기본」 템플릿 하나로 옮긴다.
 	// 「프롬프트」(앱 기본 프롬프트 갈아 끼우기)는 없앴다 — 바꾸면 내보내기 규칙이 빠져 PPTX 가 깨지고, 스타일은 템플릿 지침으로 충분하다
 	const templates: Template[] = Array.isArray(v?.templates) && v.templates.length
@@ -152,7 +168,12 @@ const merge = (v: any): Settings => {
 	return {
 		...DEFAULTS,
 		...rest,
-		claude: { ...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false },
+		claude: {
+			...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false,
+			engine: ENGINES.includes(claude.engine) ? claude.engine : "claude",
+			codex: { ...DEFAULTS.claude.codex, ...(claude.codex || {}) },
+			gemini: { ...DEFAULTS.claude.gemini, ...(claude.gemini || {}) },
+		},
 		image: { ...DEFAULTS.image, ...image },
 		templates,
 		template: templates.some((x) => x.id === v?.template) ? v.template : templates[0].id,

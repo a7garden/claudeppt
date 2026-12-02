@@ -5,15 +5,17 @@
 //
 // 목차
 //   TBL_OPTS · DEFAULT_OPTS   옵션 이름 (속성에 쓰는 짧은 이름 — 공유 덱 팀원 편집은 속성 값 32자까지다)
+//                             2026.12.02 : 마지막 열 · 줄무늬 열을 뺐다. 업무 표에서 거의 쓰지 않고 옵션 칸만 늘렸다
 //   TBL_KINDS · TBL_COLORS    스타일 갈래(스타일 없음 · 밝게 · 보통 1 · 보통 2 · 어둡게) × 테마 색
 //   tblRules                  스타일 이름 → 칸 자리별 규칙
 //   tblCellStyle              (규칙, 옵션, 칸 자리) → 그 칸에 입힐 서식 — rt.js 의 applyTblRules 와 같은 차례로 합친다 (미리 보기 · 시험용)
 
-export type TblOpt = "hdr" | "tot" | "brow" | "fcol" | "lcol" | "bcol";
-/** PowerPoint 「표 스타일 옵션」 차례: 머리글 행 · 요약 행 · 줄무늬 행 · 첫째 열 · 마지막 열 · 줄무늬 열 */
-export const TBL_OPTS: TblOpt[] = ["hdr", "tot", "brow", "fcol", "lcol", "bcol"];
-/** PowerPoint 새 표의 기본 — 머리글 행 · 줄무늬 행 */
-export const DEFAULT_OPTS: TblOpt[] = ["hdr", "brow"];
+export type TblOpt = "hdr" | "tot" | "brow" | "fcol";
+/** PowerPoint 「표 스타일 옵션」 차례: 머리글 행 · 요약 행 · 줄무늬 행 · 첫째 열 */
+export const TBL_OPTS: TblOpt[] = ["hdr", "tot", "brow", "fcol"];
+/** 옵션을 적지 않은 표(새 표 · Claude 가 지은 표)의 기본은 머리글 행만이다. 줄무늬는 스타일을 고를 때 켠다
+ *  2026.12.02 : PowerPoint 새 표 기본(머리글 행 · 줄무늬 행)에서 줄였다. 업무 표는 대개 칠하지 않은 눈금 표다 (rt.js 의 기본값과 같게 둔다) */
+export const DEFAULT_OPTS: TblOpt[] = ["hdr"];
 
 export type TblKind = "none" | "light1" | "medium1" | "medium2" | "dark1";
 export const TBL_KINDS: TblKind[] = ["none", "light1", "medium1", "medium2", "dark1"];
@@ -27,9 +29,7 @@ export interface TblRules {
 	body?: Record<string, string>;
 	band1?: Record<string, string>;
 	band2?: Record<string, string>;
-	bandCol?: Record<string, string>;
 	first?: Record<string, string>;
-	last?: Record<string, string>;
 	header?: Record<string, string>;
 	total?: Record<string, string>;
 	edgeTop?: string;
@@ -56,20 +56,18 @@ export function tblRules(id: string): TblRules | null {
 		case "light1": return {
 			cell: { border: "none", color: INK },
 			band1: { background: tint(16) },
-			bandCol: { background: tint(16) },
 			header: { "font-weight": "700", "border-bottom": line(1.5, A) },
 			total: { "font-weight": "700", "border-top": line(1.5, A) },
-			first: { "font-weight": "700" }, last: { "font-weight": "700" },
+			first: { "font-weight": "700" },
 			edgeTop: line(1.5, A), edgeBottom: line(1.5, A),
 		};
 		// 보통 스타일 1 — 테마 색 눈금 · 머리글 칠 · 옅은 줄무늬
 		case "medium1": return {
 			cell: { border: line(1, A), color: INK, background: PAPER },
 			band1: { background: tint(22) },
-			bandCol: { background: tint(22) },
 			header: { background: A, color: PAPER, "font-weight": "700" },
 			total: { "font-weight": "700", "border-top": `3px double ${A}` },
-			first: { "font-weight": "700" }, last: { "font-weight": "700" },
+			first: { "font-weight": "700" },
 		};
 		// 보통 스타일 2 — PowerPoint 새 표의 기본. 흰 눈금 · 머리글 칠 · 두 단계 줄무늬
 		case "medium2": return {
@@ -77,29 +75,25 @@ export function tblRules(id: string): TblRules | null {
 			body: { background: tint(22) },
 			band1: { background: tint(40) },
 			band2: { background: tint(22) },
-			bandCol: { background: tint(40) },
 			header: { background: A, color: PAPER, "font-weight": "700" },
 			total: { background: A, color: PAPER, "font-weight": "700", "border-top": `3px double ${PAPER}` },
 			first: { background: A, color: PAPER, "font-weight": "700" },
-			last: { background: A, color: PAPER, "font-weight": "700" },
 		};
 		// 어둡게 스타일 1 — 짙은 칸에 흰 글자
 		case "dark1": return {
 			cell: { border: "none", color: PAPER, background: A },
 			band1: { background: shade(82) },
-			bandCol: { background: shade(82) },
 			header: { background: shade(55), "font-weight": "700", "border-bottom": line(2, PAPER) },
 			total: { background: shade(55), "font-weight": "700", "border-top": line(2, PAPER) },
 			first: { background: shade(65), "font-weight": "700" },
-			last: { background: shade(65), "font-weight": "700" },
 		};
 	}
 }
 
-/** 칸 하나의 자리 — 행 · 열 시작과 끝(포함), 표의 행 · 열 수 */
-export interface CellAt { r: number; c: number; r2: number; c2: number; rows: number; cols: number }
+/** 칸 하나의 자리 — 행 · 열 시작, 행 끝(포함), 표의 행 수 */
+export interface CellAt { r: number; c: number; r2: number; rows: number }
 
-/** 그 칸에 입힐 서식 — 칸 → 몸(줄무늬) → 첫째 · 마지막 열 → 머리글 · 요약 행 차례로 덮는다 (PowerPoint 표 스타일의 겹침 차례와 같다) */
+/** 그 칸에 입힐 서식 — 칸 → 몸(줄무늬) → 첫째 열 → 머리글 · 요약 행 차례로 덮는다 (PowerPoint 표 스타일의 겹침 차례와 같다) */
 export function tblCellStyle(rules: TblRules, opts: Iterable<TblOpt>, at: CellAt): Record<string, string> {
 	const o = new Set(opts);
 	const head = o.has("hdr") && at.r === 0;
@@ -107,12 +101,9 @@ export function tblCellStyle(rules: TblRules, opts: Iterable<TblOpt>, at: CellAt
 	const out: Record<string, string> = { ...rules.cell };
 	if (!head && !total) {
 		const bi = at.r - (o.has("hdr") ? 1 : 0);
-		const ci = at.c - (o.has("fcol") ? 1 : 0);
 		Object.assign(out, o.has("brow") ? (bi % 2 === 0 ? rules.band1 : rules.band2 ?? rules.body) : rules.body);
-		if (o.has("bcol") && ci % 2 === 0) Object.assign(out, rules.bandCol);
 	}
 	if (o.has("fcol") && at.c === 0) Object.assign(out, rules.first);
-	if (o.has("lcol") && at.c2 === at.cols - 1) Object.assign(out, rules.last);
 	if (head) Object.assign(out, rules.header);
 	if (total) Object.assign(out, rules.total);
 	if (at.r === 0 && rules.edgeTop) out["border-top"] = rules.edgeTop;
@@ -146,11 +137,6 @@ export type TblDir = keyof typeof TBL_DIRS;
 export interface TblInfo {
 	style: string | null;
 	opts: string[];
-	shadow: boolean;
-	w: number;
-	h: number;
 	scope: "cell" | "row" | "col" | "table";
-	/** 들고 있는 테두리 그리기 도구 — 표 그리기 · 지우개 (rt.js tdraw · 2026.12.02) */
-	draw?: "draw" | "erase" | null;
 	cell: { dir: TblDir; align: string; valign: string; pad: number[]; rowH: number; colW: number; merged: boolean } | null;
 }

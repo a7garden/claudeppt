@@ -16,7 +16,10 @@
 //              --disable-slash-commands 를 빼 사용자의 CLAUDE.md · 스킬 · 플러그인 · 훅 · MCP · 슬래시 명령을 그대로 쓰고, 스킬을 부를 수 있게 Skill 도구를 더한다.
 //              시스템 프롬프트 · 셸 · 웹 없음은 그대로다 — 내보내기 규칙이 빠지면 PPTX 가 깨지고, 셸이 있으면 덱 폴더 밖을 건드린다.
 //              팀원 PC 실행(runner.rs) · 글꼴 찾기 · 점검 검토는 늘 격리다 — 남의 요청이 내 설정(MCP · 훅)으로 돌거나, 앱이 기대한 답 꼴이 사용자 설정에 흔들리면 안 된다.
+// 2026.12.02 : 「설정 › Claude › 엔진」에서 Codex CLI · Gemini CLI 를 고르면 같은 자리(execute)에서 그 CLI 를 띄운다.
+//              인자 · 출력을 이 꼴(stream-json)로 옮기는 일은 engine.rs 가 한다. 팀원 PC 실행(runner.rs)은 그 PC 의 Claude 로만 돈다.
 
+use crate::engine::{self, Engine};
 use crate::{AppState, Res, err};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -157,14 +160,16 @@ mod job {
 }
 
 #[tauri::command]
-pub async fn claude_detect(path: String) -> Res<Option<Detected>> {
-	let Some(exe) = resolve(&path) else { return Ok(None) };
-	let mut c = tokio::process::Command::new(&exe);
-	c.arg("--version");
+pub async fn claude_detect(path: String, engine: Option<String>) -> Res<Option<Detected>> {
+	// engine 이 없으면 Claude Code (옛 화면). npm 으로 깐 codex · gemini 는 node 로 그 스크립트를 띄운다 (engine.rs Launch)
+	let Some(l) = engine::resolve(Engine::parse(engine.as_deref()), &path) else { return Ok(None) };
+	let mut c = tokio::process::Command::new(&l.program);
+	c.args(&l.pre).arg("--version");
 	#[cfg(windows)]
 	c.creation_flags(0x0800_0000);
 	let out = c.output().await.map_err(err)?;
-	Ok(Some(Detected { path: exe.to_string_lossy().into(), version: String::from_utf8_lossy(&out.stdout).trim().to_string() }))
+	let shown = l.pre.last().map(PathBuf::from).unwrap_or(l.program);
+	Ok(Some(Detected { path: shown.to_string_lossy().into(), version: String::from_utf8_lossy(&out.stdout).trim().to_string() }))
 }
 
 #[derive(Deserialize)]
@@ -186,6 +191,8 @@ pub struct RunSpec {
 	mode: Option<String>,
 	/// false 면 사용자 Claude 설정을 쓴다 (머리말 2026.12.01). 주지 않으면 격리 — 쪽 고치기 밖의 mode 는 이 값을 보지 않는다
 	isolated: Option<bool>,
+	/// "codex" · "gemini" 면 그 CLI 로 돈다 (engine.rs). 주지 않으면 Claude Code. claude_path 는 고른 엔진의 실행 파일 경로다
+	engine: Option<String>,
 }
 
 // ── 세션 기록 지키기 ──
@@ -315,6 +322,9 @@ pub struct Done {
 /// claude 한 번 돌리기에 드는 것 — 덱 주인 실행(claude_run)과 팀원 PC 실행(runner.rs)이 같이 쓴다
 pub struct Job<'a> {
 	pub exe: PathBuf,
+	/// exe 앞에 줄 인자. npm 으로 깐 codex · gemini 는 node 로 그 스크립트를 띄운다 (engine.rs Launch)
+	pub pre: Vec<String>,
+	pub engine: Engine,
 	pub dir: &'a Path,
 	pub prompt: &'a str,
 	pub system: &'a str,
@@ -348,10 +358,80 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 	let run_dir = job.dir.join(".claudeppt/run");
 	std::fs::create_dir_all(&run_dir).map_err(err)?;
 	let sys_file = run_dir.join("system.md");
-	std::fs::write(&sys_file, job.system).map_err(err)?;
+	std::fs::write(&sys_file, engine::system_text(job.engine, job.system)).map_err(err)?;
 
 	// 격리를 끄는 것은 쪽 고치기만 — 글꼴 찾기 · 검토는 앱이 답 꼴을 기대한다 (머리말)
 	let open = !job.isolated && job.mode == Mode::Edit;
+	// 다른 엔진은 인자 · 표준 입력을 engine.rs 가 만들고, 출력 줄을 이 꼴로 옮긴다(tr)
+	let (args, envs, input) = if job.engine == Engine::Claude {
+		(claude_args(&job, open, &sys_file), vec![], job.prompt.to_string())
+	} else {
+		let ask = engine::Ask { engine: job.engine, prompt: job.prompt, system: job.system, model: job.model, effort: job.effort, resume: job.resume, mode: job.mode, open };
+		let p = engine::prepare(&ask, &sys_file);
+		(p.args, p.envs, p.input)
+	};
+	let mut tr = (job.engine != Engine::Claude).then(|| engine::Tr::new(job.engine));
+
+	let mut cmd = tokio::process::Command::new(&job.exe);
+	cmd.current_dir(job.dir).args(&job.pre).args(&args).envs(envs).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+	#[cfg(windows)]
+	cmd.creation_flags(0x0800_0000);
+	let mut child = cmd.spawn().map_err(|e| format!("{} 를 띄우지 못했다: {e}", job.engine.name()))?;
+	adopt(&child);
+	if let Some(pid) = child.id() {
+		on_pid(pid);
+	}
+	let mut stdin = child.stdin.take().unwrap();
+	stdin.write_all(input.as_bytes()).await.map_err(err)?;
+	drop(stdin);
+
+	let stdout = child.stdout.take().unwrap();
+	let stderr = child.stderr.take().unwrap();
+	let err_task = tokio::spawn(async move {
+		let mut s = String::new();
+		let mut r = BufReader::new(stderr).lines();
+		while let Ok(Some(l)) = r.next_line().await {
+			if s.len() < 8000 {
+				s.push_str(&l);
+				s.push('\n');
+			}
+		}
+		s
+	});
+	let mut lines = BufReader::new(stdout).lines();
+	// 이 턴이 쓴 세션 id — 남길 기록을 찾는 데 쓴다. 이어 쓰기 · 새 id 를 준 경우가 아니면 init 사건에서 읽는다
+	let mut sid = match job.engine {
+		Engine::Claude => job.resume.map(String::from).or_else(|| job.session_id.filter(|s| valid_sid(s)).map(String::from)),
+		_ => None,
+	};
+	while let Ok(Some(line)) = lines.next_line().await {
+		if let Some(tr) = tr.as_mut() {
+			tr.feed(&line).into_iter().for_each(&mut on_line);
+			continue;
+		}
+		if sid.is_none() && line.contains("\"subtype\":\"init\"") {
+			sid = serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v["session_id"].as_str().map(String::from));
+		}
+		on_line(line);
+	}
+	let status = child.wait().await.map_err(err)?;
+	let stderr = err_task.await.unwrap_or_default();
+	let code = status.code().unwrap_or(-1);
+	if let Some(tr) = tr.as_mut() {
+		tr.end(code).into_iter().for_each(&mut on_line);
+		// 엔진 이름이 붙은 id (engine.rs 머리말). Codex 는 이 세션에 붙인 지침의 지문을 남긴다
+		sid = tr.sid.clone();
+		if let Some(id) = sid.as_deref().map(|s| engine::split_sid(s).1) {
+			engine::remember_system(job.engine, id, job.system);
+		}
+	}
+	// 시스템 프롬프트를 덱 폴더에 남기지 않는다 — claude 는 시작할 때 한 번 읽고 끝이다
+	let _ = std::fs::remove_file(&sys_file);
+	Ok(Ended { code, stderr, sid })
+}
+
+/// Claude Code 인자 (머리말의 격리 인자)
+fn claude_args(job: &Job, open: bool, sys_file: &Path) -> Vec<String> {
 	let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].map(String::from).to_vec();
 	if !open {
 		args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"].map(String::from));
@@ -379,56 +459,24 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 	} else if let Some(sid) = job.session_id.filter(|s| valid_sid(s)) {
 		args.extend(["--session-id".into(), sid.into()]);
 	}
-
-	let mut cmd = tokio::process::Command::new(&job.exe);
-	cmd.current_dir(job.dir).args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-	#[cfg(windows)]
-	cmd.creation_flags(0x0800_0000);
-	let mut child = cmd.spawn().map_err(|e| format!("claude 를 띄우지 못했다: {e}"))?;
-	adopt(&child);
-	if let Some(pid) = child.id() {
-		on_pid(pid);
-	}
-	let mut stdin = child.stdin.take().unwrap();
-	stdin.write_all(job.prompt.as_bytes()).await.map_err(err)?;
-	drop(stdin);
-
-	let stdout = child.stdout.take().unwrap();
-	let stderr = child.stderr.take().unwrap();
-	let err_task = tokio::spawn(async move {
-		let mut s = String::new();
-		let mut r = BufReader::new(stderr).lines();
-		while let Ok(Some(l)) = r.next_line().await {
-			if s.len() < 8000 {
-				s.push_str(&l);
-				s.push('\n');
-			}
-		}
-		s
-	});
-	let mut lines = BufReader::new(stdout).lines();
-	// 이 턴이 쓴 세션 id — 남길 기록을 찾는 데 쓴다. 이어 쓰기 · 새 id 를 준 경우가 아니면 init 사건에서 읽는다
-	let mut sid = job.resume.map(String::from).or_else(|| job.session_id.filter(|s| valid_sid(s)).map(String::from));
-	while let Ok(Some(line)) = lines.next_line().await {
-		if sid.is_none() && line.contains("\"subtype\":\"init\"") {
-			sid = serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v["session_id"].as_str().map(String::from));
-		}
-		on_line(line);
-	}
-	let status = child.wait().await.map_err(err)?;
-	let stderr = err_task.await.unwrap_or_default();
-	// 시스템 프롬프트를 덱 폴더에 남기지 않는다 — claude 는 시작할 때 한 번 읽고 끝이다
-	let _ = std::fs::remove_file(&sys_file);
-	Ok(Ended { code: status.code().unwrap_or(-1), stderr, sid })
+	args
 }
 
 #[tauri::command]
 pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpec) -> Res<Done> {
-	let exe = resolve(&spec.claude_path).ok_or("claude 실행 파일을 찾지 못했다 — 설정 › Claude 에서 경로를 준다")?;
+	let eng = Engine::parse(spec.engine.as_deref());
+	let launch = engine::resolve(eng, &spec.claude_path).ok_or(format!("{} 실행 파일을 찾지 못했다 — 설정 › Claude 에서 경로를 준다", eng.name()))?;
 	let dir = PathBuf::from(&spec.dir);
 	let cwd = spec.cwd.as_deref().map(PathBuf::from).unwrap_or_else(|| dir.clone());
-	let root = projects_root();
-	let resume = spec.resume.as_deref().filter(|s| !s.is_empty());
+	// 이을 세션이 다른 엔진의 것이면 띄우지 않는다. 화면이 「No conversation found」를 보고 지난 대화를 요약해 새 세션으로 다시 돌린다 (engine.rs 머리말)
+	let resume = match spec.resume.as_deref().filter(|s| !s.is_empty()).map(engine::split_sid) {
+		Some((e, id)) if e != eng || !valid_sid(id) => {
+			return Ok(Done { turn: spec.turn, code: 1, stderr: format!("No conversation found: 이 세션은 {} 의 대화다", e.name()) });
+		}
+		r => r.map(|(_, id)| id),
+	};
+	// 세션 기록 지키기는 Claude 세션만 (다른 엔진은 그 CLI 가 제 자리에 둔다)
+	let root = projects_root().filter(|_| eng == Engine::Claude);
 	if let (Some(sid), Some(r)) = (resume, &root) {
 		restore_transcript(r, &cwd, &dir, sid);
 	}
@@ -436,7 +484,9 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 	let (app2, turn2) = (app.clone(), turn.clone());
 	let runs = &state.runs;
 	let job = Job {
-		exe,
+		exe: launch.program,
+		pre: launch.pre,
+		engine: eng,
 		dir: &cwd,
 		prompt: &spec.prompt,
 		system: &spec.system,

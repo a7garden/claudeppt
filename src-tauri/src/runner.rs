@@ -588,6 +588,9 @@ async fn run(app: AppHandle, host: Host, mirror: Arc<tokio::sync::Mutex<Mirror>>
 	set(&app, &status, "running", "");
 	let job = crate::claude::Job {
 		exe,
+		pre: vec![],
+		// 팀원 PC 는 그 PC 의 Claude 로만 돈다. 세션 기록을 덱 주인과 주고받는 길(transcript)이 Claude 꼴이다
+		engine: crate::engine::Engine::Claude,
 		dir: &dir,
 		prompt: v["prompt"].as_str().unwrap_or(""),
 		system: v["system"].as_str().unwrap_or(""),

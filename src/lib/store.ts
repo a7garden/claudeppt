@@ -46,7 +46,7 @@ import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from
 import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
 import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
 import { type Step, closeAll, toolInfo } from "./trail";
-import { type Template, templateOf, useSettings } from "./settings";
+import { engineRun, type Template, templateOf, useSettings } from "./settings";
 // 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
 import { buildHtml } from "./exportHtml";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
@@ -414,7 +414,8 @@ const shortReason = (r: string) => {
 function fontGaps(get: () => S, set: Setter, head: string, gaps: FontGap[]) {
 	const subs = gaps.filter((g) => g.substitute);
 	const rest = gaps.filter((g) => !g.substitute);
-	const lines = gaps.map((g) => `${g.name}: ${g.substitute ? `유료 글꼴 · ${g.substitute} 로 바꿀 수 있습니다` : shortReason(g.reason)}`);
+	// 바꿀 글꼴이 있는 줄은 fonts.ts 가 지은 짧은 글이라 자르지 않는다 (유료 · 새 이름 · 못 받아 비슷한 글꼴)
+	const lines = gaps.map((g) => `${g.name}: ${g.substitute ? g.reason : shortReason(g.reason)}`);
 	const text = `${head}. 아직 없는 글꼴 ${gaps.length}개 · ${lines.join(" / ")}`;
 	const pages = [...new Set(rest.map((g) => g.page).filter((p): p is string => !!p))];
 	const action = subs.length
@@ -1027,7 +1028,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 모델 · 생각 깊이 · claude 경로는 그 PC 의 설정을 쓴다 (runner.rs)
 			const run = (p: string, resume: string | null) => turn.runner
 				? api.claudeRunRemote({ turn: turn.id, dir, work, device: turn.runner.device, prompt: p, system: systemPrompt(s, seen), resume, sessionId: resume ? null : uuid() })
-				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), claudePath: s.claude.path, model: s.claude.model, effort: s.claude.effort, isolated: s.claude.isolated, resume, sessionId: resume ? null : uuid() });
+				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, resume, sessionId: resume ? null : uuid() });
 			let r = await run(prompt, session.claude);
 			flushText(get, set);
 			// 세션 기록을 claude 쪽에서도 덱에서도 찾지 못했다 (기록 없이 옮겨 온 덱 · 지운 기록 · UUID 가 아닌 옛 id). 그대로 두면 이 세션을 이을 때마다 실패하고

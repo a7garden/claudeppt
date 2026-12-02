@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type RemoteInfo, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
 import { themeVars } from "../lib/deck";
-import { type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
+import { ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
 import { addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
@@ -95,37 +95,51 @@ function General() {
 	);
 }
 
+// 2026.12.02 : 「엔진」을 더했다. Claude Code 말고 Codex CLI · Gemini CLI 로도 앱 안 요청을 돌린다 (engine.rs 머리말).
+//              경로 · 모델은 엔진마다 따로 둔다. 추론 강도 · 격리는 함께 쓴다 (Gemini CLI 에는 추론 강도 인자가 없어 감춘다)
 function Claude() {
 	const t = useT();
 	const { s, set } = useSettings();
 	const c = s.claude;
+	const e = c.engine;
 	const put = (p: Partial<typeof c>) => set((x) => ({ ...x, claude: { ...x.claude, ...p } }));
+	const cli = e === "claude" ? { path: c.path, model: c.model } : c[e];
+	const putCli = (p: Partial<EngineCli>) => (e === "claude" ? put(p) : e === "codex" ? put({ codex: { ...c.codex, ...p } }) : put({ gemini: { ...c.gemini, ...p } }));
 	const [found, setFound] = useState<{ path: string; version: string } | null | undefined>(undefined);
 	// 경로 칸을 칠 때마다 찾지 않는다 — 멈춘 뒤에 한 번
 	useEffect(() => {
 		setFound(undefined);
-		const t = setTimeout(() => api.claudeDetect(c.path).then(setFound, () => setFound(null)), 400);
+		const t = setTimeout(() => api.claudeDetect(cli.path, e).then(setFound, () => setFound(null)), 400);
 		return () => clearTimeout(t);
-	}, [c.path]);
+	}, [cli.path, e]);
+	const name = ENGINE_NAME[e];
 	return (
 		<>
+			<Row k={t("engine")}>
+				<Seg value={e} options={ENGINES.map((v) => ({ v, label: ENGINE_NAME[v] }))} onChange={(engine) => put({ engine })} />
+			</Row>
 			<Row k={t("path")}>
-				<input className="field mono" style={{ fontSize: 12 }} placeholder={t("auto")} value={c.path} onChange={(e) => put({ path: e.target.value })} />
-				<span className={"note" + (found ? " ok" : "")}>{found === undefined ? "…" : found ? found.version.split(" ")[0] : t("noClaude")}</span>
+				<input className="field mono" style={{ fontSize: 12 }} placeholder={t("auto")} value={cli.path} onChange={(ev) => putCli({ path: ev.target.value })} />
+				<span className={"note" + (found ? " ok" : "")} title={found?.path}>{found === undefined ? "…" : found ? found.version.replace(/^codex-cli\s*/, "").split(" ")[0] || t("detected") : t("noEngine").replace("{name}", name)}</span>
 			</Row>
 			<Row k={t("model")}>
-				<Seg value={["", "opus", "sonnet", "haiku", "fable"].includes(c.model) ? c.model : "custom"} options={[{ v: "", label: t("auto") }, { v: "opus", label: "Opus" }, { v: "sonnet", label: "Sonnet" }, { v: "haiku", label: "Haiku" }, { v: "fable", label: "Fable" }]} onChange={(model) => put({ model })} />
+				{e === "claude"
+					? <Seg value={["", "opus", "sonnet", "haiku", "fable"].includes(c.model) ? c.model : "custom"} options={[{ v: "", label: t("auto") }, { v: "opus", label: "Opus" }, { v: "sonnet", label: "Sonnet" }, { v: "haiku", label: "Haiku" }, { v: "fable", label: "Fable" }]} onChange={(model) => put({ model })} />
+					: <input className="field mono" style={{ fontSize: 12 }} placeholder={t("engineModelAuto")} value={cli.model} onChange={(ev) => putCli({ model: ev.target.value.trim() })} />}
 			</Row>
-			<Row k={t("effort")}>
-				<Seg value={c.effort} options={[{ v: "", label: t("auto") }, { v: "low", label: "low" }, { v: "medium", label: "medium" }, { v: "high", label: "high" }, { v: "xhigh", label: "xhigh" }, { v: "max", label: "max" }]} onChange={(effort) => put({ effort })} />
-			</Row>
+			{e !== "gemini" && (
+				<Row k={t("effort")}>
+					<Seg value={c.effort} options={[{ v: "", label: t("auto") }, { v: "low", label: "low" }, { v: "medium", label: "medium" }, { v: "high", label: "high" }, { v: "xhigh", label: "xhigh" }, ...(e === "claude" ? [{ v: "max", label: "max" }] : [])]} onChange={(effort) => put({ effort })} />
+				</Row>
+			)}
 			{/* 2026.12.01 : 늘 격리였던 것을 고를 수 있게 했다. 끄면 대화 요청이 내 CLAUDE.md · 스킬 · MCP 를 쓴다 (claude.rs 머리말) */}
 			<Row k={t("isolation")}>
-				<Seg value={c.isolated ? "on" : "off"} options={[{ v: "on", label: t("isolationOn") }, { v: "off", label: t("isolationOff") }]} onChange={(v) => put({ isolated: v === "on" })} />
+				<Seg value={c.isolated ? "on" : "off"} options={[{ v: "on", label: t("isolationOn") }, { v: "off", label: e === "claude" ? t("isolationOff") : t("engineOwnSettings").replace("{name}", name.split(" ")[0]) }]} onChange={(v) => put({ isolated: v === "on" })} />
 			</Row>
-			<Row k=""><span className={"note" + (c.isolated ? " ok" : "")} style={{ whiteSpace: "normal" }}>{t(c.isolated ? "isolationOnNote" : "isolationOffNote")}</span></Row>
+			<Row k=""><span className={"note" + (c.isolated ? " ok" : "")} style={{ whiteSpace: "normal" }}>{t(e === "claude" ? (c.isolated ? "isolationOnNote" : "isolationOffNote") : e === "codex" ? (c.isolated ? "codexIsolatedNote" : "codexOwnNote") : (c.isolated ? "geminiIsolatedNote" : "geminiOwnNote"))}</span></Row>
+			{e !== "claude" && <Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("engineOtherNote")}</span></Row>}
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("styleInTemplate")}</span></Row>
-			<UsageRows Row={Row} />
+			{e === "claude" && <UsageRows Row={Row} />}
 		</>
 	);
 }

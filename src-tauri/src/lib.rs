@@ -15,6 +15,7 @@ mod claude;
 mod collab;
 mod control;
 mod deckmerge;
+mod engine;
 mod extension;
 mod fonts;
 mod fsx;

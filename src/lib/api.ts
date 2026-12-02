@@ -136,8 +136,10 @@ export const api = {
 	tag: (dir: string, name: string) => invoke<void>("vcs_tag", { dir, name }),
 	restore: (dir: string, hash: string, message: string, author?: string) => invoke<Commit | null>("vcs_restore", { dir, hash, message, author: author || null }),
 
-	claudeDetect: (path: string) => invoke<{ path: string; version: string } | null>("claude_detect", { path }),
-	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
+	/** engine 을 주지 않으면 Claude Code. codex · gemini 는 그 CLI 를 찾는다 (engine.rs) */
+	claudeDetect: (path: string, engine?: string) => invoke<{ path: string; version: string } | null>("claude_detect", { path, engine: engine ?? null }),
+	/** engine — 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다 */
+	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
 	claudeStop: (turn: string) => invoke<void>("claude_stop", { turn }),
 	/** force 가 아니면 1분 안의 지난 답을 준다 */
 	claudeUsage: (force = false) => invoke<ClaudeUsage>("claude_usage", { force }),
