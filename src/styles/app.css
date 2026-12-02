@@ -376,6 +376,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .rail-end.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-select: none; }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+/* 구운 미리보기 (2026.12.02 thumbs.ts) — 처음 굽기 전에는 흰 쪽 바탕만 (대개 쪽 바탕이 희다. 바탕이 어두운 덱은 잠깐 희게 보인다) */
+.thumb .thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; user-select: none; }
+.thumb .thumb-wait { position: absolute; inset: 0; background: #fff; opacity: 0.92; }
+.thumb-bake { position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; opacity: 0; pointer-events: none; z-index: -1; }
+.thumb-bake iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
 
 /* 무대 — 슬라이드가 화면을 갖는다 */
 /* 2026.12.01 : 열 너비를 minmax(0, 1fr) 로 못 박는다 — 정하지 않으면 열이 안의 리본 최소 너비(탭 · 묶음을 한 줄로 늘어놓은 폭, 약 1160px)만큼 늘어,
