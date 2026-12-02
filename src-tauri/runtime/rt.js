@@ -323,6 +323,13 @@
 		for (const k of keys) st[k] = el.style[k];
 		return st;
 	};
+	/** 끄는 동안은 소수 픽셀로 두고, 놓을 때 반올림한다. 매 움직임마다 정수로 끊으면 확대해서 보면 한 칸씩 뛴다 (2026.12.02) */
+	const roundBox = (el, keys) => {
+		for (const k of keys) {
+			const n = parseFloat(el.style[k]);
+			if (Number.isFinite(n)) el.style[k] = Math.round(n) + "px";
+		}
+	};
 	/** 상자 — 그 요소부터 위로 처음 만나는 절대 위치 요소. 글상자 · 도형 · 카드처럼 통째로 옮기는 단위 */
 	const boxOf = (el) => { for (let e = el; e && e !== root && e !== document.body; e = e.parentElement) if (movable(e)) return groupOf(e); return null; };
 	/** 채우기 · 윤곽선 · 세로 맞춤이 닿는 요소 — 도형 안 글(외동 자식)을 골랐거나 고치는 중이면 그 도형 */
@@ -379,6 +386,21 @@
 				rowH: Math.round(td.parentElement.getBoundingClientRect().height), colW: Math.round(td.getBoundingClientRect().width), merged: td.colSpan > 1 || td.rowSpan > 1,
 			} : null,
 		};
+	};
+	/** 고치는 중 커서만 옮긴 것인지 — 굵기 · 링크 · 고른 범위가 그대로면 서식 띠를 다시 묻지 않는다 */
+	let editSeen = "";
+	const editSeenOf = () => {
+		if (!edit) return "";
+		const s = getSelection();
+		if (!s.rangeCount) return "0";
+		let sup = "";
+		const host = s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement;
+		for (let e = host; e && edit.el.contains(e); e = e.parentElement) {
+			const va = css(e).verticalAlign;
+			if (va === "super" || va === "sub") { sup = va; break; }
+		}
+		const a = host?.closest?.("a[href]");
+		return (s.isCollapsed ? "c" : "r") + "|" + sup + "|" + (a && edit.el.contains(a) ? a.getAttribute("href") : "");
 	};
 	/** 고른 것 · 고치는 글의 서식을 앱에 알린다 — 서식 띠가 눌린 단추 · 글자 크기 · 색을 보인다. 애니메이션 창 목록도 함께 (바뀐 때만) */
 	const announce = () => {
@@ -440,11 +462,13 @@
 			fill: color(bs.backgroundColor)?.hex || null,
 			line: side ? { hex: color(bs["border" + side + "Color"])?.hex || null, w: parseFloat(bs["border" + side + "Width"]) } : null,
 		} });
+		if (edit) editSeen = editSeenOf();
 	};
 	const placeHandles = () => {
-		drawBadges();
-		drawTblGrid();
-		drawPts();
+		// 끄는 동안에도 불린다. 꺼진 눈금선 · 차례 번호 · 점 편집은 요소를 걷었다 다시 만들지 않는다 (2026.12.02)
+		if (badges) drawBadges();
+		if (tblGridOn) drawTblGrid();
+		if (pts || ptHandles.length) drawPts();
 		placeCrop();
 		for (const h of handles) h.style.display = "none";
 		spin.style.display = "none";
@@ -563,9 +587,19 @@
 			if (l) document.execCommand("insertText", false, l);
 		});
 	};
-	// 고치는 중 고른 글자가 생기고 사라질 때 띠에 알린다: 잘라내기 · 복사 단추가 고른 글자가 있을 때만 켜진다
+	// 고치는 중 고른 글자가 생기고 사라질 때 띠에 알린다: 잘라내기 · 복사 단추가 고른 글자가 있을 때만 켜진다.
+	// 커서만 한 칸 옮기면 서식은 그대로다 — 그때마다 글꼴 · 크기 · 상자 크기를 다시 재면 글 고치기가 끊긴다 (2026.12.02)
 	let selTick = 0;
-	document.addEventListener("selectionchange", () => { if (edit && !selTick) selTick = requestAnimationFrame(() => { selTick = 0; announce(); }); });
+	document.addEventListener("selectionchange", () => {
+		if (!edit || selTick) return;
+		selTick = requestAnimationFrame(() => {
+			selTick = 0;
+			const m = editSeenOf();
+			if (m === editSeen) return;
+			editSeen = m;
+			announce();
+		});
+	});
 	addEventListener("paste", (e) => {
 		if (!edit) return;
 		e.preventDefault();
@@ -2232,8 +2266,8 @@
 		inkLayer.appendChild(p);
 		return p;
 	};
-	/** 쪽 좌표 점들 → 화면(창) 좌표 꺾은선 — 긋는 동안 보이는 것 */
-	const liveD = (pts) => { const S = root.getBoundingClientRect(); return pts.map(([x, y], i) => `${i ? "L" : "M"}${x + S.left} ${y + S.top}`).join(" "); };
+	/** 쪽 좌표 점들 → 화면(창) 좌표 꺾은선 — 긋는 동안 보이는 것. box 를 넘기면 획마다 쪽 네모를 다시 재지 않는다 */
+	const liveD = (pts, S = root.getBoundingClientRect()) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x + S.left} ${y + S.top}`).join(" ");
 	/** 잉크 요소 — 쪽에 그대로 남는 svg. 크기를 바꾸면 경로가 늘고 줄며 선 두께는 그대로다 (non-scaling-stroke).
 	 *  2026.12.02 : 연필은 결(feTurbulence 잡음으로 획을 군데군데 비운다)을 svg 안 필터로 그린다. 필터 자리는 쪽 좌표로 넉넉히 —
 	 *  기본(도형 상자 기준)이면 곧은 가로선처럼 높이가 0 인 획은 필터 자리도 0 이라 사라진다 */
@@ -2421,8 +2455,8 @@
 			stroke = { perase: new Map(), pts: [] };
 			inkMove(e);
 		} else {
-			stroke = { pts: [slideXY(e)], live: livePath(ink.pen, ink.hl) };
-			stroke.live.setAttribute("d", liveD(stroke.pts));
+			stroke = { pts: [slideXY(e)], live: livePath(ink.pen, ink.hl), box: root.getBoundingClientRect() };
+			stroke.live.setAttribute("d", liveD(stroke.pts, stroke.box));
 		}
 		e.preventDefault();
 		return true;
@@ -2449,7 +2483,7 @@
 			return true;
 		}
 		for (const ev of e.getCoalescedEvents?.() || [e]) stroke.pts.push(slideXY(ev));
-		stroke.live.setAttribute("d", liveD(stroke.pts) + (stroke.lasso ? " Z" : ""));
+		stroke.live.setAttribute("d", liveD(stroke.pts, stroke.box) + (stroke.lasso ? " Z" : ""));
 		return true;
 	};
 	const inkUp = () => {
@@ -2484,7 +2518,7 @@
 		}
 		const id = ++inkSeq;
 		const keepLive = livePath(ink.pen, ink.hl);
-		keepLive.setAttribute("d", liveD(s.pts));
+		keepLive.setAttribute("d", liveD(s.pts, s.box));
 		inkWait.set(id, keepLive);
 		post({ t: "inkStroke", id, pts: s.pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) });
 		return true;
@@ -2667,12 +2701,27 @@
 		if (x === e.clientX && y === e.clientY) return e;
 		return { clientX: x, clientY: y, buttons: e.buttons, button: e.button, pointerType: e.pointerType, pointerId: e.pointerId, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, target: e.target, preventDefault: () => e.preventDefault() };
 	};
+	// 포인터는 한 프레임에 여러 번 온다. 마지막 자리만 그린다 — 매번 레이아웃을 다시 재면 끌기 · 크기 조절이 뚝뚝 끊긴다.
+	// 잉크는 사건 사이 점을 버려서는 안 되므로 바로 그린다 (getCoalescedEvents). 2026.12.02
+	let moveQueued = null, moveFrame = 0;
+	function flushMove() {
+		if (moveFrame) { cancelAnimationFrame(moveFrame); moveFrame = 0; }
+		const ev = moveQueued;
+		moveQueued = null;
+		if (ev) paintMove(ev);
+	}
 	function move(e) {
 		e = inView(e);
 		// 단추를 뗀 채 움직인다 — 붙잡기가 풀려(창 밖 · 다른 창으로 전환) up 을 못 받았다. 거기서 끌기를 마친다
-		if (!e.buttons && e.pointerType === "mouse" && busy()) return up(e);
+		if (!e.buttons && e.pointerType === "mouse" && busy()) { flushMove(); return up(e); }
 		// 크기 · 회전 손잡이 · 꼭짓점은 누를 때 손잡이가 이미 붙잡았다 — 앱 창 넘겨받기만 건다
 		if (e.buttons && busy()) hold(e, !(size || turn || ptDrag));
+		if (stroke) return paintMove(e);
+		moveQueued = e;
+		if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
+	}
+	function paintMove(e) {
+		e = inView(e);
 		if (pathDraw) { pathDraw.at = slideXY(e); drawPathDraft(); return; }
 		if (inkMove(e)) return;
 		if (tline) return tdrawMove(e);
@@ -2703,20 +2752,20 @@
 			const fx = /[ew]/.test(d) && w < 0, fy = /[ns]/.test(d) && h < 0;
 			w = Math.max(Math.min(8, size.w), Math.abs(w));
 			h = Math.max(Math.min(8, size.h), Math.abs(h));
-			const st = size.el.style;
-			if (/[ew]/.test(d)) { st.width = P(Math.max(0, w - size.padX)); size.props.add("width"); }
-			if (/[ns]/.test(d)) { st.height = P(Math.max(0, h - size.padY)); size.props.add("height"); }
+			const st = size.el.style, px = (v) => v + "px";
+			if (/[ew]/.test(d)) { st.width = px(Math.max(0, w - size.padX)); size.props.add("width"); }
+			if (/[ns]/.test(d)) { st.height = px(Math.max(0, h - size.padY)); size.props.add("height"); }
 			if (e.ctrlKey) {
-				if (/[ew]/.test(d)) { st.left = P(size.l - (w - size.w) / 2); size.props.add("left"); }
-				if (/[ns]/.test(d)) { st.top = P(size.t - (h - size.h) / 2); size.props.add("top"); }
+				if (/[ew]/.test(d)) { st.left = px(size.l - (w - size.w) / 2); size.props.add("left"); }
+				if (/[ns]/.test(d)) { st.top = px(size.t - (h - size.h) / 2); size.props.add("top"); }
 			} else {
 				// 붙박인 맞은편 변을 기준으로 놓는다: w 손잡이면 오른쪽 변, e 손잡이면 왼쪽 변. 끄는 중 Ctrl 을 떼면 맞은편 변을 제자리로
 				const left = d.includes("w") ? (fx ? size.l + size.w : size.l + size.w - w) : d.includes("e") && fx ? size.l - w : null;
-				if (left != null) { st.left = P(left); size.props.add("left"); }
-				else if (size.props.has("left")) st.left = P(size.l);
+				if (left != null) { st.left = px(left); size.props.add("left"); }
+				else if (size.props.has("left")) st.left = px(size.l);
 				const top = d.includes("n") ? (fy ? size.t + size.h : size.t + size.h - h) : d.includes("s") && fy ? size.t - h : null;
-				if (top != null) { st.top = P(top); size.props.add("top"); }
-				else if (size.props.has("top")) st.top = P(size.t);
+				if (top != null) { st.top = px(top); size.props.add("top"); }
+				else if (size.props.has("top")) st.top = px(size.t);
 			}
 			// 글이 없는 도형 · 그림만 실제로 뒤집는다 — 글을 품은 상자를 HTML 로 뒤집으면 글자가 거울상이 된다(PowerPoint 는 글을 뒤집지 않는다)
 			if (!size.text && (fx || fy || size.props.has("transform"))) {
@@ -2775,14 +2824,17 @@
 		showGuides(drag.z, g);
 		for (const it of drag.group || [drag]) {
 			if (it.rel) it.el.style.position = "relative";
-			it.el.style.left = Math.round(it.l + dx) + "px";
-			it.el.style.top = Math.round(it.t + dy) + "px";
+			it.el.style.left = (it.l + dx) + "px";
+			it.el.style.top = (it.t + dy) + "px";
 		}
 		placeHandles();
 	}
 	addEventListener("pointermove", move);
 	function up(e) {
+		// 아직 그리지 않은 마지막 이동을 먼저 반영한다 — 놓은 자리가 한 프레임 뒤에 남지 않게
+		flushMove();
 		e = inView(e);
+		try {
 		if (grabbed) { grabbed = false; post({ t: "grab", on: false }); }
 		if (inkUp()) return;
 		if (tline) return tdrawUp();
@@ -2790,6 +2842,7 @@
 		if (place && place.x0 != null) return finishPlace(e);
 		if (size) {
 			if (size.props.size) {
+				roundBox(size.el, [...size.props]);
 				const cut = reshape(size.el);
 				for (const [k, v] of Object.entries(cut)) size.el.style.setProperty(k, v);
 				keep(size.el);
@@ -2819,6 +2872,7 @@
 		// 복제냐 옮기기냐는 놓는 순간의 Ctrl 로 정한다 (PowerPoint 와 같다): 끄는 도중 Ctrl 을 누르면 복제, 놓기 전에 떼면 옮기기
 		if (drag?.moved) {
 			const items = drag.group || [drag];
+			for (const it of items) roundBox(it.el, ["left", "top"]);
 			if (drag.copy && !e.ctrlKey) {
 				// 복제본이 선 자리로 원본을 옮기고 복제본은 걷는다
 				for (const it of items) { for (const k of ["left", "top", "position"]) it.src.style[k] = it.el.style[k]; it.el.remove(); it.el = it.src; }
@@ -2860,6 +2914,11 @@
 			else if (drag.hit !== drag.el) select(drag.hit);
 		}
 		drag = null;
+		} finally {
+			// 빈 곳에서 끌어 여러 개를 고르면 pointerdown 의 preventDefault 가 이 창으로 포커스가 오는 것을 막는다.
+			// 글 고치기를 연 직후가 아니면 포커스를 이 창으로 돌려, Delete 가 고른 요소를 지우게 한다 (2026.12.02)
+			if (mode === "edit" && !edit) post({ t: "focus" });
+		}
 	}
 	addEventListener("pointerup", up);
 	// 웹뷰가 포인터를 거둬 갔다(창 전환 · 터치 스크롤) — 거기서 끌기를 마친다. 남겨 두면 다음 움직임에 요소가 손에 붙어 따라온다

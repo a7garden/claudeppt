@@ -608,8 +608,6 @@ function Stage() {
 	const deck = preview && past ? past : live;
 	const current = useDeck((s) => s.current);
 	const mode = useDeck((s) => s.mode);
-	const rev = useDeck((s) => s.rev);
-	const frameRev = useDeck((s) => s.frameRev);
 	const applyDirect = useDeck((s) => s.applyDirect);
 	const restore = useDeck((s) => s.restore);
 	const setPreview = useDeck((s) => s.setPreview);
@@ -647,12 +645,18 @@ function Stage() {
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
+	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
+	// rev 맵 전체를 보면, 끌어 놓은 뒤 파일을 쓴 것만으로도 리본 · 무대가 통째로 다시 그려져 끝이 끊긴다 (2026.12.02)
+	const shownRev = useDeck((s) => (slide ? s.frameRev[slide.id] ?? s.rev[slide.id] ?? 0 : 0));
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 
 	useLayoutEffect(() => {
 		const el = canvas.current!;
-		const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+		const ro = new ResizeObserver(() => {
+			const w = el.clientWidth, h = el.clientHeight;
+			setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+		});
 		ro.observe(el);
 		return () => ro.disconnect();
 	}, []);
@@ -706,6 +710,11 @@ function Stage() {
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
 		if (now && m.t === "grab") return relay(src as Window, !!m.on);
+		// 범위로 고른 뒤 키보드(Delete)가 이 창으로 오게 — 슬라이드 창이 포커스를 달라고 한다
+		if (now && m.t === "focus") {
+			for (const el of document.querySelectorAll("iframe")) if (el.contentWindow === src) { el.focus(); break; }
+			return;
+		}
 		// 잉크 획 하나 — 다듬어서(ink.ts) 돌려준다. 「잉크를 도형으로」가 켜져 있으면 선 · 화살표 · 사각형 · 타원 · 삼각형으로 알아본다 (형광펜은 그대로)
 		if (now && m.t === "inkStroke" && Array.isArray(m.pts) && m.pts.length) {
 			const st = inkState(), pen = st.pen;
@@ -764,6 +773,19 @@ function Stage() {
 		addEventListener("keydown", k, true);
 		return () => removeEventListener("keydown", k, true);
 	}, [placing]);
+	// 범위로 여러 개를 고르면 포커스가 슬라이드 창 밖에 남는다. Delete · Backspace 는 그때도 고른 요소를 지운다 (2026.12.02)
+	useEffect(() => {
+		const k = (e: KeyboardEvent) => {
+			if ((e.key !== "Delete" && e.key !== "Backspace") || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+			const tgt = e.target as HTMLElement | null;
+			if (tgt?.closest?.("input, textarea, select, [contenteditable], .rail, .outline, dialog, [role='dialog']")) return;
+			if (preview || compare || flow || mode !== "edit" || !selNow.current) return;
+			cmd("remove");
+			e.preventDefault();
+		};
+		addEventListener("keydown", k);
+		return () => removeEventListener("keydown", k);
+	}, [preview, compare, flow, mode]);
 	/** 복사해 둔 요소를 지금 쪽에 붙인다. 같은 쪽이면 붙일 때마다 20px 씩 비껴 놓는다 — 원본 위에 겹치면 붙었는지 안 보인다 */
 	const paste = (sid: string) => { if (clip) tell(win.current, { t: "cmd", cmd: "paste", v: clip.html, dx: clip.slide === sid ? 20 * ++clip.n : 0 }); };
 
@@ -885,7 +907,7 @@ function Stage() {
 					<div className="sheet" style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
 						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
 							<div style={{ position: "absolute", left: 0, top: 0 }}>
-								<SwapFrame file={slide.file} rev={frameRev[slide.id] ?? rev[slide.id] ?? 0} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+								<SwapFrame file={slide.file} rev={shownRev} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 						</div>
@@ -1136,7 +1158,10 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	const aim = useRef<{ y: number; until: number } | null>(null);
 	useLayoutEffect(() => {
 		const el = ref.current!;
-		const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+		const ro = new ResizeObserver(() => {
+			const w = el.clientWidth, h = el.clientHeight;
+			setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+		});
 		ro.observe(el);
 		return () => ro.disconnect();
 	}, []);
