@@ -104,9 +104,6 @@ export interface Scheme {
 	worst: { n: number; cvd: number };
 }
 
-/** 자주 쓰는 기준 색 — 기준 색을 정하지 않은 사람에게 보이는 후보. 회사 양식에 흔한 남색 · 청록 · 초록 · 주황 · 빨강 · 보라 · 먹색 */
-export const SEEDS = ["#1D4ED8", "#0F766E", "#15803D", "#C2410C", "#BE123C", "#6D28D9", "#334155"];
-
 // 보조 색의 밝기 띠 · 채도 바닥 — 이 밖이면 흰 바탕에서 너무 옅거나 회색으로 읽혀 계열을 가르지 못한다 (dataviz 스킬 범주형 검사 기준)
 const BAND = { lo: 0.45, hi: 0.77 } as const;
 const FLOOR = 0.105;
@@ -123,7 +120,8 @@ function hues(h: number, harmony: Harmony, n: number): number[] {
 	switch (harmony) {
 		case "balanced": return Array.from({ length: n }, (_, i) => h + (360 * (i + 1)) / (n + 1));
 		case "complement": return [180, 135, 225, 90, 270, 45].slice(0, n).map((d) => h + d);
-		case "analogous": return [45, -45, 90, -90, 135, -135].slice(0, n).map((d) => h + d);
+		// 2026.12.02 : ±45 · ±90 · ±135 에서 ±35 · ±70 · ±105 로 좁혔다(±30 은 청록 · 노랑에서 보조 색끼리 구분 목표 15 에 못 미쳤다) — 「색 제안」이 같은 계열만 보이게 되어, 135° 떨어진 색은 다른 계열로 읽혔다
+		case "analogous": return [35, -35, 70, -70, 105, -105].slice(0, n).map((d) => h + d);
 		case "mono": return Array.from({ length: n }, () => h);
 	}
 }
@@ -216,5 +214,13 @@ export function schemeFrom(seed: string, harmony: Harmony, n = 4, base?: string)
 	return { harmony, ink, paper, accent, palette: pal, worst: worstOf(accent, pal) };
 }
 
-/** 지금 기준 색의 배색 네 가지 — 「색 제안」 카드가 이 순서로 보인다 */
-export const suggestions = (seed: string, n = 4, base?: string) => HARMONIES.map((x) => schemeFrom(seed, x, n, base));
+/** 같은 계열 배색 — 「색 제안」 카드는 이것만 보인다 (2026.12.02). 균형 · 보색은 다른 계열 색을 섞어 템플릿 느낌이 바뀌었다 */
+export const FAMILY: readonly Harmony[] = ["analogous", "mono"];
+
+/** 기준 색과 같은 계열의 변형 — 색조를 조금 돌리고 밝기 · 채도를 바꾼다. 「색 제안」의 기준 색 점 (2026.12.02, 전에는 남색 · 청록 · 초록 · 주황 · 빨강 · 보라 · 먹색 고정 일곱 색) */
+export function familyOf(hex: string): string[] {
+	const s = hexLch(hex);
+	const l = (v: number) => Math.min(0.85, Math.max(0.25, v));
+	const vary: Partial<Lch>[] = [{ h: s.h - 15 }, { h: s.h + 15 }, { l: l(s.l - 0.1) }, { l: l(s.l + 0.08) }, { c: s.c * 0.6 }, { c: Math.min(0.22, s.c * 1.3) }];
+	return [...new Set([hex.toUpperCase(), ...vary.map((d) => lchHex({ ...s, ...d, h: wrap(d.h ?? s.h) }))])];
+}

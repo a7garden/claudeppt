@@ -246,7 +246,12 @@
 		liveSync();
 	};
 
+	// 글자 크기 · 자간 단축키를 연달아 누르면 파일 쓰기를 한 번으로 모은다. select 보다 먼저 두어, 고르기를 바꾸기 전에 남은 것을 쓴다.
+	// holdPost 이면 setStyle 은 화면만 고치고 파일은 아직 쓰지 않는다
+	let flushFmt = () => {};
+	let holdPost = false;
 	const select = (el, others = []) => {
+		flushFmt();
 		if (sel) sel.removeAttribute("data-deck-sel");
 		for (const x of more) x.removeAttribute("data-deck-sel");
 		lastRange = null;
@@ -467,6 +472,8 @@
 			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
+			// 고른 것(고치는 글)의 자리 — 리본 값 칸이 열릴 때 잡아 두었다가 명령에 실어 보낸다 (command 의 path)
+			target: pathOf(el),
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
@@ -635,6 +642,7 @@
 			st = { font: "", "font-style": s.fontStyle, "font-weight": s.fontWeight, "font-size": s.fontSize, "line-height": s.lineHeight, "font-family": /(var\(--[^)]*\))\s*$/.exec(raw)?.[1] || s.fontFamily, ...st };
 		}
 		for (const [k, v] of Object.entries(st)) el.style.setProperty(k, v);
+		if (holdPost) return;
 		if (edit) pending.set(el, { ...(pending.get(el) || {}), ...st });
 		else {
 			if (batch) later = el; else keep(sel || el);
@@ -1113,7 +1121,8 @@
 	const toggle = (what, el = edit ? edit.el : sel, on) => {
 		if (!ranged() && !more.length) revive();
 		if (ranged()) return exec(what === "strike" ? "strikeThrough" : what);
-		const s = css(el), cur = toggled(el, what);
+		// 켜졌는지는 첫 글자로 본다 — 서식 띠의 눌림과 같다. 상자 값으로 보면 가져온 PPTX 글(조각마다 굵게)은 늘 「꺼짐」이라 끌 수가 없었다 (2026.12.02)
+		const run = firstRun(el) || el, s = css(run), cur = toggled(run, what);
 		if (on !== undefined && on === cur) return;
 		// 밑줄 · 취소선은 한 속성(text-decoration)을 나눠 쓴다: 하나를 켜고 끌 때 다른 하나를 지우지 않는다
 		const deco = (k) => {
@@ -1121,10 +1130,12 @@
 			if (on.has(k)) on.delete(k); else on.add(k);
 			return on.size ? [...on].join(" ") : "none";
 		};
-		if (what === "bold") setStyle(el, { "font-weight": cur ? "400" : "700" });
-		else if (what === "italic") setStyle(el, { "font-style": cur ? "normal" : "italic" });
-		else if (what === "strike") setStyle(el, { "text-decoration": deco("line-through") });
-		else setStyle(el, { "text-decoration": deco("underline") });
+		// 안쪽 조각의 같은 서식과, 끌 때는 그 서식을 거는 태그(<b> · <i> …)도 걷는다 (boxStyle)
+		const TAG = { bold: "b, strong", italic: "i, em", underline: "u", strike: "s, strike, del" }[what];
+		if (what === "bold") boxStyle(el, { "font-weight": cur ? "400" : "700" }, cur && TAG);
+		else if (what === "italic") boxStyle(el, { "font-style": cur ? "normal" : "italic" }, cur && TAG);
+		else if (what === "strike") boxStyle(el, { "text-decoration": deco("line-through") }, cur && TAG);
+		else boxStyle(el, { "text-decoration": deco("underline") }, cur && TAG);
 	};
 	// ── 도형 효과 (2026.12.01 「도형 효과」) ── 그림자 · 네온 · 부드러운 가장자리 · 반사.
 	// 화면에는 CSS 로 그린다: 그림자 · 네온은 box-shadow 층(네온은 늘 마지막 층), 부드러운 가장자리는 네 변을 투명하게 깎는 mask, 반사는 -webkit-box-reflect.
@@ -1828,12 +1839,15 @@
 	 *  가져온 PPTX 글은 문단(<p>)마다 맞춤 · 줄 간격, 조각(<span>)마다 크기 · 글꼴 · 색이 붙어 있어, 상자에만 쓰면 파일은 바뀌어도 화면은 그대로였다
 	 *  (PowerPoint 는 상자를 고르고 크기를 바꾸면 안의 글 전체가 바뀐다 · 서식 지우기 clearFmt 와 같은 까닭).
 	 *  안쪽의 따로 놓인 개체(절대 위치)와 위/아래 첨자 조각(vertical-align)은 건드리지 않는다 — 첨자의 작은 글자 · 다른 상자의 서식은 제 것이다 */
-	const boxStyle = (el, st) => {
+	const boxStyle = (el, st, unwrap) => {
 		const keys = Object.keys(st);
 		const own = (x) => { for (let p = x; p && p !== el; p = p.parentElement) if (movable(p)) return false; return true; };
 		const inner = [...el.querySelectorAll("[style]")].filter((x) => !x.hasAttribute("data-bu") && !x.style.verticalAlign && keys.some((k) => x.style.getPropertyValue(k)) && own(x));
-		if (!inner.length) return setStyle(el, st);
+		// unwrap — 이 선택자의 태그는 풀어 글만 남긴다 (굵게를 끌 때 <b> · <strong>)
+		const tags = unwrap ? [...el.querySelectorAll(unwrap)].filter(own) : [];
+		if (!inner.length && !tags.length) return setStyle(el, st);
 		together(() => {
+			for (const x of tags) x.replaceWith(...x.childNodes);
 			for (const x of inner) { for (const k of keys) x.style.removeProperty(k); if (!x.getAttribute("style")) x.removeAttribute("style"); }
 			rewrite(el);
 			setStyle(el, st);
@@ -2113,7 +2127,16 @@
 	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
+		if (cmd === "sizeStep") return void sizeStep(v > 0 ? 1 : -1);
+		if (cmd === "spaceStep") return void spaceStep(v > 0 ? 1 : -1);
 		editMark();
+		// 값 칸이 잡아 둔 대상 (2026.12.02) — 칸에 치다가 Enter 없이 다른 요소를 누르면, 친 값은 칸을 연 때의 요소에 들어간다 (PowerPoint 와 같다).
+		//   전에는 새로 누른 요소에 들어가거나(두 요소의 값이 같을 때) 친 값이 사라졌다. 그 요소가 없어졌으면 버린다
+		if (m?.path && (EACH.has(cmd) || cmd === "pos")) {
+			const at = atPath(m.path);
+			if (!at || at === root) return;
+			if (at !== (edit ? edit.el : sel)) return together(() => one(cmd, v, at));
+		}
 		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
 		if (cmd === "pasteText") return pasteIntoText(v);
 		if (cmd === "selectText") return selectAllText();
@@ -2183,7 +2206,7 @@
 			}
 			if (EACH.has(cmd)) {
 				// 굵게 같은 켜고 끄기는 첫째를 기준으로 모두 같은 쪽으로 — 하나씩 뒤집으면 섞인 채로 남는다
-				const force = cmd === "toggle" ? !toggled(sel, v) : undefined;
+				const force = cmd === "toggle" ? !toggled(firstRun(sel) || sel, v) : undefined;
 				let all = picks();
 				// 맨 앞 · 맨 뒤로 보낼 때 고른 것끼리의 앞뒤는 지킨다
 				// 맨 앞 · 뒤로는 문서 차례, 맨 뒤 · 앞으로는 거꾸로 — 붙은 둘을 한 칸 옮길 때 앞의 것이 뒤의 것을 뛰어넘지 않게
@@ -3145,22 +3168,57 @@
 		post({ t: "menu", x: e.clientX - bleed.l, y: e.clientY - bleed.t, cx: e.clientX, cy: e.clientY, path: pathOf(el), tag: el.tagName.toLowerCase(), text: el === root ? "" : label(el), pt });
 	});
 	// 아직 파일에 쓰지 않은 방향키 이동을 바로 쓴다 — 되돌리기 · 쪽 넘김 전에 (늦게 쓰이면 되돌림을 덮거나, 쪽을 넘긴 뒤에 쓰인다)
-	// ── PowerPoint 단축키 ── Ctrl+E · L · R · J 맞춤, Ctrl+] · [ (Ctrl+Shift+> · <) 글자 크기, Ctrl+Shift+C · V 서식 복사 · 붙여 넣기
+	// ── PowerPoint 단축키 ── Ctrl+E · L · R · J 맞춤, Ctrl+] · [ (Ctrl+Shift+> · <) 글자 크기, Ctrl+Shift+[ · ] 자간, Ctrl+Shift+C · V 서식 복사 · 붙여 넣기
+	// 판정은 textMenu.ts fmtHotkey 와 같다. code 를 본다 — 한글 입력 중 key 는 ㅐ · ㅔ 라 ] 만 보면 글자 키우기가 안 먹는다
 	const PTS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
+	const PTS_DN = [...PTS].reverse();
+	const nextPt = (pt, dir) => dir > 0 ? PTS.find((s) => s > pt + 0.05) ?? pt + 4 : PTS_DN.find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
+	// 글자를 골랐으면 그 글자의 크기 · 자간에서 센다 (리본 크기 칸과 같다)
+	const fmtHost = (el) => (ranged() && rangeEl(getSelection().getRangeAt(0))) || firstRun(el) || el;
+	const ptNow = (el) => Math.round(parseFloat(css(fmtHost(el)).fontSize) * 0.75 * 10) / 10;
+	const lsNow = (el) => { const px = parseFloat(css(fmtHost(el)).letterSpacing); return Number.isFinite(px) ? Math.round(px * 0.75 * 10) / 10 : 0; };
+	// 키를 누르고 있는 동안은 화면만 바꾸고, 손을 떼면 파일에 한 번 쓴다. 매번 쓰면 쪽 그림이 끊긴다
+	let fmtBurst = null;
+	flushFmt = () => {
+		const b = fmtBurst;
+		if (!b) return;
+		clearTimeout(b.timer);
+		fmtBurst = null;
+		command(b.cmd, b.value);
+	};
+	const queueFmt = (cmd, value) => {
+		const el = edit ? edit.el : sel;
+		// 글을 고치거나 글자만 골랐거나 여러 개거나 글꼴 묶음이 있으면 바로 쓴다.
+		// 묶음은 크기만 늦춰 쓰면 글꼴 변수가 파일에 안 남고, 여러 개는 요소마다 따로 써야 한다
+		if (edit || lastRange || more.length || el?.style.getPropertyValue("font").includes("var(")) { command(cmd, value); return; }
+		if (fmtBurst && fmtBurst.cmd !== cmd) flushFmt();
+		holdPost = true;
+		try { command(cmd, value); } finally { holdPost = false; }
+		if (fmtBurst) clearTimeout(fmtBurst.timer);
+		fmtBurst = { cmd, value, timer: setTimeout(flushFmt, 180) };
+	};
+	const sizeStep = (dir) => {
+		const el = edit ? edit.el : sel;
+		if (!el) return false;
+		queueFmt("size", nextPt(ptNow(el), dir));
+		return true;
+	};
+	const spaceStep = (dir) => {
+		const el = edit ? edit.el : sel;
+		if (!el) return false;
+		queueFmt("spacing", Math.round((lsNow(el) + 0.5 * dir) * 10) / 10);
+		return true;
+	};
 	let fmt = null;
 	const hotkey = (e) => {
-		const k = e.key.toLowerCase(), el = edit ? edit.el : sel;
+		const k = e.key.toLowerCase(), code = e.code, el = edit ? edit.el : sel;
 		if (!el) return false;
 		if (!e.shiftKey && ["e", "l", "r", "j"].includes(k)) { command("align", { e: "center", l: "left", r: "right", j: "justify" }[k]); return true; }
-		const grow = (!e.shiftKey && e.key === "]") || (e.shiftKey && (e.key === ">" || e.key === "."));
-		const shrink = (!e.shiftKey && e.key === "[") || (e.shiftKey && (e.key === "<" || e.key === ","));
-		if (grow || shrink) {
-			// 글자를 골랐으면 그 글자의 크기에서 센다 (리본 크기 칸과 같다)
-			const pt = Math.round(parseFloat(css((ranged() && rangeEl(getSelection().getRangeAt(0))) || firstRun(el) || el).fontSize) * 0.75 * 10) / 10;
-			const next = grow ? PTS.find((s) => s > pt + 0.05) ?? pt + 4 : [...PTS].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
-			command("size", next);
-			return true;
-		}
+		const grow = (!e.shiftKey && (code === "BracketRight" || e.key === "]")) || (e.shiftKey && (code === "Period" || e.key === ">" || e.key === "."));
+		const shrink = (!e.shiftKey && (code === "BracketLeft" || e.key === "[")) || (e.shiftKey && (code === "Comma" || e.key === "<" || e.key === ","));
+		if (grow || shrink) return sizeStep(grow ? 1 : -1);
+		if (e.shiftKey && code === "BracketRight") return spaceStep(1);
+		if (e.shiftKey && code === "BracketLeft") return spaceStep(-1);
 		if (e.shiftKey && k === "c") {
 			const s = css(el), b = shapeOf(el), bs = css(b);
 			fmt = { text: Object.fromEntries(PAINT_TEXT.map((x) => [x, s.getPropertyValue(x)])), box: color(bs.backgroundColor) ? Object.fromEntries(PAINT_BOX.map((x) => [x, bs.getPropertyValue(x)])) : null };
@@ -3176,7 +3234,7 @@
 	};
 	// 여러 개를 함께 밀었으면 모두를 묶음 하나로 쓴다
 	let nudge = null;
-	const flushNudge = () => { if (nudge) { clearTimeout(nudge.timer); const f = nudge.fn; nudge = null; f(); } };
+	const flushNudge = () => { flushFmt(); if (nudge) { clearTimeout(nudge.timer); const f = nudge.fn; nudge = null; f(); } };
 	addEventListener("keydown", (e) => {
 		// 점 편집을 마친다
 		if (pts && (e.key === "Escape" || e.key === "Enter")) { pts = null; placeHandles(); announce(); e.preventDefault(); e.stopPropagation(); return; }
@@ -3208,7 +3266,7 @@
 		// F5 · Shift+F5 는 슬라이드 쇼 (PowerPoint 와 같다) — 웹뷰가 슬라이드 창을 새로 고치지 않게 앱으로 넘긴다
 		if (e.key === "F5") { if (edit) edit.el.blur(); post({ t: "key", key: "F5", shift: e.shiftKey }); e.preventDefault(); return; }
 		// Tab · Shift+Tab — 다음 · 앞 개체를 고른다 (PowerPoint 와 같다). 글을 고치는 중이면 글의 Tab 이다
-		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
+		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { flushNudge(); cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다
 		if (ctrl && !e.shiftKey && ["f", "h", "k", "p"].includes(k)) { post({ t: "key", key: { f: "find", h: "replace", k: "link", p: "print" }[k], bar: true }); e.preventDefault(); return; }
 		// 되돌리기 · 다시 하기는 앱이 한다 (손으로 고친 것을 파일째 되쓴다).
@@ -3275,18 +3333,6 @@
 		if (ctrl && !e.shiftKey && k === "v") { post({ t: "pasteReq" }); e.preventDefault(); return; }
 		// 모두 고르기 (PowerPoint 와 같다)
 		if (ctrl && !e.shiftKey && k === "a") { flushNudge(); selectAll(); e.preventDefault(); return; }
-		// Tab · Shift+Tab — 다음 · 이전 개체 고르기 (PowerPoint 와 같다). 모두 고르기와 같은 단위로 돈다
-		if (e.key === "Tab" && !e.ctrlKey && !e.altKey) {
-			flushNudge();
-			const all = topItems();
-			if (all.length) {
-				const i = all.indexOf(sel), n = all.length;
-				select(all[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + n) % n]);
-				picked = Date.now();
-			}
-			e.preventDefault();
-			return;
-		}
 		if (!sel) return;
 		if (ctrl && !e.shiftKey && k === "c") { command("copy"); e.preventDefault(); }
 		else if (ctrl && !e.shiftKey && k === "x") { command("cut"); e.preventDefault(); }

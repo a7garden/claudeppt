@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: { clipText: () => Promise.resolve("") } }));
 import type { MenuItem } from "../components/ContextMenu";
 import type { Key } from "./i18n";
-import { nextSize, textMenuItems, type TextMenuInfo } from "./textMenu";
+import { fmtHotkey, nextSize, textMenuItems, type TextMenuInfo } from "./textMenu";
 
 const t = ((k: Key) => k) as (k: Key) => string;
 
@@ -18,6 +18,21 @@ function item(items: MenuItem[], label: string) {
 	if (!it || it === "-") throw new Error(label);
 	return it;
 }
+
+describe("글자 크기 · 자간 단축키", () => {
+	const ev = (p: Partial<{ key: string; code: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean }>) => ({ key: "", code: "", shiftKey: false, ctrlKey: true, altKey: false, ...p });
+	it("한글 입력 중에도 물리 키로 글자를 키우고 자간을 줄인다", () => {
+		expect(fmtHotkey(ev({ key: "ㅐ", code: "BracketRight" }))).toEqual({ cmd: "sizeStep", dir: 1 });
+		expect(fmtHotkey(ev({ key: "ㅔ", code: "BracketLeft" }))).toEqual({ cmd: "sizeStep", dir: -1 });
+		expect(fmtHotkey(ev({ key: ">", code: "Period", shiftKey: true }))).toEqual({ cmd: "sizeStep", dir: 1 });
+		expect(fmtHotkey(ev({ key: "<", code: "Comma", shiftKey: true }))).toEqual({ cmd: "sizeStep", dir: -1 });
+		expect(fmtHotkey(ev({ key: "{", code: "BracketLeft", shiftKey: true }))).toEqual({ cmd: "spaceStep", dir: -1 });
+		expect(fmtHotkey(ev({ key: "}", code: "BracketRight", shiftKey: true }))).toEqual({ cmd: "spaceStep", dir: 1 });
+		expect(fmtHotkey(ev({ key: "]", code: "BracketRight", ctrlKey: false }))).toBeNull();
+		expect(nextSize(18, 1)).toBe(20);
+		expect(nextSize(8, -1)).toBe(7);
+	});
+});
 
 describe("글자 우클릭 메뉴", () => {
 	it("크기 · 자간 · 굵게 · 단락을 그 명령으로 보낸다", () => {

@@ -47,13 +47,14 @@ import { IMAGE_EXT } from "../lib/attach";
 import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
 import { fontIndex } from "../lib/fonts";
+import { parseLen } from "../lib/units";
 import type { TblDir, TblInfo } from "../lib/tableStyle";
 import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { openMenu } from "./ContextMenu";
+import { openMenu, under } from "./ContextMenu";
 import { LINE_HEIGHTS, MARKS, nextSize, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
@@ -76,6 +77,8 @@ import { useGlide } from "../lib/glide";
 
 export interface SelInfo {
 	tag: string;
+	/** 고른 것의 자리(자식 번호 길) — 값 칸이 열릴 때 잡아 두는 대상 */
+	target?: number[] | null;
 	editing: boolean;
 	/** 옮기기 · 크기 · 맞춤을 할 수 있다 (절대 위치 상자, 흐름 배치의 덩이 요소) */
 	box: boolean;
@@ -319,6 +322,8 @@ export interface Anchor { left: number; top: number; scale: number; w: number; h
 /** 미니 도구 모음 — PowerPoint 처럼 고른 요소 곁에 자주 쓰는 것만 한 줄. 전체 도구는 무대 맨 위 리본에 있다.
  *  2026.11.30 : 「더 보기」로 리본 전체를 요소 곁에 덧붙이던 것을 걷었다 — 리본을 무대 맨 위에 고정해 두므로 같은 도구가 두 자리에 설 까닭이 없다 */
 export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObject<Window | null>; info: SelInfo; onAsk?: () => void; at: Anchor }) {
+	// 그리는 동안 적는다 — 값 칸의 효과(자식)가 부모의 효과보다 먼저 돌아, 효과에서 적으면 칸이 옛 대상을 본다
+	selTarget = info.target ?? null;
 	const t = useT();
 	const vars = useThemeVars();
 	const [mark, setMark] = useState("#FFFF00");
@@ -362,6 +367,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
  *  off: 지난 판 보기 · 이어 보기 · 비교 중 — 고칠 슬라이드 창이 하나로 정해지지 않아 도구를 흐리게 둔다 */
 // 2026.12.01 : memo — 리본은 무대 맨 위에 늘 붙어 있어, 창 · 칸 크기를 끄는 동안(틀마다) · 쪽 파일이 바뀔 때마다 무대와 함께 열린 탭 전체(단추 60여 개)가 다시 그려졌다. 받는 것은 그대로다
 export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
+	selTarget = info?.target ?? null;
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
@@ -517,7 +523,7 @@ function SizeField({ t, pt, send, disabled }: { t: Ctx["t"]; pt: number | null; 
 		<>
 			<Field className="size" value={pt == null ? "" : String(pt)} commit={commit} label={t("rbFontSize")} disabled={disabled} mono step={nextSize} />
 			<button className="rb-sizes" disabled={disabled} title={t("rbFontSize")} aria-label={t("rbFontSize")}
-				onClick={(e) => openMenu(e, SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
+				onClick={(e) => openMenu(under(e.currentTarget.previousElementSibling ?? e.currentTarget), SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
 		</>
 	);
 }
@@ -557,7 +563,7 @@ export function Big({ icon, label, title, onClick, menu, pressed, disabled }: {
  *  메뉴 · 값 칸 · 포커스를 가져가는 단추를 쓴 뒤 포커스가 앱에 남으면 그다음 키가 앱으로 가서 방향키는 고른 요소 대신 쪽을 넘기고,
  *  S · C · 1~3 은 이어 보기 · 비교 · 도구를 켜고, Ctrl+C · V · D 는 아무 일도 하지 않았다. 값 칸 · 열린 판 · 메뉴 · 대화 상자 안이면 그대로 둔다 */
 export function cmdTo(win: React.MutableRefObject<Window | null>, cmd: string, v?: unknown) {
-	tell(win.current, { t: "cmd", cmd, v });
+	tell(win.current, { t: "cmd", cmd, v, ...(fieldTarget ? { path: fieldTarget } : {}) });
 	// 메뉴 항목은 누른 뒤 메뉴가 닫혀야 포커스가 풀린다 — 한 박자 뒤에 본다
 	setTimeout(() => {
 		const a = document.activeElement as HTMLElement | null;
@@ -566,6 +572,10 @@ export function cmdTo(win: React.MutableRefObject<Window | null>, cmd: string, v
 	});
 }
 
+/** 지금 고른 것의 자리 — 리본 · 미니 도구 모음이 그릴 때 적는다. 값 칸이 포커스를 받을 때 잡아 둔다 */
+let selTarget: number[] | null = null;
+/** 값 칸이 입히는 동안만 선다 — cmdTo 가 명령에 대상(path)으로 싣는다 */
+let fieldTarget: number[] | null = null;
 const decOf = (s: string) => (/[.,](\d+)/.exec(s)?.[1].length ?? 0);
 
 /** 값 칸: Enter · 칸을 떠나면 입히고, Esc 는 되돌리고 칸을 떠난다 (떠날 때 입히지 않는다).
@@ -579,11 +589,26 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 	useEffect(() => setText(value), [value]);
 	const cancel = useRef(false);
 	const ref = useRef<HTMLInputElement>(null);
+	// 칸을 연(포커스를 받은) 때 고른 것 — 칸에서 입히는 값은 그 요소에 간다
+	const pinned = useRef<number[] | null>(null);
+	const fire = (x: string) => { fieldTarget = pinned.current; try { commit(x); } finally { fieldTarget = null; } };
+	// 고른 것이 바뀌어 칸 값이 새로 오는데 칸에 치다 만 글이 있으면, 그 글을 칸을 연 때의 요소에 먼저 입힌다 (Enter 없이 다른 요소를 누른 경우)
+	const fired = useRef<string | null>(null);
+	const shown = useRef(value);
+	useEffect(() => {
+		const el = ref.current;
+		if (el && document.activeElement === el && text !== shown.current && pinned.current && JSON.stringify(pinned.current) !== JSON.stringify(selTarget)) {
+			fire(text);
+			fired.current = text;
+		}
+		shown.current = value;
+	}, [value]);
 	// 마지막으로 ↑ · ↓ 로 입힌 값 — 빨리 거듭 누르면 앞 값이 서식 띠에 돌아오기 전이라, 칸의 글이 아니라 이 값에서 센다
 	const sent = useRef<{ text: string; v: number; at: number } | null>(null);
 	const bump = (d: 1 | -1, big: boolean) => {
 		if (step == null || disabled) return;
-		const typed = parseFloat(text.replace(",", "."));
+		// 단위를 붙여 친 글(「50mm」)은 칸의 단위가 아니다 — 그때는 칸에 보이던 값에서 센다
+		const typed = /^\s*-?[\d.,]+\s*$/.test(text) ? parseFloat(text.replace(",", ".")) : NaN;
 		const s0 = sent.current && Date.now() - sent.current.at < 800 ? sent.current.v : Number.isFinite(typed) ? typed : parseFloat(value.replace(",", "."));
 		if (!Number.isFinite(s0)) return;
 		const raw = Math.max(min ?? -Infinity, typeof step === "function" ? step(s0, d) : s0 + d * step * (big ? 10 : 1));
@@ -592,7 +617,7 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 		const out = typeof step === "function" ? String(v) : v.toFixed(dec);
 		sent.current = { text: out, v, at: Date.now() };
 		setText(out);
-		commit(out);
+		fire(out);
 	};
 	const bumpRef = useRef(bump);
 	bumpRef.current = bump;
@@ -612,8 +637,11 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 	return (
 		<input ref={ref} className={className} value={text} disabled={disabled} placeholder={placeholder} aria-label={label} title={label} spellCheck={false} inputMode={mono ? "decimal" : undefined}
 			onChange={(e) => setText(e.target.value)}
+			onFocus={() => { pinned.current = selTarget; fired.current = null; }}
 			onBlur={(e) => {
 				if (cancel.current) { cancel.current = false; setText(value); return; }
+				// 고른 것이 바뀔 때 이미 입혔다
+				if (fired.current != null && text === fired.current) { fired.current = null; return; }
 				// ↑ · ↓ 로 고른 글자에 입히면 슬라이드 창이 그 글자를 다시 고치느라 포커스를 가져간다 — 칸으로 되돌려 이어서 누를 수 있게
 				//   blur 때는 아직 포커스가 어디로 갈지 모른다(activeElement 가 body) — 한 박자 뒤 슬라이드 창이 가져갔으면 되돌린다
 				if (sent.current && Date.now() - sent.current.at < 400 && !e.relatedTarget) {
@@ -622,7 +650,11 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 					return;
 				}
 				// 방금 ↑ · ↓ 로 입힌 값이 아직 서식 띠에 돌아오지 않았으면 다시 입히지 않는다
-				if (text !== value && !(sent.current && text === sent.current.text && Date.now() - sent.current.at < 800)) commit(text);
+				if (text !== value && !(sent.current && text === sent.current.text && Date.now() - sent.current.at < 800)) {
+					fire(text);
+					// 칸을 연 때의 요소에 입혔고 지금은 다른 것을 골랐다 — 칸은 지금 고른 것의 값을 보인다
+					if (JSON.stringify(pinned.current) !== JSON.stringify(selTarget)) setText(value);
+				}
 			}}
 			onKeyDown={(e) => {
 				if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -686,8 +718,8 @@ function HomeTab(c: Ctx) {
 					<Field className="font" value={info?.font ?? ""} commit={fontCommit} label={t("rbFont")} disabled={noText} placeholder={t("rbFontTheme")} />
 					<FontList t={t} disabled={noText} current={info?.font ?? ""} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
 					<SizeField t={t} pt={pt} send={send} disabled={noText} />
-					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={t("rbGrow")} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
-					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={t("rbShrink")} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
+					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={`${t("rbGrow")} (Ctrl+])`} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
+					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={`${t("rbShrink")} (Ctrl+[)`} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
 					<button disabled={noText} onMouseDown={hold} onClick={() => send("clear")} title={t("rbClear")} aria-label={t("rbClear")}>
 						<Icon d="M3 3.5h8M7 3.5L5 12.5M9.5 9.5l4 4M13.5 9.5l-4 4" />
 					</button>
@@ -700,8 +732,13 @@ function HomeTab(c: Ctx) {
 					<button disabled={noText} aria-pressed={!!info?.tshadow} onMouseDown={hold} onClick={() => send("tshadow", !info?.tshadow)} title={t("rbTextShadow")} aria-label={t("rbTextShadow")}><span className="glyph" style={{ textShadow: "1.5px 1.5px 1px rgba(0,0,0,.45)" }}>S</span></button>
 					<button disabled={noText} aria-pressed={info?.script === "sup"} onMouseDown={hold} onClick={() => send("script", "sup")} title={t("rbSuper")} aria-label={t("rbSuper")}><span className="glyph">x<sup>2</sup></span></button>
 					<button disabled={noText} aria-pressed={info?.script === "sub"} onMouseDown={hold} onClick={() => send("script", "sub")} title={t("rbSub")} aria-label={t("rbSub")}><span className="glyph">x<sub>2</sub></span></button>
-					<button disabled={noText} title={t("rbSpacing")} aria-label={t("rbSpacing")}
-						onClick={(e) => openMenu(e, SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })))}>
+					<button disabled={noText} title={`${t("rbSpacing")} (Ctrl+Shift+[)`} aria-label={t("rbSpacing")}
+						onClick={(e) => openMenu(e, [
+							{ label: t("rbSpTighter"), kbd: "Ctrl+Shift+[", run: () => send("spacing", Math.round(((info?.ls ?? 0) - 0.5) * 10) / 10) },
+							{ label: t("rbSpLooser"), kbd: "Ctrl+Shift+]", run: () => send("spacing", Math.round(((info?.ls ?? 0) + 0.5) * 10) / 10) },
+							"-",
+							...SPACINGS.map(([v, k]) => ({ label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`, checked: Math.abs(sp - v) < 0.2, run: () => send("spacing", v) })),
+						])}>
 						<Icon d="M2 13.5L5 4l3 9.5M3 10.5h4M10 6.5h4M10 6.5l1.5-1.5M10 6.5L11.5 8M14 6.5L12.5 5M14 6.5L12.5 8" /><Caret />
 					</button>
 					<button disabled={noText} title={t("rbCase")} aria-label={t("rbCase")}
@@ -1268,7 +1305,7 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	useEffect(() => { families().then(setFams, () => {}); }, []);
 	const shown = useMemo(() => fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300), [fams, q]);
 	return (
-		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes">
+		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes" alignPrev>
 			{(close) => (
 				<>
 					<input className="rb-find" autoFocus value={q} placeholder={t("rbFontFind")} aria-label={t("rbFontFind")} spellCheck={false}
@@ -1493,7 +1530,7 @@ function dateFormats(lang: string, now = new Date()) {
 function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const dim = (k: "width" | "height", text: string) => {
-		const v = parseFloat(text.replace(",", "."));
+		const v = parseLen(text) ?? NaN;
 		const cur = k === "width" ? info?.w : info?.h;
 		if (!(v > 0 && v <= 200 && cur != null && Math.abs(v / CM - cur) >= 0.5)) return;
 		// 그림은 가로 세로 비율을 지킨다 — 손잡이 끌기 · Shift+방향키와 같다 (PowerPoint 그림의 「가로 세로 비율 고정」 기본값). 2026.12.02 : 전에는 칸으로 바꾸면 그림이 찌그러졌다
@@ -1536,7 +1573,7 @@ function ColumnsPop({ t, info, send, wide }: Ctx & { wide?: boolean }) {
 	const [v, setV] = useState<{ n: string; gap: string } | null>(null);
 	const form = v ?? { n: String(cur?.n ?? 1), gap: ((cur?.gap ?? 0) * CM).toFixed(2) };
 	const ok = () => {
-		const n = Math.round(+form.n), g = parseFloat(form.gap.replace(",", "."));
+		const n = Math.round(+form.n), g = parseLen(form.gap) ?? NaN;
 		if (n >= 1 && n <= 16 && g >= 0 && g < 100) send("cols", { n, gap: g / CM });
 	};
 	return (
@@ -1571,7 +1608,7 @@ function InsetPop({ t, info, send }: Ctx) {
 	const ORDER: [number, Key][] = [[3, "padLeft"], [1, "padRight"], [0, "padTop"], [2, "padBottom"]];
 	const cur = v ?? pad.map((x) => (x * CM).toFixed(2));
 	const ok = () => {
-		const px = cur.map((x) => parseFloat(x.replace(",", ".")) / CM);
+		const px = cur.map((x) => (parseLen(x) ?? NaN) / CM);
 		if (px.every((x) => x >= 0 && x < 100 / CM)) send("inset", px);
 	};
 	return (
@@ -1593,7 +1630,7 @@ function ShapeTab(c: Ctx) {
 	const none = !info;
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const pos = (k: "x" | "y", text: string) => {
-		const v = parseFloat(text.replace(",", "."));
+		const v = parseLen(text) ?? NaN;
 		const cur = info?.[k];
 		if (Number.isFinite(v) && v > -100 && v < 200 && cur != null && Math.abs(v / CM - cur) >= 0.5) send("pos", { [k]: v / CM });
 	};
@@ -1837,9 +1874,11 @@ function ZoomTab(c: Ctx) {
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
 /** split — 큰 단추를 위 · 아래로 나눈다: 위(그림)는 split 을 바로 하고 아래(이름 ▾)가 판을 연다 (PowerPoint 「새 슬라이드」) */
-export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, onOpen, children }: {
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, onOpen, alignPrev, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	split?: () => void;
+	/** 판을 바로 앞 칸의 왼쪽 끝에 맞춰 연다 — 글꼴 이름 칸 + ▾ 처럼 칸 곁에 붙은 ▾ 가 칸 밑으로 목록을 열게 (2026.12.02) */
+	alignPrev?: boolean;
 	/** 판을 열 때 — 판 안 입력 칸의 치다 만 값을 비운다 (앞서 고른 요소에 치던 값이 다음 요소의 판에 남지 않게) */
 	onOpen?: () => void;
 	children: (close: () => void) => React.ReactNode;
@@ -1853,7 +1892,8 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 	const toggle = () => {
 		if (open) return setOpen(false);
 		const r = ref.current!.getBoundingClientRect();
-		setAt(ref.current!.closest(".ribbon.dock") ? { left: r.left, top: r.bottom + 4 } : null);
+		const left = alignPrev ? (ref.current!.previousElementSibling ?? ref.current!).getBoundingClientRect().left : r.left;
+		setAt(ref.current!.closest(".ribbon.dock") ? { left, top: r.bottom + 4 } : null);
 		setOpen(true);
 	};
 	// 창 오른쪽 끝을 넘으면 안으로 당긴다

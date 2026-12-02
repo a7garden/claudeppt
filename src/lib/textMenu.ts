@@ -6,9 +6,22 @@ import { useDeck } from "./store";
 import type { MenuItem } from "../components/ContextMenu";
 
 export const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
-/** 글자 크기 한 칸 위 · 아래 — 크기 목록의 다음 크기 (PowerPoint 「글꼴 크기 크게 · 작게」와 같다). 목록 밖이면 8pt · 1pt 씩 */
+const SIZES_DN = [...SIZES].reverse();
+/** 글자 크기 한 칸 위 · 아래 — 크기 목록의 다음 크기 (PowerPoint 「글꼴 크기 크게 · 작게」와 같다). 목록 밖이면 8pt · 1pt 씩. 매번 목록을 뒤집지 않는다 */
 export const nextSize = (pt: number, d: 1 | -1) =>
-	d > 0 ? SIZES.find((s) => s > pt + 0.05) ?? pt + 8 : [...SIZES].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
+	d > 0 ? SIZES.find((s) => s > pt + 0.05) ?? pt + 8 : SIZES_DN.find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
+
+/** 글자 크기 · 자간 단축키. Ctrl+] · Ctrl+Shift+. 는 크게, Ctrl+[ · Ctrl+Shift+, 는 작게, Ctrl+Shift+[ 는 자간을 줄이고 Ctrl+Shift+] 는 늘린다.
+ *  code 를 본다 — 한글 입력 중에는 key 가 ㅐ · ㅔ 라 글자만 보면 단축키가 안 먹는다. rt.js hotkey 와 같은 판정이다 */
+export function fmtHotkey(e: { key: string; code: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean }): { cmd: "sizeStep" | "spaceStep"; dir: 1 | -1 } | null {
+	if (!e.ctrlKey || e.altKey) return null;
+	const code = e.code;
+	if ((!e.shiftKey && (code === "BracketRight" || e.key === "]")) || (e.shiftKey && (code === "Period" || e.key === ">" || e.key === "."))) return { cmd: "sizeStep", dir: 1 };
+	if ((!e.shiftKey && (code === "BracketLeft" || e.key === "[")) || (e.shiftKey && (code === "Comma" || e.key === "<" || e.key === ","))) return { cmd: "sizeStep", dir: -1 };
+	if (e.shiftKey && code === "BracketRight") return { cmd: "spaceStep", dir: 1 };
+	if (e.shiftKey && code === "BracketLeft") return { cmd: "spaceStep", dir: -1 };
+	return null;
+}
 export const STD = ["#000000", "#FFFFFF", "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0"];
 export const MARKS = ["#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#FFC000", "#FF8080", "#C0C0C0", "#B4C7E7", "#C5E0B4", "#F8CBAD", "#FFE699", "#D9D9D9"];
 export const THEME: [string, Key][] = [["--ink", "rbInk"], ["--accent", "rbAccent"], ["--muted", "rbMuted"], ["--line", "rbLineC"], ["--soft", "rbSoft"], ["--paper", "rbPaper"]];
@@ -45,8 +58,7 @@ const ptOf = (info: TextMenuInfo | null) => (info ? Math.round(info.size * 0.75 
 function stepSize(info: TextMenuInfo | null, d: 1 | -1, send: Send) {
 	const pt = ptOf(info);
 	if (pt == null) return;
-	const next = d > 0 ? SIZES.find((s) => s > pt + 0.05) ?? pt + 8 : [...SIZES].reverse().find((s) => s < pt - 0.05) ?? Math.max(1, pt - 1);
-	send("size", next);
+	send("size", nextSize(pt, d));
 }
 
 /** 색 고르기 창. 고른 뒤 한 번만 입힌다 */
@@ -95,8 +107,8 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 		{
 			label: t("rbFontSize"),
 			sub: [
-				{ label: t("rbGrow"), run: () => stepSize(info, 1, send) },
-				{ label: t("rbShrink"), run: () => stepSize(info, -1, send) },
+				{ label: t("rbGrow"), kbd: "Ctrl+]", run: () => stepSize(info, 1, send) },
+				{ label: t("rbShrink"), kbd: "Ctrl+[", run: () => stepSize(info, -1, send) },
 				"-",
 				...SIZES.map((s): MenuItem => ({ label: String(s), checked: pt != null && Math.abs(s - pt) < 0.05, run: () => send("size", s) })),
 			],
@@ -112,8 +124,8 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 		{
 			label: t("rbSpacing"),
 			sub: [
-				{ label: t("rbSpTighter"), run: () => send("spacing", Math.round((sp - 0.5) * 10) / 10) },
-				{ label: t("rbSpLooser"), run: () => send("spacing", Math.round((sp + 0.5) * 10) / 10) },
+				{ label: t("rbSpTighter"), kbd: "Ctrl+Shift+[", run: () => send("spacing", Math.round((sp - 0.5) * 10) / 10) },
+				{ label: t("rbSpLooser"), kbd: "Ctrl+Shift+]", run: () => send("spacing", Math.round((sp + 0.5) * 10) / 10) },
 				"-",
 				...SPACINGS.map(([v, k]): MenuItem => ({
 					label: `${t(k)}${v ? ` (${v > 0 ? "+" : ""}${v}pt)` : ""}`,
