@@ -655,7 +655,8 @@ function Composer() {
 		<button className="send stop" onClick={() => stop(myRun)}>{t("stop")}</button>
 	) : (
 		<button className={"send" + (pins.length ? " pins" : "")} disabled={!can} onClick={go}>
-			{pins.length ? `${t("sendPins")} ${pins.length}` : t("send")}<kbd>↵</kbd>
+			{/* 좁은 대화칸에서는 「보내기 n」 으로 줄인다 — 긴 이름이 범위 단추를 밀어 「프레젠테이…」 로 잘랐다 (app.css @container composer) */}
+			{pins.length ? <span><span className="send-long">{t("sendPins")}</span><span className="send-short">{t("send")}</span> {pins.length}</span> : t("send")}<kbd>↵</kbd>
 		</button>
 	);
 	return (
@@ -683,10 +684,11 @@ function Composer() {
 									return (
 										<span key={p.id} className={"tray-chip" + (p.text.trim() ? "" : " empty")} onMouseEnter={() => usePinHot.setState({ id: p.id })}>
 											<button className="open" onClick={() => openPin(p.id, p.slide)} aria-label={`${t("pin")} ${n}`}
-												title={[t("slideNo").replace("{n}", String(slideNo(p.slide))), what, p.text.trim()].filter(Boolean).join(" · ")}>
+												title={[t("slideNo").replace("{n}", String(slideNo(p.slide))), what, p.text.trim() || t("pinTrayBlank")].filter(Boolean).join(" · ")}>
 												<b>{n}</b>
 												{p.shape && <i>{MARK_GLYPH[p.shape.kind]}</i>}
-												<span>{p.text.trim() || what || t("pinTrayBlank")}</span>
+												{/* 2026.12.02 : 의견도 가리킨 것도 없으면 글을 두지 않는다 — 칩마다 「의견 없음」 이 붙어 좁은 칸에서 두 개 반만 보였다. 테만 두른 번호가 이미 「의견 없음」 이다 */}
+												{(p.text.trim() || what) && <span>{p.text.trim() || what}</span>}
 											</button>
 											<button className="x" onClick={() => remove(p.id)} aria-label={t("delete")} title={t("delete")}>
 												<svg width="8" height="8" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
