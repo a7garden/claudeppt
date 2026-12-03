@@ -401,16 +401,18 @@ export function themeVars(css: string): Partial<Template> {
 	return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== ""));
 }
 
-/** 빈 프로젝트를 만든다. 첫 쪽은 표지 하나. 템플릿을 주지 않으면 기본 템플릿 */
+/** 빈 프로젝트를 만든다. 첫 쪽은 표지 하나. 템플릿을 주지 않으면 기본 템플릿.
+ *  2026.12.03 : 템플릿에 시작 쪽들(starter)이 있으면 그 쪽들로 시작한다 — 포트폴리오 샘플처럼 배치를 잡아 둔 템플릿 (starters.ts) */
 export async function createDeck(dir: string, title: string, s: Settings, template?: string): Promise<Deck> {
 	const tpl = templateOf(s, template);
 	await api.vcsInit(dir);
 	const id = newId();
+	const starter = tpl.starter?.length ? tpl.starter.map((p) => ({ ...p, id: newId() })) : null;
 	const deck: Deck = {
 		format: FORMAT,
 		title,
 		size: { w: 1280, h: 720 },
-		slides: [{ id, file: `slides/${id}.html`, title }],
+		slides: starter ? starter.map((p) => ({ id: p.id, file: `slides/${p.id}.html`, title: p.title })) : [{ id, file: `slides/${id}.html`, title }],
 		theme: "theme.css",
 		source: { kind: "new" },
 		template: tpl.id,
@@ -418,7 +420,8 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	};
 	await embedFont(dir);
 	await api.writeText(dir, "theme.css", themeCss(tpl));
-	await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
+	if (starter) for (const p of starter) await api.writeText(dir, `slides/${p.id}.html`, slideHtml(p.html, s.lang));
+	else await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
 	<h1 style="font-size:64px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 </section>`, s.lang));
 	// 템플릿이 레이아웃 목록을 주면 프레젠테이션 레이아웃으로 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀은 파일로 옮겨 둔다 —

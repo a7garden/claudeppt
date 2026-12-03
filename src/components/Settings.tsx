@@ -6,12 +6,14 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Detected, type EngineModel, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
-import { themeVars } from "../lib/deck";
+import { themeCss, themeVars } from "../lib/deck";
+import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
-import { freshPresets } from "../lib/presets";
+import { freshPresets, sampleIdOf, sampleText } from "../lib/presets";
+import { startNew } from "../lib/flows";
 import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
@@ -75,7 +77,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 			<div className={"pane" + (tab === "templates" ? " fill" : "")}>
 				<h3>{t(names[tab])}</h3>
 				{tab === "general" && <General />}
-				{tab === "templates" && <Templates />}
+				{tab === "templates" && <Templates onClose={onClose} />}
 				{tab === "agent" && <Agent />}
 				{tab === "image" && <Images />}
 				{tab === "addins" && <ExtSettings />}
@@ -259,7 +261,7 @@ const FONTS = ["Pretendard", "Malgun Gothic", "Noto Sans KR", "KoPubWorld돋움�
  *    편집 칸은 머리(이름 · 견본 · 적용)를 붙박고 아래 묶음만 굴린다 — 무엇을 고치든 견본이 보인다.
  *    묶음의 줄은 모두 같은 이름 칸 · 값 칸에 맞췄다. 글자 위계 · 지침 칸만 제 격자를 따로 써서 줄이 어긋나 보였다.
  *  프레젠테이션을 열어 두면 그 템플릿부터 보인다. 템플릿을 고쳐도 열린 프레젠테이션은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
-function Templates() {
+function Templates({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const { s, set } = useSettings();
 	const deck = useDeck((x) => x.deck);
@@ -267,12 +269,19 @@ function Templates() {
 	const notify = useDeck((x) => x.notify);
 	const [edit, setEdit] = useState(() => (deck?.template && s.templates.some((x) => x.id === deck.template) ? deck.template : s.template));
 	// 샘플 템플릿(presets.ts)은 누르면 미리 보기만 한다 — 「내 템플릿에 추가」를 누르거나 한 칸이라도 고치면 설정에 들어가 처음 화면에도 보인다 (2026.12.02).
-	//   눌러 보기만 해도 들어가던 때는 둘러본 것이 모두 처음 화면 템플릿 줄에 쌓였다. 들일 때 id 를 그대로 두므로 고치던 칸이 이어서 같은 템플릿을 고친다
+	//   눌러 보기만 해도 들어가던 때는 둘러본 것이 모두 처음 화면 템플릿 줄에 쌓였다. 고치면 복사본으로 옮겨 가(put) 고치던 칸이 이어서 그 복사본을 고친다
 	const recs = freshPresets(s);
 	const peek = recs.find((x) => x.id === edit);
 	const sh = peek || s.templates.find((x) => x.id === edit) || s.templates[0];
 	const nameRef = useRef<HTMLInputElement>(null);
-	const put = (p: Partial<Template>) => peek ? void addPreset({ ...peek, ...p }) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
+	// 샘플을 고치면 샘플 자리에 그대로 저장한다 — 내 템플릿에 복사하지 않는다(사용자 · 2026.12.03). 원본은 「원래대로」
+	const put = (p: Partial<Template>) => peek ? set((x) => ({ ...x, sampleEdits: { ...x.sampleEdits, [peek.id]: { ...(x.sampleEdits?.[peek.id] || {}), ...p } } })) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
+	// 이 샘플에서 들인 내 템플릿 — 있으면 「내 템플릿에 추가」 대신 그 템플릿으로 「새로 만들기」
+	const owned = peek ? s.templates.find((x) => sampleIdOf(x.id) === peek.id) : undefined;
+	const newDeck = async (id: string) => {
+		onClose();
+		try { await startNew("", id); } catch (e) { notify(String(e), "err"); }
+	};
 	const add = (from: Template, name: string) => {
 		const n: Template = { ...from, id: templateId(), name };
 		set((x) => ({ ...x, templates: [...x.templates, n] }));
@@ -355,7 +364,7 @@ function Templates() {
 			<div key={x.id} role="option" aria-selected={x.id === sh.id} tabIndex={x.id === sh.id ? 0 : -1} className={"tpl-item" + (sample ? " rec" : "")}
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
-				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={t("tplSampleTitle")} /></span></span>
+				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} /></span></span>
 				<span className="txt">
 					<span className="nm">{x.name || t("untitled")}</span>
 					{meta && <span className="meta">{meta}</span>}
@@ -395,11 +404,18 @@ function Templates() {
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
 							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
 						</div>
-						{peek ? <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>
-							: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
+						{/* 큰 단추 한 줄 — 샘플을 고쳤으면 그 오른쪽에 「원래대로」 (사용자 · 2026.12.03) */}
+						<div className="tpl-acts">
+							{peek ? (owned
+								? <button className="tpl-apply" onClick={() => void newDeck(owned.id)} title={t("tplRecOwned").replace("{name}", owned.name)}>{t("tplNewDeck")}</button>
+								: <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>)
+								: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
+							{peek && s.sampleEdits?.[peek.id] && <button className="tpl-reset" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
+						</div>
 					</div>
 					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}><Specimen sh={sh} /></div>
 				</div>
+				{!!sh.starter?.length && <StarterStrip sh={sh} />}
 
 				<div className="tpl-form">
 					<section>
@@ -476,8 +492,31 @@ function Templates() {
 
 /** 견본 쪽 — 이 템플릿으로 만든 슬라이드 한 장을 실제 크기(1280×720)로 그려 줄인다. 글자 크기 · 여백 · 모서리 · 선 · 그림자가 실제 비율 그대로 보인다.
  *  2026.12.01 : 「Aa 가나 123」 과 빈 상자 셋이던 것을 바꿨다 — 글자 위계 · 여백을 고쳐도 견본이 따라 바뀌지 않았다 */
+/** 시작 쪽 미리보기 — 이 템플릿으로 새로 만들면 깔리는 쪽들을 작게 늘어놓는다 (starters.ts · 2026.12.03).
+ *  쪽 HTML 을 지금 템플릿 값의 theme.css 와 함께 그려, 색 · 글꼴 · 여백을 고치면 바로 따라 바뀌는 것을 보인다 */
+function StarterStrip({ sh }: { sh: Template }) {
+	const t = useT();
+	const css = useMemo(() => themeCss(sh).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh]);
+	const list = sh.starter!;
+	return (
+		<div className="tpl-starter">
+			<div className="hd">{t("tplStarter").replace("{n}", String(list.length))}</div>
+			<div className="row">
+				{list.map((p, i) => (
+					<figure key={i} title={p.title}>
+						<span className="frame"><iframe sandbox="" tabIndex={-1} aria-hidden srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
+						<figcaption>{i + 1}. {p.title}</figcaption>
+					</figure>
+				))}
+			</div>
+		</div>
+	);
+}
+
 function Specimen({ sh }: { sh: Template }) {
 	const t = useT();
+	// 포트폴리오 같은 샘플은 그 발표다운 견본 글로 (presets.ts sampleText)
+	const own = sampleText(sh.id, useSettings((x) => x.s.lang));
 	const sw = sh.stroke;
 	const head = `"${sh.headFont || sh.font}", "Malgun Gothic", sans-serif`;
 	const body = `"${sh.font}", "Malgun Gothic", sans-serif`;
@@ -488,21 +527,22 @@ function Specimen({ sh }: { sh: Template }) {
 		: <svg width="40" height="40" viewBox="0 0 24 24" fill={sh.accent}><path d={d} /></svg>;
 	const bars = [0.55, 0.8, 0.65, 0.95, 0.72, 0.6];
 	const colors = sh.palette.length ? sh.palette : [sh.accent];
-	const lines: [Key, string][] = [["tplSampleLine1", "M4 12h16M12 4v16"], ["tplSampleLine2", "M12 3l8 4.5v9L12 21l-8-4.5v-9z"], ["tplSampleLine3", "M5 19V9m7 10V5m7 14v-7"]];
+	const keys: Key[] = ["tplSampleLine1", "tplSampleLine2", "tplSampleLine3"];
+	const lines: [string, string][] = (["M4 12h16M12 4v16", "M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M5 19V9m7 10V5m7 14v-7"] as const).map((d, i) => [own ? own.lines[i] : t(keys[i]), d]);
 	return (
 		<div className="specimen" aria-hidden>
 			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin }}>
 				<div style={{ width: 56, height: 8, borderRadius: 4, background: sh.accent, marginBottom: 24 }} />
-				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{t("tplSampleTitle")}</div>
+				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{own?.title ?? t("tplSampleTitle")}</div>
 				<div className="sp-cols" style={{ marginTop: 40, gap: Math.max(24, sh.margin * 0.5) }}>
 					<div style={{ ...lv("body"), lineHeight: 1.5 }}>
-						{lines.map(([k, d]) => <div key={k} className="sp-li">{icon(d)}<span>{t(k)}</span></div>)}
+						{lines.map(([text, d]) => <div key={d} className="sp-li">{icon(d)}<span>{text}</span></div>)}
 					</div>
 					<div className="sp-card" style={{ borderRadius: sh.radius, border: `${sw}px solid ${soft}`, boxShadow: sh.shadow === "soft" ? "0 12px 32px rgba(0,0,0,.12)" : "none" }}>
 						<div className="sp-bars">
 							{bars.map((h, i) => <i key={i} style={{ height: `${h * 100}%`, borderRadius: Math.min(sh.radius, 8) / 2, background: colors[i % colors.length] }} />)}
 						</div>
-						<div style={{ ...lv("caption"), marginTop: 14, opacity: 0.65 }}>{t("tplSampleCap")}</div>
+						<div style={{ ...lv("caption"), marginTop: 14, opacity: 0.65 }}>{own?.cap ?? t("tplSampleCap")}</div>
 					</div>
 				</div>
 			</div>

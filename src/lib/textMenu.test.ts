@@ -43,8 +43,9 @@ describe("글자 우클릭 메뉴", () => {
 		const gap = item(items, "rbSpacing");
 		item(gap.sub || [], "rbSpVTight (-3pt)").run?.();
 		item(gap.sub || [], "rbSpTighter").run?.();
-		item(items, "rbBold").run?.();
-		item(items, "rbItalic").run?.();
+		const fx = item(items, "rbTextFx").sub || [];
+		item(fx, "rbBold").run?.();
+		item(fx, "rbItalic").run?.();
 		const para = item(items, "rbParagraph");
 		item(para.sub || [], "rbLineHeight 1.5").run?.();
 		item(para.sub || [], "rbBullets").run?.();
@@ -57,7 +58,7 @@ describe("글자 우클릭 메뉴", () => {
 			["lineHeight", 1.5],
 			["list", "bu"],
 		]);
-		expect(item(items, "rbItalic").checked).toBe(true);
+		expect(item(fx, "rbItalic").checked).toBe(true);
 		expect(item(size.sub || [], "18").checked).toBe(true);
 	});
 
@@ -65,7 +66,13 @@ describe("글자 우클릭 메뉴", () => {
 		const items = textMenuItems(t, { ...info, ranged: false }, () => {}, {}, [], () => {});
 		expect(item(items, "rbCut").disabled).toBe(true);
 		expect(item(items, "rbCopy").disabled).toBe(true);
-		expect(item(items, "selectAll").disabled).toBeUndefined();
+		expect(item(items, "rbPaste").disabled).toBeUndefined();
+	});
+
+	it("윗단은 열두 줄 안쪽이다 — 굵게 · 기울임 같은 것은 「글자 효과」 안에 있다", () => {
+		const items = textMenuItems(t, info, () => {}, { "--ink": "#111" }, ["Arial"], () => {});
+		expect(items.filter((x) => x !== "-").length).toBeLessThanOrEqual(12);
+		expect(items.some((x) => x !== "-" && x.label === "rbBold")).toBe(false);
 	});
 });
 

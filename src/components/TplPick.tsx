@@ -6,6 +6,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useT } from "../lib/i18n";
 import type { Template } from "../lib/settings";
 import { addTemplateFromPath, TEMPLATE_EXT } from "../lib/templates";
+import { sampleText } from "../lib/presets";
+import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 
 /** 표지 폭(px) — 쪽(1280)을 이만큼 줄여 그린다 */
@@ -27,6 +29,7 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 	onManage?: () => void;
 }) {
 	const t = useT();
+	const lang = useSettings((x) => x.s.lang);
 	const add = async () => {
 		const p = await open({ filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT, "pptx", "potx"] }] });
 		if (typeof p !== "string") return;
@@ -47,7 +50,7 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 					return (
 						<label key={x.id} className={"tpl-tile" + (x.id === value ? " on" : "")} title={x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
 							<input type="radio" name="tpl-pick" value={x.id} checked={x.id === value} onChange={() => onPick(x.id)} />
-							<Cover tpl={x} title={title || t("tplSampleTitle")} />
+							<Cover tpl={x} title={title || sampleText(x.id, lang)?.title || t("tplSampleTitle")} />
 							<span className="nm">{x.name || t("untitled")}</span>
 							{meta && <span className="meta">{meta}</span>}
 						</label>

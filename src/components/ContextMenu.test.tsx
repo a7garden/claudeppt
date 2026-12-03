@@ -44,4 +44,22 @@ describe("ContextMenu", () => {
 		root.unmount();
 		host.remove();
 	});
+
+	it("슬라이드 창이 넘긴 휠 메시지에도 닫힌다 — 창 위의 휠은 앱 창에 wheel 이 오지 않는다", async () => {
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		await act(async () => { root.render(<ContextMenu />); });
+		await act(async () => {
+			openMenu({ defaultPrevented: false, preventDefault() {}, clientX: 20, clientY: 20 } as MouseEvent, [{ label: "복사", run: () => {} }]);
+		});
+		expect(host.querySelector(".ctxmenu")).toBeTruthy();
+		// 다른 메시지는 메뉴를 닫지 않는다
+		await act(async () => { dispatchEvent(new MessageEvent("message", { data: { __deck: 1, t: "sel" } })); });
+		expect(host.querySelector(".ctxmenu")).toBeTruthy();
+		await act(async () => { dispatchEvent(new MessageEvent("message", { data: { __deck: 1, t: "wheel", dy: 100 } })); });
+		expect(host.querySelector(".ctxmenu")).toBeNull();
+		root.unmount();
+		host.remove();
+	});
 });
