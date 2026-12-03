@@ -1573,12 +1573,14 @@ export const useDeck = create<S>()((set, get) => ({
 		pauseBakes(1200);
 		// 템플릿 편집용 덱(tplEdit)도 올리지 않는다 — 앱 데이터 폴더에 두고 설정 › 템플릿에서만 연다 (2026.12.03)
 		if (!line?.sian && !deck.tplEdit) useSettings.getState().remember(dir);
-		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다. 판 목록 · 보류 · 가지는 첫 그림 뒤에 읽는다
+		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다. 보류 · 가지는 첫 그림 뒤에 읽는다
 		const log = await api.log(dir, 1);
 		if (get().dir === dir && !log.length) await api.commit(dir, deck.source?.kind === "pptx" ? "PPTX 가져옴" : "새로 만듦", me());
+		// 판 목록은 바로 읽는다. 제목 줄의 판 번호가 1.5초 넘게 비었다가 들어서며 가운데 제목을 옆으로 밀었다 (2026.12.03).
+		// git 하나를 띄우는 일이라 첫 그림(무대 · 쪽 그림)과 다투지 않는다
+		if (get().dir === dir) void get().refreshVersions();
 		whenIdle(() => {
 			if (get().dir !== dir) return;
-			void get().refreshVersions();
 			get().refreshHolds();
 			get().refreshSians();
 		});

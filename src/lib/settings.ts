@@ -258,8 +258,12 @@ export const useSettings = create<Store>()((set, get) => ({
 			try { localStorage.setItem(REMOTE_KEY, JSON.stringify({ me: s.me, lang: s.lang, theme: s.theme })); } catch {}
 			return;
 		}
-		emit(SETTINGS_EVENT, { from: WINDOW_KEY, s }).catch(() => {});
-		saveTimer = setTimeout(() => api.settingsSave(s).catch(() => {}), 300);
+		// 다른 창에 알리기도 저장과 함께 잠잠해진 뒤 한 번 (2026.12.03). 설정에는 템플릿 HTML 까지 들어 있는데,
+		// 색 고르기 · 여백 슬라이더를 끄는 동안 그림마다 설정 전체를 모든 창에 보내 받는 창이 그때마다 다시 그렸다
+		saveTimer = setTimeout(() => {
+			emit(SETTINGS_EVENT, { from: WINDOW_KEY, s }).catch(() => {});
+			api.settingsSave(s).catch(() => {});
+		}, 300);
 	},
 	remember: (dir) => get().set((s) => ({ ...s, recent: [dir, ...s.recent.filter((d) => d !== dir)].slice(0, 12) })),
 }));

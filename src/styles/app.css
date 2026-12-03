@@ -1518,6 +1518,9 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
    2026.12.02 : 그 왼쪽에 즐겨찾기 별 · 미리보기 왼쪽 위에 고르기 동그라미. 별을 단 카드는 별이 늘 보인다 */
 .deck-item { position: relative; min-width: 0; }
 .deck-item > .deck-card { width: 100%; }
+/* 여는 중인 카드 — 작업 화면이 뜰 때까지 미리보기 테를 강조색으로 (flows.ts useOpening) */
+.deck-item.opening .dthumb { outline: 1.5px solid var(--accent); }
+.home:has(.deck-item.opening) { cursor: progress; }
 /* 별이 맨 바깥 모서리 — 즐겨찾기한 카드는 별만 늘 보이는데, 「⋯」 옆 자리면 마우스를 떼었을 때 모서리에서 한 칸 들어가 떠 보였다 (2026.12.03) */
 .deck-item .corner { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: row-reverse; gap: 4px; }
 .deck-item .corner > button { width: 28px; height: 24px; border-radius: var(--r-ctl); background: var(--raise); border: 1px solid var(--hair); color: var(--dim); line-height: 1; display: grid; place-items: center; opacity: 0; transition: opacity 0.12s; }

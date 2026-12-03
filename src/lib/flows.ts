@@ -1,6 +1,7 @@
 // 프로젝트를 들이는 길 — 새로 만들기 · 가져오기(PPTX · PDF · HTML · 문서 · .decko) · 폴더나 .deckob 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
 // 2026.12.02 : 가져오기를 PPTX 밖으로 넓혔다 (importAny). PPTX 와 Decko 가 내보낸 HTML 은 슬라이드를 그대로 옮기고,
 //   PDF · 그 밖의 HTML · 문서는 새 덱의 첫 요청에 붙여 엔진이 편집할 수 있는 슬라이드로 다시 짓는다.
+import { create } from "zustand";
 import { api, join } from "./api";
 import { useAttach } from "./attach";
 import { createDeck, type Deck, newId, readDeck, safeName, writeDeck } from "./deck";
@@ -125,11 +126,19 @@ export async function importFile(path: string) {
 	}
 }
 
+/** 여는 중인 덱 (2026.12.03). 카드를 누른 뒤 작업 화면이 뜨기까지(덱 읽기 · 폴더 감시 · 판 기록 준비) 처음 화면에 진행 줄과 그 카드 표시를 띄운다.
+ *  전에는 그동안 아무 표시가 없어 두 번 누르게 되고, 두 번째 열기가 첫 열기와 겹쳐 폴더 감시가 하나 더 걸린 채 남았다 */
+export const useOpening = create<{ path: string | null }>(() => ({ path: null }));
+
 export async function openAny(path: string) {
+	// PPTX 는 따로 진행 막대를 띄우고 오래 걸린다(importFile). 그동안 다른 덱 열기를 막지 않게 먼저 보낸다
+	if (/\.pptx$/i.test(path)) return importFile(path);
+	// 여는 동안 들어온 열기는 버린다 (두 번 누르기 · 다른 카드 누르기)
+	if (useOpening.getState().path) return;
+	useOpening.setState({ path });
 	const st = useDeck.getState();
 	const into = homeFolder.id;
 	try {
-		if (/\.pptx$/i.test(path)) return await importFile(path);
 		// 묶음 파일 (sync.rs) : 팀원이 보낸 덱을 처음 받는다. 승인 기록을 검증한 뒤 연다
 		if (/\.deckob$/i.test(path)) {
 			const name = path.split(/[\\/]/).pop()!.replace(/\.deckob$/i, "");
@@ -149,6 +158,8 @@ export async function openAny(path: string) {
 		// 다른 창이 연 덱 — 그 창이 앞으로 왔다 (windows.ts)
 		if (e instanceof HeldElsewhere) return;
 		st.notify(String(e), "err");
+	} finally {
+		useOpening.setState({ path: null });
 	}
 }
 
