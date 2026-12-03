@@ -507,7 +507,8 @@ mod tests {
 		worktrees(&new);
 		vcs::run(&deck, &["worktree", "prune"]).unwrap();
 		let list = vcs::run(&deck, &["worktree", "list", "--porcelain"]).unwrap().replace('\\', "/").to_lowercase();
-		let at = new.join("work/h1/s1").to_string_lossy().replace('\\', "/").to_lowercase();
+		// 임시 폴더는 짧은 이름(RUNNER~1)으로 잡히기도 해 git 이 적는 긴 이름과 앞부분이 다르다. 고유한 폴더 이름부터 견준다
+		let at = format!("{}/new/work/h1/s1", d.file_name().unwrap().to_string_lossy()).to_lowercase();
 		assert!(list.contains(&at), "prune 뒤에도 새 자리의 사본이 이어져 있다: {list}");
 		let _ = std::fs::remove_dir_all(d);
 	}
