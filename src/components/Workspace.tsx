@@ -1203,7 +1203,7 @@ function Stage() {
 			const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
 			if (onSlide(x, y)) at = { x, y };
 		}
-		const i = current, n = deck.slides.length;
+		const i = current;
 		// 글자를 고친 채 누른 우클릭 — 개체 메뉴 대신 글자 서식 (크기 · 자간 · 굵게 · 단락)
 		if (hit?.textEdit && mode === "edit" && !flow && !compare) {
 			return openMenu(e, textMenuItems(t, selNow.current, cmd, themeVars, fonts, () => useFind.getState().show("link")));
@@ -1216,36 +1216,38 @@ function Stage() {
 			sub: stack.map((o) => ({ label: "\u2003".repeat(Math.min(o.depth, 6)) + objLabel(o.name, t), checked: o.on, run: () => tell(win.current, { t: "panePick", path: o.path }), hover: (on: boolean) => hoverObj(win.current, on ? o.path : null) })),
 		}] : [];
 		// 2026.12.03 : 개체를 누른 메뉴가 22줄이라 어지러웠다 — 누른 것에 대한 일만 남긴다.
-		//   도구(선택 · 핀 · 펜 · 화살표) · 이어 보기 · 비교는 도구 띠 · 단축키에 있어 뺐고, 앞뒤 순서 · 그룹은 「정렬」 하나로 모았다.
-		//   슬라이드 복제 · 삭제는 빈 자리를 누른 메뉴에만 둔다 — 개체 메뉴 끝의 「슬라이드 삭제」는 개체 삭제와 헷갈린다
+		//   도구(선택 · 핀 · 펜 · 화살표) · 이어 보기 · 비교는 도구 띠 · 단축키에 있어 뺐다.
+		//   슬라이드 일(새 슬라이드 · 복제)은 빈 자리를 누른 메뉴에만 둔다 — 개체 메뉴 끝의 「슬라이드 삭제」는 개체 삭제와 헷갈렸다
 		const editing = mode === "edit" && !flow && !compare;
 		const el = !flow && !compare && hit?.path?.length ? { ...hit, path: hit.path } : null;
 		const sel = selNow.current;
-		const order: MenuItem[] = sel?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : [];
-		const group: MenuItem[] = [
-			...(sel?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
-			...(sel?.grouped ? [{ label: t(sel.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
-		];
-		const arrange: MenuItem[] = order.length && group.length ? [...order, "-", ...group] : [...order, ...group];
+		//   차례 (2026.12.03 다시) : Claude 에게 맡기기 · 핀이 이 앱의 첫 일이라 맨 위 → 개체 선택 → 잘라내기 · 복사 · 붙여넣기 · 복제
+		//   → 그룹(Ctrl+G 로 자주 써서 윗단, 쓸 수 있을 때만) · 순서 ▸ · 자동 레이아웃 → 링크 · 대체 텍스트 → 삭제.
+		//   「정렬」은 「맞춤」과 헷갈려 앞뒤 순서만 「순서 ▸」로 묶는다 (Google 슬라이드와 같다)
+		const order: MenuItem[] = sel?.abs ? (["front", "forward", "backward", "back"] as const).map((v) => ({ label: t(({ front: "rbFront", forward: "rbForward", backward: "rbBackward", back: "rbBack" } as const)[v]), run: () => cmd("arrange", v) })) : [];
 		const pasteItem: MenuItem = { label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) };
 		const objEdit: MenuItem[] = editing && el ? [
+			{ label: t("rbCut"), kbd: "Ctrl+X", run: () => cmd("cut") },
 			{ label: t("rbCopy"), kbd: "Ctrl+C", run: () => cmd("copy") },
 			pasteItem,
 			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
 			"-",
-			...(arrange.length ? [{ label: t("rbArrange"), sub: arrange }] : []),
+			...(sel?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
+			...(sel?.grouped ? [{ label: t(sel.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+			...(order.length ? [{ label: t("rbOrder"), sub: order }] : []),
 			// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
 			...layoutItems(t, sel, cmd),
+			"-",
 			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
 			...(sel ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
-		] : editing ? [pasteItem] : [];
+		] : editing ? [pasteItem, { label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => cmd("selectAll") }] : [];
 		openMenu(e, [
+			el ? { label: `${t("askEl")} · ${tagWord(el.tag)}`, run: () => askAbout(el.x, el.y, { tag: el.tag, text: el.text, path: el.path }) } : { label: t("mention"), run: () => st.mentionSlide(i + 1) },
+			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),
+			"-",
 			...pickItems,
 			"-",
 			...objEdit,
-			"-",
-			el ? { label: `${t("askEl")} · ${tagWord(el.tag)}`, run: () => askAbout(el.x, el.y, { tag: el.tag, text: el.text, path: el.path }) } : { label: t("mention"), run: () => st.mentionSlide(i + 1) },
-			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),
 			"-",
 			...(editing && el ? [
 				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다). 하나를 골랐어도 Delete 와 같은 범위로 — 상자 안 글을 눌렀으면 상자째
@@ -1253,9 +1255,10 @@ function Stage() {
 				(sel?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
 					: { label: `${t("removeEl")} · ${tagWord(el.tag)}`, kbd: "Delete", danger: true, run: () => sel ? cmd("remove") : applyDirect(slide.id, el.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
+				// 빈 자리는 쪽 일 — 새 슬라이드 · 복제만. 「슬라이드 삭제」는 잘못 누르기 쉬운 자리라 쪽 목록 메뉴 · Delete 키에만 둔다 (2026.12.03)
 			] : el ? [] : [
+				{ label: t("insertBelow"), run: () => st.addSlide(i + 1) },
 				{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
-				{ label: t("removeSlide"), danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
 			]),
 		]);
 	};

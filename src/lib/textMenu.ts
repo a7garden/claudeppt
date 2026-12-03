@@ -105,6 +105,15 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 			run: () => api.clipText().then((s) => send("pasteText", s), () => useDeck.getState().notify(t("clipFail"), "err")),
 		},
 		"-",
+		// 글꼴 → 크기 차례 (PowerPoint 글꼴 칸 · 리본과 같다)
+		{
+			label: t("rbFont"),
+			sub: [
+				{ label: t("rbFontTheme"), checked: !info?.font, run: () => send("font", "") },
+				"-",
+				...fonts.map((f): MenuItem => ({ label: f, checked: f === info?.font, run: () => send("font", `'${f.replace(/'/g, "")}', sans-serif`) })),
+			],
+		},
 		{
 			label: t("rbFontSize"),
 			sub: [
@@ -112,14 +121,6 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 				{ label: t("rbShrink"), kbd: "Ctrl+[", run: () => stepSize(info, -1, send) },
 				"-",
 				...SIZES.map((s): MenuItem => ({ label: String(s), checked: pt != null && Math.abs(s - pt) < 0.05, run: () => send("size", s) })),
-			],
-		},
-		{
-			label: t("rbFont"),
-			sub: [
-				{ label: t("rbFontTheme"), checked: !info?.font, run: () => send("font", "") },
-				"-",
-				...fonts.map((f): MenuItem => ({ label: f, checked: f === info?.font, run: () => send("font", `'${f.replace(/'/g, "")}', sans-serif`) })),
 			],
 		},
 		{
@@ -146,11 +147,8 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 				{ label: t("rbSuper"), checked: info?.script === "sup", run: () => send("script", "sup") },
 				{ label: t("rbSub"), checked: info?.script === "sub", run: () => send("script", "sub") },
 				{ label: t("rbTextShadow"), checked: !!info?.tshadow, run: () => send("tshadow", !info?.tshadow) },
-				"-",
-				// 대/소문자는 하위 메뉴 안의 하위 메뉴가 안 되니 네 줄을 그대로 펼친다
-				...([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]): MenuItem => ({
-					label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v),
-				})),
+				// 대/소문자 바꾸기는 우클릭에 두지 않는다 — 하위 메뉴 안에 제목 없이 펼치면 「입력한 그대로」가 무슨 뜻인지 모르고,
+				// 한국어 문서에서는 드물다. 리본 홈 › 글꼴에 있다 (2026.12.03)
 			],
 		},
 		"-",
