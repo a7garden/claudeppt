@@ -42,6 +42,9 @@ export interface Merged { ok: boolean; commit: Commit | null; conflicts: string[
 export interface GraphNode { hash: string; short: string; parents: string[]; author: string; date: string; subject: string; tags: string[] }
 export interface GraphHead { kind: "main" | "sian" | "hold"; id: string; name: string; hash: string }
 export interface LibItem { dir: string; deck: any; modified: number }
+/** 앱 휴지통의 프레젠테이션 (trash.rs): dir 은 원래 경로, path 는 휴지통 안 경로, at 은 지운 때. keep 은 지울 때 화면이 맡긴 폴더 · 즐겨찾기 · 최근 목록 자리 */
+export interface TrashItem { id: string; dir: string; path: string; deck: any; at: number; keep: TrashKeep | null }
+export interface TrashKeep { folder?: string | null; starred?: boolean; recent?: number }
 /** 설정 「바깥 연결」 — 통로 · 최근 바깥 명령 · 스킬 상태 (control.rs remote_info) */
 export interface RemoteInfo {
 	enabled: boolean;
@@ -103,8 +106,11 @@ export const api = {
 	windowClaim: (dir: string | null) => invoke<void>("window_claim", { dir }),
 	windowOthers: () => invoke<number>("window_others"),
 	windowDecks: () => invoke<string[]>("window_decks"),
-	/** 프레젠테이션 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
-	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
+	/** 앱 휴지통 (trash.rs): 보내기는 deck.json 이 있는 폴더만 받는다. 복원은 되돌린 경로를 돌려준다 (원래 자리를 못 쓰면 fallback 아래) */
+	trashDeck: (dir: string, keep: TrashKeep) => invoke<TrashItem>("deck_trash", { dir, keep }),
+	trashList: () => invoke<TrashItem[]>("trash_list"),
+	trashRestore: (id: string, fallback: string) => invoke<string>("trash_restore", { id, fallback }),
+	trashPurge: (id: string) => invoke<void>("trash_purge", { id }),
 
 	vcsInit: (dir: string) => invoke<void>("vcs_init", { dir }),
 	/** author — 이 판을 시킨 팀원 이름. 주면 git 작성자로 남는다 */
