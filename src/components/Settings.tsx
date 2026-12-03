@@ -417,7 +417,11 @@ function Templates({ onClose }: { onClose: () => void }) {
 							{peek ? (owned
 								? <button className="tpl-apply" onClick={() => void newDeck(owned.id)} title={t("tplRecOwned").replace("{name}", owned.name)}>{t("tplNewDeck")}</button>
 								: <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>)
-								: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
+								// 내 템플릿도 고르면 바로 그 템플릿으로 새로 만든다 — 샘플에서 들인 것만 되던 것을 모든 내 템플릿으로 (2026.12.03). 열린 프레젠테이션이 있으면 「적용」이 곁에
+								: <>
+									<button className="tpl-apply" onClick={() => void newDeck(sh.id)} title={t("tplNewDeckHint")}>{t("tplNewDeck")}</button>
+									{deck && <button className="tpl-reset" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
+								</>}
 							{peek && s.sampleEdits?.[peek.id] && <button className="tpl-reset" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
 						</div>
 					</div>
