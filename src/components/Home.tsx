@@ -15,16 +15,18 @@
 // 2026.12.02 : 목록을 왼쪽 탐색 + 오른쪽 카드로 다시 짰다 (Library.tsx) — 폴더 · 즐겨찾기 · 정렬 · 찾기 · 여럿 고르기 · 끌어 옮기기 · 카드 메뉴 「내보내기 ›」 모든 형식.
 //   가져오기 · 파일 열기 · 초대 링크는 왼쪽 맨 위로 옮겼다(바깥에서 프레젠테이션을 들여오는 일). 오른쪽 머리는 보고 있는 목록의 일(찾기 · 정렬)만 둔다.
 //   주제 칸을 Composer 로 떼었다 — 글자를 칠 때마다 목록 전체가 다시 그려지지 않게.
+// 2026.12.03 : 「ClaudePPT 파일 열기」(Ctrl+Shift+O)를 없앴다. .cppt 는 가져오기 메뉴의 한 갈래로(저장 폴더에 사본을 푸는 일이 가져오기와 같다),
+//   팀원이 보낸 .cpptb 는 「초대 링크로 참여」 창의 「파일로 참여」로 옮겼다. 저장 폴더 밖 프레젠테이션 폴더는 창에 끌어 놓아 연다.
 //
-//   Home         엔진 확인 · 목록 읽기 · 가져오기 · 열기 · 초대 링크 · 화면 틀
+//   Home         엔진 확인 · 목록 읽기 · 가져오기 · 초대 링크 · 화면 틀
 //   Composer     새로 만들기(주제 · 자료 · 템플릿)
-//   OpenActs     왼쪽 맨 위 — 가져오기 · ClaudePPT 파일 열기 · 초대 링크로 참여
+//   OpenActs     왼쪽 맨 위 — 가져오기 · 초대 링크로 참여
 //   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { IMPORT_EXT, type ImportKind, importAny, openAny, startNew } from "../lib/flows";
+import { IMPORT_EXT, type ImportKind, importAny, startNew } from "../lib/flows";
 import { useT } from "../lib/i18n";
 import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
@@ -67,14 +69,9 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		const p = await open({ filters: kind ? [{ name: t(IMPORT_LABEL[kind]), extensions: [...IMPORT_EXT[kind]] }] : [{ name: t("importAll"), extensions: all }] });
 		if (typeof p === "string") importAny(p, pick);
 	};
-	const pickDeck = async () => {
-		const p = await open({ filters: [{ name: "ClaudePPT", extensions: ["cppt", "cpptb", "json"] }], defaultPath: s.library });
-		if (typeof p === "string") openAny(p);
-	};
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
-			if (!e.ctrlKey) return;
-			if (e.key.toLowerCase() === "o") { e.preventDefault(); e.shiftKey ? pickDeck() : pickImport(); }
+			if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); pickImport(); }
 		};
 		addEventListener("keydown", k);
 		return () => removeEventListener("keydown", k);
@@ -84,7 +81,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		<main className="home">
 			{busy && <div className="progress-line" />}
 			<Library items={items} inLib={inLib} reload={reload}
-				side={<OpenActs engine={ENGINE_NAME[engine].split(" ")[0]} onImport={pickImport} onOpen={pickDeck} onJoin={() => setJoin("")} />}
+				side={<OpenActs engine={ENGINE_NAME[engine].split(" ")[0]} onImport={pickImport} onJoin={() => setJoin("")} />}
 				top={(into) => (
 					<section className="home-top">
 						{/* Claude Code 를 못 찾으면 처음부터 알린다 — 2026.11.27 : 첫 요청을 보내 프레젠테이션이 만들어진 뒤에야 실패로 알았다 */}
@@ -180,7 +177,7 @@ function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPi
 }
 
 /** 왼쪽 맨 위 — 바깥에서 프레젠테이션을 들여오는 일. 복사해 둔 초대 링크가 있으면 점으로 알린다 */
-function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImport: (k?: ImportKind) => void; onOpen: () => void; onJoin: () => void }) {
+function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?: ImportKind) => void; onJoin: () => void }) {
 	const t = useT();
 	const [importOpen, setImportOpen] = useState(false);
 	const clip = useInviteClip();
@@ -193,7 +190,6 @@ function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImpo
 				</button>
 				{importOpen && <ImportMenu engine={engine} onPick={(k) => { setImportOpen(false); onImport(k); }} onClose={() => setImportOpen(false)} />}
 			</span>
-			<button onClick={onOpen} title={`${t("openDeckHint")} (Ctrl+Shift+O)`}><Ico d={ICON.openFile} />{t("openDeck")}</button>
 			<button className={clip ? "has-clip" : undefined} onClick={onJoin} aria-haspopup="dialog" title={clip ? t("joinClipNote") : t("joinClipHint")}>
 				<Ico d={ICON.link} />{t("joinShared")}
 			</button>
@@ -201,8 +197,8 @@ function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImpo
 	);
 }
 
-const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc" } as const;
-const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint" } as const;
+const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc", cppt: "importCppt" } as const;
+const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint", cppt: "importCpptHint" } as const;
 
 /** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
  *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.

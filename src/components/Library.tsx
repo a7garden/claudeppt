@@ -722,7 +722,6 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 /** 16px 선 그림 */
 export const ICON = {
 	import: "M8 2.5V10M5.2 7.2L8 10l2.8-2.8M3 9.5v3c0 .6.4 1 1 1h8c.6 0 1-.4 1-1v-3",
-	openFile: "M4 2.5h5l3 3v8H4zM9 2.5v3h3",
 	link: "M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5",
 	all: "M3 3.5h4v4H3zM9 3.5h4v4H9zM3 9.5h4v4H3zM9 9.5h4v4H9z",
 	star: "M8 2.3l1.75 3.6 3.95.55-2.87 2.77.7 3.93L8 11.3l-3.53 1.85.7-3.93L2.3 6.45l3.95-.55z",

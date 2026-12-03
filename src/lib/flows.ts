@@ -1,4 +1,4 @@
-// 프로젝트를 들이는 길 — 새로 만들기 · 가져오기(PPTX · PDF · HTML · 문서) · 폴더나 .cppt 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
+// 프로젝트를 들이는 길 — 새로 만들기 · 가져오기(PPTX · PDF · HTML · 문서 · .cppt) · 폴더나 .cpptb 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
 // 2026.12.02 : 가져오기를 PPTX 밖으로 넓혔다 (importAny). PPTX 와 ClaudePPT 가 내보낸 HTML 은 슬라이드를 그대로 옮기고,
 //   PDF · 그 밖의 HTML · 문서는 새 프레젠테이션의 첫 요청에 붙여 엔진이 편집할 수 있는 슬라이드로 다시 짓는다.
 import { api, join } from "./api";
@@ -136,8 +136,10 @@ export async function openAny(path: string) {
 	}
 }
 
-/** 가져오기 갈래와 확장자 — 처음 화면 「가져오기」 메뉴 · 파일 고르기 거르개 */
-export const IMPORT_EXT = { pptx: ["pptx"], pdf: ["pdf"], html: ["html", "htm"], doc: ["docx", "hwpx", "md", "txt"] } as const;
+/** 가져오기 갈래와 확장자 — 처음 화면 「가져오기」 메뉴 · 파일 고르기 거르개
+ *  2026.12.03 : .cppt 를 가져오기에 넣었다. 따로 있던 「ClaudePPT 파일 열기」도 저장 폴더에 사본을 풀어 여는 일이라 가져오기와 같았다.
+ *  .cpptb 는 사본이 아니라 팀의 프레젠테이션에 들어가는 일이라 「초대 링크로 참여」 창에 둔다 (SharedDecks.tsx JoinDialog) */
+export const IMPORT_EXT = { pptx: ["pptx"], pdf: ["pdf"], html: ["html", "htm"], doc: ["docx", "hwpx", "md", "txt"], cppt: ["cppt"] } as const;
 export type ImportKind = keyof typeof IMPORT_EXT;
 export const importKindOf = (path: string): ImportKind | null => {
 	const ext = (/\.([a-z0-9]+)$/i.exec(path)?.[1] || "").toLowerCase();
@@ -148,6 +150,7 @@ export const importKindOf = (path: string): ImportKind | null => {
 export async function importAny(path: string, template?: string) {
 	const kind = importKindOf(path);
 	if (kind === "pptx") return importFile(path);
+	if (kind === "cppt") return openAny(path);
 	if (!kind) return useDeck.getState().notify(tNow("dropNo"), "err");
 	try {
 		if (kind === "html") {

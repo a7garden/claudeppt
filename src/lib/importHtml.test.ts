@@ -45,6 +45,8 @@ describe("importKindOf", () => {
 		expect(importKindOf("a.pdf")).toBe("pdf");
 		expect(importKindOf("a.htm")).toBe("html");
 		expect(importKindOf("a.hwpx")).toBe("doc");
+		expect(importKindOf("a.cppt")).toBe("cppt");
+		expect(importKindOf("a.cpptb")).toBeNull();
 		expect(importKindOf("a.xlsx")).toBeNull();
 	});
 });
