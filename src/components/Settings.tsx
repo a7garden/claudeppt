@@ -11,7 +11,7 @@ import { api, type Detected, type EngineModel, type RemoteInfo, type SkillSpot, 
 import { type Key, useT } from "../lib/i18n";
 import { themeCss, themeVars } from "../lib/deck";
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
-import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
+import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, BASIC, templateId, useSettings } from "../lib/settings";
 import { freshPresets, sampleIdOf, sampleText } from "../lib/presets";
 import { startNew } from "../lib/flows";
 import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
@@ -334,7 +334,15 @@ function Templates({ onClose }: { onClose: () => void }) {
 			{ label: t("delete"), run: () => void remove(x), danger: true, disabled: s.templates.length < 2 },
 		]);
 	};
+	// 직접 만들기 — 기본 값(BASIC)에서 빈 템플릿 하나를 새로 짓고 이름 칸에 초점을 준다 (2026.12.03).
+	//   전에는 지금 고른 템플릿 복제 · 파일 · 열린 프레젠테이션뿐이라, 처음부터 만들려면 아무거나 복제해 하나하나 되돌려야 했다
+	const blank = () => {
+		const { layoutList: _l, layouts: _ls, master: _m, starter: _st, from: _f, ...base } = BASIC;
+		add({ ...base, scale: structuredClone(BASIC.scale), palette: [...BASIC.palette] }, t("tplBlankName"));
+		requestAnimationFrame(() => { nameRef.current?.focus(); nameRef.current?.select(); });
+	};
 	const newMenu = (e: React.MouseEvent | MouseEvent) => openMenu(e, [
+		{ label: t("tplBlank"), run: blank },
 		{ label: `${t("duplicateTemplate")} · ${sh.name}`, run: () => add(sh, `${sh.name} 2`) },
 		{ label: `${t("tplFromFile")}…`, kbd: "PPTX · POTX", run: () => void addFile() },
 		...(deck ? [{ label: t("templateFromDeck"), run: () => void fromDeck() }] : []),
