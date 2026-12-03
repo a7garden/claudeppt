@@ -105,6 +105,13 @@ describe("보기 화면", () => {
 		expect(html).toContain(`matchMedia("(max-width: 760px), (orientation: portrait) and (max-width: 1100px)")`);
 		expect(html).toContain(`if(narrow.matches){cur=first;setMode(true)}`);
 	});
+	it("읽기 보기 머리에 제목 · 쪽 수를 달되, 제목이 스크립트를 끊지 못한다", () => {
+		const html = viewerHtml(`보고</script><b>`, { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>" }], []);
+		const code = html.match(/<script>\n([\s\S]*?)<\/script>/)![1];
+		expect(code).toContain("createElement(\"header\")");
+		expect(code).not.toContain("</script><b>");
+		expect(() => new Function(code)).not.toThrow();
+	});
 });
 
 describe("PPTX · PDF 에서 달라지는 것", () => {
