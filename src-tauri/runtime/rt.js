@@ -747,6 +747,7 @@
 			comp: !more.length && root.contains(el.closest?.("[data-comp]")) ? el.closest("[data-comp]").getAttribute("data-comp") : null,
 			// 투표 상자 — 고른 것이 든 투표의 id (우클릭 「투표 결과 지우기」 · 2026.12.03)
 			poll: !more.length && root.contains(el.closest?.("[data-poll]")) ? el.closest("[data-poll]").getAttribute("data-poll") : null,
+			pollHide: !more.length && !!el.closest?.("[data-poll]")?.hasAttribute("data-poll-hide"),
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
 			size: parseFloat(ts.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +ts.fontWeight >= 600, italic: ts.fontStyle === "italic", underline: ts.textDecorationLine.includes("underline"),
@@ -2718,6 +2719,7 @@
 		}
 		if (cmd === "selectAll") return selectAll();
 		if (cmd === "selectSame") return selectSame();
+		if (cmd === "pollHide") return pollHideCmd(!!v);
 		if (cmd === "paintSwap") return swapPaint(v?.from, v?.to);
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
@@ -6236,6 +6238,8 @@
 			setBleed(m.left, m.top);
 		} else if (m.t === "mode") {
 			mode = m.mode;
+			// 숨긴 투표는 편집 화면에서만 수가 보인다 — 모드가 바뀌면 다시 그린다
+			pollSoon();
 			if (m.ink) setInk(mode === "edit" ? m.ink : null);
 			if (typeof m.badges === "boolean") { badges = m.badges; drawBadges(); }
 			if (typeof m.tblGrid === "boolean") tblGridOn = m.tblGrid;
@@ -6438,6 +6442,8 @@
 			// 투표 수 — 앱이 보낸다 (polls.ts). mine 은 이 화면 사람이 고른 보기
 			pollData = m.data && typeof m.data === "object" ? m.data : {};
 			myVotes = m.mine && typeof m.mine === "object" ? m.mine : {};
+			pollHost = !!m.host;
+			if (m.labels && typeof m.labels === "object") pollLabels = { ...pollLabels, ...m.labels };
 			drawPolls();
 		}
 	});
@@ -6648,14 +6654,19 @@
 	// 쪽 안의 투표 상자: <div data-poll="v…"><p>질문</p><ol><li>보기</li>…</ol></div>. 질문 · 보기는 보통 글이라 고치고 PPTX 로 그대로 나간다.
 	// 막대 · 표 수는 여기서 그린다(data-deck-gen · 원본에 되쓰지 않는다). 수는 앱이 보낸다(polls) — 소유자 앱이 사람마다 한 표로 센다 (polls.ts)
 	//   누름   보기 모드(공유 참여자의 무대 · 슬라이드 쇼)에서 보기를 누르면 vote {poll, opt} 를 앱에 올린다. 쇼는 덮개에 이 자리 구멍을 낸다 (liveRects)
-	let pollData = {}, myVotes = {}, pollTick = 0;
+	//   숨김   data-poll-hide 면 편집 화면 밖에서는 막대 · 수를 감추고 응답 수만 보인다 — 먼저 나온 결과에 표가 쏠리지 않게 (Figma 「결과 숨기기」 · 2026.12.03).
+	//          소유자 앱의 보기 · 쇼에는 「결과 공개」 단추가 서고, 누르면 pollReveal 로 앱이 속성을 걷는다 (polls.ts)
+	//   응답   상자 끝에 「응답 n」 — 참여가 오는 것이 보이게. 글은 앱이 보낸다(labels · 이 창에는 말 사전이 없다)
+	let pollData = {}, myVotes = {}, pollTick = 0, pollHost = false, pollLabels = { total: "{n}", hidden: "", hiddenTag: "", reveal: "" };
 	const pollStyle = document.createElement("style");
 	pollStyle.textContent = `[data-poll] li{position:relative;isolation:isolate}
 [data-poll] li>.deck-poll-bar{position:absolute;left:0;top:0;bottom:0;z-index:-1;border-radius:inherit;background:color-mix(in srgb,var(--accent,#e5482d) 22%,transparent);transition:width .4s ease}
 [data-poll] li>.deck-poll-n{float:right;margin-left:.6em;font-variant-numeric:tabular-nums;opacity:.75}
 [data-poll] li[data-deck-mine]>.deck-poll-n::before{content:"✓ "}
 [contenteditable] .deck-poll-n,[contenteditable] .deck-poll-bar{display:none}
-:root:not([data-deck-edit]) [data-poll] li{cursor:pointer}`;
+:root:not([data-deck-edit]) [data-poll] li{cursor:pointer}
+[data-poll]>.deck-poll-total{display:flex;align-items:center;gap:.6em;margin-top:.7em;font-size:.72em;opacity:.7;font-variant-numeric:tabular-nums}
+[data-poll]>.deck-poll-total button{font:inherit;padding:.2em .7em;border:1px solid currentColor;border-radius:999px;background:none;color:inherit;cursor:pointer;opacity:1}`;
 	document.head.appendChild(pollStyle);
 	/** 투표 상자의 보기들 — 그 상자 바로 안의 목록 항목만 (안에 든 다른 투표 상자의 것은 빼고) */
 	const pollOpts = (el) => [...el.querySelectorAll("li")].filter((li) => li.closest("[data-poll]") === el);
@@ -6663,20 +6674,35 @@
 		for (const el of root.querySelectorAll("[data-poll]")) {
 			const id = el.getAttribute("data-poll"), counts = Array.isArray(pollData[id]) ? pollData[id] : [];
 			const total = counts.reduce((a, b) => a + (+b || 0), 0);
+			// 숨긴 투표 — 편집 화면 밖에서는 막대 · 수를 비운다. 내가 고른 표시(✓)는 남는다
+			const hide = el.hasAttribute("data-poll-hide") && mode !== "edit";
 			pollOpts(el).forEach((li, i) => {
 				let bar = li.querySelector(":scope > .deck-poll-bar"), n = li.querySelector(":scope > .deck-poll-n");
 				if (!bar) { bar = document.createElement("span"); bar.className = "deck-poll-bar"; bar.setAttribute("data-deck-gen", ""); li.prepend(bar); }
 				if (!n) { n = document.createElement("span"); n.className = "deck-poll-n"; n.setAttribute("data-deck-gen", ""); li.appendChild(n); }
 				const c = +counts[i] || 0, p = total ? Math.round((c / total) * 100) : 0;
-				bar.style.width = p + "%";
-				n.textContent = total ? `${c} · ${p}%` : "0";
+				bar.style.width = hide ? "0" : p + "%";
+				n.textContent = hide ? "" : total ? `${c} · ${p}%` : "0";
 				li.toggleAttribute("data-deck-mine", myVotes[id] === i);
 			});
+			// 응답 수 줄 — 상자 끝. 숨긴 투표면 「결과는 발표자가 공개합니다」, 소유자 앱의 보기 · 쇼면 「결과 공개」 단추
+			let tl = el.querySelector(":scope > .deck-poll-total");
+			if (!tl) { tl = document.createElement("div"); tl.className = "deck-poll-total"; tl.setAttribute("data-deck-gen", ""); el.appendChild(tl); }
+			// 편집 화면에서는 숨겨 둔 투표인지를 적는다 (발표 때 결과가 안 보이는 까닭을 알게)
+			const tag = hide ? (!pollHost && pollLabels.hidden) : mode === "edit" && el.hasAttribute("data-poll-hide") && pollLabels.hiddenTag;
+			tl.textContent = pollLabels.total.replace("{n}", String(total)) + (tag ? " · " + tag : "");
+			if (hide && pollHost && pollLabels.reveal) {
+				const b = document.createElement("button");
+				b.type = "button";
+				b.textContent = pollLabels.reveal;
+				b.setAttribute("data-poll-reveal", "");
+				tl.appendChild(b);
+			}
 		}
 	};
 	const pollSoon = () => { if (!pollTick) pollTick = requestAnimationFrame(() => { pollTick = 0; drawPolls(); }); };
-	// 보기를 더하거나 Claude 가 쪽을 고쳐 새 항목이 생기면 다시 그린다. 내가 넣은 표시는 이미 있어 다시 넣지 않으니 돌지 않는다
-	new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && !n.hasAttribute("data-deck-gen") && (n.closest?.("[data-poll]") || n.querySelector?.("[data-poll]"))))) pollSoon(); })
+	// 보기를 더하거나 Claude 가 쪽을 고쳐 새 항목이 생기면 다시 그린다. 내가 넣은 표시(그 안의 「결과 공개」 단추까지)는 세지 않는다 — 세면 그릴 때마다 다시 그려 멈추지 않는다
+	new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && !n.closest?.("[data-deck-gen]") && (n.closest?.("[data-poll]") || n.querySelector?.("[data-poll]"))))) pollSoon(); })
 		.observe(root, { childList: true, subtree: true });
 	addEventListener("click", (e) => {
 		if (mode !== "view") return;
@@ -6688,6 +6714,25 @@
 		e.stopPropagation();
 		post({ t: "vote", poll: el.getAttribute("data-poll"), opt });
 	}, true);
+	// 「결과 공개」 — 소유자 앱의 보기 · 쇼에서만 선다. 앱이 이 쪽 파일에서 data-poll-hide 를 걷는다 (polls.ts)
+	addEventListener("click", (e) => {
+		const b = e.target.closest?.("[data-poll-reveal]"), el = b?.closest("[data-poll]");
+		if (!b || !el || !root.contains(el)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		el.removeAttribute("data-poll-hide");
+		drawPolls();
+		post({ t: "pollReveal", path: pathOf(el), file: decodeURIComponent(location.pathname) });
+	}, true);
+	/** 편집 화면의 「결과 숨기기」 — 고른 것이 든 투표 상자에 속성을 달고 걷는다 (우클릭 메뉴) */
+	const pollHideCmd = (on) => {
+		const el = (sel || edit?.el)?.closest?.("[data-poll]");
+		if (!el || !root.contains(el)) return;
+		if (on) el.setAttribute("data-poll-hide", ""); else el.removeAttribute("data-poll-hide");
+		post({ t: "attr", path: pathOf(el), attrs: { "data-poll-hide": on ? "" : null } });
+		drawPolls();
+		announce();
+	};
 
 	// ── 라이브 요소 ── (2026.12.02)
 	// 슬라이드 안 <iframe src="../live/<이름>.html">. 그 문서는 스크립트 · 캔버스 · WebGL 이 도는 웹 페이지이고 live.js 가 함께 돈다 (lib.rs is_live).

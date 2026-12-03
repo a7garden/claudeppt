@@ -1331,6 +1331,8 @@ function Stage() {
 			// 컴포넌트 — 만들기 · 인스턴스면 반영 · 되돌리기 · 분리 (CompMenu.tsx · 2026.12.03)
 			...(remote ? [] : compItems(t, sel, (what) => void compAct(win.current, slide.id, what, t))),
 			// 투표 상자 — 모인 표를 비운다 (polls.ts · 2026.12.03). 수가 없으면 두지 않는다
+			// 결과 숨기기 — 발표자가 공개할 때까지 막대 · 수를 감춘다 (2026.12.03)
+			...(!remote && sel?.poll ? [{ label: t("pollHide"), checked: !!sel.pollHide, run: () => cmd("pollHide", !sel.pollHide) }] : []),
 			...(!remote && sel?.poll && st.polls[sel.poll]?.some((n) => n > 0) ? [{ label: t("pollReset"), run: () => st.pollReset(sel.poll!) }] : []),
 			"-",
 			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리

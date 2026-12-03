@@ -86,6 +86,8 @@ export interface SelInfo {
 	same?: number;
 	/** 고른 것이 든 투표 상자의 id (rt.js 투표 · polls.ts) */
 	poll?: string | null;
+	/** 그 투표의 결과를 숨겨 두었나 (data-poll-hide) */
+	pollHide?: boolean;
 	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
 	inside?: boolean;
 	inner?: boolean;
