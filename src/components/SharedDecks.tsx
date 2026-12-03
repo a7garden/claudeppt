@@ -6,12 +6,14 @@
 //   카드 줄은 참여했던 프레젠테이션만 보인다 (없으면 숨긴다).
 //
 //   SharedDecks   참여했던 프레젠테이션 카드 줄 (처음 화면 「공유 프레젠테이션」 보기 · 2026.12.02)
-//   JoinDialog    초대 링크로 참여 — 입력칸 · 복사한 링크 제안 · 실패 까닭. Esc · 바깥 누르기 · × 로 닫는다
+//   JoinDialog    초대 링크로 참여 — 입력칸 · 복사한 링크 제안 · 실패 까닭 · 받은 변경 파일(.cpptb)로 참여. Esc · 바깥 누르기 · × 로 닫는다
 //   useInviteClip 클립보드의 초대 링크 (무시 · 참여한 것은 뺀다) · useInvitePaste 입력칸 밖 Ctrl+V
 //   SharedCard    참여했던 프레젠테이션 한 장 · 관리 메뉴
 //   MineToggle    내 PC 의 Claude 붙이기
+import { open } from "@tauri-apps/plugin-dialog";
 import { memo, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { openAny } from "../lib/flows";
 import { useT } from "../lib/i18n";
 import { inviteInClip, isInvite, sharedOf, tryJoin } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
@@ -105,6 +107,14 @@ export function JoinDialog({ initial = "", onClose }: { initial?: string; onClos
 	const again = clip ? sharedOf(clip) : undefined;
 	const typed = link.trim();
 	const busy = !!entering;
+	// 링크 대신 받은 변경 파일 — 서명 기록을 검증한 뒤 팀의 프레젠테이션으로 연다 (flows.ts openAny · sync.rs sync_open).
+	// 2026.12.03 : 처음 화면 「ClaudePPT 파일 열기」에 있던 것을 옮겼다. 사본을 들이는 .cppt 와 달리 팀에 들어가는 일이라 참여 쪽에 둔다
+	const fromFile = async () => {
+		const p = await open({ filters: [{ name: t("cpptbName"), extensions: ["cpptb"] }] });
+		if (typeof p !== "string") return;
+		onClose();
+		await openAny(p);
+	};
 	return (
 		<div className="xd-back" onMouseDown={(e) => { if (!box.current?.contains(e.target as Node)) onClose(); }}>
 			<div className="xd join-dlg" role="dialog" aria-modal="true" aria-labelledby="join-h" ref={box}>
@@ -137,6 +147,10 @@ export function JoinDialog({ initial = "", onClose }: { initial?: string; onClos
 							: <button className="send" disabled={busy || !typed}>{t("joinGo")}</button>}
 					</div>
 				</form>
+				<div className="join-file">
+					<span>{t("joinFileNote")}</span>
+					<button type="button" className="ghost" disabled={busy} onClick={fromFile}>{t("joinFile")}</button>
+				</div>
 			</div>
 		</div>
 	);

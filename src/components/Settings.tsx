@@ -194,6 +194,11 @@ function Agent() {
 			</Row>
 			<Row k=""><span className={"note" + (c.isolated ? " ok" : "")} style={{ whiteSpace: "normal" }}>{t(e === "claude" ? (c.isolated ? "isolationOnNote" : "isolationOffNote") : e === "codex" ? (c.isolated ? "codexIsolatedNote" : "codexOwnNote") : (c.isolated ? "geminiIsolatedNote" : "geminiOwnNote"))}</span></Row>
 			{e !== "claude" && <Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("engineOtherNote")}</span></Row>}
+			{/* 2026.12.03 : 고친 뒤 점검 (audit.ts selfCheck). 턴마다 쪽을 그려 재고 가끔 한 번 더 돌아 사용량이 늘 수 있어 끌 수 있게 둔다 */}
+			<Row k={t("selfCheck")}>
+				<Seg value={c.selfCheck ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ selfCheck: !!v })} />
+			</Row>
+			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("selfCheckNote")}</span></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("styleInTemplate")}</span></Row>
 			{e === "claude" && <UsageRows Row={Row} />}
 		</>

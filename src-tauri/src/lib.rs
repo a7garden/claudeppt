@@ -30,6 +30,7 @@ mod pptsnap;
 mod runner;
 mod sync;
 mod vcs;
+mod trash;
 mod trust;
 mod tunnel;
 mod usage;
@@ -140,7 +141,10 @@ pub fn run() {
 			windows::window_claim,
 			windows::window_others,
 			windows::window_decks,
-			project::deck_trash,
+			trash::deck_trash,
+			trash::trash_list,
+			trash::trash_restore,
+			trash::trash_purge,
 			vcs::vcs_init,
 			vcs::vcs_commit,
 			vcs::vcs_work_prepare,

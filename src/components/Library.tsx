@@ -11,16 +11,21 @@
 //   폴더 수는 하위 폴더 안의 것까지 센다 · 폴더 타일에 든 수와 마지막으로 고친 때 · 카드의 폴더 표시는 경로 전체.
 // 2026.12.03 : 폴더 아이콘(이모지). 나무 줄의 아이콘 자리에 마우스를 올리면 펼침 단추가 된다(노션). 펼침 단추 자리를 따로 비워 두니
 //   하위 폴더가 없는 맨 위 폴더까지 미분류보다 한 칸 들어가 미분류의 하위처럼 보였다. 아이콘은 우클릭 「아이콘 변경」 · 제목 앞 아이콘을 눌러 고른다.
+// 2026.12.03 : 휴지통을 앱 안에 둔다 (trash.rs). 왼쪽 맨 아래 「휴지통」에서 복원 · 영구 삭제 · 비우기를 한다.
+//   전에는 Windows 휴지통으로 보내 앱에서는 지운 것이 보이지 않았다. 이제 보낼 때 묻지 않고 알림의 「실행 취소」로 되돌린다 (Google 드라이브와 같다).
+//   보낼 때 폴더 · 즐겨찾기 · 최근 목록 자리를 함께 맡겨 두고(keep), 복원하면 그 자리로 돌아간다. 카드를 「휴지통」으로 끌어 놓아도 보낸다.
 //
 //   useLibItems   저장 폴더의 프레젠테이션 + 최근 · 폴더 · 즐겨찾기에 든 바깥 프레젠테이션 읽기
+//   useBin        앱 휴지통 목록 읽기
 //   groups        카드 묶음 머리 — 정렬이 나눈 차례에 붙이는 이름
 //   Library       탐색 · 머리(제목 · 찾기 · 정렬 · 고른 것 띠) · 폴더 타일 · 카드 · 끌기 유령
 //   useDragMove   포인터 끌기 — 5px 넘게 움직이면 시작, 놓을 자리는 [data-drop], 접힌 폴더 위에 머물면 편다
 //   FolderRow     폴더 나무 한 줄 (하위는 스스로 그린다) · FIcon 폴더 아이콘
 //   DeckCard      카드 한 장 · DeckThumb 첫 쪽 미리보기
+//   TrashCard     휴지통 카드 한 장 (누르면 고르기 · 복원 단추)
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, deckUrl, type LibItem } from "../lib/api";
+import { api, deckUrl, type LibItem, type TrashItem, type TrashKeep } from "../lib/api";
 import {
 	type Catalog, childrenOf, type Folder, flatTree, folderOf, forgetDirs, isStarred, keyOf, knownDirs, moveFolder, newFolder,
 	pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
@@ -37,14 +42,14 @@ import { below, type MenuItem, openMenu } from "./ContextMenu";
 import IconPicker from "./IconPicker";
 import SharedDecks from "./SharedDecks";
 
-export type View = { k: "all" } | { k: "starred" } | { k: "shared" } | { k: "unfiled" } | { k: "folder"; id: string };
+export type View = { k: "all" } | { k: "starred" } | { k: "shared" } | { k: "unfiled" } | { k: "trash" } | { k: "folder"; id: string };
 const VIEW_KEY = "cppt.home.view";
 const OPEN_KEY = "cppt.home.open";
 const readJson = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || "") ?? d; } catch { return d; } };
 const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
 const setCatalog = (fn: (c: Catalog) => Catalog) => useSettings.getState().set((s) => ({ ...s, catalog: fn(s.catalog) }));
-const titleOf = (it: LibItem): string => it.deck?.title || it.dir.split(/[\\/]/).pop()!;
+const titleOf = (it: { dir: string; deck: any }): string => it.deck?.title || it.dir.split(/[\\/]/).pop()!;
 
 /** 저장 폴더의 프레젠테이션 + 그 밖에서 최근에 열었거나 폴더 · 즐겨찾기에 넣은 프레젠테이션. items 가 null 이면 아직 읽는 중.
  *  폴더 · 즐겨찾기가 바뀌어도 다시 읽지 않는다 — 넣을 수 있는 프레젠테이션은 이미 목록에 있는 프레젠테이션뿐이고, 별표 하나에 저장 폴더 전체를 다시 읽지 않게 */
@@ -73,6 +78,19 @@ export function useLibItems() {
 	}, [s.library, s.recent, tick]);
 	const reload = useCallback(() => setTick((n) => n + 1), []);
 	return { items, inLib, reload };
+}
+
+/** 앱 휴지통 목록: 지운 때 최근 것부터. 다른 창이 보낸 것도 보이게 휴지통을 열 때마다 다시 읽는다 */
+function useBin(looking: boolean) {
+	const [bin, setBin] = useState<TrashItem[] | null>(null);
+	const [tick, setTick] = useState(0);
+	useEffect(() => {
+		let on = true;
+		api.trashList().then((x) => on && setBin(x), () => on && setBin([]));
+		return () => { on = false; };
+	}, [tick, looking]);
+	const reload = useCallback(() => setTick((n) => n + 1), []);
+	return { bin, reloadBin: reload };
 }
 
 /** 정렬 — 최근 사용은 최근 목록 차례, 그 밖은 고친 때. 이름은 사람이 붙인 번호가 숫자 차례로 */
@@ -129,6 +147,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const recent = useSettings((x) => x.s.recent);
 	const shared = useSettings((x) => x.s.shared.length);
 	const lang = useSettings((x) => x.s.lang);
+	const library = useSettings((x) => x.s.library);
 	const busy = useDeck((x) => x.busy);
 	const [view, setViewRaw] = useState<View>(() => readJson<View>(VIEW_KEY, { k: "all" }));
 	const [open, setOpen] = useState<Set<string>>(() => new Set(readJson<string[]>(OPEN_KEY, [])));
@@ -159,6 +178,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const into = v.k === "folder" ? v.id : null;
 	useEffect(() => { homeFolder.id = into; return () => { homeFolder.id = null; }; }, [into]);
 	const pathName = (id: string) => pathOf(c, id).map((f) => f.name).join(" › ");
+	const inBin = v.k === "trash";
+	const { bin, reloadBin } = useBin(inBin);
 
 	// 프레젠테이션마다 든 폴더 · 폴더마다 프레젠테이션 수 — 지금 있는 프레젠테이션만 센다(지운 프레젠테이션이 숫자에 남지 않게)
 	const where = useMemo(() => new Map((items ?? []).map((it) => [keyOf(it.dir), folderOf(c, it.dir)])), [items, c]);
@@ -183,6 +204,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 
 	const inView = (it: LibItem) => {
 		const f = where.get(keyOf(it.dir)) ?? null;
+		if (v.k === "trash") return false;
 		if (v.k === "starred") return isStarred(c, it.dir);
 		if (v.k === "unfiled") return !f;
 		if (v.k === "folder") return f === v.id;
@@ -193,6 +215,10 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const subfolders = v.k === "folder" ? childrenOf(c, v.id) : [];
 	const picked = (shown ?? []).filter((it) => sel.has(keyOf(it.dir)));
 	const heads = shown ? groups(shown, c.sort, recent, lang, t) : null;
+	// 휴지통 보기: 고르기는 같은 sel 을 쓰되 열쇠가 휴지통 id 다
+	const binShown = bin ? bin.filter((x) => !needle || titleOf(x).toLowerCase().includes(needle)) : null;
+	const binPicked = inBin ? (binShown ?? []).filter((x) => sel.has(x.id)) : [];
+	const keys = inBin ? (binShown ?? []).map((x) => x.id) : (shown ?? []).map((x) => keyOf(x.dir));
 
 	// ── 옮기기 · 즐겨찾기 — 알림에 「실행 취소」를 단다. 끌어 놓기는 손이 미끄러지기 쉽다
 	const withUndo = (before: Catalog, msg: string) => useDeck.getState().notify(msg, "ok", { action: { label: t("undo"), run: () => setCatalog(() => before) }, sticky: false });
@@ -232,24 +258,79 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		const ks = new Set(dirs.map(keyOf));
 		useSettings.getState().set((s) => ({ ...s, recent: s.recent.filter((d) => !ks.has(keyOf(d))) }));
 	};
-	// 여럿이어도 한 번만 묻는다. 하나가 실패해도 나머지는 보내고, 실패한 것만 모아 알린다
+	// 앱 휴지통으로: 묻지 않고 보내고 알림의 「실행 취소」로 되돌린다. 하나가 실패해도 나머지는 보내고, 실패한 것만 모아 알린다.
+	// 다른 창에서 열린 프레젠테이션은 보내지 않는다: 그 창이 쥔 폴더가 발밑에서 사라진다
 	const trash = async (list: LibItem[]) => {
-		const msg = list.length === 1 ? t("deckTrashAsk").replace("{name}", titleOf(list[0])) : t("deckTrashManyAsk").replace("{n}", String(list.length));
-		if (!list.length || !(await ask(msg, { title: t("deckTrash"), kind: "warning", okLabel: t("deckTrash"), cancelLabel: t("cancel") }))) return;
-		const gone: string[] = [];
+		if (!list.length) return;
+		const now = useSettings.getState().s;
+		const gone: TrashItem[] = [];
 		const fail: string[] = [];
 		for (const it of list) {
-			try { await api.trashDeck(it.dir); gone.push(it.dir); } catch (e) { fail.push(titleOf(it) + ": " + String(e)); }
+			if (await api.windowHolder(it.dir).catch(() => null)) { fail.push(titleOf(it) + ": " + t("deckTrashHeld")); continue; }
+			const r = now.recent.findIndex((d) => keyOf(d) === keyOf(it.dir));
+			const keep: TrashKeep = { folder: folderOf(now.catalog, it.dir), starred: isStarred(now.catalog, it.dir), ...(r >= 0 ? { recent: r } : {}) };
+			try { gone.push(await api.trashDeck(it.dir, keep)); } catch (e) { fail.push(titleOf(it) + ": " + String(e)); }
 		}
 		if (gone.length) {
-			forgetRecent(gone);
-			setCatalog((x) => forgetDirs(x, gone));
+			const dirs = gone.map((x) => x.dir);
+			forgetRecent(dirs);
+			setCatalog((x) => forgetDirs(x, dirs));
 			setSel(new Set());
 			reload();
+			reloadBin();
 		}
 		const { notify } = useDeck.getState();
 		if (fail.length) notify(fail.join("\n"), "err");
-		else notify(gone.length > 1 ? t("deckTrashedMany").replace("{n}", String(gone.length)) : t("deckTrashed"));
+		else notify(gone.length > 1 ? t("deckTrashedMany").replace("{n}", String(gone.length)) : t("deckTrashed"), "ok", { action: { label: t("undo"), run: () => void restore(gone, true) }, sticky: false });
+	};
+	// 원래 자리로: 맡겨 둔 폴더(아직 있으면) · 즐겨찾기 · 최근 목록 자리까지. quiet 는 실행 취소(카드가 제자리에 돌아오니 「열기」를 달지 않는다)
+	const restore = async (list: TrashItem[], quiet = false) => {
+		const back: { dir: string; was: TrashItem }[] = [];
+		const fail: string[] = [];
+		for (const it of list) {
+			try { back.push({ dir: await api.trashRestore(it.id, library), was: it }); } catch (e) { fail.push(titleOf(it) + ": " + String(e)); }
+		}
+		const st = useSettings.getState();
+		st.set((s) => {
+			let cat = s.catalog;
+			let rec = [...s.recent];
+			for (const { dir, was } of back) {
+				const k = was.keep;
+				if (k?.folder && cat.folders.some((f) => f.id === k.folder)) cat = place(cat, [dir], k.folder);
+				if (k?.starred) cat = star(cat, [dir], true);
+				if (typeof k?.recent === "number" && !rec.some((d) => keyOf(d) === keyOf(dir))) rec.splice(Math.min(k.recent, rec.length), 0, dir);
+			}
+			return { ...s, catalog: cat, recent: rec.slice(0, 12) };
+		});
+		setSel(new Set());
+		reload();
+		reloadBin();
+		const { notify } = useDeck.getState();
+		if (fail.length) return notify(fail.join("\n"), "err");
+		// 같은 이름이 생겼거나 원래 드라이브가 없어 다른 자리로 돌아갔으면 어디인지 알린다
+		const moved = back.filter((b) => keyOf(b.dir) !== keyOf(b.was.dir));
+		if (moved.length) return notify(t("trashRestoredTo").replace("{path}", moved.map((b) => b.dir).join("\n")), "ok", { sticky: false });
+		const one = back.length === 1 ? back[0].dir : null;
+		notify(back.length > 1 ? t("trashRestoredMany").replace("{n}", String(back.length)) : t("trashRestored"), "ok",
+			one && !quiet ? { action: { label: t("open"), run: () => openAny(one) }, sticky: false } : { sticky: false });
+	};
+	// 영구 삭제: 되살릴 수 없으니 여럿이어도 한 번 묻는다. all 은 「휴지통 비우기」
+	const purge = async (list: TrashItem[], all = false) => {
+		if (!list.length) return;
+		const msg = all ? t("trashEmptyAsk").replace("{n}", String(list.length))
+			: list.length === 1 ? t("trashPurgeAsk").replace("{name}", titleOf(list[0])) : t("trashPurgeManyAsk").replace("{n}", String(list.length));
+		const label = all ? t("trashEmptyAll") : t("trashPurge");
+		if (!(await ask(msg, { title: label, kind: "warning", okLabel: label, cancelLabel: t("cancel") }))) return;
+		let n = 0;
+		const fail: string[] = [];
+		for (const it of list) {
+			try { await api.trashPurge(it.id); n++; } catch (e) { fail.push(titleOf(it) + ": " + String(e)); }
+		}
+		setSel(new Set());
+		reloadBin();
+		const { notify } = useDeck.getState();
+		if (fail.length) notify(fail.join("\n"), "err");
+		else notify(n > 1 ? t("trashPurgedMany").replace("{n}", String(n)) : t("trashPurged"));
 	};
 	// 저장 폴더 밖의 프레젠테이션을 목록에서만 뺀다 — 파일은 둔다. 저장 폴더 안의 것은 폴더를 읽어 늘 다시 뜨므로 대상이 아니다
 	const forget = (dirs: string[]) => {
@@ -339,14 +420,22 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 			{ label: t("folderDelete"), danger: true, run: () => void dropFolder(id) },
 		]);
 	};
+	// 휴지통 카드: 고른 것 가운데 하나를 눌렀으면 고른 것 모두에
+	const binMenu = (e: React.MouseEvent | MouseEvent, it: TrashItem) => {
+		const list = sel.has(it.id) && binPicked.length > 1 ? binPicked : [it];
+		openMenu(e, [
+			{ label: t("trashRestore"), run: () => void restore(list) },
+			"-",
+			{ label: t("trashPurge"), danger: true, run: () => void purge(list) },
+		]);
+	};
 
 	// ── 고르기
-	const pick = (e: React.MouseEvent, it: LibItem) => {
-		const k = keyOf(it.dir);
-		if (e.shiftKey && anchor.current && shown) {
-			const ks = shown.map((x) => keyOf(x.dir));
-			const [a, b] = [ks.indexOf(anchor.current), ks.indexOf(k)].sort((x, y) => x - y);
-			if (a >= 0) { setSel(new Set([...sel, ...ks.slice(a, b + 1)])); return; }
+	// k 는 카드 열쇠: 프레젠테이션은 keyOf(경로), 휴지통은 휴지통 id
+	const pick = (e: React.MouseEvent, k: string) => {
+		if (e.shiftKey && anchor.current) {
+			const [a, b] = [keys.indexOf(anchor.current), keys.indexOf(k)].sort((x, y) => x - y);
+			if (a >= 0) { setSel(new Set([...sel, ...keys.slice(a, b + 1)])); return; }
 		}
 		const n = new Set(sel);
 		if (n.has(k)) n.delete(k); else n.add(k);
@@ -358,6 +447,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const accept = (p: Payload, to: string) => {
 		if (p.k === "folder") return to === "top" ? !!c.folders.find((f) => f.id === p.id)?.parent : to.startsWith("f:") && !within(c, to.slice(2), p.id) && c.folders.find((f) => f.id === p.id)?.parent !== to.slice(2);
 		if (to === "starred") return p.dirs.some((d) => !isStarred(c, d));
+		if (to === "trash") return true;
 		const f = to === "unfiled" || to === "top" ? null : to.slice(2);
 		return p.dirs.some((d) => folderOf(c, d) !== f);
 	};
@@ -370,6 +460,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 			return;
 		}
 		if (to === "starred") return starDecks(p.dirs, true);
+		if (to === "trash") { const ks = new Set(p.dirs.map(keyOf)); return void trash((items ?? []).filter((it) => ks.has(keyOf(it.dir)))); }
 		moveDecks(p.dirs, to === "unfiled" || to === "top" ? null : to.slice(2));
 	};
 	const { drag, begin, moved, ghost } = useDragMove(accept, drop, (id) => toggleOpen(id, true));
@@ -380,14 +471,15 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		return { k: "decks", dirs: list.map((x) => x.dir), label: titleOf(list[0] ?? it) };
 	};
 
-	// Esc 고르기 끝 · Ctrl+A 모두 고르기 · Delete 휴지통 · Ctrl+F 찾기 — 입력칸 안에서는 그 칸의 일이다
+	// Esc 고르기 끝 · Ctrl+A 모두 고르기 · Delete 휴지통(휴지통 보기에서는 영구 삭제) · Ctrl+F 찾기: 입력칸 안에서는 그 칸의 일이다
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const typing = (e.target as Element).closest?.("input, textarea, [contenteditable]");
 			if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); search.current?.focus(); return; }
 			if (typing || drag) return;
 			if (e.key === "Escape" && sel.size) { e.preventDefault(); setSel(new Set()); }
-			else if (e.ctrlKey && e.key.toLowerCase() === "a" && shown?.length) { e.preventDefault(); setSel(new Set(shown.map((x) => keyOf(x.dir)))); }
+			else if (e.ctrlKey && e.key.toLowerCase() === "a" && keys.length) { e.preventDefault(); setSel(new Set(keys)); }
+			else if (e.key === "Delete" && binPicked.length) { e.preventDefault(); void purge(binPicked); }
 			else if (e.key === "Delete" && picked.length) { e.preventDefault(); void trash(picked); }
 		};
 		addEventListener("keydown", k);
@@ -404,9 +496,12 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		);
 	};
 	const crumbs = v.k === "folder" ? pathOf(c, v.id) : [];
-	const title = v.k === "all" ? t("libAll") : v.k === "starred" ? t("libStarred") : v.k === "unfiled" ? t("libUnfiled") : v.k === "shared" ? t("sharedDecks") : "";
+	const title = v.k === "all" ? t("libAll") : v.k === "starred" ? t("libStarred") : v.k === "unfiled" ? t("libUnfiled") : v.k === "shared" ? t("sharedDecks") : v.k === "trash" ? t("libTrash") : "";
 	const empty = needle ? t("searchEmpty").replace("{q}", q.trim())
-		: v.k === "starred" ? t("starredEmpty") : v.k === "unfiled" ? t("unfiledEmpty") : v.k === "folder" ? (subfolders.length ? "" : t("folderEmpty")) : t("decksEmpty");
+		: v.k === "starred" ? t("starredEmpty") : v.k === "unfiled" ? t("unfiledEmpty") : v.k === "trash" ? t("trashEmpty") : v.k === "folder" ? (subfolders.length ? "" : t("folderEmpty")) : t("decksEmpty");
+	// 휴지통 카드의 미리보기 · 원래 자리: 목록을 다시 읽을 때만 새로 만든다 (DeckThumb 은 item 이 같으면 다시 그리지 않는다)
+	const binThumb = useMemo(() => new Map((bin ?? []).map((x) => [x.id, { dir: x.path, deck: x.deck, modified: x.at } as LibItem])), [bin]);
+	const fromOf = (it: TrashItem) => (it.keep?.folder && c.folders.some((f) => f.id === it.keep!.folder) ? pathName(it.keep.folder) : "");
 
 	return (
 		<div className={"lib" + (drag ? " dragging" : "")}>
@@ -432,12 +527,26 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 					))}
 					{!c.folders.length && <button className="side-tip" onClick={() => addFolder(null)}>{t("folderTip")}</button>}
 				</div>
+				{/* 맨 아래: 카드를 끌어 놓으면 보낸다 */}
+				<div className="side-foot">
+					{nav({ k: "trash" }, t("libTrash"), <Ico d={ICON.trash} />, bin?.length ?? "", "trash")}
+				</div>
 			</nav>
 			<div className="lib-main">
 				{top(into ? pathName(into) : "")}
 				<section className="home-decks" aria-label={title || crumbs.map((f) => f.name).join(" / ")}>
 					<div className="lib-head">
-						{picked.length ? (
+						{binPicked.length ? (
+							<div className="sel-bar" role="toolbar" aria-label={t("selN").replace("{n}", String(binPicked.length))}>
+								<button className="x" onClick={() => setSel(new Set())} aria-label={t("selClear")} title={`${t("selClear")} (Esc)`}>×</button>
+								<b>{t("selN").replace("{n}", String(binPicked.length))}</b>
+								<button onClick={() => void restore(binPicked)}><Ico d={ICON.restore} />{t("trashRestore")}</button>
+								<button className="danger" onClick={() => void purge(binPicked)} title={`${t("trashPurge")} (Delete)`}>{t("trashPurge")}</button>
+								{binShown && binPicked.length < binShown.length && (
+									<button className="all" onClick={() => setSel(new Set(keys))} title={`${t("selAll")} (Ctrl+A)`}>{t("selAll")}</button>
+								)}
+							</div>
+						) : picked.length ? (
 							<div className="sel-bar" role="toolbar" aria-label={t("selN").replace("{n}", String(picked.length))}>
 								<button className="x" onClick={() => setSel(new Set())} aria-label={t("selClear")} title={`${t("selClear")} (Esc)`}>×</button>
 								<b>{t("selN").replace("{n}", String(picked.length))}</b>
@@ -469,28 +578,44 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 										))}
 									</>
 								) : title}
-								<span className="c">{v.k === "shared" ? shared : shown?.length ?? ""}</span>
+								<span className="c">{v.k === "shared" ? shared : inBin ? binShown?.length ?? "" : shown?.length ?? ""}</span>
 							</h2>
 						)}
 						<div className="lib-tools">
 							{busy && <span className="busy-note" role="status">{busy}</span>}
 							{/* 고르는 동안은 띠가 머리 줄 전체다 — 찾기 · 정렬은 고르기를 끝내면 돌아온다 */}
-							{v.k !== "shared" && !picked.length && (
+							{v.k !== "shared" && !picked.length && !binPicked.length && (
 								<>
 									<label className="find">
 										<Ico d={ICON.find} />
 										<input ref={search} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("libSearch")} aria-label={t("libSearch")}
 											onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } }} />
 									</label>
-									<button className="tool" title={t("sortBy")} onClick={(e) => openMenu(below(e.currentTarget), (Object.keys(SORT_LABEL) as Sort[]).map((k) => ({ label: t(SORT_LABEL[k]), checked: c.sort === k, run: () => setCatalog((x) => ({ ...x, sort: k })) })))}>
+									{inBin ? (
+										!!bin?.length && <button className="tool danger" onClick={() => void purge(bin, true)}><Ico d={ICON.trash} />{t("trashEmptyAll")}</button>
+									) : <button className="tool" title={t("sortBy")} onClick={(e) => openMenu(below(e.currentTarget), (Object.keys(SORT_LABEL) as Sort[]).map((k) => ({ label: t(SORT_LABEL[k]), checked: c.sort === k, run: () => setCatalog((x) => ({ ...x, sort: k })) })))}>
 										<Ico d={ICON.sort} />{t(SORT_LABEL[c.sort])}
-									</button>
+									</button>}
 									{v.k === "folder" && <button className="tool" onClick={() => addFolder(v.id)}><Ico d={ICON.plus} />{t("folderNew")}</button>}
 								</>
 							)}
 						</div>
 					</div>
-					{v.k === "shared" ? <SharedDecks /> : (
+					{v.k === "shared" ? <SharedDecks /> : inBin ? (
+						<>
+							{!!bin?.length && <p className="bin-note">{t("trashNote")}</p>}
+							{!binShown ? null : binShown.length === 0 ? (
+								<div className="decks-empty">{empty}</div>
+							) : (
+								<div className="decks" onPointerDown={(e) => { if (e.target === e.currentTarget && sel.size) setSel(new Set()); }}>
+									{binShown.map((it) => (
+										<TrashCard key={it.id} it={it} thumb={binThumb.get(it.id)!} t={t} lang={lang} from={fromOf(it)} selected={sel.has(it.id)} selecting={sel.size > 0}
+											onPick={(e) => pick(e, it.id)} onRestore={() => void restore([it])} onMenu={(e) => binMenu(e, it)} />
+									))}
+								</div>
+							)}
+						</>
+					) : (
 						<>
 							{subfolders.length > 0 && !needle && (
 								<div className="folder-tiles">
@@ -529,8 +654,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 												{g && <h3 className="deck-group">{g[0]}<span className="c">{g[1]}</span></h3>}
 												<DeckCard it={it} t={t} lang={lang} selected={sel.has(k)} selecting={sel.size > 0} starred={isStarred(c, it.dir)}
 													folder={v.k !== "folder" && f ? pathName(f) : ""} folderIcon={f ? c.folders.find((x) => x.id === f)?.icon : undefined} lifting={!!lifting?.has(k)} renaming={renaming === it.dir}
-													onOpen={(e) => { if (moved.current) return; if (e.ctrlKey || e.metaKey || e.shiftKey || sel.size) pick(e, it); else openAny(it.dir); }}
-													onPick={(e) => pick(e, it)} onStar={() => starDecks([it.dir], !isStarred(c, it.dir))} onMenu={(e) => deckMenu(e, it)}
+													onOpen={(e) => { if (moved.current) return; if (e.ctrlKey || e.metaKey || e.shiftKey || sel.size) pick(e, k); else openAny(it.dir); }}
+													onPick={(e) => pick(e, k)} onStar={() => starDecks([it.dir], !isStarred(c, it.dir))} onMenu={(e) => deckMenu(e, it)}
 													onRename={() => setRenaming(it.dir)} onRenamed={(title) => void rename(it.dir, title)}
 													onDrag={(e) => begin(e, () => deckPayload(it))} />
 											</Fragment>
@@ -715,6 +840,34 @@ function DeckCard(p: {
 	);
 }
 
+/** 휴지통 카드: 휴지통 안에서는 열지 않는다(열면 휴지통 폴더에 고친 판이 쌓인다). 누르면 고르고, 오른쪽 위 단추로 복원한다 */
+function TrashCard(p: {
+	it: TrashItem; thumb: LibItem; t: ReturnType<typeof useT>; lang: string; from: string; selected: boolean; selecting: boolean;
+	onPick: (e: React.MouseEvent) => void; onRestore: () => void; onMenu: (e: React.MouseEvent | MouseEvent) => void;
+}) {
+	const { it, t } = p;
+	return (
+		<div className={"deck-item trashed" + (p.selected ? " sel" : "") + (p.selecting ? " selecting" : "")} onContextMenu={p.onMenu}>
+			<button className="deck-card" onClick={p.onPick} title={it.dir} aria-pressed={p.selected}>
+				<DeckThumb item={p.thumb} />
+				<span className="t">{titleOf(it)}</span>
+				<span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>
+				<span className="sub">
+					{t("trashedAgo").replace("{when}", ago(it.at, p.lang))}
+					{p.from && <span className="in"><Ico d={ICON.folder} />{p.from}</span>}
+				</span>
+			</button>
+			<button className="pick" aria-pressed={p.selected} aria-label={t("select")} title={t("select")} onClick={p.onPick}>
+				<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+			</button>
+			<div className="corner">
+				<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => p.onMenu(below(e.currentTarget))}>⋯</button>
+				<button className="restore" aria-label={t("trashRestore")} title={t("trashRestore")} onClick={p.onRestore}><Ico d={ICON.restore} /></button>
+			</div>
+		</div>
+	);
+}
+
 /** 카드의 첫 쪽 미리보기. deck:// 은 열어 둔 프로젝트만 내주므로 잠깐 열어 id 를 받고 감시는 바로 끈다
  *  (project_close 는 감시만 끄고 id 는 남긴다). 화면 언저리에 올 때만 띄운다 — 프레젠테이션이 많으면 iframe 이 쌓인다 */
 // 2026.11.30 : memo — 주제 칸에 글자를 칠 때마다 최근 카드의 미리보기가 모두 다시 그려졌다. item 은 목록을 다시 읽을 때만 바뀐다
@@ -757,7 +910,6 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 /** 16px 선 그림 */
 export const ICON = {
 	import: "M8 2.5V10M5.2 7.2L8 10l2.8-2.8M3 9.5v3c0 .6.4 1 1 1h8c.6 0 1-.4 1-1v-3",
-	openFile: "M4 2.5h5l3 3v8H4zM9 2.5v3h3",
 	link: "M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5",
 	all: "M3 3.5h4v4H3zM9 3.5h4v4H9zM3 9.5h4v4H3zM9 9.5h4v4H9z",
 	star: "M8 2.3l1.75 3.6 3.95.55-2.87 2.77.7 3.93L8 11.3l-3.53 1.85.7-3.93L2.3 6.45l3.95-.55z",
@@ -770,6 +922,8 @@ export const ICON = {
 	sort: "M4.5 3v10M2.5 5l2-2 2 2M11.5 13V3M9.5 11l2 2 2-2",
 	out: "M8 10V2.5M5.2 5.2L8 2.4l2.8 2.8M3 9.5v3c0 .6.4 1 1 1h8c.6 0 1-.4 1-1v-3",
 	deck: "M2.5 3.5h11v8h-11zM6 13.5h4M8 11.5v2",
+	trash: "M2.5 4.5h11M6.3 4.5V2.8h3.4v1.7M4 4.5l.7 8.3c0 .4.4.7.8.7h5c.4 0 .8-.3.8-.7l.7-8.3M6.6 7v4M9.4 7v4",
+	restore: "M3.2 8a4.8 4.8 0 1 0 1.5-3.5M3.2 2.6v2.6h2.6",
 };
 export function Ico({ d }: { d: string }) {
 	return <svg className="ico" width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d={d} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>;
