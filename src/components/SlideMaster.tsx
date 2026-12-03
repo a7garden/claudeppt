@@ -10,6 +10,8 @@
 //   템플릿으로 저장  지금 값 · 마스터 · 레이아웃을 앱 템플릿(설정 › 템플릿)으로 더한다 (2026.12.02)
 //   템플릿에 저장    템플릿 편집용 덱(deck.tplEdit · flows.ts editTemplateLayouts)이면 새로 더하지 않고 그 템플릿을 덮어쓴다. 그 덱은 열자마자 마스터 보기다 (2026.12.03)
 //   마스터 보기 닫기 = theme.css 에 쓴다 (Ctrl+Z 한 걸음) · 취소 = 테마 값을 버린다. 레이아웃 손보기는 할 때마다 바로 쓴다(한 걸음씩 되돌린다)
+//   되돌리기        마스터 보기 안의 Ctrl+Z · Ctrl+Y 는 이 보기에서 한 일만 차례대로 — 테마 값(색 · 글꼴 · 크기)은 보기 안의 기록으로, 레이아웃 손보기 · 그리기는 덱 되돌리기로 하고
+//                   편집 창을 다시 읽힌다 (2026.12.03 : 덱 되돌리기만 불러 파일은 돌아가도 창은 그대로였고, 테마 값은 되돌릴 길이 없었다 · 사용자)
 //   useDeckLayouts   덱 레이아웃의 이름 · 틀 HTML · 개체 틀 자리 — 리본 레이아웃 갤러리도 쓴다
 //
 // 왜 템플릿 구획만인가: 쪽은 색 · 글꼴 · 글자 크기를 변수와 .t-* 클래스로만 쓴다(테마 규칙). 그 값을 바꾸면 모든 쪽이 따라온다 — PowerPoint 마스터의 「테마 색 · 글꼴 · 배경」과 같은 일이다.
@@ -183,6 +185,24 @@ function Master({ onClose }: { onClose: () => void }) {
 	// 지금 편집 창 — 그리기 도구가 명령을 보낸다
 	const editWin = useRef<Window | null>(null);
 	const masterLayer = useMasterLayer();
+	// 이 보기에서 한 일 — tpl 은 그때의 테마 값, file 은 덱 되돌리기 한 걸음 (Ctrl+Z 차례)
+	type Step = { k: "tpl"; tpl: Template } | { k: "file" };
+	const hist = useRef<{ undo: Step[]; redo: Step[]; at: number }>({ undo: [], redo: [], at: 0 });
+	const undoRef = useRef<(redo: boolean) => void>(() => {});
+	useEffect(() => {
+		// 잡는 단계에서 먼저 받아 앱 전체 되돌리기(App.tsx)로 가지 않게 한다. 글 칸(이름 · 레이아웃 이름)은 제 되돌리기를 쓴다
+		const k = (e: KeyboardEvent) => {
+			const z = e.key.toLowerCase();
+			if (!e.ctrlKey || e.altKey || (z !== "z" && z !== "y")) return;
+			const a = document.activeElement as HTMLInputElement | null;
+			if (a && (a.tagName === "TEXTAREA" || a.isContentEditable || (a.tagName === "INPUT" && /^(text|search|)$/.test(a.type)))) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			undoRef.current(z === "y" || e.shiftKey);
+		};
+		addEventListener("keydown", k, true);
+		return () => removeEventListener("keydown", k, true);
+	}, []);
 	// 지금 덱의 값 — 템플릿 값 위에 theme.css 의 변수를 얹는다 (Claude 가 고친 색도 살린다)
 	useEffect(() => {
 		const { dir, deck } = useDeck.getState();
@@ -201,7 +221,27 @@ function Master({ onClose }: { onClose: () => void }) {
 	}, [naming, tplName]);
 	const next = useMemo(() => (css && tpl ? rethemeCss(css, tpl) : null), [css, tpl]);
 	if (!deck || !tpl || !next) return null;
-	const set = (p: Partial<Template>) => setTpl({ ...tpl, ...p });
+	const set = (p: Partial<Template>) => {
+		const h = hist.current, now = Date.now();
+		if (!(h.undo.at(-1)?.k === "tpl" && now - h.at < 500)) h.undo.push({ k: "tpl", tpl });
+		h.at = now;
+		h.redo = [];
+		setTpl({ ...tpl, ...p });
+	};
+	/** 덱 파일을 쓴 한 걸음 — 레이아웃 손보기 · 개체 틀 · 그리기 */
+	const fileStep = () => { hist.current.undo.push({ k: "file" }); hist.current.redo = []; hist.current.at = 0; };
+	undoRef.current = (redo) => {
+		const h = hist.current;
+		const step = (redo ? h.redo : h.undo).pop();
+		if (!step) return;
+		h.at = 0;
+		if (step.k === "tpl") {
+			(redo ? h.undo : h.redo).push({ k: "tpl", tpl });
+			return setTpl(step.tpl);
+		}
+		(redo ? h.undo : h.redo).push(step);
+		void (redo ? st().redo() : st().undo()).then(() => { useLayer.getState().bump(); setFrameKey((x) => x + 1); });
+	};
 	const setStep = (l: Level, p: Partial<Template["scale"][Level]>) => set({ scale: { ...tpl.scale, [l]: { ...tpl.scale[l], ...p } } });
 	const close = async () => {
 		if (next !== css) await useDeck.getState().setThemeCss(next);
@@ -227,6 +267,7 @@ function Master({ onClose }: { onClose: () => void }) {
 	const read = async (l: { id: string }) => (await layoutSection(st().dir, st().deck!, l.id)) ?? "";
 	const write = async (edit: { layouts: typeof list; files: { file: string; text: string }[] }, patch?: { master?: string }) => {
 		await st().editLayouts(edit.layouts, edit.files, patch);
+		fileStep();
 		useLayer.getState().bump();
 	};
 	const insert = async () => {
@@ -275,6 +316,7 @@ function Master({ onClose }: { onClose: () => void }) {
 		const after = applyOpText(before, [], { t: "append", html: newPlaceholder(before, kind, phPrompt) });
 		if (after == null) return;
 		await st().writeFiles([{ file, text: after }]);
+		fileStep();
 		useLayer.getState().bump();
 		setFrameKey((k) => k + 1);
 	};
@@ -428,8 +470,8 @@ function Master({ onClose }: { onClose: () => void }) {
 							<label title={t("msDrawLine")}><span>{t("msDrawLine")}</span><input type="color" defaultValue="#16181D" onChange={(e) => void cmd("line", { color: e.target.value.toUpperCase() })} /></label>
 						</div>
 						{sel.file
-							? <LayoutFrame key={`${sel.file}:${frameKey}`} projectId={id} file={sel.file} w={deck.size.w} h={deck.size.h} scale={W / deck.size.w} reload={() => setFrameKey((k) => k + 1)}
-								layer={isMaster ? "" : masterLayer} onWin={(w) => { editWin.current = w; }} />
+							? <LayoutFrame key={`${sel.file}:${frameKey}`} projectId={id} file={sel.file} w={deck.size.w} h={deck.size.h} scale={W / deck.size.w}
+								layer={isMaster ? "" : masterLayer} onWin={(w) => { editWin.current = w; }} onStep={fileStep} onUndo={(redo) => undoRef.current(redo)} />
 							: (() => {
 								const sec = sel.section.replace(/(<div [^>]*data-ph="(\w+)"[^>]*>)<\/div>/g, (_, open: string, n: string) => `${open}${sample(n as PhName)}</div>`);
 								const doc = `<!doctype html><html><head><meta charset="utf-8"><base href="${deckUrl(id, "")}"><style>${next}</style></head><body>${sec}</body></html>`;
@@ -449,13 +491,17 @@ function Master({ onClose }: { onClose: () => void }) {
 }
 
 /** 틀 파일 하나를 쪽 편집기(rt.js)로 연다 — 무대와 같은 손 편집(고르기 · 옮기기 · 크기 · 글 · 지우기)을 그 파일에 되쓴다.
- *  편집은 차례대로 한 번에 하나씩 쓴다(끌기는 빨리 여러 번 온다). 되돌리기 · 다시 하기는 덱의 되돌리기로 하고 창을 다시 읽힌다 */
-function LayoutFrame({ projectId, file, w, h, scale, reload, layer, onWin }: { projectId: string; file: string; w: number; h: number; scale: number; reload: () => void; layer: string; onWin: (w: Window | null) => void }) {
+ *  편집은 차례대로 한 번에 하나씩 쓴다(끌기는 빨리 여러 번 온다). 되돌리기 · 다시 하기는 마스터 보기의 되돌리기(onUndo)로 보낸다 */
+function LayoutFrame({ projectId, file, w, h, scale, layer, onWin, onStep, onUndo }: { projectId: string; file: string; w: number; h: number; scale: number; layer: string; onWin: (w: Window | null) => void; onStep: () => void; onUndo: (redo: boolean) => void }) {
 	const ref = useRef<HTMLIFrameElement>(null);
 	const [src] = useState(() => deckUrl(projectId, file) + "?v=" + Date.now());
 	// 레이아웃 창 뒤에 마스터 그림을 깐다 — 쪽에서 보일 겹침 그대로 (rt.js layer)
 	const layerNow = useRef(layer);
 	layerNow.current = layer;
+	const onStepNow = useRef(onStep);
+	onStepNow.current = onStep;
+	const onUndoNow = useRef(onUndo);
+	onUndoNow.current = onUndo;
 	useEffect(() => { tell(ref.current?.contentWindow, { t: "layer", html: layer }); }, [layer]);
 	useEffect(() => () => onWin(null), []);
 	useEffect(() => {
@@ -467,6 +513,7 @@ function LayoutFrame({ projectId, file, w, h, scale, reload, layer, onWin }: { p
 				const after = before == null ? null : applyOpText(before, path, op);
 				if (after == null) return;
 				await s.writeFiles([{ file, text: after }]);
+				onStepNow.current();
 				useLayer.getState().bump();
 			}).catch(() => {});
 		};
@@ -474,7 +521,8 @@ function LayoutFrame({ projectId, file, w, h, scale, reload, layer, onWin }: { p
 			const win = ref.current?.contentWindow;
 			if (!win || from !== win) return;
 			if (m.t === "ready") { tell(win, { t: "mode", mode: "edit" }); tell(win, { t: "layer", html: layerNow.current }); return void onWin(win); }
-			if (m.t === "undo" || m.t === "redo") return void chain.then(() => (m.t === "undo" ? useDeck.getState().undo() : useDeck.getState().redo())).then(reload);
+			// 창 안의 Ctrl+Z — 보기의 되돌리기 차례로 (테마 값 걸음도 함께 셈한다). 쓰던 편집이 끝난 뒤에
+			if (m.t === "undo" || m.t === "redo") return void chain.then(() => onUndoNow.current(m.t === "redo"));
 			if (m.t === "batch" && Array.isArray(m.ops)) {
 				const ops = (m.ops as FrameEdit[]).map(opOf);
 				if (ops.length && ops.every(Boolean)) apply([], { t: "batch", ops: ops as { path: number[] | null; op: Op }[] });
