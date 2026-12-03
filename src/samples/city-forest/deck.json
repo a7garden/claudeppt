@@ -1,0 +1,55 @@
+{
+ "size": {
+  "w": 1280,
+  "h": 720
+ },
+ "theme": "theme.css",
+ "slides": [
+  {
+   "id": "sl02evv",
+   "file": "slides/sl02evv.html",
+   "title": "표지"
+  },
+  {
+   "id": "sbg7k2m",
+   "file": "slides/sbg7k2m.html",
+   "title": "추진 배경"
+  },
+  {
+   "id": "sgl4t9p",
+   "file": "slides/sgl4t9p.html",
+   "title": "조성 목표"
+  },
+  {
+   "id": "sfr9m3k",
+   "file": "slides/sfr9m3k.html",
+   "title": "숲이 자라는 도시"
+  },
+  {
+   "id": "shx3c8w",
+   "file": "slides/shx3c8w.html",
+   "title": "열섬 완화 효과"
+  },
+  {
+   "id": "stb5n1q",
+   "file": "slides/stb5n1q.html",
+   "title": "구별 추진 일정"
+  },
+  {
+   "id": "sor6d4f",
+   "file": "slides/sor6d4f.html",
+   "title": "추진 체계"
+  },
+  {
+   "id": "snx8v2j",
+   "file": "slides/snx8v2j.html",
+   "title": "다음 단계"
+  }
+ ],
+ "format": "decko/1",
+ "title": "도시 숲 1000곳 조성 계획",
+ "source": {
+  "kind": "new"
+ },
+ "template": "basic"
+}

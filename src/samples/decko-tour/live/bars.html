@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>움직이는 막대</title>
+<style>
+@font-face { font-family: "Pretendard"; src: url("../assets/fonts/PretendardVariable.woff2") format("woff2"); font-weight: 45 920; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #F6F5F3; }
+canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// 네 막대가 번갈아 자라고 줄어든다. 누르면 값이 섞인다
+const c = document.getElementById("c"), g = c.getContext("2d");
+const names = ["1분기", "2분기", "3분기", "4분기"], cols = ["#E5482D", "#2B6CB0", "#2F855A", "#B7791F"];
+let goal = [0.45, 0.7, 0.55, 0.9], now = [0, 0, 0, 0], t0 = performance.now();
+function fit() { const r = devicePixelRatio || 1; c.width = c.clientWidth * r; c.height = c.clientHeight * r; g.setTransform(r, 0, 0, r, 0, 0); }
+addEventListener("resize", fit); fit();
+c.addEventListener("pointerdown", () => { goal = goal.map(() => 0.25 + Math.random() * 0.7); });
+setInterval(() => { goal = goal.map(() => 0.25 + Math.random() * 0.7); }, 2600);
+function draw(t) {
+	const w = c.clientWidth, h = c.clientHeight, pad = 48, base = h - 64, bw = (w - pad * 2) / 4 * 0.56;
+	g.clearRect(0, 0, w, h);
+	g.strokeStyle = "rgba(22,24,29,.12)"; g.lineWidth = 1;
+	for (let k = 0; k <= 4; k++) { const y = base - (base - pad) * k / 4; g.beginPath(); g.moveTo(pad, y); g.lineTo(w - pad, y); g.stroke(); }
+	g.font = "600 16px Pretendard, 'Malgun Gothic', sans-serif"; g.textAlign = "center";
+	now.forEach((v, i) => {
+		now[i] = v + (goal[i] - v) * 0.06;
+		const x = pad + (w - pad * 2) / 4 * (i + 0.5), bh = (base - pad) * now[i];
+		g.fillStyle = cols[i]; g.beginPath(); g.roundRect(x - bw / 2, base - bh, bw, bh, [8, 8, 0, 0]); g.fill();
+		g.fillStyle = "#16181D"; g.fillText(Math.round(now[i] * 100), x, base - bh - 12);
+		g.fillStyle = "rgba(22,24,29,.6)"; g.fillText(names[i], x, base + 28);
+	});
+	requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
