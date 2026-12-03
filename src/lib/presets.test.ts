@@ -30,3 +30,25 @@ describe("샘플 템플릿", () => {
 		for (const lang of ["ko", "en"] as const) for (const p of presets(lang)) expect(p.name + p.guide).not.toContain("—");
 	});
 });
+
+describe("시작 쪽 (starters.ts)", () => {
+	it("포트폴리오 샘플은 배치를 잡아 둔 쪽들로 시작하고, 쪽마다 테마 변수만 쓴다", async () => {
+		const { starterSlides } = await import("./starters");
+		for (const lang of ["ko", "en"] as const) for (const id of ["rec-dev-portfolio", "rec-design-portfolio", "rec-interview-intro"]) {
+			const list = starterSlides(id, lang)!;
+			expect(list.length, id).toBeGreaterThanOrEqual(5);
+			for (const p of list) {
+				expect(p.html).toMatch(/^<section class="slide"/);
+				expect(p.title.trim()).not.toBe("");
+				// 색을 박아 넣지 않는다 — 템플릿 색을 바꾸면 따라 바뀌어야 한다 (흰 글자 · 그림자는 예외)
+				expect(p.html.replace(/#fff\b/gi, "").match(/#[0-9a-f]{3,6}\b/gi), `${id} ${p.title}`).toBeNull();
+				expect(p.html).not.toContain("—");
+			}
+		}
+		expect(starterSlides("basic", "ko")).toBeNull();
+	});
+	it("샘플을 설정에 들여도 시작 쪽이 남는다", () => {
+		const dev = presets("ko").find((p) => p.id === "rec-dev-portfolio")!;
+		expect(normalizeTemplate(dev).starter?.length).toBe(dev.starter!.length);
+	});
+});

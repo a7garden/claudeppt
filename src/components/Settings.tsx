@@ -6,12 +6,13 @@ import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Detected, type EngineModel, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
-import { themeVars } from "../lib/deck";
+import { themeCss, themeVars } from "../lib/deck";
+import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
-import { freshPresets } from "../lib/presets";
+import { freshPresets, sampleText } from "../lib/presets";
 import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
@@ -355,7 +356,7 @@ function Templates() {
 			<div key={x.id} role="option" aria-selected={x.id === sh.id} tabIndex={x.id === sh.id ? 0 : -1} className={"tpl-item" + (sample ? " rec" : "")}
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
-				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={t("tplSampleTitle")} /></span></span>
+				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} /></span></span>
 				<span className="txt">
 					<span className="nm">{x.name || t("untitled")}</span>
 					{meta && <span className="meta">{meta}</span>}
@@ -400,6 +401,7 @@ function Templates() {
 					</div>
 					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}><Specimen sh={sh} /></div>
 				</div>
+				{!!sh.starter?.length && <StarterStrip sh={sh} />}
 
 				<div className="tpl-form">
 					<section>
@@ -476,8 +478,31 @@ function Templates() {
 
 /** 견본 쪽 — 이 템플릿으로 만든 슬라이드 한 장을 실제 크기(1280×720)로 그려 줄인다. 글자 크기 · 여백 · 모서리 · 선 · 그림자가 실제 비율 그대로 보인다.
  *  2026.12.01 : 「Aa 가나 123」 과 빈 상자 셋이던 것을 바꿨다 — 글자 위계 · 여백을 고쳐도 견본이 따라 바뀌지 않았다 */
+/** 시작 쪽 미리보기 — 이 템플릿으로 새로 만들면 깔리는 쪽들을 작게 늘어놓는다 (starters.ts · 2026.12.03).
+ *  쪽 HTML 을 지금 템플릿 값의 theme.css 와 함께 그려, 색 · 글꼴 · 여백을 고치면 바로 따라 바뀌는 것을 보인다 */
+function StarterStrip({ sh }: { sh: Template }) {
+	const t = useT();
+	const css = useMemo(() => themeCss(sh).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh]);
+	const list = sh.starter!;
+	return (
+		<div className="tpl-starter">
+			<div className="hd">{t("tplStarter").replace("{n}", String(list.length))}</div>
+			<div className="row">
+				{list.map((p, i) => (
+					<figure key={i} title={p.title}>
+						<span className="frame"><iframe sandbox="" tabIndex={-1} aria-hidden srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
+						<figcaption>{i + 1}. {p.title}</figcaption>
+					</figure>
+				))}
+			</div>
+		</div>
+	);
+}
+
 function Specimen({ sh }: { sh: Template }) {
 	const t = useT();
+	// 포트폴리오 같은 샘플은 그 발표다운 견본 글로 (presets.ts sampleText)
+	const own = sampleText(sh.id, useSettings((x) => x.s.lang));
 	const sw = sh.stroke;
 	const head = `"${sh.headFont || sh.font}", "Malgun Gothic", sans-serif`;
 	const body = `"${sh.font}", "Malgun Gothic", sans-serif`;
@@ -488,21 +513,22 @@ function Specimen({ sh }: { sh: Template }) {
 		: <svg width="40" height="40" viewBox="0 0 24 24" fill={sh.accent}><path d={d} /></svg>;
 	const bars = [0.55, 0.8, 0.65, 0.95, 0.72, 0.6];
 	const colors = sh.palette.length ? sh.palette : [sh.accent];
-	const lines: [Key, string][] = [["tplSampleLine1", "M4 12h16M12 4v16"], ["tplSampleLine2", "M12 3l8 4.5v9L12 21l-8-4.5v-9z"], ["tplSampleLine3", "M5 19V9m7 10V5m7 14v-7"]];
+	const keys: Key[] = ["tplSampleLine1", "tplSampleLine2", "tplSampleLine3"];
+	const lines: [string, string][] = (["M4 12h16M12 4v16", "M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M5 19V9m7 10V5m7 14v-7"] as const).map((d, i) => [own ? own.lines[i] : t(keys[i]), d]);
 	return (
 		<div className="specimen" aria-hidden>
 			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin }}>
 				<div style={{ width: 56, height: 8, borderRadius: 4, background: sh.accent, marginBottom: 24 }} />
-				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{t("tplSampleTitle")}</div>
+				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{own?.title ?? t("tplSampleTitle")}</div>
 				<div className="sp-cols" style={{ marginTop: 40, gap: Math.max(24, sh.margin * 0.5) }}>
 					<div style={{ ...lv("body"), lineHeight: 1.5 }}>
-						{lines.map(([k, d]) => <div key={k} className="sp-li">{icon(d)}<span>{t(k)}</span></div>)}
+						{lines.map(([text, d]) => <div key={d} className="sp-li">{icon(d)}<span>{text}</span></div>)}
 					</div>
 					<div className="sp-card" style={{ borderRadius: sh.radius, border: `${sw}px solid ${soft}`, boxShadow: sh.shadow === "soft" ? "0 12px 32px rgba(0,0,0,.12)" : "none" }}>
 						<div className="sp-bars">
 							{bars.map((h, i) => <i key={i} style={{ height: `${h * 100}%`, borderRadius: Math.min(sh.radius, 8) / 2, background: colors[i % colors.length] }} />)}
 						</div>
-						<div style={{ ...lv("caption"), marginTop: 14, opacity: 0.65 }}>{t("tplSampleCap")}</div>
+						<div style={{ ...lv("caption"), marginTop: 14, opacity: 0.65 }}>{own?.cap ?? t("tplSampleCap")}</div>
 					</div>
 				</div>
 			</div>

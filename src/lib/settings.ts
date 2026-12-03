@@ -52,6 +52,9 @@ export interface Template {
 	layoutList?: { id: string; name?: string }[];
 	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 프레젠테이션의 layouts/master.html 이 된다 */
 	master?: string;
+	/** 시작 쪽들 — 이 템플릿으로 새 프레젠테이션을 만들면 표지 한 장 대신 이 쪽들로 시작한다 (starters.ts · 2026.12.03).
+	 *  포트폴리오 같은 샘플이 배치(소개 · 도표 · 폰 화면 …)를 잡아 둔다. 색 · 글꼴은 테마 변수로만 써서 템플릿을 고치면 따라 바뀐다 */
+	starter?: { title: string; html: string }[];
 }
 
 /** 초대 링크를 내주는 길 — app: 앱끼리(p2p.rs) · office: 같은 사무실 망 브라우저(collab_lan) · internet: 어디서나 브라우저(tunnel.rs) */
@@ -136,6 +139,8 @@ export function normalizeTemplate(x: any): Template {
 	t.layoutList = Array.isArray(x?.layoutList) ? x.layoutList.filter((l: any) => typeof l?.id === "string" && /^[\w-]{1,40}$/.test(l.id)).map((l: any) => ({ id: l.id, ...(typeof l.name === "string" && l.name.trim() ? { name: l.name.slice(0, 80) } : {}) })) : undefined;
 	if (!t.layoutList?.length) delete t.layoutList;
 	if (typeof t.master !== "string" || !/<section/i.test(t.master)) delete t.master;
+	t.starter = Array.isArray(x?.starter) ? x.starter.filter((p: any) => typeof p?.title === "string" && typeof p?.html === "string" && /<section/i.test(p.html)).slice(0, 40).map((p: any) => ({ title: p.title.slice(0, 80), html: p.html })) : undefined;
+	if (!t.starter?.length) delete t.starter;
 	return t;
 }
 
