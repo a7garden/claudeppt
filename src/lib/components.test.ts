@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // 컴포넌트 · 인스턴스 — 원본을 고치면 인스턴스가 따라오되, 인스턴스마다 쓴 글 · 놓인 자리는 지킨다 (npm test)
 import { describe, expect, it } from "vitest";
-import { detachIn, mainFrom, makeIn, markSlots, resetIn, syncSlide } from "./components";
+import { detachIn, drifted, mainFrom, makeIn, markSlots, resetIn, syncSlide } from "./components";
 
 const page = (body: string) => `<!doctype html>\n<html><head><link rel="stylesheet" href="../theme.css"></head><body><section class="slide">${body}</section></body></html>\n`;
 const card = (title: string, body: string, style = "position:absolute;left:40px;top:60px;width:300px") =>
@@ -106,5 +106,12 @@ describe("되돌리기 · 분리 · 반영", () => {
 		const r = mainFrom(edited, [0, 1])!;
 		expect(r.id).toBe("cabc123");
 		expect(r.main).toContain("바꾼 제목");
+	});
+
+	it("drifted 는 자리 글 · 자리를 고친 것은 그대로로, 꾸밈 · 짜임을 고친 것은 원본과 다름으로 본다", () => {
+		const inst = (html: string) => new DOMParser().parseFromString(html, "text/html").querySelector(".card")!.outerHTML;
+		expect(drifted(a.main, inst(edited))).toBe(false);
+		expect(drifted(a.main, inst(edited.replace("#F3F4F6", "#000000")))).toBe(true);
+		expect(drifted(a.main, inst(edited.replace("<img", "<span>새 줄</span><img")))).toBe(true);
 	});
 });

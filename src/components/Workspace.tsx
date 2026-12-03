@@ -1151,8 +1151,8 @@ function Stage() {
 		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
 		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 프레젠테이션 창에서는 소유자만 만든다
 		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
-		// 같은 것 모두 선택 — 몇 개를 더 골랐는지 (rt.js selectSame · 2026.12.03)
-		if (now && m.t === "sameFound") return void useDeck.getState().notify(m.n ? t("sameFound").replace("{n}", String(m.n)) : t("sameNone"));
+		// 같은 것 모두 선택 — 키로 불렀는데 더 고를 것이 없을 때만 (rt.js selectSame). 고른 결과는 선택 테두리와 상태 표시줄 「n개 선택」이 보인다
+		if (now && m.t === "sameFound") return void useDeck.getState().notify(t("sameNone"));
 		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
 		if (now && m.t === "mergeGeo") {
 			const from = src;

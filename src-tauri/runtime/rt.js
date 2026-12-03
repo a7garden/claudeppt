@@ -172,6 +172,8 @@
 		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		/* 컴포넌트 인스턴스는 보라 테로 — 고친 것이 원본과 이어진 부품이라는 것이 보이게 (Figma 와 같은 색 · 2026.12.03) */
 		[data-deck-edit] [data-comp][data-deck-sel] { outline-color: #9747ff !important }
+		/* 같은 것 n 칩에 올린 동안 — 함께 고를 것들 (sameShow) */
+		[data-deck-edit] [data-deck-same] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
 		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; cursor: text }
 		[data-deck-edit] [data-deck-ebox] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
@@ -455,16 +457,31 @@
 	};
 	/** 고를 수 있는 덩이인가 — 앱이 그린 것 · 층 · 숨긴 것 · 차트 안(차트가 다시 그린다)은 빼고 */
 	const pickable = (x) => x !== root && !x.closest("#deck-ui, #" + LAYER + ", [data-deck-gen], [data-hide], [data-chart] *") && (canMove(x) || x.tagName === "IMG" || x.matches("svg[data-icon]")) && visible(x);
-	/** 고른 것과 지문이 같은 덩이를 쪽에서 모두 더 고른다. 고른 것 안팎의 요소 · 이미 찾은 것 안의 요소는 빼, 같은 단계의 것만 남는다 */
+	/** 고른 것과 지문이 같은 덩이들 — 고른 것 안팎의 요소 · 이미 찾은 것 안의 요소는 빼, 같은 단계의 것만 남는다.
+	 *  2026.12.03 : 미니 도구 모음의 「같은 것 n」 칩이 고를 때마다 수를 묻는다 — 고른 것 · 쪽이 그대로면 잠깐 지난 값을 쓴다 (쪽의 요소마다 서식을 잰다) */
+	let sameMemo = null;
+	const sameOf = (base) => {
+		if (sameMemo && sameMemo.at > performance.now() - 400 && sameMemo.base.length === base.length && sameMemo.base.every((x, i) => x === base[i])) return sameMemo.v;
+		const sigs = new Set(base.map(sigOf));
+		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
+		const v = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
+		sameMemo = { at: performance.now(), base: [...base], v };
+		return v;
+	};
+	/** 같은 것 모두 선택 — 더 고를 것이 없으면 앱이 「같은 것이 없습니다」를 알린다 (칩은 있을 때만 서니 키로 부른 때다) */
 	const selectSame = () => {
 		const base = picks();
 		if (!base.length) return;
 		if (edit) edit.el.blur();
-		const sigs = new Set(base.map(sigOf));
-		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
-		const add = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
+		sameShow(false);
+		const add = sameOf(base);
+		if (!add.length) return post({ t: "sameFound", n: 0 });
 		select(base[0], [...base.slice(1), ...add]);
-		post({ t: "sameFound", n: add.length });
+	};
+	/** 칩에 마우스를 올린 동안 더 고를 것들에 점선 테 — 누르기 전에 범위가 보이게 */
+	const sameShow = (on) => {
+		for (const x of root.querySelectorAll("[data-deck-same]")) x.removeAttribute("data-deck-same");
+		if (on && sel && !edit) for (const x of sameOf(picks())) x.setAttribute("data-deck-same", "");
 	};
 
 	/** 색을 쓰는 자리 — 범위 안 요소마다 글자 · 바탕 · 테두리 · SVG 채우기 · 윤곽선. 그라데이션 · 그림자 색은 세지 않는다.
@@ -724,6 +741,8 @@
 			// 자동 레이아웃 — 묶을 수 있는가 · 고른 상자의 틀 값(flex · grid) · 우리가 만든 틀인가
 			framable: !edit && canFrame(), layout: !edit && !more.length ? layoutOf(sel) : null, frame: !edit && !more.length && sel?.getAttribute?.("data-group") === "frame",
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
+			// 같은 것 — 이 쪽에서 더 고를 수 있는 같은 부품 수 (미니 도구 모음 「같은 것 n」 칩 · 2026.12.03). 글을 고치는 동안은 재지 않는다
+			same: edit ? 0 : sameOf(picks()).length,
 			// 컴포넌트 — 고른 것이 든 인스턴스의 id (components.ts · 2026.12.03). 우클릭 메뉴가 반영 · 되돌리기 · 분리를, 아니면 「컴포넌트 만들기」를 단다
 			comp: !more.length && root.contains(el.closest?.("[data-comp]")) ? el.closest("[data-comp]").getAttribute("data-comp") : null,
 			// 투표 상자 — 고른 것이 든 투표의 id (우클릭 「투표 결과 지우기」 · 2026.12.03)
@@ -6328,6 +6347,13 @@
 			if (edit) edit.el.blur();
 			if (m.add && sel) togglePick(el); else select(el);
 			picked = Date.now();
+		} else if (m.t === "sameHover") {
+			// 미니 도구 모음 「같은 것 n」 칩에 올렸다 · 내렸다 (2026.12.03)
+			if (mode === "edit") sameShow(!!m.on);
+		} else if (m.t === "compHtml") {
+			// 고른 것이 든 인스턴스의 지금 HTML — 앱이 원본과 견주어 「원본과 다름」을 보인다 (CompMenu.tsx · components.ts drifted)
+			const inst = (sel || edit?.el)?.closest?.("[data-comp]");
+			post({ t: "compHtml", req: m.req, html: inst && root.contains(inst) ? clean(inst).outerHTML : null });
 		} else if (m.t === "paneHover") {
 			// 선택 창 줄 · 경로 막대 · 우클릭 「선택」 메뉴에 마우스를 올렸다 — 쪽에서 그 개체에 옅은 테 (2026.12.03). path 가 없으면 걷는다
 			const el = mode === "edit" && Array.isArray(m.path) ? atPath(m.path) : null;
