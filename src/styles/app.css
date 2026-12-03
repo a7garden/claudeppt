@@ -1170,7 +1170,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .brief .dest { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .brief .dest .ico { width: 13px; height: 13px; flex: none; color: var(--faint); }
 /* ── 왼쪽 탐색 (2026.12.02 Library.tsx) — 위: 바깥에서 들여오기 셋 · 가운데: 보기 · 아래: 폴더 나무. 한 줄 높이 30 으로 맞춘다 */
-.lib-side { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; padding: 18px 10px 24px; border-right: 1px solid var(--hair); background: color-mix(in srgb, var(--well) 35%, var(--bg)); }
+.lib-side { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 18px 10px 24px; border-right: 1px solid var(--hair); background: color-mix(in srgb, var(--well) 35%, var(--bg)); }
 .lib-side .ico { flex: none; }
 .side-acts { display: grid; gap: 2px; padding-bottom: 14px; margin-bottom: 12px; border-bottom: 1px solid var(--hair); }
 .side-acts > button, .side-acts > .import-wrap > button { width: 100%; height: 30px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--dim); display: flex; gap: 9px; align-items: center; text-align: left; white-space: nowrap; overflow: hidden; }
@@ -1194,19 +1194,25 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nav-item .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .nav-item .c { flex: none; font: 11px var(--mono); color: var(--faint); font-weight: 400; }
-.nav-item input.field { flex: 1; min-width: 0; height: 24px; padding: 0 6px; font-weight: 400; }
+/* 2026.12.03 : 입력칸의 기본 너비(글자 20자)가 나무 칸을 밀어 옆으로 넘쳤다. width 0 + flex 1 로 줄의 남은 자리만 쓴다 · 글자가 이름 자리에서 움직이지 않게 왼쪽 여백만큼 당긴다 */
+.nav-item input.field { flex: 1; width: 0; min-width: 0; height: 24px; margin-left: -7px; padding: 0 6px; font-weight: 400; }
 /* 끌어 온 것을 받을 자리 — 강조색 안쪽 테 · 옅은 바탕 */
 .nav-item.over, .side-sec.over, .folder-tile.over, .lib-title .lib-crumb button.over { color: var(--text); background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .nav-item.lifting, .folder-tile.lifting { opacity: 0.4; }
 .side-sec { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 2px; padding: 0 4px 0 8px; height: 26px; border-radius: var(--r-ctl); font-size: 11.5px; font-weight: 600; color: var(--faint); letter-spacing: 0.02em; }
 .side-sec .add { width: 24px; height: 24px; border-radius: var(--r-ctl); color: var(--faint); display: grid; place-items: center; }
 .side-sec .add:hover { color: var(--text); background: var(--hair); }
-.side-tree { display: grid; gap: 1px; align-content: start; }
-.nav-item.folder { gap: 5px; }
-.nav-item.folder .ico { margin-right: 3px; }
-.nav-item .twist { flex: none; width: 16px; height: 18px; display: grid; place-items: center; color: var(--faint); border-radius: 4px; }
-.nav-item .twist:hover { color: var(--text); background: var(--hair); }
-.nav-item .twist.none { visibility: hidden; }
+.side-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start; }
+/* 폴더 줄 (2026.12.03): 아이콘 자리 하나에 아이콘과 펼침 단추를 겹친다(노션). 맨 위 폴더의 이름이 미분류 · 모든 프레젠테이션과 같은 줄에 선다 */
+.nav-item .slot { position: relative; flex: none; width: 15px; height: 15px; display: grid; place-items: center; }
+.nav-item .twist { position: absolute; inset: -3px; display: none; place-items: center; color: var(--dim); border-radius: 4px; }
+.nav-item .twist:hover { color: var(--text); background: var(--hair-2); }
+.nav-item.folder:hover .slot.kids .twist, .nav-item.folder:focus-visible .slot.kids .twist { display: grid; }
+.nav-item.folder:hover .slot.kids > .ico, .nav-item.folder:focus-visible .slot.kids > .ico { visibility: hidden; }
+.lib.dragging .nav-item.folder .slot.kids .twist { display: none; }
+.lib.dragging .nav-item.folder .slot.kids > .ico { visibility: visible; }
+/* 이모지 아이콘: 선 그림(15px)과 같은 자리 · 같은 크기로 선다 */
+.ico.emo { display: inline-grid; place-items: center; width: 15px; height: 15px; flex: none; font-size: 14.5px; line-height: 1; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-style: normal; font-weight: 400; }
 .nav-item .twist svg { transition: transform 0.12s; }
 .side-tip { margin: 6px 4px 0; padding: 10px; border-radius: var(--r-ctl); border: 1.5px dashed var(--hair-2); color: var(--faint); font-size: 12px; line-height: 1.45; text-align: left; }
 .side-tip:hover { color: var(--text); border-color: var(--dim); }
@@ -1219,6 +1225,23 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .lib-title .lib-crumb i { font-style: normal; color: var(--faint); font-weight: 400; }
 .lib-title .lib-crumb button { padding: 2px 6px; margin: -2px -6px; border-radius: var(--r-ctl); color: var(--dim); font-weight: 500; }
 .lib-title .lib-crumb button:hover { color: var(--text); background: var(--hair); }
+/* 보고 있는 폴더 이름 앞의 아이콘 단추: 누르면 아이콘 창 (노션의 페이지 아이콘) */
+.lib-title .lib-crumb .here { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.lib-title .lib-crumb button.ficon { width: 26px; height: 26px; padding: 0; margin: -4px 0; display: grid; place-items: center; color: var(--dim); }
+.lib-title .ficon .ico { width: 17px; height: 17px; }
+.lib-title .ficon .ico.emo { font-size: 17px; }
+/* 폴더 아이콘 창 (2026.12.03 IconPicker.tsx) */
+.icon-pick { position: fixed; z-index: 62; width: 304px; display: flex; flex-direction: column; border-radius: var(--r-float); background: var(--raise-2); box-shadow: var(--shadow); outline: 1px solid var(--hair-2); animation: in 0.1s ease-out; user-select: none; }
+.icon-pick .head { display: flex; gap: 4px; align-items: center; padding: 8px 8px 6px; border-bottom: 1px solid var(--hair); }
+.icon-pick .head .field { flex: 1; width: 0; min-width: 0; height: 28px; padding: 0 8px; font-size: 12.5px; }
+.icon-pick .head .act { flex: none; height: 28px; padding: 0 8px; border-radius: var(--r-ctl); color: var(--dim); font-size: 12.5px; white-space: nowrap; }
+.icon-pick .head .act:hover { color: var(--text); background: var(--hair); }
+.icon-pick .body { max-height: min(320px, 60vh); overflow-y: auto; padding: 2px 8px 8px; }
+.icon-pick h4 { margin: 8px 2px 4px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
+.icon-pick .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.icon-pick .cell { flex: none; height: 32px; min-width: 32px; border-radius: 6px; display: grid; place-items: center; font-size: 20px; line-height: 1; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.icon-pick .cell:hover, .icon-pick .cell:focus-visible { background: var(--hair-2); outline: none; }
+.icon-pick .cell.on { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .lib-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .lib-tools .busy-note { font-size: 12px; color: var(--dim); max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lib-tools .find { display: flex; align-items: center; gap: 6px; height: 30px; width: 200px; padding: 0 8px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--faint); }
@@ -1240,6 +1263,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 /* 2026.12.03 : 이름 밑에 든 수 · 마지막으로 고친 때 — 열지 않고도 어느 폴더가 살아 있는지 본다 */
 .folder-tile .body { width: 100%; min-height: 54px; padding: 9px 40px 9px 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 2px; align-items: center; text-align: left; color: var(--text); }
 .folder-tile .body .ico { grid-row: 1 / 3; color: var(--dim); }
+.folder-tile .body .ico.emo { width: 20px; height: 20px; font-size: 18px; }
 .folder-tile .meta { font-size: 11.5px; color: var(--faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .folder-tile .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 560; }
 .folder-tile > .more { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 28px; height: 24px; border-radius: var(--r-ctl); color: var(--faint); opacity: 0; transition: opacity 0.12s; }
@@ -1352,6 +1376,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-card .sub { grid-column: 1 / -1; margin-top: -6px; display: flex; gap: 10px; align-items: center; min-width: 0; font-size: 11.5px; color: var(--faint); }
 .deck-card .sub .in { display: inline-flex; gap: 4px; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .deck-card .sub .ico { width: 12px; height: 12px; flex: none; }
+.deck-card .sub .ico.emo { font-size: 11px; }
 /* 카드 관리 메뉴 「⋯」 (2026.11.27) — 카드에 올렸을 때만 미리보기 오른쪽 위에 뜬다. 우클릭이 같은 메뉴를 연다.
    2026.12.02 : 그 왼쪽에 즐겨찾기 별 · 미리보기 왼쪽 위에 고르기 동그라미. 별을 단 카드는 별이 늘 보인다 */
 .deck-item { position: relative; min-width: 0; }

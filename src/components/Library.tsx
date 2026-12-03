@@ -9,19 +9,21 @@
 //   카드를 정렬이 이미 나눈 차례대로 묶어 머리를 단다 — 최근 사용은 「최근에 연 것 · 그 밖」, 수정한 날짜는 오늘 · 지난 7일 · 지난 30일 · 달.
 //   「어제」는 따로 두지 않는다 — 한두 장짜리 묶음이 줄 하나를 통째로 차지해 아래로 길어졌다.
 //   폴더 수는 하위 폴더 안의 것까지 센다 · 폴더 타일에 든 수와 마지막으로 고친 때 · 카드의 폴더 표시는 경로 전체.
+// 2026.12.03 : 폴더 아이콘(이모지). 나무 줄의 아이콘 자리에 마우스를 올리면 펼침 단추가 된다(노션). 펼침 단추 자리를 따로 비워 두니
+//   하위 폴더가 없는 맨 위 폴더까지 미분류보다 한 칸 들어가 미분류의 하위처럼 보였다. 아이콘은 우클릭 「아이콘 변경」 · 제목 앞 아이콘을 눌러 고른다.
 //
 //   useLibItems   저장 폴더의 프레젠테이션 + 최근 · 폴더 · 즐겨찾기에 든 바깥 프레젠테이션 읽기
 //   groups        카드 묶음 머리 — 정렬이 나눈 차례에 붙이는 이름
 //   Library       탐색 · 머리(제목 · 찾기 · 정렬 · 고른 것 띠) · 폴더 타일 · 카드 · 끌기 유령
 //   useDragMove   포인터 끌기 — 5px 넘게 움직이면 시작, 놓을 자리는 [data-drop], 접힌 폴더 위에 머물면 편다
-//   FolderRow     폴더 나무 한 줄 (하위는 스스로 그린다)
+//   FolderRow     폴더 나무 한 줄 (하위는 스스로 그린다) · FIcon 폴더 아이콘
 //   DeckCard      카드 한 장 · DeckThumb 첫 쪽 미리보기
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, deckUrl, type LibItem } from "../lib/api";
 import {
-	type Catalog, childrenOf, flatTree, folderOf, forgetDirs, isStarred, keyOf, knownDirs, moveFolder, newFolder,
-	pathOf, place, removeFolder, renameFolder, type Sort, star, within,
+	type Catalog, childrenOf, type Folder, flatTree, folderOf, forgetDirs, isStarred, keyOf, knownDirs, moveFolder, newFolder,
+	pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
 } from "../lib/catalog";
 import { readDeck, writeDeck } from "../lib/deck";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
@@ -32,6 +34,7 @@ import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { openWindow } from "../lib/windows";
 import { below, type MenuItem, openMenu } from "./ContextMenu";
+import IconPicker from "./IconPicker";
 import SharedDecks from "./SharedDecks";
 
 export type View = { k: "all" } | { k: "starred" } | { k: "shared" } | { k: "unfiled" } | { k: "folder"; id: string };
@@ -134,6 +137,9 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const anchor = useRef<string | null>(null);
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
+	const [iconFor, setIconFor] = useState<{ id: string; at: { x: number; y: number; top?: number } } | null>(null);
+	// 보기를 옮기면 아이콘 창을 닫는다. 창은 그 자리의 아이콘 밑에 떠 있어, 남으면 다른 폴더 제목 밑에서 앞 폴더의 아이콘을 바꾼다
+	useEffect(() => setIconFor(null), [view]);
 	const search = useRef<HTMLInputElement>(null);
 
 	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 프레젠테이션으로
@@ -269,7 +275,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		return [
 			{ label: t("libUnfiled"), checked: cur === null, run: () => moveDecks(dirs, null) },
 			...(c.folders.length ? ["-" as const] : []),
-			...flatTree(c).map(({ f, depth }) => ({ label: " ".repeat(depth) + f.name, checked: cur === f.id, run: () => moveDecks(dirs, f.id) })),
+			...flatTree(c).map(({ f, depth }) => ({ label: " ".repeat(depth) + (f.icon ? f.icon + " " : "") + f.name, checked: cur === f.id, run: () => moveDecks(dirs, f.id) })),
 			"-",
 			{ label: t("folderNew") + "…", run: () => {
 				const before = new Set(c.folders.map((f) => f.id));
@@ -316,13 +322,23 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 			{ label: t("deckTrash"), danger: true, run: () => void trash([it]) },
 		]);
 	};
-	const folderMenu = (e: React.MouseEvent | MouseEvent, id: string) => openMenu(e, [
-		{ label: t("open"), run: () => setView({ k: "folder", id }) },
-		{ label: t("folderNewSub"), run: () => addFolder(id) },
-		{ label: t("folderRename"), kbd: "F2", run: () => setRenamingFolder(id) },
-		"-",
-		{ label: t("folderDelete"), danger: true, run: () => void dropFolder(id) },
-	]);
+	/** 아이콘 창은 누른 줄 · 타일 · 제목의 아이콘 바로 밑에 연다. 「⋯」 단추로 연 메뉴는 그 단추 밑 */
+	const pickIcon = (id: string, from?: Element | null) => {
+		const r = from?.closest("[role=treeitem], .folder-tile, .lib-crumb")?.querySelector(".ico")?.getBoundingClientRect();
+		const b = from?.getBoundingClientRect();
+		setIconFor({ id, at: r ? { x: r.left - 6, y: r.bottom + 6, top: r.top } : { x: b?.left ?? 200, y: (b?.bottom ?? 200) + 4, top: b?.top } });
+	};
+	const folderMenu = (e: React.MouseEvent | MouseEvent, id: string) => {
+		const from = e.target instanceof Element ? e.target : null;
+		openMenu(e, [
+			{ label: t("open"), run: () => setView({ k: "folder", id }) },
+			{ label: t("folderNewSub"), run: () => addFolder(id) },
+			{ label: t("folderRename"), kbd: "F2", run: () => setRenamingFolder(id) },
+			{ label: t("iconPick") + "…", run: () => pickIcon(id, from) },
+			"-",
+			{ label: t("folderDelete"), danger: true, run: () => void dropFolder(id) },
+		]);
+	};
 
 	// ── 고르기
 	const pick = (e: React.MouseEvent, it: LibItem) => {
@@ -443,7 +459,12 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 												{i > 0 && <i aria-hidden>›</i>}
 												{i < crumbs.length - 1
 													? <button data-drop={"f:" + f.id} className={drag?.over === "f:" + f.id ? "over" : undefined} onClick={() => setView({ k: "folder", id: f.id })}>{f.name}</button>
-													: <span onDoubleClick={() => setRenamingFolder(f.id)} onContextMenu={(e) => folderMenu(e, f.id)}>{f.name}</span>}
+													: (
+														<span className="here" onContextMenu={(e) => folderMenu(e, f.id)}>
+															<button className="ficon" onClick={(e) => pickIcon(f.id, e.currentTarget)} title={t("iconPick")} aria-label={t("iconPick")}><FIcon f={f} /></button>
+															<span onDoubleClick={() => setRenamingFolder(f.id)}>{f.name}</span>
+														</span>
+													)}
 											</span>
 										))}
 									</>
@@ -477,7 +498,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 										<div key={f.id} className={"folder-tile" + (drag?.over === "f:" + f.id ? " over" : "") + (drag?.p.k === "folder" && drag.p.id === f.id ? " lifting" : "")} data-drop={"f:" + f.id}
 											onPointerDown={(e) => begin(e, () => ({ k: "folder", id: f.id, label: f.name }))} onContextMenu={(e) => folderMenu(e, f.id)}>
 											<button className="body" onClick={() => { if (!moved.current) setView({ k: "folder", id: f.id }); }}>
-												<Ico d={ICON.folder} />
+												<FIcon f={f} />
 												<span className="nm">{f.name}</span>
 												<span className="meta">
 													{deep.n.get(f.id) ? t("folderItems").replace("{n}", String(deep.n.get(f.id))) : t("folderNone")}
@@ -507,7 +528,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 											<Fragment key={it.dir}>
 												{g && <h3 className="deck-group">{g[0]}<span className="c">{g[1]}</span></h3>}
 												<DeckCard it={it} t={t} lang={lang} selected={sel.has(k)} selecting={sel.size > 0} starred={isStarred(c, it.dir)}
-													folder={v.k !== "folder" && f ? pathName(f) : ""} lifting={!!lifting?.has(k)} renaming={renaming === it.dir}
+													folder={v.k !== "folder" && f ? pathName(f) : ""} folderIcon={f ? c.folders.find((x) => x.id === f)?.icon : undefined} lifting={!!lifting?.has(k)} renaming={renaming === it.dir}
 													onOpen={(e) => { if (moved.current) return; if (e.ctrlKey || e.metaKey || e.shiftKey || sel.size) pick(e, it); else openAny(it.dir); }}
 													onPick={(e) => pick(e, it)} onStar={() => starDecks([it.dir], !isStarred(c, it.dir))} onMenu={(e) => deckMenu(e, it)}
 													onRename={() => setRenaming(it.dir)} onRenamed={(title) => void rename(it.dir, title)}
@@ -521,9 +542,13 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 					)}
 				</section>
 			</div>
+			{iconFor && (
+				<IconPicker at={iconFor.at} value={c.folders.find((f) => f.id === iconFor.id)?.icon} recent={c.folders.flatMap((f) => (f.icon && f.id !== iconFor.id ? [f.icon] : []))}
+					onPick={(x) => setCatalog((cc) => setFolderIcon(cc, iconFor.id, x))} onClose={() => setIconFor(null)} />
+			)}
 			{drag && (
 				<div className="drag-ghost" ref={ghost} aria-hidden>
-					<Ico d={drag.p.k === "folder" ? ICON.folder : ICON.deck} />
+					{drag.p.k === "folder" ? <FIcon f={c.folders.find((x) => drag.p.k === "folder" && x.id === drag.p.id)} /> : <Ico d={ICON.deck} />}
 					<span className="nm">{drag.p.label}</span>
 					{drag.p.k === "decks" && drag.p.dirs.length > 1 && <span className="n">{drag.p.dirs.length}</span>}
 				</div>
@@ -606,7 +631,7 @@ function FolderRow(p: {
 		<>
 			<div role="treeitem" aria-expanded={kids.length ? isOpen : undefined} aria-selected={on} tabIndex={0}
 				className={"nav-item folder" + (on ? " on" : "") + (p.over === "f:" + id ? " over" : "") + (p.lifting === id ? " lifting" : "")}
-				style={{ paddingLeft: 6 + depth * 14 }} data-drop={"f:" + id} data-expand={kids.length && !isOpen ? id : undefined}
+				style={{ paddingLeft: 8 + depth * 16 }} data-drop={"f:" + id} data-expand={kids.length && !isOpen ? id : undefined}
 				onClick={() => p.onPick(id)} onPointerDown={(e) => p.onDrag(e, id)} onContextMenu={(e) => p.onMenu(e, id)} onDoubleClick={() => p.onRename(id)}
 				onKeyDown={(e) => {
 					if (e.target !== e.currentTarget) return;
@@ -614,10 +639,15 @@ function FolderRow(p: {
 					else if (e.key === "F2") { e.preventDefault(); p.onRename(id); }
 					else if ((e.key === "ArrowRight" && !isOpen && kids.length) || (e.key === "ArrowLeft" && isOpen)) { e.preventDefault(); p.onToggle(id); }
 				}}>
-				<button className={"twist" + (kids.length ? "" : " none")} tabIndex={-1} aria-hidden={!kids.length} onClick={(e) => { e.stopPropagation(); p.onToggle(id); }}>
-					<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden style={{ transform: isOpen ? "rotate(90deg)" : undefined }}><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-				</button>
-				<Ico d={isOpen && kids.length ? ICON.folderOpen : ICON.folder} />
+				{/* 아이콘 자리 하나에 아이콘과 펼침 단추를 겹친다. 마우스를 올리면 하위가 있는 폴더만 펼침 단추로 바뀐다 */}
+				<span className={"slot" + (kids.length ? " kids" : "")}>
+					<FIcon f={f} open={isOpen && kids.length > 0} />
+					{kids.length > 0 && (
+						<button className="twist" tabIndex={-1} aria-hidden onClick={(e) => { e.stopPropagation(); p.onToggle(id); }}>
+							<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden style={{ transform: isOpen ? "rotate(90deg)" : undefined }}><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+						</button>
+					)}
+				</span>
 				{p.renaming === id ? (
 					<input className="field" autoFocus defaultValue={f.name} aria-label={c.folders.find((x) => x.id === id)?.name} onFocus={(e) => e.target.select()}
 						onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
@@ -631,8 +661,13 @@ function FolderRow(p: {
 	);
 }
 
+/** 폴더 아이콘: 단 이모지, 없으면 폴더 그림 (펼친 나무 줄은 열린 폴더 그림) */
+function FIcon({ f, open }: { f?: Folder; open?: boolean }) {
+	return f?.icon ? <span className="ico emo" aria-hidden>{f.icon}</span> : <Ico d={open ? ICON.folderOpen : ICON.folder} />;
+}
+
 function DeckCard(p: {
-	it: LibItem; t: ReturnType<typeof useT>; lang: string; selected: boolean; selecting: boolean; starred: boolean; folder: string; lifting: boolean; renaming: boolean;
+	it: LibItem; t: ReturnType<typeof useT>; lang: string; selected: boolean; selecting: boolean; starred: boolean; folder: string; folderIcon?: string; lifting: boolean; renaming: boolean;
 	onOpen: (e: React.MouseEvent) => void; onPick: (e: React.MouseEvent) => void; onStar: () => void; onMenu: (e: React.MouseEvent | MouseEvent) => void;
 	onRename: () => void; onRenamed: (title: string) => void; onDrag: (e: React.PointerEvent) => void;
 }) {
@@ -643,7 +678,7 @@ function DeckCard(p: {
 	const sub = (when || p.folder) && (
 		<span className="sub">
 			{when}
-			{p.folder && <span className="in"><Ico d={ICON.folder} />{p.folder}</span>}
+			{p.folder && <span className="in">{p.folderIcon ? <span className="ico emo" aria-hidden>{p.folderIcon}</span> : <Ico d={ICON.folder} />}{p.folder}</span>}
 		</span>
 	);
 	return (
