@@ -2381,6 +2381,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-layouts .lt i.ti { border-style: solid; border-color: var(--dim); }
 /* 원본 그대로 들인 틀 — 틀 파일을 줄여 그린다 (SlideMaster WholeThumb · 2026.12.03) */
 .lt.whole iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.lt.whole img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .rb-layouts .ln { text-align: center; white-space: nowrap; }
 .rb-menu-sep { height: 1px; margin: 6px 0; background: var(--hair); }
 .rb-menu-row { width: 100%; justify-content: flex-start !important; padding: 0 8px !important; }

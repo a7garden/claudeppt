@@ -1530,7 +1530,9 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck || !ref?.file || ref.layout === layout) return;
 		const src = await api.readText(dir, ref.file).catch(() => "");
 		const target = await layoutSection(dir, deck, layout);
-		const out = src && target ? relayout(src, layout, phPrompt, target) : null;
+		// 원본 그대로 들인 틀(whole)로 바꾸면 쪽을 그 원본 쪽으로 통째로 바꾼다 (사용자 · 2026.12.03) — 개체 틀만 옮기면 원본 모양이 되지 않았다
+		const whole = layoutList(deck).find((l) => l.id === layout)?.whole;
+		const out = src && target ? (whole ? slideHtml(target, useSettings.getState().s.lang) : relayout(src, layout, phPrompt, target)) : null;
 		// 쪽 HTML 과 deck.json 을 한 걸음으로 — 되돌리면 둘 다 돌아간다
 		await deckStep(get, async () => {
 			if (out) await api.writeText(dir, ref.file, out);

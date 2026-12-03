@@ -20,7 +20,7 @@ import { onAppCmd } from "../lib/appCmd";
 import { rethemeCss, slideHtml, themeVars } from "../lib/deck";
 import { applyOpText, type FrameEdit, type Op, opOf } from "../lib/edits";
 import { fontIndex } from "../lib/fonts";
-import { onFrame, SLIDE_SANDBOX, tell } from "../lib/frames";
+import { ask, onFrame, SLIDE_SANDBOX, tell } from "../lib/frames";
 import { type Key, tNow, useT } from "../lib/i18n";
 import { duplicateLayout, insertLayout, layoutLabel, layoutList, materialize, newPlaceholder, type PhKind, type PhName, phsOf, PH_PROMPT, removeLayout, renameLayout } from "../lib/layouts";
 import { LEVELS, type Level, normalizeTemplate, type Template, templateId, templateOf, useSettings } from "../lib/settings";
@@ -65,11 +65,18 @@ export function LayoutThumb({ phs, file, whole }: { phs: LayoutView["phs"]; file
 	return <span className="lt">{phs.map((p, k) => <i key={k} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}</span>;
 }
 
-/** 원본 그대로 들인 틀(whole)은 점선 자리 대신 틀 파일을 그대로 그린다 — 원본 쪽 모양이 보여야 고를 수 있다 (사용자 · 2026.12.03) */
+/** 원본 틀 미리보기 그림 — 한 번 구워 두고 메뉴를 다시 열 때 그대로 쓴다 (사용자 · 2026.12.03). 열쇠 = 프레젠테이션 | 틀 파일 | 층 rev(틀을 고치면 바뀐다) */
+const wholeShots = new Map<string, string>();
+
+/** 원본 그대로 들인 틀(whole)은 점선 자리 대신 틀 파일의 그림을 보인다 — 원본 쪽 모양이 보여야 고를 수 있다 (사용자 · 2026.12.03).
+ *  처음 한 번만 슬라이드 창을 띄워 다 그린 뒤 그림으로 굽고(rt.js settle · snapshot, 쪽 목록 thumbs.ts 와 같은 길) 창을 내린다 */
 function WholeThumb({ file }: { file: string }) {
 	const id = useDeck((s) => s.id);
 	const size = useDeck((s) => s.deck?.size) ?? { w: 1280, h: 720 };
 	const rev = useLayer((s) => s.rev);
+	const key = `${id}|${file}|${rev}`;
+	const [url, setUrl] = useState(() => wholeShots.get(key));
+	useEffect(() => setUrl(wholeShots.get(key)), [key]);
 	const ref = useRef<HTMLSpanElement>(null);
 	const [w, setW] = useState(0);
 	useEffect(() => {
@@ -78,10 +85,23 @@ function WholeThumb({ file }: { file: string }) {
 		ro.observe(el);
 		return () => ro.disconnect();
 	}, []);
+	const bake = (win: Window | null) => {
+		if (!win || !w) return;
+		const want = key;
+		void (async () => {
+			await ask(win, { t: "settle" }, 3000).catch(() => {});
+			const r: any = await ask(win, { t: "snapshot", scale: (w * 2) / size.w }, 20000).catch(() => null);
+			if (!r?.data) return;
+			const u = URL.createObjectURL(await (await fetch(r.data)).blob());
+			wholeShots.set(want, u);
+			setUrl(u);
+		})();
+	};
 	const k = w / size.w;
 	return (
 		<span className="lt whole" ref={ref}>
-			{id && w > 0 && <iframe key={rev} src={deckUrl(id, file)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} style={{ transform: `scale(${k})` }} />}
+			{url ? <img src={url} alt="" draggable={false} />
+				: id && w > 0 && <iframe src={deckUrl(id, file)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} style={{ transform: `scale(${k})` }} onLoad={(e) => bake(e.currentTarget.contentWindow)} />}
 		</span>
 	);
 }
