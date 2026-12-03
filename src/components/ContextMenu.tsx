@@ -202,12 +202,17 @@ export function ContextMenu() {
 		addEventListener("resize", close);
 		const wheel = (e: WheelEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
 		addEventListener("wheel", wheel, true);
+		// 슬라이드 창(iframe) 위의 휠은 앱 창에 wheel 이 오지 않고 rt.js 가 메시지로만 넘긴다 — 그것도 닫는다.
+		// 2026.12.03 : 안 그러면 메뉴가 뜬 채로 쪽이 넘어가거나 확대한 무대가 굴러갔다
+		const msg = (e: MessageEvent) => { if (e.data?.__deck && e.data.t === "wheel") close(); };
+		addEventListener("message", msg);
 		return () => {
 			removeEventListener("pointerdown", down, true);
 			removeEventListener("keydown", key, true);
 			removeEventListener("blur", close);
 			removeEventListener("resize", close);
 			removeEventListener("wheel", wheel, true);
+			removeEventListener("message", msg);
 		};
 	}, [at, items, sel, sub, subSel]);
 

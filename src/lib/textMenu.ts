@@ -89,7 +89,9 @@ function colors(t: T, send: Send, vars: Record<string, string>, current: string 
 	];
 }
 
-/** 고른 글자의 우클릭 항목. onLink 는 앱의 링크 창을 연다 */
+/** 고른 글자의 우클릭 항목. onLink 는 앱의 링크 창을 연다.
+ *  2026.12.03 : 21줄 → 12줄. 굵게 · 기울임 · 밑줄 · 취소선 · 첨자 · 그림자 · 대/소문자를 「글자 효과」 하나로 모으고 「모두 선택」을 뺐다 —
+ *  메뉴가 화면 높이를 거의 채워 어지러웠다. 굵게 같은 것은 리본 · 단축키가 더 빠르다 (PowerPoint 도 메뉴가 아니라 작은 도구 막대에 둔다) */
 export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars: Record<string, string>, fonts: string[], onLink: () => void): MenuItem[] {
 	const pt = ptOf(info);
 	const sp = info?.ls ?? 0;
@@ -102,7 +104,6 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 			label: t("rbPaste"), kbd: "Ctrl+V",
 			run: () => api.clipText().then((s) => send("pasteText", s), () => useDeck.getState().notify(t("clipFail"), "err")),
 		},
-		{ label: t("selectAll"), kbd: "Ctrl+A", run: () => send("selectText") },
 		"-",
 		{
 			label: t("rbFontSize"),
@@ -134,20 +135,25 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 				})),
 			],
 		},
-		"-",
-		{ label: t("rbBold"), kbd: "Ctrl+B", checked: !!info?.bold, run: () => send("toggle", "bold") },
-		{ label: t("rbItalic"), kbd: "Ctrl+I", checked: !!info?.italic, run: () => send("toggle", "italic") },
-		{ label: t("rbUnderline"), kbd: "Ctrl+U", checked: !!info?.underline, run: () => send("toggle", "underline") },
-		{ label: t("rbStrike"), checked: !!info?.strike, run: () => send("toggle", "strike") },
-		{ label: t("rbSuper"), checked: info?.script === "sup", run: () => send("script", "sup") },
-		{ label: t("rbSub"), checked: info?.script === "sub", run: () => send("script", "sub") },
-		{ label: t("rbTextShadow"), checked: !!info?.tshadow, run: () => send("tshadow", !info?.tshadow) },
 		{
-			label: t("rbCase"),
-			sub: ([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]): MenuItem => ({
-				label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v),
-			})),
+			label: t("rbTextFx"),
+			sub: [
+				{ label: t("rbBold"), kbd: "Ctrl+B", checked: !!info?.bold, run: () => send("toggle", "bold") },
+				{ label: t("rbItalic"), kbd: "Ctrl+I", checked: !!info?.italic, run: () => send("toggle", "italic") },
+				{ label: t("rbUnderline"), kbd: "Ctrl+U", checked: !!info?.underline, run: () => send("toggle", "underline") },
+				{ label: t("rbStrike"), checked: !!info?.strike, run: () => send("toggle", "strike") },
+				"-",
+				{ label: t("rbSuper"), checked: info?.script === "sup", run: () => send("script", "sup") },
+				{ label: t("rbSub"), checked: info?.script === "sub", run: () => send("script", "sub") },
+				{ label: t("rbTextShadow"), checked: !!info?.tshadow, run: () => send("tshadow", !info?.tshadow) },
+				"-",
+				// 대/소문자는 하위 메뉴 안의 하위 메뉴가 안 되니 네 줄을 그대로 펼친다
+				...([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]): MenuItem => ({
+					label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v),
+				})),
+			],
 		},
+		"-",
 		{ label: t("rbFontColor"), sub: colors(t, send, vars, info?.color ?? null, "color") },
 		{ label: t("rbHighlight"), sub: colors(t, send, vars, null, "highlight") },
 		"-",
