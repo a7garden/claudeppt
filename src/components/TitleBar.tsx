@@ -1,6 +1,6 @@
 // 사용자 제목 줄 — 끌어서 창 옮기기 · 두 번 눌러 최대화(Tauri 의 끌기 영역이 맡는다). Windows 데스크톱 앱(PowerPoint) 꼴의 세 칸:
-//   왼쪽   빠른 실행(처음 화면 · 실행 취소 · 다시 실행). 처음 화면에서는 비어 있다
-//   가운데 마스코트(Mascot.tsx) · 덱 이름과 그 메뉴(이름 바꾸기 · 페이지 설정 · 폴더) · 줄과 변경 번호(누르면 변경 기록 그래프)
+//   왼쪽   빠른 실행(처음 화면 · 실행 취소 · 다시 실행). 처음 화면에서는 마스코트(Mascot.tsx)
+//   가운데 덱 이름과 그 메뉴(이름 바꾸기 · 페이지 설정 · 폴더) · 줄과 변경 번호(누르면 변경 기록 그래프)
 //   오른쪽 덱 일(공유 · 내보내기) · 새 판 | 창 단추
 // 2026.11.18 : 가운데의 보기 · 핀 · 편집 모드를 걷었다 — 무대 도구 띠(고르기 · 펜 · 화살표 · 범위) 하나로 합쳤다.
 //              무대 아래 판 줄기(눈금 띠)도 걷고 판 번호를 누르면 여는 판 목록으로 옮겼다 — 눈금이 거의 안 보이면서 자리만 먹었다.
@@ -15,7 +15,8 @@
 //              덱 일(공유 · 내보내기)과는 가는 세로줄로 갈라 덱 단추의 하나로 읽히지 않게 한다. 처음 화면만의 톱니는 이것으로 합쳤다
 // 2026.12.02 : 공유 덱 창(앱으로 들어간 협업)도 주 창과 같은 제목 줄로 — Windows 제목 줄을 걷고(collab.rs collab_join) 창 단추 · 처음 화면 단추 · 내보내기를 둔다.
 //              처음 화면 단추는 이 창을 닫는다(공유 덱 창에는 처음 화면이 없고, 닫으면 주 창으로 돌아간다). 협업 브라우저는 창이 없어 창 단추 · 처음 화면이 없다
-// 2026.12.03 : 처음 화면 왼쪽의 앱 이름(Decko)을 걷고 가운데에 앱 아이콘의 마스코트를 둔다. 마우스를 따라 보고, 누르면 Claude 에게 요청하는 칸으로 간다
+// 2026.12.03 : 처음 화면 왼쪽의 앱 이름(Decko)을 걷고 앱 아이콘의 마스코트를 둔다. 마우스를 따라 보고, 누르면 새 덱 주제 칸으로 간다.
+//              처음에는 가운데에 덱 화면에서도 두었으나, 덱 이름 옆에서 눈에 걸려 왼쪽 위로 옮기고 처음 화면에만 둔다
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/api";
@@ -105,7 +106,7 @@ export default function TitleBar() {
 		// 2026.12.01 : 머리 자신에 걸었던 두 번 누르기(최대화)를 걷었다 — Tauri 끌기 영역이 이미 두 번 누르기로 최대화해, 빈 가운데를 두 번 누르면 두 번 바뀌어 제자리였다
 		<header className="titlebar" data-tauri-drag-region>
 			<div className="left" data-tauri-drag-region>
-				{deck && (
+				{deck ? (
 					<span className="qat">
 						{(!remote || win) && <button className="tb-btn icon" onClick={async () => { if (remote) void win!.close(); else if (await leaveOk("home")) close(); }} title={t(remote ? "sharedClose" : "rbFileHome")} aria-label={t(remote ? "sharedClose" : "rbFileHome")}>
 							<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3v-3.5h2V13h3V6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -116,10 +117,11 @@ export default function TitleBar() {
 						</button>}
 						<UndoRedo />
 					</span>
+				) : (
+					<Mascot />
 				)}
 			</div>
 			<div className="center" data-tauri-drag-region>
-				<Mascot />
 				{deck && (
 					<div className="crumb" data-tauri-drag-region>
 						<input

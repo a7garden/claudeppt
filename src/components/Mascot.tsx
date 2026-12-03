@@ -1,7 +1,7 @@
-// 제목 줄 가운데의 마스코트. 앱 아이콘의 산호빛 도마뱀이다 (2026.12.03).
-//   눈은 마우스를 따라가고 가끔 깜빡인다. 누르면 살짝 눌리고 눈웃음을 짓는다.
-//   누르면 하는 일: 덱에서는 대화칸을 펴고 요청칸에 커서를 둔다(Ctrl+B 를 몰라도 Claude 에게 바로 말을 건다),
-//   처음 화면에서는 새 덱 주제 칸으로 간다.
+// 처음 화면 제목 줄 왼쪽의 마스코트. 앱 아이콘의 산호빛 도마뱀이다 (2026.12.03).
+//   눈은 마우스를 따라가고 가끔 깜빡인다. 누르면 살짝 눌리고 눈웃음을 지으며 새 덱 주제 칸으로 간다.
+// 2026.12.03 : 제목 줄 가운데에서 왼쪽 위로 옮기고 처음 화면에만 둔다. 덱을 여는 화면에서는 덱 이름 옆에서 눈에 걸렸다.
+//   그래서 덱에서 누르면 대화칸을 펴던 일 · 작업 중 도움말은 걷었다.
 // 2026.12.03 : 몸을 손으로 그린 SVG 에서 아이콘 그림(눈만 지운 것 · assets/mascot-body.png)으로 바꿨다.
 //   원 여러 개로 이은 발가락 · 모서리가 작은 크기에서 울퉁불퉁하게 보였다. 눈만 그림 조각으로 얹어 움직인다.
 //   몸 기울기 · 뛰기 · 꼬리 흔들기 · 작업 중 두리번거림도 걷었다. 머리와 손발이 함께 기울어 어색했고, 제목 줄에서 눈에 거슬렸다.
@@ -11,8 +11,6 @@
 import { useEffect, useRef, useState } from "react";
 import body from "../assets/mascot-body.png";
 import { useT } from "../lib/i18n";
-import { useDeck } from "../lib/store";
-import { openTalk } from "./Talk";
 
 const EYE = "#391b10";
 const W = 942, H = 689;
@@ -22,8 +20,6 @@ const REACH_X = 46, REACH_Y = 32;
 
 export default function Mascot() {
 	const t = useT();
-	const deck = useDeck((s) => !!s.deck);
-	const busy = useDeck((s) => !!s.running);
 	const btn = useRef<HTMLButtonElement>(null);
 	const look = useRef<SVGGElement>(null);
 	const [blink, setBlink] = useState(false);
@@ -73,7 +69,7 @@ export default function Mascot() {
 		addEventListener("pointermove", move, { passive: true });
 		document.addEventListener("mouseout", leave);
 		return () => { removeEventListener("pointermove", move); document.removeEventListener("mouseout", leave); removeEventListener("resize", measure); ro.disconnect(); cancelAnimationFrame(raf); };
-	}, [deck]);
+	}, []);
 
 	// 깜빡임: 3 ~ 7초마다 한 번
 	useEffect(() => {
@@ -91,15 +87,12 @@ export default function Mascot() {
 	const poke = () => {
 		setHappy(true);
 		window.setTimeout(() => setHappy(false), 650);
-		if (deck) openTalk();
-		else {
-			const brief = document.getElementById("brief");
-			brief?.scrollIntoView({ block: "nearest" });
-			brief?.focus();
-		}
+		const brief = document.getElementById("brief");
+		brief?.scrollIntoView({ block: "nearest" });
+		brief?.focus();
 	};
 
-	const label = !deck ? t("mascotNew") : busy ? t("mascotBusy") : t("mascotAsk");
+	const label = t("mascotNew");
 	return (
 		<button ref={btn} className={"mascot" + (blink && !happy ? " blink" : "")} onClick={poke} title={label} aria-label={label}>
 			<svg width="20" height={(20 * H) / W} viewBox={`0 0 ${W} ${H}`} aria-hidden>

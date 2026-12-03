@@ -109,8 +109,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
 .crumb .title:focus { background: var(--raise-2); outline: none; }
 .stamp { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
-.titlebar .center { display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; }
-/* 마스코트 (Mascot.tsx · 2026.12.03): 앱 아이콘의 도마뱀. 눈은 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다.
+.titlebar .center { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 0 12px; }
+/* 마스코트 (Mascot.tsx · 2026.12.03): 처음 화면 왼쪽 위의 앱 아이콘 도마뱀. 눈은 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다.
    작고 단순하게: 눈 따라가기 · 깜빡임 · 누를 때 눈웃음만. 몸 기울기 · 뛰기 · 꼬리 흔들기 · 작업 중 몸짓은 걷었다(거슬렸다) */
 .mascot { flex: none; display: grid; place-items: center; width: 28px; height: 26px; border-radius: var(--r-ctl); }
 .mascot:hover { background: var(--raise-2); }
