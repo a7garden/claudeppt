@@ -28,6 +28,7 @@ describe("원본 그대로 템플릿", () => {
 		const { normalizeTemplate } = await import("./settings");
 		const { templateJson } = await import("./templates");
 		expect(normalizeTemplate({ name: "a", original: "templates/t1a2/original.pptx" }).original).toBe("templates/t1a2/original.pptx");
+		expect(normalizeTemplate({ name: "a", original: "templates/t1a2/source/original.pptx" }).original).toBe("templates/t1a2/source/original.pptx");
 		expect(normalizeTemplate({ name: "a", original: "../x/original.pptx" }).original).toBeUndefined();
 		expect(normalizeTemplate({ name: "a", original: "C:/x.pptx" }).original).toBeUndefined();
 		const t = normalizeTemplate({ name: "a", original: "templates/t1a2/original.pptx" });

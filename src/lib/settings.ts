@@ -55,7 +55,7 @@ export interface Template {
 	/** 시작 쪽들 — 이 템플릿으로 새 프레젠테이션을 만들면 표지 한 장 대신 이 쪽들로 시작한다 (starters.ts · 2026.12.03).
 	 *  포트폴리오 같은 샘플이 배치(소개 · 도표 · 폰 화면 …)를 잡아 둔다. 색 · 글꼴은 테마 변수로만 써서 템플릿을 고치면 따라 바뀐다 */
 	starter?: { title: string; html: string }[];
-	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/original.pptx)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
+	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/source/original.pptx · 장표 폴더로 풀어 둠)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
 	 *  색 · 글꼴만 뽑는 「파일에서 추가」로는 원본 배치가 남지 않았다. 앱 데이터 폴더 기준 상대 경로 */
 	original?: string;
 }
@@ -148,7 +148,7 @@ export function normalizeTemplate(x: any): Template {
 	if (typeof t.master !== "string" || !/<section/i.test(t.master)) delete t.master;
 	t.starter = Array.isArray(x?.starter) ? x.starter.filter((p: any) => typeof p?.title === "string" && typeof p?.html === "string" && /<section/i.test(p.html)).slice(0, 40).map((p: any) => ({ title: p.title.slice(0, 80), html: p.html })) : undefined;
 	if (!t.starter?.length) delete t.starter;
-	if (typeof t.original !== "string" || !/^templates\/[\w-]+\/original\.pptx$/.test(t.original)) delete t.original;
+	if (typeof t.original !== "string" || !/^templates\/[\w-]+\/(source\/)?original\.pptx$/.test(t.original)) delete t.original;
 	return t;
 }
 

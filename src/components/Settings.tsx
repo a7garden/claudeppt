@@ -435,7 +435,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 							{peek && s.sampleEdits?.[peek.id] && <button className="tpl-reset" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
 						</div>
 					</div>
-					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}><Specimen sh={sh} /></div>
+					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}>{sh.original ? <span className="specimen orig"><Cover tpl={sh} title={sh.name} /></span> : <Specimen sh={sh} />}</div>
 				</div>
 				{!!sh.starter?.length && <StarterStrip sh={sh} />}
 

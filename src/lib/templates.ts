@@ -5,7 +5,7 @@
 //
 // 들인 템플릿은 설정(settings.json)의 템플릿 목록에 더한다. 같은 이름이 있으면 뒤에 번호를 붙인다 — 덮어쓰면 그 템플릿으로 만든 프레젠테이션의 스타일이 바뀐다.
 // 끌어 놓기(DropZone) · 「설정 › 템플릿」의 단추가 같이 쓴다.
-import { api } from "./api";
+import { api, join } from "./api";
 import { tNow } from "./i18n";
 import { normalizeTemplate, type Template, templateId, useSettings } from "./settings";
 
@@ -54,10 +54,14 @@ export async function addTemplateFromPath(path: string): Promise<Template> {
 		t.from = t.from || file;
 	}
 	t = { ...t, id: templateId(), name: freeName(t.name || name) };
+	// 원본을 장표 폴더(templates/<id>)로 한 번 풀어 둔다 — 목록 · 고르기 창의 썸네일이 원본 첫 쪽을 그리고(TplPick OrigThumb),
+	// 원본 파일은 그 안 source/original.pptx 에 남아 새로 만들 때 다시 들인다 (deck.ts createDeck)
 	if (slides) {
-		const rel = `templates/${t.id}/original.pptx`;
-		await api.absCopyIn(path, (await api.paths()).data, rel);
-		t.original = rel;
+		const bytes = new Uint8Array(await api.absReadBytes(path));
+		const dir = join((await api.paths()).data, "templates", t.id);
+		const { importPptx } = await import("./importPptx");
+		await importPptx(bytes, path, dir, t.name, useSettings.getState().s, () => {});
+		t.original = `templates/${t.id}/source/original.pptx`;
 	}
 	useSettings.getState().set((x) => ({ ...x, templates: [...x.templates, t] }));
 	return t;

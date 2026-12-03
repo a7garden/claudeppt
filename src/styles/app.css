@@ -2723,6 +2723,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .swatch.add:hover { color: var(--text); border-color: var(--dim); }
 /* 견본 — 1280×720 쪽을 그대로 그려 줄인다(192 / 1280 = 0.15). 크기 · 여백이 실제 비율로 보인다 */
 .specimen { position: relative; width: 192px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; outline: 1px solid var(--hair); }
+/* 원본 그대로 들인 PPTX 템플릿의 썸네일 — 원본 첫 쪽 (TplPick OrigThumb · 2026.12.03) */
+.cover.orig { padding: 0 !important; display: block; background: var(--well); }
+.orig-thumb { position: absolute; inset: 0; display: block; overflow: hidden; }
+.orig-thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.specimen.orig { display: block; }
+.specimen.orig .cover { position: absolute; inset: 0; margin: 0; outline: 0; aspect-ratio: auto; border-radius: 0 !important; }
 .sp-page { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; box-sizing: border-box; transform: scale(0.15); transform-origin: 0 0; display: flex; flex-direction: column; }
 .sp-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
 .sp-li { display: flex; gap: 16px; align-items: center; margin-bottom: 18px; }
