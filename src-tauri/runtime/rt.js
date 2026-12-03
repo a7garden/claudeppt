@@ -28,7 +28,7 @@
 //   회전 · 대칭            옮길 수 있는 요소면 흐름 배치도 돌리고 뒤집는다 (turnOf · 회전 손잡이 · rotate · rotateTo · flip)
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //                         · 계층 경로(trailOf · 상태 표시줄 경로 막대) · 누른 자리에 겹친 덩이(stackAt · 우클릭 「선택」) · 앱에서 올린 개체에 테(paneHover)
-//   흐름 배치 · 자동 레이아웃  flex · grid · 세로 쌓기 안의 덩이를 끌면 놓은 틈으로 차례를 바꾼다(flowSlot · slotAt · dropSlot)
+//   흐름 배치 · 자동 레이아웃  flex · grid 틀 안의 덩이를 끌면 놓은 틈으로 차례를 바꾼다(flowSlot · slotAt · dropSlot)
 //                         · 고른 것을 가로 줄 · 세로 줄 · 격자 틀로 묶기(frameSel · Shift+A) · 틀의 방향 · 간격 · 맞춤 · 열 수(frameSet) · 풀기(unframeKids)
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh) · 「확대/축소」 서식 탭(zoomSet: 돌아가기 · 전환 시간 · 그림)
@@ -369,20 +369,21 @@
 	/** 덩이 u 안에서 t 를 품은 바로 아래 덩이 */
 	const kidAt = (u, t) => unitKids(u).find((c) => c === t || c.contains(t)) || null;
 	// ── 흐름 배치 안에서 끌어 차례 바꾸기 ── (2026.12.03)
-	//   flex · grid · 세로 쌓기 안의 덩이를 끌면 어긋나게 옮기지 않고, 놓은 자리의 이웃 사이로 차례를 옮긴다 (Figma 자동 레이아웃과 같다).
+	//   flex · grid 틀 안의 덩이를 끌면 어긋나게 옮기지 않고, 놓은 자리의 이웃 사이로 차례를 옮긴다 (Figma 자동 레이아웃과 같다).
 	//   끄는 동안은 요소가 손을 따라오고, 들어갈 틈에 강조색 막대가 선다. 놓으면 끌기 전 style 로 돌리고 원본에는 order 하나만 쓴다.
 	//   전에는(#175) position: relative 어긋남으로 옮겨 이웃과 겹쳤고, 차례를 바꾸려면 선택 창에서 줄을 끌어야 했다. 조금씩 비키기는 방향키가 그대로 맡는다
-	/** 끌어 차례를 바꿀 수 있는 흐름 덩이면 {par, sibs, mode, rev, k0}. mode — row(가로) · col(세로) · grid(읽는 차례: 줄 바꿈 flex · 격자) */
+	/** 끌어 차례를 바꿀 수 있는 흐름 덩이면 {par, sibs, mode, rev, k0}. mode — row(가로 flex) · col(세로 flex) · grid(읽는 차례: 줄 바꿈 flex · 격자) */
 	const flowSlot = (el) => {
 		if (!el || movable(el) || isFrame(el) || !canMove(el)) return null;
 		const par = el.parentElement;
 		if (!par || !(par === root || root.contains(par))) return null;
 		const ps = css(par);
-		if (ps.display === "contents" || (ps.display.startsWith("inline") && !/flex|grid/.test(ps.display)) || ps.display.startsWith("table")) return null;
+		// flex · grid 틀 안만 — 보통 흐름(세로로 쌓인 블록) 안의 덩이는 #184 처럼 어긋나게 옮긴다. 카드 안 제목을 따로 옮기는 길이 남는다
+		if (!/flex|grid/.test(ps.display)) return null;
 		const sibs = [...par.children].filter((c) => c !== el && c.id !== LAYER && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(c.tagName) && !c.hasAttribute("data-deck-gen") && canMove(c) && !movable(c) && visible(c));
 		if (!sibs.length) return null;
 		const grid = ps.display.includes("grid"), flex = ps.display.includes("flex"), colDir = flex && ps.flexDirection.startsWith("column");
-		const mode = grid || (flex && ps.flexWrap !== "nowrap") ? "grid" : flex && !colDir ? "row" : "col";
+		const mode = grid || ps.flexWrap !== "nowrap" ? "grid" : colDir ? "col" : "row";
 		const kids = [...par.children];
 		return { par, sibs, mode, rev: flex && ps.flexDirection.endsWith("reverse"), k0: sibs.filter((c) => kids.indexOf(c) < kids.indexOf(el)).length };
 	};
@@ -421,7 +422,8 @@
 		const from = pathOf(el), next = f.sibs[d.slot] || null;
 		el.remove();
 		if (next) f.par.insertBefore(el, next); else f.sibs[f.sibs.length - 1].after(el);
-		post({ t: "order", path: from, to: [...f.par.children].indexOf(el) });
+		// 차례 번호는 원본의 자식 차례 — 쪽 뿌리면 원본에 없는 마스터 · 레이아웃 층을 빼고 센다 (kidsOf)
+		post({ t: "order", path: from, to: kidsOf(f.par).indexOf(el) });
 		keep(el);
 		return true;
 	};
@@ -2266,7 +2268,8 @@
 		const gap = Math.max(0, Math.round(gaps.length ? gaps.reduce((s, v) => s + v, 0) / gaps.length : 0));
 		// 맞춤 — 줄(가로)이면 위 · 가운데 · 아래, 세로 쌓기면 왼쪽 · 가운데 · 오른쪽 중 가장 덜 흩어진 것
 		const lo = rs.map((r) => (dir === "col" ? r.left : r.top)), hi = rs.map((r) => (dir === "col" ? r.right : r.bottom)), mid = lo.map((v, i) => (v + hi[i]) / 2);
-		const align = [["start", spread(lo)], ["center", spread(mid)], ["end", spread(hi)]].sort((a, b) => a[1] - b[1])[0][0];
+		// 양 끝이 다 맞았으면(같은 높이로 늘어선 카드) 늘이기 — 위로 맞추면 글이 짧은 카드가 줄어든다
+		const align = spread(lo) < 1 && spread(hi) < 1 && els.length > 1 ? "stretch" : [["start", spread(lo)], ["center", spread(mid)], ["end", spread(hi)]].sort((a, b) => a[1] - b[1])[0][0];
 		return { dir, order: order.map((i) => els[i]), gap, align, cols: dir === "grid" ? Math.max(...rows.map((g) => g.length)) : 0 };
 	};
 	const ALIGN = { start: "flex-start", center: "center", end: "flex-end", stretch: "stretch" };
@@ -2275,10 +2278,12 @@
 		? `display:grid;grid-template-columns:repeat(${m.cols},auto);gap:${m.gap}px;align-items:${m.align === "stretch" ? "stretch" : ALIGN[m.align].replace("flex-", "")}`
 		: `display:flex;flex-direction:${m.dir === "col" ? "column" : "row"};gap:${m.gap}px;align-items:${ALIGN[m.align]}`;
 	/** 틀 안으로 들어갈 자식 — 자리(position · left · top · 오른쪽 · 아래 · 여백)는 틀이 맡으니 걷고, 퍼센트 크기는 지금 크기로 굳힌다 */
-	const frameKid = (x) => {
-		const c = clean(x);
+	const frameKid = (x, flow) => {
+		const c = clean(x), s = css(x);
 		for (const k of ["position", "left", "top", "right", "bottom", "margin", "margin-left", "margin-top", "margin-right", "margin-bottom", "inset"]) c.style.removeProperty(k);
-		if (/%/.test(x.style.width)) c.style.width = P(x.offsetWidth);
+		// 흐름 배치의 덩이는 너비를 부모 칸 · 줄이 정했다(격자 1fr · 블록 가득) — 틀 안에서는 글 폭으로 줄어드니 그린 너비로 굳힌다
+		const content = s.boxSizing !== "border-box" ? (parseFloat(s.paddingLeft) || 0) + (parseFloat(s.paddingRight) || 0) + (parseFloat(s.borderLeftWidth) || 0) + (parseFloat(s.borderRightWidth) || 0) : 0;
+		if (/%/.test(x.style.width) || (flow && !x.style.width)) c.style.width = P(x.offsetWidth - content);
 		if (/%/.test(x.style.height)) c.style.height = P(x.offsetHeight);
 		c.style.flex = "none";
 		if (c.getAttribute("style") === "") c.removeAttribute("style");
@@ -2301,13 +2306,13 @@
 			const span = css(par).display.includes("grid") ? gridSpan(par, U) || "" : "";
 			g.setAttribute("style", layStyle(m) + ";flex:none" + span);
 		}
-		g.append(...m.order.map(frameKid));
+		g.append(...m.order.map((x) => frameKid(x, !abs)));
 		// 원본에 쓰는 차례는 groupSel 과 같다 — 문서에서 마지막 것 뒤에 넣고 고른 것을 지운다. 흐름 배치면 첫 것 자리로 옮긴다
 		const last = dom[dom.length - 1], first = dom[0];
 		together(() => {
 			post({ t: "after", path: pathOf(last), html: g.outerHTML });
 			last.after(g);
-			if (!abs && first !== last) { const from = pathOf(g); g.remove(); first.before(g); post({ t: "order", path: from, to: [...par.children].indexOf(g) }); }
+			if (!abs && first !== last) { const from = pathOf(g); g.remove(); first.before(g); post({ t: "order", path: from, to: kidsOf(par).indexOf(g) }); }
 			for (const x of dom) { post({ t: "remove", path: pathOf(x) }); x.remove(); }
 		});
 		select(g);
@@ -2317,20 +2322,17 @@
 	const frameSet = (v) => {
 		const el = !edit && !more.length ? sel : null, now = layoutOf(el);
 		if (!now || !v || typeof v !== "object") return;
-		const b = innerOf(el), n = unitKids(el).length;
-		const m = { ...now, ...v };
-		if (m.gap != null) m.gap = Math.max(0, Math.min(400, Math.round(+m.gap || 0)));
-		if (!ALIGN[m.align]) m.align = now.align;
-		if (m.dir === "grid" && !(m.cols > 0)) m.cols = Math.max(1, Math.ceil(Math.sqrt(n)));
-		m.cols = Math.max(1, Math.min(12, Math.round(m.cols || 1)));
-		// 틀이 쓰는 속성만 낱으로 고친다 — 바탕 · 여백 · 크기는 그대로. 다른 방향의 값은 걷는다
-		const st = m.dir === "grid"
-			? { display: "grid", "grid-template-columns": v.cols || now.dir !== "grid" ? `repeat(${m.cols},auto)` : b.style.getPropertyValue("grid-template-columns") || `repeat(${m.cols},auto)`, "flex-direction": "", "flex-wrap": "" }
-			: { display: "flex", "flex-direction": m.dir === "col" ? "column" : "row", "grid-template-columns": "" };
+		const b = innerOf(el), n = unitKids(el).length, st = {};
+		// 바꾼 항목의 속성만 쓴다 — 간격만 바꿨는데 Claude 가 지은 격자의 열(repeat(3, 1fr))이나 맞춤까지 덮으면 배치가 달라진다
+		if (v.dir && v.dir !== now.dir) {
+			if (v.dir === "grid") Object.assign(st, { display: "grid", "grid-template-columns": `repeat(${Math.max(1, Math.min(12, Math.ceil(Math.sqrt(n))))},auto)`, "flex-direction": "", "flex-wrap": "" });
+			else Object.assign(st, { display: "flex", "flex-direction": v.dir === "col" ? "column" : "row", "grid-template-columns": "" });
+		}
+		if (v.cols > 0 && (v.dir || now.dir) === "grid") st["grid-template-columns"] = `repeat(${Math.max(1, Math.min(12, Math.round(v.cols)))},auto)`;
 		// gap 묶음 하나로 — row-gap · column-gap 은 gap 의 낱 속성이라 따로 지우면 방금 넣은 간격까지 지워진다
-		st.gap = m.gap + "px";
-		st["align-items"] = m.dir === "grid" && m.align !== "stretch" ? ALIGN[m.align].replace("flex-", "") : ALIGN[m.align];
-		// 바뀌지 않는 값은 쓰지 않는다 — 원본 style 이 쓸데없이 길어지지 않게
+		if (v.gap != null) st.gap = Math.max(0, Math.min(400, Math.round(+v.gap || 0))) + "px";
+		if (ALIGN[v.align]) st["align-items"] = (v.dir || now.dir) === "grid" && v.align !== "stretch" ? ALIGN[v.align].replace("flex-", "") : ALIGN[v.align];
+		// 이미 그 값인 것 · 없는 것을 지우라는 것은 쓰지 않는다 — 원본 style 이 쓸데없이 길어지지 않게
 		for (const k of Object.keys(st)) if (b.style.getPropertyValue(k) === st[k] || (st[k] === "" && !b.style.getPropertyValue(k))) delete st[k];
 		if (Object.keys(st).length) setStyle(b, st);
 	};
@@ -3875,8 +3877,8 @@
 		else if (ctrl && !e.shiftKey && k === "d") { command("dup"); e.preventDefault(); }
 		// 묶기 · 묶음 풀기 (Ctrl+G · Ctrl+Shift+G)
 		else if (ctrl && k === "g") { flushNudge(); command(e.shiftKey ? "ungroup" : "group"); e.preventDefault(); }
-		// Shift+A — 고른 것을 자동 레이아웃 틀로 (Figma 와 같다). 넓게 퍼진 쪽으로 가로 줄 · 세로 줄을 고른다. 둘 이상 골랐을 때만이라 글상자 하나에 대문자 A 를 치는 것과 겹치지 않는다
-		else if (!ctrl && !e.altKey && e.shiftKey && k === "a" && canFrame()) { flushNudge(); command("frame", "auto"); e.preventDefault(); }
+		// Shift+A — 고른 것을 자동 레이아웃 틀로 (Figma 와 같다). 넓게 퍼진 쪽으로 가로 줄 · 세로 줄을 고른다. 둘 이상 골랐을 때만이라 글상자 하나에 대문자 A 를 치는 것과 겹치지 않는다. 한글 입력 중에는 key 가 ㅁ 이라 code 를 본다
+		else if (!ctrl && !e.altKey && e.shiftKey && e.code === "KeyA" && canFrame()) { flushNudge(); command("frame", "auto"); e.preventDefault(); }
 		else if (ctrl && ["b", "i", "u"].includes(k)) { command("toggle", { b: "bold", i: "italic", u: "underline" }[k]); e.preventDefault(); }
 		else if (ctrl && hotkey(e)) e.preventDefault();
 		// Alt+← → 로 15° 씩 돌린다 (PowerPoint 와 같다)
