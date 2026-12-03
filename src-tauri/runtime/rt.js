@@ -6660,6 +6660,37 @@
 		}
 		return dataCache.get(url);
 	};
+	// <img> 를 그려질 크기로 줄여 넣는다 (2026.12.03). 원본을 통째로 base64 로 넣으면 사진 한 장(수 MB)이 쪽 목록 240px 그림에도 그대로 들어가
+	// SVG 를 만들고 · 읽고 · 그리는 일이 모두 그만큼 커진다. 원본 크기(naturalWidth)를 이미 아니까 줄일 때만 받아 한 번에 줄인다(createImageBitmap resize).
+	// 줄일 크기는 상자 크기 × 굽는 배율을 덮는 쪽(max)으로 잡고 가로세로 비율을 지켜 object-fit cover · contain · fill 모두 모자라지 않다.
+	// 1.5배 넘게 클 때만 줄인다. PPTX 내보내기(배율 2)는 대개 원본 그대로 들어간다.
+	// 원본 크기에 따라 그려지는 크기가 바뀌는 것(object-fit none · scale-down · 자르기 object-view-box)은 줄이지 않는다
+	const sizedCache = new Map();
+	const RASTER = /^image\/(png|jpeg|webp|gif|bmp)$/;
+	const imgData = (s, scale) => {
+		const url = s.currentSrc || s.src, nw = s.naturalWidth, nh = s.naturalHeight;
+		if (!url || url.startsWith("data:") || !nw || !nh) return toData(url);
+		const cs = getComputedStyle(s);
+		if (cs.objectFit === "none" || cs.objectFit === "scale-down" || (cs.objectViewBox && cs.objectViewBox !== "none")) return toData(url);
+		const r = s.getBoundingClientRect();
+		const f = Math.max((r.width * scale) / nw, (r.height * scale) / nh);
+		if (!(f > 0) || f > 1 / 1.5) return toData(url);
+		// 32px 단위로 올린다. 같은 그림을 비슷한 크기로 여러 번 구울 때 다시 쓴다
+		const w = Math.min(nw, Math.ceil((nw * f) / 32) * 32), h = Math.max(1, Math.round((nh * w) / nw)), key = `${url}|${w}`;
+		if (!sizedCache.has(key)) {
+			sizedCache.set(key, (async () => {
+				const b = await (await fetch(url)).blob();
+				if (!RASTER.test(b.type)) return toData(url);
+				const bm = await createImageBitmap(b, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+				const c = document.createElement("canvas");
+				c.width = w; c.height = h;
+				c.getContext("2d").drawImage(bm, 0, 0);
+				bm.close();
+				return b.type === "image/jpeg" ? c.toDataURL("image/jpeg", 0.92) : c.toDataURL("image/png");
+			})().catch(() => toData(url)));
+		}
+		return sizedCache.get(key);
+	};
 	const URLS = /url\(\s*["']?([^"')]+)["']?\s*\)/g;
 	const inlineUrls = async (v, base = location.href) => {
 		let out = v;
@@ -6717,18 +6748,95 @@
 		}
 		return t;
 	};
+	// 서식 줄이기 (2026.12.03). 계산 값을 모두(속성 400개 남짓) 적으면 요소 하나가 10KB 가까이 되어, 요소 200개 쪽의 SVG 가 2MB 를 넘었다.
+	// 그 글을 만들고(200ms) · 직렬화하고 · 읽는(180ms) 일이 쪽 하나 굽기의 절반이었다(그림 많은 가져온 프레젠테이션 실측).
+	// 값이 「부모 값 = 초기값」과 같으면 적지 않는다. 상속되는 속성이면 부모에게서, 아니면 초기값으로 복제본도 같은 값이 된다.
+	// 다만 브라우저 기본 서식이 그 태그에 정한 속성(p 여백 · h1 글자 크기 · ul 들여쓰기 …)은 적지 않으면 기본 서식이 들어오므로 늘 적는다.
+	// 기본 서식은 태그마다 탐침(all: revert)을 만들어 기본 서식 없는 span 과 견주어 알아낸다. 링크 · 입력 요소 · 표현 속성(align · width …)이 있는 요소는 모두 적는다
+	const FULL_TAG =/^(a|input|button|select|textarea|option|optgroup|details|summary|dialog|fieldset|legend|progress|meter|iframe|canvas|video|audio|object|embed)$/i;
+	const HINT_ATTR = /^(align|valign|bgcolor|background|border|bordercolor|cellpadding|cellspacing|color|face|size|width|height|hspace|vspace|nowrap|frame|rules|type|start|clear|noshade|char|charoff)$/i;
+	let probeBox = null, probeSvg = null, probeUsers = 0, initVals = null, baseVals = null;
+	const uaCache = new Map();
+	const valsOf = (cs) => { const o = {}; for (let i = 0; i < cs.length; i++) o[cs[i]] = cs.getPropertyValue(cs[i]); return o; };
+	/** 탐침 자리를 편다. 굽는 동안만 문서 끝(쪽 밖)에 두고 마지막 굽기가 걷는다(probeDone). 그려진 문서(pageHtml)에 섞이지 않게.
+	 *  PPTX 뽑기는 한 창에서 여러 요소를 겹쳐 굽는다. 먼저 끝난 쪽이 걷으면 남은 쪽의 탐침 값이 빈다 */
+	const probeDone = () => { if (--probeUsers <= 0) { probeUsers = 0; probeBox?.remove(); } };
+	function probeOpen() {
+		probeUsers++;
+		if (!probeBox) {
+			probeBox = document.createElement("div");
+			probeBox.setAttribute("style", "all:initial;position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none");
+			probeBox.setAttribute("aria-hidden", "true");
+			probeSvg = document.createElementNS(SVGNS, "svg");
+			probeSvg.setAttribute("style", "all:revert");
+			probeBox.append(probeSvg);
+		}
+		document.documentElement.append(probeBox);
+		if (initVals) return;
+		const init = document.createElement("span"), base = document.createElement("span");
+		init.setAttribute("style", "all:initial");
+		base.setAttribute("style", "all:revert");
+		probeBox.append(init, base);
+		initVals = valsOf(getComputedStyle(init));
+		baseVals = valsOf(getComputedStyle(base));
+		init.remove();
+		base.remove();
+	}
+	/** 브라우저 기본 서식이 이 태그에 정한 속성. 탐침을 못 만드는 태그면 null (모두 적는다) */
+	function uaOf(s) {
+		const svg = s.namespaceURI === SVGNS, key = (svg ? "svg:" : "") + s.localName;
+		if (!uaCache.has(key)) {
+			let set = null;
+			try {
+				const p = svg ? document.createElementNS(SVGNS, s.localName) : document.createElement(s.localName);
+				p.setAttribute("style", "all:revert");
+				(svg ? probeSvg : probeBox).append(p);
+				const v = valsOf(getComputedStyle(p));
+				p.remove();
+				set = new Set(Object.keys(v).filter((k) => v[k] !== baseVals[k]));
+			} catch { /* 모두 적는다 */ }
+			uaCache.set(key, set);
+		}
+		return uaCache.get(key);
+	}
+	/** 요소의 서식 글. up 은 복제본에서 부모가 될 요소의 값(뿌리면 null: 복제본은 초기값만 물려받는다). 이 요소의 값도 돌려준다 */
+	async function ownStyle(s, cs, up) {
+		const svg = s.namespaceURI === SVGNS;
+		const ua = FULL_TAG.test(s.localName) || (!svg && [...s.attributes].some((a) => HINT_ATTR.test(a.name))) ? null : uaOf(s);
+		const full = !ua;
+		const mine = {};
+		let t = "";
+		for (let i = 0; i < cs.length; i++) {
+			const k = cs[i];
+			let v = cs.getPropertyValue(k);
+			mine[k] = v;
+			if (LOGICAL.test(k)) continue;
+			// SVG 는 같은 이름의 속성값(fill="…")이 복제본에 남는다. 그 속성은 계산 값으로 늘 덮는다
+			if (!full && v === initVals[k] && (up ? up[k] : initVals[k]) === v && !ua.has(k) && !(svg && s.hasAttribute(k))) continue;
+			if (v.includes("url(")) v = await inlineUrls(v);
+			t += `${k}:${v};`;
+		}
+		return [t, mine];
+	}
 	const unquote = (c) => (/^["'].*["']$/.test(c) ? c.slice(1, -1).replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, "$1") : "");
-	async function styledClone(el, deep) {
+	async function styledClone(el, deep, scale) {
+		probeOpen();
+		const vals = new Map();
 		const clone = el.cloneNode(deep);
 		const srcs = deep ? [el, ...el.querySelectorAll("*")] : [el];
 		const dsts = deep ? [clone, ...clone.querySelectorAll("*")] : [clone];
+		// 요소가 수백 개면 서식 옮기기가 한 덩어리로 수백 ms 돈다. 슬라이드 창은 앱 화면과 한 스레드라 그동안 앱이 멈춘다. 12ms 마다 한 번 비켜 준다 (2026.12.03)
+		let slice = performance.now();
 		for (let i = 0; i < srcs.length; i++) {
+			if (performance.now() - slice > 12) { await new Promise((r) => setTimeout(r)); slice = performance.now(); }
 			const s = srcs[i], d = dsts[i];
 			d.removeAttribute("data-deck-sel");
 			d.removeAttribute("contenteditable");
 			// 보이는 그대로 굽는다 — 모양 도형(data-deck-geo)은 css() 가 원래 값(깎기 · 네모 테두리)을 주므로 화면에 그린 계산 값을 쓴다
-			d.setAttribute("style", await styleText(getComputedStyle(s)));
-			if (s.tagName === "IMG") d.setAttribute("src", await toData(s.currentSrc || s.src));
+			const [st, mine] = await ownStyle(s, getComputedStyle(s), i === 0 ? null : vals.get(s.parentElement) ?? null);
+			d.setAttribute("style", st);
+			vals.set(s, mine);
+			if (s.tagName === "IMG") d.setAttribute("src", await imgData(s, scale));
 			if (s.tagName === "image" || s.tagName === "use") {
 				const h = s.getAttribute("href") || s.getAttribute("xlink:href");
 				if (h && !h.startsWith("#")) d.setAttribute("href", await toData(new URL(h, location.href).href));
@@ -6771,7 +6879,7 @@
 		if (tf !== "none") el.style.transform = "none";
 		const L = el.getBoundingClientRect();
 		if (tf !== "none") el.style.transform = old;
-		const clone = await styledClone(el, deep);
+		const clone = await styledClone(el, deep, scale).finally(probeDone);
 		if (el !== root) {
 			clone.style.position = "absolute";
 			clone.style.left = L.left - S.left + "px";
