@@ -6,7 +6,7 @@
 
 **AI 에이전트와 함께 만드는 발표 자료**
 
-[decko.party](https://decko.party) &nbsp;·&nbsp; [내려받기](https://github.com/deckoparty/decko/releases/latest) &nbsp;·&nbsp; [사용 설명서](docs/guide.md) &nbsp;·&nbsp; [업데이트 내역](CHANGELOG.md)
+[내려받기](https://decko.party/) &nbsp;·&nbsp; [사용 설명서](docs/guide.md) &nbsp;·&nbsp; [업데이트 내역](CHANGELOG.md)
 
 <br>
 
@@ -58,7 +58,7 @@
 
 ## 시작하기
 
-1. [최신 버전](https://github.com/deckoparty/decko/releases/latest)을 내려받아 설치해요.
+1. [다운로드 페이지](https://decko.party/)에서 내려받아 설치해요. 지난 버전은 [릴리스](https://github.com/deckoparty/decko/releases)에 있어요.
 2. 주제를 적거나 자료 파일을 끌어 놓아요.
 3. <kbd>Ctrl</kbd>+<kbd>E</kbd>로 내보내요.
 
