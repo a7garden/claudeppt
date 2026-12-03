@@ -88,9 +88,13 @@ describe("보는 사람 화면", () => {
 		const posted: any[] = [];
 		const win = { postMessage: (m: unknown) => posted.push(m) } as unknown as Window;
 		f.onPlay!(win);
-		expect(posted.at(-1)).toMatchObject({ t: "anim", shown: 0, play: false });
+		const anims = () => posted.filter((m) => m.t === "anim");
+		expect(anims().at(-1)).toMatchObject({ t: "anim", shown: 0, play: false });
+		// 다 그려졌다는 답(settle)이 올 때까지 새 쪽 층은 투명하다 — 흰 바탕이 번쩍이지 않게
+		expect(posted.at(-1)).toMatchObject({ t: "settle" });
+		expect(host.querySelector(".show-layer")!.className).toContain("show-wait");
 		await act(async () => bus.fire("audience", { t: "anim", shown: 1, play: true }));
-		expect(posted.at(-1)).toMatchObject({ t: "anim", shown: 1, play: true });
+		expect(anims().at(-1)).toMatchObject({ t: "anim", shown: 1, play: true });
 		await act(async () => { dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" })); });
 		expect(bus.sent.filter((m) => m.name === "audience-key").at(-1)!.payload).toEqual({ d: -1 });
 		act(() => root.unmount());
