@@ -1323,7 +1323,8 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
    2026.12.02 : 그 왼쪽에 즐겨찾기 별 · 미리보기 왼쪽 위에 고르기 동그라미. 별을 단 카드는 별이 늘 보인다 */
 .deck-item { position: relative; min-width: 0; }
 .deck-item > .deck-card { width: 100%; }
-.deck-item .corner { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+/* 별이 맨 바깥 모서리 — 즐겨찾기한 카드는 별만 늘 보이는데, 「⋯」 옆 자리면 마우스를 떼었을 때 모서리에서 한 칸 들어가 떠 보였다 (2026.12.03) */
+.deck-item .corner { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: row-reverse; gap: 4px; }
 .deck-item .corner > button { width: 28px; height: 24px; border-radius: var(--r-ctl); background: var(--raise); border: 1px solid var(--hair); color: var(--dim); line-height: 1; display: grid; place-items: center; opacity: 0; transition: opacity 0.12s; }
 .deck-item:hover .corner > button, .deck-item .corner > button:focus-visible, .deck-item:focus-within .corner > button, .deck-item .corner > .star.on { opacity: 1; }
 .deck-item .corner > button:hover { color: var(--text); border-color: var(--hair-2); }
