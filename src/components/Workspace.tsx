@@ -60,6 +60,7 @@ import { FontReplaceDialog } from "./FontReplace";
 import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
+import { compAct, compItems } from "./CompMenu";
 import { useZoomThumbs } from "./Zoom";
 import { bakeWidth, digest, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
@@ -1130,6 +1131,8 @@ function Stage() {
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 슬라이드 창이 명령을 하지 않은 까닭 (묶기 · 풀기가 자리를 지키지 못할 때 · rt.js groupFlow). 정해 둔 글만 보인다
 		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
+		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 프레젠테이션 창에서는 소유자만 만든다
+		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
 		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
 		if (now && m.t === "mergeGeo") {
 			const from = src;
@@ -1297,6 +1300,8 @@ function Stage() {
 			...(order.length ? [{ label: t("rbOrder"), sub: order }] : []),
 			// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
 			...layoutItems(t, sel, cmd),
+			// 컴포넌트 — 만들기 · 인스턴스면 반영 · 되돌리기 · 분리 (CompMenu.tsx · 2026.12.03)
+			...(remote ? [] : compItems(t, sel, (what) => void compAct(win.current, slide.id, what, t))),
 			"-",
 			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
 			...(sel ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),

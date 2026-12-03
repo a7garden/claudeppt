@@ -69,6 +69,7 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
+import { CompInsert } from "./CompMenu";
 import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
@@ -78,6 +79,8 @@ import { pickedIds } from "../lib/railSel";
 
 export interface SelInfo {
 	tag: string;
+	/** 고른 것이 든 컴포넌트 인스턴스의 id (rt.js · components.ts). 여러 개를 골랐으면 null */
+	comp?: string | null;
 	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
 	inside?: boolean;
 	inner?: boolean;
@@ -1472,6 +1475,8 @@ function InsertTab(c: Ctx) {
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
 				<IconPop t={t} win={win} onDone={onDone} />
+				{/* 컴포넌트 — 이 프레젠테이션에서 만든 부품을 넣는다. 넣은 것은 원본을 따라간다 (CompMenu.tsx · 2026.12.03) */}
+				{!remote && <CompInsert win={win} onDone={onDone} />}
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}

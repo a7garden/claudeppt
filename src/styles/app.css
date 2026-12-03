@@ -2414,6 +2414,16 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-bar { position: absolute; left: 7px; right: 16px; bottom: 3px; height: 3px; border-radius: 1px; outline: 1px solid var(--hair); }
 .rb-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: 232px; padding: 10px; border-radius: var(--r-float); background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); }
 .rb-menu h4 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: var(--faint); }
+/* 리본 「삽입 › 컴포넌트」 (CompMenu.tsx) — 줄마다 이름 칸(바로 고친다) · 넣기 · 삭제 */
+.rb-menu.comp-menu { width: 280px; }
+.comp-menu .comp-empty { margin: 0 0 4px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.comp-menu .comp-list { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.comp-menu .comp-list li { display: flex; align-items: center; gap: 4px; }
+.comp-menu .comp-list input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
+.comp-menu .comp-list button { height: 26px; padding: 0 10px; font-size: 12px; border-radius: var(--r-ctl); color: var(--text); outline: 1px solid var(--hair); }
+.comp-menu .comp-list button:hover { background: var(--hair-2); }
+.comp-menu .comp-list button.danger { padding: 0 8px; color: var(--dim); outline: none; }
+.comp-menu .rb-foot button { height: 26px; padding: 0 10px; font-size: 12px; border-radius: var(--r-ctl); color: var(--accent); }
 .rb-sw { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
 .ribbon .rb-sw button { height: 24px; min-width: 0; padding: 0; border-radius: 5px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
 .ribbon .rb-sw button:hover { outline: 2px solid var(--text); }

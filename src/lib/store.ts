@@ -24,6 +24,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, writeDeck } from "./deck";
+import { COMP_ID, compFile, detachAll, detachIn, mainFrom, makeIn, newCompId, resetIn, syncSlide } from "./components";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
@@ -226,6 +227,18 @@ interface S {
 	findText: (q: string, cs: boolean) => Promise<number[]>;
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 여러 쪽을 바꿔도 되돌리기 한 걸음 (2026.12.02 · 전에는 쪽마다 한 걸음이라 「모두 바꾸기」를 쪽 수만큼 눌러 되돌렸다) */
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
+	/** 컴포넌트 (components.ts · Figma 「Components」 · 2026.12.03). 쪽 안의 요소는 그 쪽 id 와 자식 번호 길로 가리킨다.
+	 *  compMake 고른 요소를 원본으로 — 새 id (이미 인스턴스면 null) · compSync 원본에 맞추기 — 맞춘 인스턴스 수 (ids 가 없으면 모두)
+	 *  compPush 이 인스턴스를 원본으로 삼고 다른 인스턴스를 맞춘다 · compReset 원본대로 되돌리기 · compDetach 인스턴스 분리
+	 *  compMain 원본 HTML · compRename 이름 바꾸기 · compRemove 목록에서 지우고 모든 인스턴스를 분리한다 */
+	compMake: (slideId: string, path: number[], info: { name?: string; w?: number; h?: number }) => Promise<string | null>;
+	compSync: (ids?: string[]) => Promise<number>;
+	compPush: (slideId: string, path: number[]) => Promise<number>;
+	compReset: (slideId: string, path: number[]) => Promise<void>;
+	compDetach: (slideId: string, path: number[]) => Promise<void>;
+	compMain: (id: string) => Promise<string | null>;
+	compRename: (id: string, name: string) => Promise<void>;
+	compRemove: (id: string) => Promise<void>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
 	/** 여러 슬라이드를 한 걸음으로. to 는 「이 자리 앞에」(옮기기 전 자리) */
@@ -412,6 +425,8 @@ async function filesChanged(get: () => S, set: Setter, paths: string[]) {
 		try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
 	}
 	if (!get().deck) return;
+	// 컴포넌트 원본이 바뀌었으면 인스턴스를 맞춘다 (components.ts · 2026.12.03)
+	compsChanged(get, paths);
 	// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
 	const quiet = new Set<string>();
 	for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
@@ -723,6 +738,63 @@ function putDeck(get: () => S, set: Setter, deck: Deck, current: number) {
 		}
 		get().notify(String(e), "err");
 	});
+}
+
+/** 여러 파일을 되돌리기 한 걸음으로 쓴다 (컴포넌트 만들기 · 맞추기 · 반영). group 을 주면 그 걸음에 잇는다.
+ *  쓴 쪽은 「고치는 중」으로 알리고, 잠잠해지면 한 판으로 남긴다 (손 편집과 같다) */
+async function writeGroup(get: () => S, writes: { file: string; before: string | null; after: string }[], group = ++groupSeq) {
+	const { dir, deck } = get();
+	const by = me();
+	for (const w of writes) {
+		if (w.before === w.after) continue;
+		await api.writeText(dir, w.file, w.after);
+		lastOut.set(w.file, { text: w.after, by });
+		findCache.delete(dir + "|" + w.file);
+		// 새 파일(원본을 처음 쓸 때)은 되돌릴 앞 글이 없다 — 목차 걸음을 되돌리면 쓰이지 않는다
+		if (w.before != null) undoStack.push({ file: w.file, text: w.before, after: w.after, by, group });
+		markEditing(get, deck?.slides.find((s) => s.file === w.file)?.id, by);
+	}
+	while (undoStack.length > UNDO_MAX) undoStack.shift();
+	redoStack = redoStack.filter((x) => x.by !== by);
+	syncHist();
+	directCommit(dir, get, by);
+}
+const lastGroup = () => groupSeq;
+
+/** 인스턴스를 원본에 맞춘다 — ids 가 없으면 모든 컴포넌트. 바뀐 쪽만 쓰고, 맞춘 인스턴스 수를 돌려준다 */
+async function syncComps(get: () => S, ids?: string[], group?: number) {
+	const { dir, deck } = get();
+	const list = (deck?.components ?? []).filter((c) => !ids || ids.includes(c.id));
+	if (!deck || !list.length) return 0;
+	const mains = new Map<string, string>();
+	for (const c of list) { const m = await api.readText(dir, compFile(c.id)).catch(() => null); if (m?.trim()) mains.set(c.id, m.trim()); }
+	if (!mains.size) return 0;
+	const writes: { file: string; before: string; after: string }[] = [];
+	let n = 0;
+	for (const s of deck.slides) {
+		if (!s.file) continue;
+		const src = await api.readText(dir, s.file).catch(() => null);
+		if (src == null || !src.includes("data-comp")) continue;
+		const r = syncSlide(src, mains);
+		if (r) { writes.push({ file: s.file, before: src, after: r.html }); n += r.n; }
+	}
+	if (writes.length) await writeGroup(get, writes, group);
+	return n;
+}
+
+/** 원본 파일이 바뀌었다(Claude · 바깥 CLI · 다른 창) — 잠깐 모았다가 그 컴포넌트의 인스턴스를 맞춘다. 공유 프레젠테이션 창은 소유자 앱이 맞춘다 */
+let compTimer = 0;
+const compDirty = new Set<string>();
+function compsChanged(get: () => S, paths: string[]) {
+	if (remote) return;
+	for (const p of paths) { const m = /^components\/(c[a-z0-9]{4,16})\.html$/.exec(p); if (m) compDirty.add(m[1]); }
+	if (!compDirty.size) return;
+	clearTimeout(compTimer);
+	compTimer = window.setTimeout(() => {
+		const ids = [...compDirty];
+		compDirty.clear();
+		void serial(() => syncComps(get, ids)).then((n) => { if (n) get().notify(tNow("compSynced").replace("{n}", String(n)), "ok"); }, () => {});
+	}, 600);
 }
 
 /** 추가 기능(extHost.ts)이 쓰는 파일: 손 편집과 같은 되돌리기 줄에 한 걸음씩 쌓는다. 실행이 끝나면 extCommit 이 변경 하나로 남긴다.
@@ -1659,6 +1731,82 @@ export const useDeck = create<S>()((set, get) => ({
 		}
 		if (total) { redoStack = redoStack.filter((x) => x.by !== by); syncHist(); directCommit(dir, get, by); }
 		return total;
+	}),
+	compMake: (slideId, path, info) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return null;
+		const before = await api.readText(dir, s.file);
+		const id = newCompId();
+		const r = makeIn(before, path, id);
+		if (!r) return null;
+		const list = deck.components ?? [];
+		const name = (info.name?.trim() || `${tNow("compDefault")} ${list.length + 1}`).slice(0, 40);
+		const deckBefore = await api.readText(dir, "deck.json");
+		const next: Deck = { ...deck, components: [...list, { id, name, ...(info.w ? { w: Math.round(info.w) } : {}), ...(info.h ? { h: Math.round(info.h) } : {}) }] };
+		// 원본 파일 → 쪽 → 목차 차례로 쓴다. 되돌리면 쪽 표시와 목차 항목이 함께 빠진다 (원본 파일은 목차에 없으면 쓰이지 않는다)
+		await api.writeText(dir, compFile(id), r.main + "\n");
+		await writeGroup(get, [{ file: s.file, before, after: r.html }]);
+		await get().saveDeck(next);
+		const deckAfter = await api.readText(dir, "deck.json").catch(() => null);
+		if (deckAfter != null) { undoStack.push({ file: "deck.json", text: deckBefore, after: deckAfter, by: me(), group: lastGroup() }); syncHist(); }
+		return id;
+	}),
+	compSync: (ids) => serial(() => syncComps(get, ids)),
+	compPush: (slideId, path) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return 0;
+		const r = mainFrom(await api.readText(dir, s.file), path);
+		if (!r || !deck.components?.some((c) => c.id === r.id)) return 0;
+		const file = compFile(r.id), before = await api.readText(dir, file).catch(() => null);
+		await writeGroup(get, [{ file, before, after: r.main + "\n" }]);
+		return syncComps(get, [r.id], lastGroup());
+	}),
+	compReset: (slideId, path) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return;
+		const before = await api.readText(dir, s.file);
+		const id = mainFrom(before, path)?.id;
+		const main = id ? await api.readText(dir, compFile(id)).catch(() => null) : null;
+		const after = main ? resetIn(before, path, main) : null;
+		if (after) await writeGroup(get, [{ file: s.file, before, after }]);
+	}),
+	compDetach: (slideId, path) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return;
+		const before = await api.readText(dir, s.file);
+		const after = detachIn(before, path);
+		if (after) await writeGroup(get, [{ file: s.file, before, after }]);
+	}),
+	compMain: async (id) => {
+		if (!COMP_ID.test(id)) return null;
+		return api.readText(get().dir, compFile(id)).catch(() => null);
+	},
+	compRename: (id, name) => deckStep(get, async () => {
+		const deck = get().deck;
+		const v = name.trim().slice(0, 40);
+		if (!deck?.components || !v) return;
+		await get().saveDeck({ ...deck, components: deck.components.map((c) => (c.id === id ? { ...c, name: v } : c)) });
+	}),
+	compRemove: (id) => serial(async () => {
+		const { dir, deck } = get();
+		if (!deck?.components?.some((c) => c.id === id)) return;
+		// 인스턴스를 모두 분리한 뒤 목록에서 지운다 — 표시가 남으면 Claude 가 없는 원본을 찾는다. 원본 파일은 되돌리기에 남겨 둔다
+		const writes: { file: string; before: string; after: string }[] = [];
+		for (const s of deck.slides) {
+			if (!s.file) continue;
+			const before = await api.readText(dir, s.file).catch(() => null);
+			const after = before?.includes(id) ? detachAll(before, id) : null;
+			if (before != null && after) writes.push({ file: s.file, before, after });
+		}
+		const deckBefore = await api.readText(dir, "deck.json");
+		if (writes.length) await writeGroup(get, writes);
+		await get().saveDeck({ ...deck, components: deck.components.filter((c) => c.id !== id) });
+		const deckAfter = await api.readText(dir, "deck.json").catch(() => null);
+		if (deckAfter != null) { undoStack.push({ file: "deck.json", text: deckBefore, after: deckAfter, by: me(), group: writes.length ? lastGroup() : undefined }); syncHist(); }
 	}),
 	setNotes: (slideId, notes) => deckStep(get, async () => {
 		const deck = get().deck;

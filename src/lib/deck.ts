@@ -5,6 +5,7 @@
 //     theme.css            모든 쪽이 함께 쓰는 서식 (글꼴 · 색 변수 · .slide 틀 · 공통 부품)
 //     slides/<id>.html     한 쪽에 한 파일. <section class="slide"> 하나가 1280×720 한 장이다
 //     assets/              그림 · 글꼴. gen-*.png 는 그림 생성 도구가 만든 것
+//     components/<id>.html 컴포넌트 원본 (deck.json components · 쪽 안의 인스턴스는 data-comp · components.ts)
 //     source/              가져온 원본 — original.pptx · pages/<n>.png (PowerPoint 가 그린 원본 쪽 그림)
 //     releases/            릴리즈 — r<k>-v<n>.pptx · releases.json
 //     .claudeppt/          앱 상태(판에 넣지 않는다) — pins.json · talk.json · run/
@@ -19,6 +20,7 @@ import type { Section } from "./sections";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
 import { MASTER_FILE } from "./layer";
+import type { CompRef } from "./components";
 import { type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "claudeppt/1";
@@ -249,6 +251,8 @@ export interface Deck {
 	target?: "web";
 	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
 	customShows?: CustomShow[];
+	/** 컴포넌트 — 원본은 components/<id>.html, 쪽 안의 인스턴스는 data-comp="<id>" (components.ts · 2026.12.03) */
+	components?: CompRef[];
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 프레젠테이션에 남은 값은 저장할 때 지운다 */
 	updated?: string;
