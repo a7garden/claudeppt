@@ -409,7 +409,10 @@ function Templates({ onClose }: { onClose: () => void }) {
 						<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
 						<div className="tpl-state">
 							{/* 샘플 안내 글은 뺐다(사용자 · 2026.12.03) — 샘플인 것은 목록의 「샘플」 묶음이 말해 준다 */}
-							{peek ? null
+							{/* 샘플도 「새 프레젠테이션에 쓰기」 — 기본 템플릿은 내 템플릿 중 하나여야 하므로, 들인 것이 있으면 그것을 · 없으면 들여서 쓴다 (2026.12.03) */}
+							{peek ? (owned && owned.id === s.template
+								? <span className="on">{t("tplNewUses")}</span>
+								: <button onClick={() => useForNew(owned?.id ?? addPreset(peek).id)} title={owned ? t("tplRecUseOwned").replace("{name}", owned.name) : t("tplRecUseAdd")}>{t("useForNew")}</button>)
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
 							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
 						</div>
