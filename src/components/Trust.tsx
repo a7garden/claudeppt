@@ -76,10 +76,13 @@ function changeText(t: ReturnType<typeof useT>, p: TrustPending) {
 	).join(" · ");
 }
 
+/** 덱이 없을 때의 빈 목록 — 선택 함수가 부를 때마다 새 [] 를 돌려주면 zustand 5 에서 화면이 끝없이 다시 그려진다 (React 오류 #185) */
+const NO_SLIDES: never[] = [];
+
 /** 한 사람 고치기 : 권한 · 맡은 슬라이드 · 기기 열쇠 · 명부에서 빼기. 바꾸는 즉시 명부 판 하나가 된다 (맡은 슬라이드만 고른 뒤 저장) */
 function PersonEdit({ p, busy, edit }: { p: TrustPerson; busy: boolean; edit: (e: TrustEdit, confirm?: { text: string; ok: string }) => void }) {
 	const t = useT();
-	const slides = useDeck((s) => s.deck?.slides ?? []);
+	const slides = useDeck((s) => s.deck?.slides ?? NO_SLIDES);
 	const [pick, setPick] = useState<string[]>(p.slides);
 	useEffect(() => setPick(p.slides), [p.slides.join()]);
 	const changed = pick.length !== p.slides.length || pick.some((s) => !p.slides.includes(s));

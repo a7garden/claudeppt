@@ -54,6 +54,21 @@ export async function startNew(brief: string, template?: string, name?: string) 
 	else if (staged.length) useDeck.getState().notify(tNow("briefNoFiles"), "err", { sticky: true });
 }
 
+/** 템플릿의 레이아웃 · 마스터를 고치는 덱을 연다 — 「설정 › 템플릿 › 직접 만들기」 · 「⋯ › 레이아웃 고치기」 (2026.12.03).
+ *  레이아웃은 덱의 「슬라이드 마스터」에서만 그린다. 설정 안에 편집기를 따로 두지 않고, 그 템플릿으로 편집용 덱을 하나 지어 마스터 보기로 연다.
+ *  덱은 앱 데이터 폴더(tpl-edit/<템플릿 id>)에 두어 저장 폴더 · 처음 화면에 나오지 않는다. 다시 열면 고치던 덱을 그대로 잇는다 */
+export async function editTemplateLayouts(id: string) {
+	const s = useSettings.getState().s;
+	const tpl = s.templates.find((x) => x.id === id);
+	if (!tpl) return;
+	const dir = join((await api.paths()).data, "tpl-edit", id);
+	if (!(await api.exists(dir, "deck.json"))) {
+		const deck = await createDeck(dir, tpl.name, s, id);
+		await writeDeck(dir, { ...deck, tplEdit: id });
+	}
+	await useDeck.getState().openProject(dir);
+}
+
 /** PPTX 하나를 저장 폴더에 새 덱으로 들인다 — 첫 판을 남기고, PowerPoint 가 있으면 원본 쪽 그림을 뒤에서 뽑는다.
  *  화면의 가져오기(importFile)와 바깥 CLI(remote.ts)가 함께 쓴다. 덱을 열지는 않는다 */
 export async function importDeck(path: string, step: (i: number, n: number) => void) {

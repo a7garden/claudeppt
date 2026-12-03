@@ -184,10 +184,13 @@ function CompTile({ id, name, w, h, uses, renaming, onPut, onMenu, onRename, t }
 	);
 }
 
+/** 컴포넌트가 없을 때의 빈 목록 — 선택 함수가 부를 때마다 새 [] 를 돌려주면 zustand 5 에서 화면이 끝없이 다시 그려진다 (React 오류 #185 · 2026.12.03) */
+const NO_COMPS: never[] = [];
+
 /** 리본 「삽입 › 컴포넌트」 — 이 덱의 컴포넌트를 모양으로 보고 넣는다 */
 export function CompInsert({ win, onDone }: { win: React.MutableRefObject<Window | null>; onDone: () => void }) {
 	const t = useT();
-	const comps = useDeck((s) => s.deck?.components ?? []);
+	const comps = useDeck((s) => s.deck?.components ?? NO_COMPS);
 	const size = useDeck((s) => s.deck?.size);
 	const [busy, setBusy] = useState(false);
 	const [uses, setUses] = useState<Record<string, number> | null>(null);

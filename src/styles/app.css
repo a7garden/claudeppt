@@ -1488,6 +1488,20 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-card .sub .in { display: inline-flex; gap: 4px; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .deck-card .sub .ico { width: 12px; height: 12px; flex: none; }
 .deck-card .sub .ico.emo { font-size: 11px; }
+/* 2026.12.03 : 협업 표식: 함께 쓴 사람 머리글자는 아래 줄 오른쪽 끝(슬라이드 수 밑), 지금 공유 중이면 미리보기 왼쪽 아래 알약.
+   미리보기와 같은 칸(1행)에 겹쳐 둔다: 미리보기는 memo 라 안에 넣으면 카드가 다시 그려질 때마다 쪽을 다시 읽는다 */
+.deck-card .sub .with { margin-left: auto; flex: none; display: inline-flex; align-items: center; }
+/* 겹쳐 쌓지 않는다: 15px 동그라미를 겹치면 한글 머리글자의 받침 쪽이 가려 「김」이 「긷」으로 읽혔다 */
+.deck-card .sub .with .faces { display: inline-flex; gap: 3px; }
+.deck-card .dthumb { grid-row: 1; }
+.deck-card .live-pill { grid-row: 1; grid-column: 1 / -1; align-self: end; justify-self: start; z-index: 1; margin: 0 0 8px 8px; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 8px; border-radius: 11px; font-size: 11.5px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--raise) 92%, transparent); box-shadow: 0 0 0 1px var(--hair-2), 0 2px 6px rgb(0 0 0 / 0.18); pointer-events: none; }
+.live-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); animation: live-ring 2.4s ease-out infinite; }
+@keyframes live-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+.nav-item .live-dot { margin-right: 2px; }
+/* 공유 보기 「나와 공유됨」 머리: 카드 줄(.decks) 밖이라 묶음 머리의 음수 여백 대신 제 간격 */
+.deck-group.share-sec { margin: 34px auto 12px; }
+.lib-head + .deck-group.share-sec { margin-top: 0; }
 /* 카드 관리 메뉴 「⋯」 (2026.11.27) — 카드에 올렸을 때만 미리보기 오른쪽 위에 뜬다. 우클릭이 같은 메뉴를 연다.
    2026.12.02 : 그 왼쪽에 즐겨찾기 별 · 미리보기 왼쪽 위에 고르기 동그라미. 별을 단 카드는 별이 늘 보인다 */
 .deck-item { position: relative; min-width: 0; }
@@ -1505,9 +1519,9 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-item.sel > .pick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .deck-item.sel .dthumb, .deck-item.sel .deck-card:hover .dthumb { outline: 2.5px solid var(--accent); outline-offset: 2px; }
 .deck-item.lifting { opacity: 0.4; }
-/* 휴지통 카드: 복원 단추는 늘 보이게 둔다(가장 잦은 일). 미리보기는 살짝 흐리게 해 휴지통 안이라는 것을 알린다 */
+/* 휴지통 카드: 「⋯」(복원 · 영구 삭제)는 늘 보이게 둔다 (2026.12.03). 미리보기는 살짝 흐리게 해 휴지통 안이라는 것을 알린다 */
 .deck-item.trashed .dthumb img { filter: saturate(0.6); }
-.deck-item.trashed .corner > .restore { opacity: 1; }
+.deck-item.trashed .corner > .more { opacity: 1; }
 .deck-card input.t { font-weight: 560; height: 24px; padding: 0 6px; }
 .decks-empty { display: grid; place-items: center; height: 220px; border: 1.5px dashed var(--hair-2); border-radius: 12px; color: var(--dim); padding: 0 24px; text-align: center; }
 /* 끌어 놓기 안내 판 (DropZone.tsx) — 제목 줄 아래 창 전체를 흐리게 덮고 가운데 판 하나. 강조색은 쓰지 않는다 */

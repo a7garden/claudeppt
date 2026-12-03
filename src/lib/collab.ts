@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, b64FromBytes } from "./api";
 import { attachable, relFor, useAttach } from "./attach";
+import { noteHosted } from "./catalog";
 import { appWindow, call, remote, remoteDeck } from "./transport";
 import { isRibbonAttr, okRibbonValue } from "./edits";
 import { tNow } from "./i18n";
@@ -168,6 +169,17 @@ function hostView(force = false) {
 	call("collab_view", v).catch(() => {});
 }
 
+/** 공유한 덱과 들어온 사람을 처음 화면의 공유 기록에 남긴다 (catalog.ts hosted · 2026.12.03).
+ *  나(호스트)와 내 이름으로 들어온 다른 기기는 빼고, 이름이 같은 기기는 한 사람이다. 새 사람이 없으면 설정을 쓰지 않는다 */
+function noteShared(members: Member[], on?: number) {
+	if (!sharedDir) return;
+	const mine = useSettings.getState().s.me.trim();
+	const people = members.map((m) => (m.host ? "" : (m.name || "").trim())).filter((n) => n && n !== mine);
+	const dir = sharedDir;
+	const c = useSettings.getState().s.catalog;
+	if (noteHosted(c, dir, people, { on }) !== c) useSettings.getState().set((s) => ({ ...s, catalog: noteHosted(s.catalog, dir, people, { on }) }));
+}
+
 /** 지금 연 덱을 공유한다. 이미 켜져 있으면(화면을 다시 띄움 · resumeHost) 공유하던 덱 그대로 */
 export async function startHost(): Promise<CollabInfo> {
 	const d = useDeck.getState();
@@ -178,9 +190,11 @@ export async function startHost(): Promise<CollabInfo> {
 	const info = on ?? (await call<CollabInfo>("collab_start", { dir: d.dir, title: d.deck?.title ?? "" }));
 	sharedDir = info.deck.dir;
 	away = false;
+	// 처음 켤 때만 공유한 때를 적는다: 다시 붙을 때(resumeHost)는 같은 공유가 이어지는 것이다
+	noteShared(info.members, on ? undefined : Date.now());
 	useCollab.setState({ info, members: info.members });
 	hostListening ??= Promise.all([
-		listen<Member[]>("collab-members", (e) => useCollab.setState({ members: e.payload })),
+		listen<Member[]>("collab-members", (e) => { useCollab.setState({ members: e.payload }); noteShared(e.payload); }),
 		listen<CollabInfo>("collab-info", (e) => useCollab.setState({ info: e.payload, members: e.payload.members })),
 		listen<{ id: string; from: From; name: string; args: any }>("collab-intent", (e) => handleIntent(e.payload)),
 	]);

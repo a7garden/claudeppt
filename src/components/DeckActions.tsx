@@ -311,6 +311,9 @@ const savedKinds = (): AuditKind[] => {
 	return AUDIT_KINDS;
 };
 
+/** 덱이 없을 때의 빈 목록 — 선택 함수가 부를 때마다 새 [] 를 돌려주면 zustand 5 에서 화면이 끝없이 다시 그려진다 (React 오류 #185) */
+const NO_SLIDES: never[] = [];
+
 /** 점검 — 누르면 먼저 무엇을 볼지(범위 · 갈래 · 추가 지시)를 정하고 「점검 시작」. 결과의 항목을 누르면 그 쪽으로 가서 걸린 요소를 무대에 표시한다.
  *  2026.11.26 : 누르자마자 돌던 것을 시작 화면으로 바꿨다. 규칙 점검은 자동이고, 사람이 적은 지시는 「Claude 에게 고치기」에 함께 실린다
  *  2026.11.30 : 범위를 더했다 — 전체 · 지금 슬라이드 · 지정(3-8, 11). 긴 덱에서 고친 몇 장만 다시 보거나, 몇 분 걸리는 Claude 검토를 몇 장에만 돌린다 */
@@ -318,7 +321,7 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const dir = useDeck((s) => s.dir);
 	const report = useCheck((s) => s.report);
-	const slides = useDeck((s) => s.deck?.slides ?? []);
+	const slides = useDeck((s) => s.deck?.slides ?? NO_SLIDES);
 	const current = useDeck((s) => s.current);
 	const pages = slides.length;
 	const [setup, setSetup] = useState(!report);
