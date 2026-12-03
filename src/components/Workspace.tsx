@@ -1629,14 +1629,13 @@ function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; o
 	);
 }
 
-/** 도구 띠 「메모 n」 — 이 프레젠테이션의 메모 목록 (2026.12.03). 누르면 그 쪽으로 가서 메모를 연다. 끝낸 메모는 「끝낸 메모」에서 다시 본다.
+/** 도구 띠 「메모 n」 — 이 프레젠테이션의 메모 목록 (2026.12.03). 누르면 그 쪽으로 가서 메모를 연다. 체크는 「완료」 — 메모가 사라진다.
  *  메모가 하나도 없으면 세우지 않는다 */
 function MemoList() {
 	const t = useT();
 	const pins = useDeck((s) => s.pins);
 	const deck = useDeck((s) => s.deck);
 	const [open, setOpen] = useState(false);
-	const [showDone, setShowDone] = useState(false);
 	const ref = useRef<HTMLSpanElement>(null);
 	useEffect(() => {
 		if (!open) return;
@@ -1644,37 +1643,32 @@ function MemoList() {
 		addEventListener("mousedown", k);
 		return () => removeEventListener("mousedown", k);
 	}, [open]);
-	const memos = pins.filter((p) => p.memo);
+	const memos = pins.filter((p) => p.memo && !p.done);
 	if (!deck || !memos.length) return null;
 	const no = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;
-	const live = memos.filter((p) => !p.done), done = memos.filter((p) => p.done);
-	const list = (showDone ? done : live).slice().sort((a, b) => no(a.slide) - no(b.slide) || a.at - b.at);
+	const list = memos.slice().sort((a, b) => no(a.slide) - no(b.slide) || a.at - b.at);
 	const go = (p: Pin) => {
-		const st = useDeck.getState();
-		if (p.done) st.resolvePin(p.id, false);
-		st.setCurrent(no(p.slide) - 1);
+		useDeck.getState().setCurrent(no(p.slide) - 1);
 		usePinOpen.setState({ id: p.id });
 		setOpen(false);
 	};
 	return (
 		<span className="memo-list" ref={ref}>
 			<i />
-			<button className={"memo-n" + (live.length ? " has" : "")} onClick={() => setOpen(!open)} aria-expanded={open} title={t("memoList")}>{t("memoN").replace("{n}", String(live.length))}</button>
+			<button className="memo-n has" onClick={() => setOpen(!open)} aria-expanded={open} title={t("memoList")}>{t("memoN").replace("{n}", String(memos.length))}</button>
 			{open && (
 				<div className="pop memos" role="dialog" aria-label={t("memoList")}>
-					{list.length === 0 && <p className="dim">{t(showDone ? "memoNoneDone" : "memoNone")}</p>}
 					{list.map((p) => (
 						<div className="mm" key={p.id}>
 							<button className="mm-go" onClick={() => go(p)}>
 								<span className="mono">{t("slideNo").replace("{n}", String(no(p.slide)))}</span>
 								<span className="mm-t">{p.text.trim() || "…"}</span>
 							</button>
-							<button className="mm-ck" onClick={() => useDeck.getState().resolvePin(p.id, !p.done)} title={p.done ? t("memoReopen") : t("memoDone")} aria-label={p.done ? t("memoReopen") : t("memoDone")} aria-pressed={!!p.done}>
+							<button className="mm-ck" onClick={() => useDeck.getState().removePin(p.id)} title={t("memoDone")} aria-label={t("memoDone")}>
 								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M3.5 8.5l3 3 6-7" /></svg>
 							</button>
 						</div>
 					))}
-					{(done.length > 0 || showDone) && <button className="mm-more" onClick={() => setShowDone(!showDone)}>{showDone ? t("memoShowOpen") : t("memoShowDone").replace("{n}", String(done.length))}</button>}
 				</div>
 			)}
 		</span>
@@ -1843,7 +1837,7 @@ function PinMark({ pin, at, n, scale, flip, up, open, lit, onHover, onOpen, onCl
 			</button>
 		</div>
 	);
-	// 메모 — 나만 보는 메모 (2026.12.03). 적어 두고 · 끝내기(완료) · 지우기 · 「Claude 에게 보내기」로 요청이 된다
+	// 메모 — 나만 보는 메모장 (2026.12.03). 「저장」으로 적어 두고, 「완료」면 메모가 사라진다 (사용자: Claude 에게 보내기 · 끝낸 메모 목록은 두지 않는다)
 	if (pin.memo) {
 		return (
 			<div className={"pinmark memo" + (pin.text ? "" : " draft") + (hot ? " hot" : "") + (lit ? " lit" : "")} style={{ left: at.x * scale, top: at.y * scale }} onClick={(e) => e.stopPropagation()} {...hoverIn}>
@@ -1863,12 +1857,9 @@ function PinMark({ pin, at, n, scale, flip, up, open, lit, onHover, onOpen, onCl
 								if (e.key === "Escape") { e.stopPropagation(); commit(); onClose(); }
 							}} />
 						<div className="pn-act">
-							<button className="pn-del" onClick={() => { remove(pin.id); onClose(); }} title={t("delete")} aria-label={t("delete")}>
-								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" /></svg>
-							</button>
 							<span className="grow" />
-							<button className="pn-keep" onClick={() => { commit(); useDeck.getState().resolvePin(pin.id, true); onClose(); }} title={t("memoDoneHint")}>{t("memoDone")}</button>
-							<button className="go" onClick={() => { commit(); onClose(); void useDeck.getState().sendPin(pin.id); }} disabled={!text.trim()} title={t("memoSendHint")}>{t("memoSend")}</button>
+							<button className="pn-keep" onClick={() => { remove(pin.id); onClose(); }} title={t("memoDoneHint")}>{t("memoDone")}</button>
+							<button className="go" onClick={() => { commit(); onClose(); }}>{t("memoSave")}<kbd>↵</kbd></button>
 						</div>
 					</div>
 				)}

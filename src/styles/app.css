@@ -758,9 +758,7 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .pop.memos .mm-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
 .pop.memos .mm-ck { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-ctl); color: var(--faint); }
 .pop.memos .mm-ck svg { fill: none; stroke: currentColor; stroke-width: 1.6; }
-.pop.memos .mm-ck:hover, .pop.memos .mm-ck[aria-pressed="true"] { color: var(--text); background: var(--raise); }
-.pop.memos .mm-more { justify-self: start; padding: 4px 8px; font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; }
-.pop.memos .dim { padding: 8px; font-size: 12px; color: var(--faint); }
+.pop.memos .mm-ck:hover { color: var(--text); background: var(--raise); }
 /* 핀 메모 — 머리(번호 · 가리킨 것 · 닫기) · 글 · 단추 줄. 2026.12.01 : 한 덩어리 칸에서 세 줄로 나눴다 (Workspace.tsx PinMark).
    핀은 몸통이 끝보다 위에 있어 메모를 몸통 높이에 맞춰 올린다 */
 .pin-note { position: absolute; left: 32px; top: -40px; width: 284px; background: var(--raise-2); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; animation: pn-in 0.12s ease-out; }
