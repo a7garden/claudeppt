@@ -542,6 +542,10 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
    들어오는 쪽은 tr-<이름>, 나가는 쪽은 tr-<이름>-out. 나가는 쪽이 움직여야 하는 것(벗기기 · 나누기 안쪽)은 나가는 쪽을 위에 둔다(.top) */
 .show-layer { position: absolute; inset: 0; }
 .show-layer.top { z-index: 2; }
+/* 새 쪽 창이 다 그려질 때까지 (Show.tsx waiting): 전환 없으면 새 층을 투명하게 두어 앞 쪽이 보이고, 전환이 있으면 첫 그림에 멈춰 둔다.
+   투명(opacity)이어야 창이 계속 그려져 「다 그렸다」 답이 온다 */
+.show-layer.show-wait { opacity: 0; }
+.show-sheet.tr-wait .show-layer { animation-play-state: paused; }
 .show-layer[class*="tr-"] { animation-duration: var(--tr, 0.7s); animation-fill-mode: both; animation-timing-function: ease-in-out; }
 .show-layer.tr-fade, .show-layer.tr-morph-fade { animation-name: tr-fade; animation-timing-function: linear; }
 .show-layer.tr-push, .show-layer.tr-cover { animation-name: tr-from-right; }
