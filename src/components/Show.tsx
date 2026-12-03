@@ -378,6 +378,20 @@ export function SlideShow() {
 	// 형태 변환 — 앞 쪽이 있을 때만. 두 쪽의 창이 떠서 맞춘 뒤(run) 그리기 시작하고, 그때부터 전환 시간을 잰다
 	const morphOn = !!anim && tr?.kind === "morph" && !!anim.from && !zoomIn;
 	const morph = useMorph(morphOn, anim?.from?.id ?? null, slide?.id ?? "", tr?.dur ?? 2);
+	// 새 쪽 창이 다 그려질 때까지(rt.js settle) 앞 쪽을 그대로 보인다 (2026.12.03).
+	// 전에는 넘기자마자 앞 쪽 층을 걷어, 새 문서가 그려지기 전의 흰 바탕이 쪽마다 번쩍였다. 전환이 있으면 빈 창이 미끄러져 들어왔다.
+	// ready — 마지막으로 다 그려져 보인 쪽. 기다리는 동안 그 쪽 층을 남긴다 · wins — 쪽마다 읽힌 창 (아직 떠 있는 창을 다시 지금 쪽으로 쓸 때).
+	// 남길 쪽을 렌더에서 바로 정한다: effect 로 넣으면 넘긴 직후 한 그림 동안 앞 쪽 층이 빠졌다가 다시 들어와 그 창이 새로 읽혔다
+	const [ready, setReady] = useState<SlideRef | null>(null);
+	const wins = useRef(new Map<string, Window>());
+	const waiting = !preview && !!slide && ready?.id !== slide.id;
+	const markReady = (id: string) => { const r = useDeck.getState().deck?.slides.find((s) => s.id === id); if (r) setReady(r); };
+	// 답이 없어도 2초 뒤에는 보인다
+	useEffect(() => {
+		if (!slide || preview) return;
+		const id = slide.id, h = setTimeout(() => markReady(id), 2000);
+		return () => clearTimeout(h);
+	}, [slide?.id]);
 	const last = useRef(current);
 	// 애니메이션 — 지금 쪽의 슬라이드 창 · 묶음 수 · 보인 묶음 수 · 들어온 방향 (1 앞으로 · -1 뒤로)
 	const build = useRef<{ win: Window | null; n: number; auto: boolean; shown: number }>({ win: null, n: 0, auto: false, shown: 0 });
@@ -416,6 +430,9 @@ export function SlideShow() {
 			setZoomIn(null);
 			setAnim(current > before && drawsTransition(tr) && deck ? { from: deck.slides[before] ?? null } : null);
 		}
+		// 아직 떠 있는 창으로 돌아왔다(전환 중에 뒤로) — 다시 읽히지 않아 onLoad 가 오지 않으니 여기서 맞춘다
+		const sl = deck?.slides[current], w = sl && wins.current.get(sl.id);
+		if (sl && w && !w.closed) void onPlay(w, sl.id);
 		sendSlide(current > before && drawsTransition(tr) && deck ? deck.slides[before] ?? null : null);
 	}, [current]);
 	// 보는 사람 화면 — 발표자 보기로 열었고 모니터가 둘 이상이면 다른 모니터에 띄운다. 그 창이 뜨면(audience-ready) 지금 상태를 다시 보낸다
@@ -455,6 +472,7 @@ export function SlideShow() {
 	/** 쇼의 쪽 창이 읽혔다 — 지금 쪽이면 들어온 방향대로 처음 · 끝 모습으로. 밑에 깐 앞 쪽(새로 띄운 것)은 다 보인다 */
 	const onPlay = async (win: Window, id: string) => {
 		morph.register(id, win);
+		wins.current.set(id, win);
 		const st = useDeck.getState();
 		const here = st.deck?.slides[st.current];
 		if (here?.id !== id) return void tell(win, { t: "anim", shown: 9999 });
@@ -471,6 +489,9 @@ export function SlideShow() {
 			// 저절로 도는 첫 묶음 — 전환이 끝난 뒤에 (PowerPoint 와 같다)
 			if (fwd && r.auto) setTimeout(() => { if (build.current.win === win && build.current.shown === 0) stepAnim(1); }, (here.transition?.dur ?? 0) * 1000);
 		} catch {}
+		// 숨길 애니메이션을 숨긴 뒤 글꼴 · 자동 맞춤까지 다 그려지면 보인다 (위 waiting)
+		await ask(win, { t: "settle" }, 1500).catch(() => {});
+		if (useDeck.getState().deck?.slides[useDeck.getState().current]?.id === id) markReady(id);
 	};
 	/** 한 묶음 앞으로(재생) · 뒤로(거두기). 할 묶음이 없으면 false — 그때 쪽을 넘긴다. 저절로 도는 첫 묶음 앞으로는 거두지 않는다 */
 	const stepAnim = (d: number) => {
@@ -482,10 +503,11 @@ export function SlideShow() {
 	};
 	// 전환이 끝나면 앞 쪽을 걷는다. 미리 보기면 잠깐 보인 뒤 닫는다
 	useEffect(() => {
-		if (!anim || (morphOn && !morph.run)) return;
+		// 새 쪽이 다 그려진 뒤에 전환을 시작하므로 시간도 그때부터 잰다 (형태 변환은 두 창을 맞춘 뒤 run 이 선다)
+		if (!anim || (waiting && !morphOn) || (morphOn && !morph.run)) return;
 		const id = setTimeout(() => { setAnim(null); setZoomIn(null); if (preview) setShow(false); }, (zoomIn ? zoomIn.dur : tr?.dur ?? 0) * 1000 + (preview ? 600 : 60));
 		return () => clearTimeout(id);
-	}, [anim, morph.run]);
+	}, [anim, morph.run, waiting]);
 	useEffect(() => {
 		const r = () => setBox({ w: innerWidth, h: innerHeight });
 		addEventListener("resize", r);
@@ -682,12 +704,13 @@ export function SlideShow() {
 	const zoomStyle: React.CSSProperties | undefined = zoom ? { transformOrigin: `${(zoom[0] / deck.size.w) * 100}% ${(zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
-		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
+		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "") + (waiting && anim && !morphOn ? " tr-wait" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
 				onClick={presenter ? (e) => { if (useShowTools.getState().tool === "arrow") void click(e); } : undefined} onMouseMove={move}>
 				<div className="show-zoom" style={zoomStyle}>
 					{/* 앞 쪽과 들어오는 쪽을 같은 목록에 key 로 둔다 — 넘길 때 앞 쪽의 슬라이드 창을 다시 띄우지 않는다 */}
-					{[anim?.from, slide].filter((x): x is SlideRef => !!x && (x === slide || x.id !== slide.id)).map((r) => (
-						<div key={r.id} className={"show-layer" + (zoomIn ? (r === slide ? " zoom-in" : "") : anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "")}
+					{/* 전환 중에 뒤로 오면 한 렌더 동안 앞 쪽이 지금 쪽과 같은 객체다. 자리로 가려 같은 key 가 둘 서지 않게 한다 (둘이면 옛 층이 걷히지 않고 남았다 · 2026.12.03) */}
+					{[anim?.from ?? (waiting ? ready : null), slide].filter((x, i): x is SlideRef => !!x && (i === 1 || x.id !== slide.id)).map((r) => (
+						<div key={r.id} className={"show-layer" + (zoomIn ? (r === slide ? " zoom-in" : "") : anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "") + (r === slide && waiting && !anim ? " show-wait" : "")}
 							style={zoomIn && r === slide ? { "--zx": `${(zoomIn.x * w) / deck.size.w}px`, "--zy": `${(zoomIn.y * h) / deck.size.h}px`, "--zk": zoomIn.w / deck.size.w, animationDuration: `${zoomIn.dur}s` } as React.CSSProperties : undefined}>
 							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w}
 								onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} onView={preview ? (win) => morph.register(r.id, win) : undefined} />

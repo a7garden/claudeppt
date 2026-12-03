@@ -4986,8 +4986,7 @@ const en: Dict = {
 export type Key = keyof Dict;
 const dicts = { ko, en };
 
-export const useT = () => {
-	const lang = useSettings((s) => s.s.lang);
-	return (k: Key) => dicts[lang][k] ?? k;
-};
+/** 말이 같으면 같은 함수 — 그릴 때마다 새 함수면 t 를 받는 memo 구성 요소가 늘 다시 그려진다 */
+const tOf = { ko: (k: Key) => dicts.ko[k] ?? k, en: (k: Key) => dicts.en[k] ?? k };
+export const useT = () => tOf[useSettings((s) => s.s.lang)];
 export const tNow = (k: Key) => dicts[useSettings.getState().s.lang][k] ?? k;

@@ -17,7 +17,8 @@ const extOf = (rel: string) => (/\.([a-z0-9]+)$/i.exec(attachName(rel))?.[1] || 
 
 /** 첨부 폴더를 읽어 자료 목록을 짓는다. 열 때 · 더하고 지운 뒤 다시 읽는다 */
 function useMaterials(on: boolean) {
-	const turns = useDeck((s) => s.turns);
+	// 닫혀 있으면 대화를 보지 않는다. 답이 흘러오는 동안 대화가 30ms마다 바뀐다
+	const turns = useDeck((s) => (on ? s.turns : null));
 	const dir = useDeck((s) => s.dir);
 	const [onDisk, setOnDisk] = useState<[string, number, number][] | null>(null);
 	const [seq, setSeq] = useState(0);
@@ -27,7 +28,7 @@ function useMaterials(on: boolean) {
 		void api.list(dir, ATTACH_DIR).catch(() => []).then((f) => { if (live) setOnDisk(f); });
 		return () => { live = false; };
 	}, [on, dir, seq]);
-	const list = useMemo(() => (onDisk ? materialsOf(onDisk, turns) : null), [onDisk, turns]);
+	const list = useMemo(() => (onDisk && turns ? materialsOf(onDisk, turns) : null), [onDisk, turns]);
 	return { list, reload: () => setSeq((n) => n + 1) };
 }
 
