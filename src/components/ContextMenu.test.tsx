@@ -62,4 +62,31 @@ describe("ContextMenu", () => {
 		root.unmount();
 		host.remove();
 	});
+
+	it("색 칸 항목은 격자로 그리고, 제목 줄은 누를 수 없다", async () => {
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		await act(async () => { root.render(<ContextMenu />); });
+		const got: string[] = [];
+		const items: MenuItem[] = [
+			{ label: "표준 색", head: true },
+			{ label: "#FF0000", swatch: "#FF0000", run: () => got.push("red") },
+			{ label: "#0000FF", swatch: "#0000FF", checked: true, run: () => got.push("blue") },
+			"-",
+			{ label: "다른 색", run: () => got.push("more") },
+		];
+		await act(async () => {
+			openMenu({ defaultPrevented: false, preventDefault() {}, clientX: 20, clientY: 20 } as MouseEvent, items);
+		});
+		const cells = host.querySelectorAll(".sw-grid button.sw");
+		expect(cells.length).toBe(2);
+		expect((cells[1] as HTMLElement).className).toContain("picked");
+		expect(host.querySelector(".head")?.textContent).toBe("표준 색");
+		expect(host.querySelector(".head")?.tagName).toBe("DIV");
+		await act(async () => { click(cells[0]); });
+		expect(got).toEqual(["red"]);
+		root.unmount();
+		host.remove();
+	});
 });

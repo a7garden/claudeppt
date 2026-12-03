@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: { clipText: () => Promise.resolve("") } }));
 import type { MenuItem } from "../components/ContextMenu";
 import type { Key } from "./i18n";
-import { fmtHotkey, nextSize, textMenuItems, type TextMenuInfo } from "./textMenu";
+import { fmtHotkey, nextSize, textMenuItems, type TextMenuInfo, varColor } from "./textMenu";
 
 const t = ((k: Key) => k) as (k: Key) => string;
 
@@ -67,6 +67,25 @@ describe("글자 우클릭 메뉴", () => {
 		expect(item(items, "rbCut").disabled).toBe(true);
 		expect(item(items, "rbCopy").disabled).toBe(true);
 		expect(item(items, "rbPaste").disabled).toBeUndefined();
+	});
+
+	it("글꼴 색은 색 칸이다 — 테마 색은 변수를 따라가 실제 색으로 칠하고, 지금 색에 표시한다", () => {
+		const sent: [string, unknown][] = [];
+		const items = textMenuItems(t, { ...info, color: "C00000" }, (c, v) => sent.push([c, v ?? null]), { "--ink": "var(--base)", "--base": "#111111" }, [], () => {});
+		const sub = item(items, "rbFontColor").sub || [];
+		const ink = item(sub, "rbInk");
+		expect(ink.swatch).toBe("#111111");
+		ink.run?.();
+		expect(sent).toEqual([["color", "var(--ink)"]]);
+		expect(item(sub, "#C00000").checked).toBe(true);
+		expect(item(sub, "rbStd").head).toBe(true);
+		expect(sub.filter((x) => x !== "-" && x.swatch).length).toBe(13);
+	});
+
+	it("테마 변수 안의 var() 를 모두 풀어 실제 색으로 쓴다", () => {
+		const vars = { "--ink": "#1D2433", "--paper": "#FFFFFF", "--muted": "color-mix(in srgb, var(--ink) 60%, var(--paper))", "--x": "var(--nope)" };
+		expect(varColor(vars, "--muted")).toBe("color-mix(in srgb, #1D2433 60%, #FFFFFF)");
+		expect(varColor(vars, "--x")).toBe("transparent");
 	});
 
 	it("윗단은 열두 줄 안쪽이다 — 굵게 · 기울임 같은 것은 「글자 효과」 안에 있다", () => {

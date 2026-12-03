@@ -1856,6 +1856,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ctxmenu .chk { font-size: 11px; color: var(--accent); }
 .ctxmenu kbd { font: 11px var(--mono); color: var(--dim); background: none; padding: 0; margin-left: 18px; }
 .ctxmenu .sep { height: 1px; margin: 4px 6px; background: var(--hair); }
+/* 색 메뉴 — 색 코드 글자 대신 칸 (2026.12.03). 칸 테두리는 흰 · 검정 칸도 바탕과 구분되게, 고른 칸은 안쪽 흰 테 + 바깥 강조 테 */
+.ctxmenu .head { padding: 6px 8px 3px; font-size: 11px; color: var(--dim); }
+.ctxmenu .sw-grid { display: grid; grid-template-columns: repeat(6, 22px); gap: 5px; padding: 2px 8px 6px; }
+.ctxmenu button.sw { display: block; width: 22px; height: 22px; padding: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.45); }
+.ctxmenu button.sw.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.ctxmenu button.sw.picked { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--accent); }
 
 /* 표시 층 — 그은 표시는 보기 모드에서도 보인다. 의견을 아직 안 단 표시는 흐리게(핀의 빈 동그라미와 같은 뜻) */
 .marks { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }

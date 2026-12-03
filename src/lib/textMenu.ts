@@ -74,15 +74,26 @@ function pickColor(current: string | null, onPick: (c: string) => void) {
 	input.click();
 }
 
+/** 테마 변수의 실제 색 — 앱 화면에는 프레젠테이션 변수가 없어 var(--accent) 로는 칸을 칠할 수 없다.
+ *  값 안의 var(--x) 를 모두 풀어 넣는다 — 「흐린 색」은 color-mix(in srgb, var(--ink) 60%, var(--paper)) 꼴이고,
+ *  그대로 두면 앱 화면의 같은 이름 변수(--accent 등)로 칠해진다 */
+export function varColor(vars: Record<string, string>, v: string) {
+	let x = vars[v] ?? "";
+	for (let n = 0; n < 4 && x.includes("var("); n++) x = x.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (_, k: string, fb?: string) => vars[k] ?? fb?.trim() ?? "transparent");
+	return x.includes("var(") || !x ? "transparent" : x;
+}
+
+/** 색 하위 메뉴 — 리본 색 판과 같은 묶음(테마 색 · 표준 색)을 색 칸 격자로. 2026.12.03 : 전에는 「#C00000」 같은 색 코드 글자 줄이었다 */
 function colors(t: T, send: Send, vars: Record<string, string>, current: string | null, cmd: "color" | "highlight"): MenuItem[] {
 	const cur = (current || "").replace("#", "").toUpperCase();
-	const theme = THEME.filter(([v]) => vars[v]).map(([v, k]): MenuItem => ({ label: t(k), run: () => send(cmd, `var(${v})`) }));
+	const theme = cmd === "highlight" ? [] : THEME.filter(([v]) => vars[v]).map(([v, k]): MenuItem => ({ label: t(k), swatch: varColor(vars, v), run: () => send(cmd, `var(${v})`) }));
 	const std = (cmd === "highlight" ? MARKS : STD).map((c): MenuItem => ({
-		label: c, checked: c.slice(1).toUpperCase() === cur, run: () => send(cmd, c),
+		label: c, swatch: c, checked: c.slice(1).toUpperCase() === cur, run: () => send(cmd, c),
 	}));
 	return [
 		...(cmd === "highlight" ? [{ label: t("rbNone"), run: () => send(cmd, "transparent") } as MenuItem, "-" as const] : []),
-		...(theme.length ? [...theme, "-" as const] : []),
+		...(theme.length ? [{ label: t("rbTheme"), head: true } as MenuItem, ...theme] : []),
+		{ label: t("rbStd"), head: true },
 		...std,
 		"-",
 		{ label: t("rbMore"), run: () => pickColor(current, (c) => send(cmd, c)) },
