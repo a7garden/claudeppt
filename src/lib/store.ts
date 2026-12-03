@@ -46,7 +46,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
 import { markedPictures, needsPicture, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
-import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
+import { deckTemplate, pageMargins, type PinNote, systemPrompt, turnPrompt } from "./prompt";
 import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
 import { type Step, closeAll, toolInfo } from "./trail";
 import { engineRun, type Template, templateOf, useSettings } from "./settings";
@@ -1165,26 +1165,64 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			set({ bind });
 			const summary = (text.trim() || notes.map((n) => n.text).join(" · ") || "핀").replace(/\s+/g, " ").slice(0, 72);
 			// 프레젠테이션 위에 얹는다 — 손 편집과 같은 줄에 서서(serial), 남은 손 편집을 먼저 판으로 남긴 뒤 3방향으로. 그 사이 남이 같은 곳을 고쳤으면
-			// 프레젠테이션은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다)
-			if (status !== "stopped") stage(tNow("trailLanding"));
-			const landAt = Date.now();
-			const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, turn.id, summary, by); });
-			if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
-			// 얹은 파일을 폴더 감시가 알리지 않았으면 직접 다시 읽힌다 — 감시가 끊겨도 Claude 가 고친 것이 화면에 들어온다.
-			// 2026.12.02 : 감시가 내려간 채 턴이 끝나 「2번 슬라이드를 채웠다」는 답만 오고 무대 · 쪽 목록은 빈 개체 틀 그대로였다 (lib.rs watchers)
-			if (landed.kind === "applied" && landed.files.length) {
-				setTimeout(() => {
-					const missed = landed.files.filter((p) => (fsSeen.get(p) ?? 0) < landAt);
-					if (missed.length && get().dir === dir) void filesChanged(get, set, missed);
-				}, 1500);
+			// 프레젠테이션은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다).
+			// name 은 보류 갈래 이름이다. 고친 뒤 점검의 두 번째 얹기는 이름을 달리한다 (같은 이름이면 첫 보류를 덮는다)
+			const land = async (name: string, subject: string): Promise<Landed> => {
+				if (!stopped()) stage(tNow("trailLanding"));
+				const landAt = Date.now();
+				const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, name, subject, by); });
+				if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
+				// 얹은 파일을 폴더 감시가 알리지 않았으면 직접 다시 읽힌다 — 감시가 끊겨도 Claude 가 고친 것이 화면에 들어온다.
+				// 2026.12.02 : 감시가 내려간 채 턴이 끝나 「2번 슬라이드를 채웠다」는 답만 오고 무대 · 쪽 목록은 빈 개체 틀 그대로였다 (lib.rs watchers)
+				if (landed.kind === "applied" && landed.files.length) {
+					setTimeout(() => {
+						const missed = landed.files.filter((p) => (fsSeen.get(p) ?? 0) < landAt);
+						if (missed.length && get().dir === dir) void filesChanged(get, set, missed);
+					}, 1500);
+				}
+				if (landed.kind === "held") {
+					const files = landed.hold.conflicts;
+					patch((t) => ({ ...t, held: { name: landed.hold.name, files } }));
+					get().refreshHolds();
+					if (get().dir === dir) get().notify(tNow("heldToast").replace("{files}", files.join(", ")), "err", { sticky: true });
+				}
+				return landed;
+			};
+			const stopped = () => get().turns.find((t) => t.id === turn.id)?.status === "stopped" || status === "stopped";
+			/** 고친 쪽을 재고, 새 문제가 있으면 한 번 더 돌려 얹는다. 얹었으면 그 판을 돌려준다 */
+			const selfFix = async (files: string[], first: Commit, subject: string): Promise<Commit | null> => {
+				stage(tNow("selfChecking"));
+				const now = await readDeck(dir);
+				const tpl = deckTemplate(s, now);
+				// 고치기 전 판: 얹기는 cherry-pick 이라 바로 앞 판(첫 갈래 번호 n-1)이 이 턴이 고치기 직전의 프레젠테이션이다
+				const before = (await api.log(dir).catch(() => [])).find((v) => v.n === first.n - 1)?.hash ?? null;
+				const { selfCheck, selfCheckPrompt } = await import("./audit");
+				const found = await selfCheck(get().id, now, tpl, pageMargins(now, tpl), files, before, new Set(deck.slides.map((x) => x.file)));
+				stage();
+				if (!found.length || stopped()) return null;
+				stage(tNow("selfFixing").replace("{n}", String(found.reduce((n, x) => n + x.findings.length, 0))));
+				// 두 번째 실행의 답은 첫 답 뒤에 이어 붙고, 비용은 둘을 더한다 (result 사건이 cost 를 그 실행 값으로 덮는다)
+				const cost0 = get().turns.find((t) => t.id === turn.id)?.cost ?? 0;
+				patch((t) => ({ ...t, cost: undefined, reply: t.reply.trim() ? t.reply.trim() + "\n\n" : t.reply }));
+				await serial(async () => { await flushDirect(dir); await api.workPrepare(dir, key); });
+				const r2 = await run(selfCheckPrompt(found), get().sessions.find((x) => x.key === key)?.claude ?? null);
+				flushText(get, set);
+				patch((t) => ({ ...t, cost: cost0 + (t.cost ?? 0) || undefined }));
+				stage();
+				// 두 번째 실행이 실패했어도 첫 실행은 이미 얹혔다. 턴은 그대로 「끝남」, 사본에 남은 것은 다음 턴이 보류로 옮긴다
+				if (r2.code !== 0 || stopped()) return null;
+				const l2 = await land(turn.id + "c", tNow("selfFixSubject").replace("{s}", subject));
+				return l2.kind === "applied" ? l2.commit : null;
+			};
+			const landed = await land(turn.id, summary);
+			let c = landed.kind === "applied" ? landed.commit : null;
+			// 고친 뒤 점검 (2026.12.03 audit.ts selfCheck): Claude 는 그려진 쪽을 보지 못한다. 얹힌 쪽을 앱이 재어 고치기 전에 없던 문제가 생겼으면
+			// 같은 세션에 한 번 더 고치게 한다. 한 번만: 다시 걸려도 사람이 점검에서 본다.
+			// 담당 쪽만 고치는 팀원의 턴은 건너뛴다. 울타리 · 비운 쪽을 두 번째 실행에도 다시 세워야 해서, 그 길은 첫 실행만 탄다
+			if (landed.kind === "applied" && c && status === "done" && s.claude.selfCheck && !fence && !hidden && get().dir === dir) {
+				const fixed = await selfFix(landed.files, c, summary).catch(() => null);
+				if (fixed) c = fixed;
 			}
-			if (landed.kind === "held") {
-				const files = landed.hold.conflicts;
-				patch((t) => ({ ...t, held: { name: landed.hold.name, files } }));
-				get().refreshHolds();
-				if (get().dir === dir) get().notify(tNow("heldToast").replace("{files}", files.join(", ")), "err", { sticky: true });
-			}
-			const c = landed.kind === "applied" ? landed.commit : null;
 			patch((t) => ({ ...t, status, phase: undefined, trail: closeAll(t.trail), endedAt: Date.now(), version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
 			// 슬라이드 위 표시를 걷고, 프레젠테이션에 얹혔으면 바뀐 자리를 잠깐 빛낸다 (live.ts)
 			liveFinish(turn.id, landed.kind === "applied" && status !== "stopped");

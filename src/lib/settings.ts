@@ -68,8 +68,9 @@ export interface Settings {
 	recent: string[];
 	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리
 	 *  engine — 앱 안 요청을 돌릴 CLI (2026.12.02 · engine.rs). path · model 은 Claude Code 의 것이고, codex · gemini 는 그 CLI 의 경로 · 모델이다.
-	 *  팀원 PC 실행(runner.rs)은 엔진과 상관없이 path · model 로 Claude 를 쓴다 */
-	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli };
+	 *  팀원 PC 실행(runner.rs)은 엔진과 상관없이 path · model 로 Claude 를 쓴다
+	 *  selfCheck : 고친 뒤 점검 (2026.12.03 · audit.ts selfCheck). 턴이 고친 쪽을 앱이 재어 새로 생긴 문제를 같은 턴에 한 번 더 고치게 한다. 기본 켬 */
+	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli; selfCheck: boolean };
 	image: { provider: ImageProvider; openaiKey: string; geminiKey: string; openaiModel: string; geminiModel: string };
 	templates: Template[];
 	/** 새 프레젠테이션에 쓰는 템플릿 id */
@@ -152,7 +153,7 @@ export const DEFAULTS: Settings = {
 	theme: "system",
 	library: "",
 	recent: [],
-	claude: { path: "", model: "", effort: "", isolated: true, engine: "claude", codex: { path: "", model: "" }, gemini: { path: "", model: "" } },
+	claude: { path: "", model: "", effort: "", isolated: true, selfCheck: true, engine: "claude", codex: { path: "", model: "" }, gemini: { path: "", model: "" } },
 	image: { provider: "svg", openaiKey: "", geminiKey: "", openaiModel: "gpt-image-1", geminiModel: "gemini-2.5-flash-image" },
 	templates: [BASIC],
 	template: BASIC.id,
@@ -186,7 +187,7 @@ export const merge = (v: any): Settings => {
 		...DEFAULTS,
 		...rest,
 		claude: {
-			...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false,
+			...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false, selfCheck: claude.selfCheck !== false,
 			engine: ENGINES.includes(claude.engine) ? claude.engine : "claude",
 			codex: { ...DEFAULTS.claude.codex, ...(claude.codex || {}) },
 			gemini: { ...DEFAULTS.claude.gemini, ...(claude.gemini || {}) },
