@@ -74,6 +74,7 @@ import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, Tra
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
 import { useGlide } from "../lib/glide";
+import { pickedIds } from "../lib/railSel";
 
 export interface SelInfo {
 	tag: string;
@@ -865,7 +866,8 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	const add = (lay?: string) => { void st().addSlide(st().current + 1, lay); onDone(); };
 	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
 	const hide = () => { st().toggleSkip(st().current); onDone(); };
-	const del = () => { st().removeSlide(st().current); onDone(); };
+	// 쪽 목록에서 여러 개 골랐으면 고른 쪽 모두 (PowerPoint 와 같다)
+	const del = () => { st().removeSlides(pickedIds()); onDone(); };
 	const icon = <Icon><rect x="1.5" y="3" width="11" height="8" rx="1" /><path d="M12.5 11.5v3M11 13h3" /></Icon>;
 	return (
 		<Grp label={t("rbSlides")}>

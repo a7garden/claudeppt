@@ -268,8 +268,10 @@ input, textarea, select { font: inherit; color: inherit; }
 .split::after { content: ""; position: absolute; left: 2px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background 0.12s; }
 .split:hover::after, .split.on::after, .split:focus-visible::after { background: var(--dim); }
 
-/* 쪽 목록 — 번호는 틀 밖 왼쪽, 핀 수 · 바뀜 표식은 번호 줄에 */
-.rail { overflow-y: auto; padding: 14px 12px 40px 10px; border-right: 1px solid var(--hair); }
+/* 쪽 목록 — 번호는 틀 밖 왼쪽, 핀 수 · 바뀜 표식은 번호 줄에.
+   2026.12.03 : 고른 쪽은 줄 바탕 + 강조색 테두리, 지금 쪽은 번호도 강조색으로. 전에는 1.5px 글자색 테두리 하나라 보통 쪽의 가는 테두리와 잘 갈리지 않았다.
+   쪽마다 줄(번호 + 그림)을 둥근 칸으로 두고, 칸 사이 틈(14px) 가운데에 놓을 자리 줄 · 쪽 사이 + 가 온다 */
+.rail { overflow-y: auto; padding: 8px 8px 32px 4px; border-right: 1px solid var(--hair); user-select: none; }
 /* 개요 보기 (Outline.tsx) — 쪽 목록 자리. 쪽마다 번호 · 제목(굵게) · 본문(수준만큼 들여씀) */
 .outline { overflow-y: auto; padding: 12px 10px 40px 6px; border-right: 1px solid var(--hair); font-size: 13px; }
 .ol-slide { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; padding: 6px 4px; border-radius: 6px; }
@@ -342,29 +344,37 @@ input, textarea, select { font: inherit; color: inherit; }
 .sec-head .sec-n { flex: none; font-size: 11px; color: var(--faint); }
 .rail .sec-head .sec-n { display: none; }
 .sec-head.folded .sec-name { color: var(--dim); }
-.rail-item { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 6px; margin-bottom: 12px; align-items: start; }
-.rail-item .no { font: 11px var(--mono); color: var(--faint); text-align: right; padding-top: 2px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.rail-item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px; align-items: start; padding: 6px 6px 6px 0; margin-bottom: 2px; border-radius: 6px; }
+.rail-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.rail-item.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.rail-item .no { font: 11px var(--mono); color: var(--faint); text-align: right; padding-top: 1px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .rail-item .no .pins { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .rail-item.on .no { color: var(--text); }
+.rail-item.on .no > span:first-child { color: var(--accent); font-weight: 700; }
 .rail-item .no .drift { font: 600 9px var(--mono); color: var(--accent); letter-spacing: -0.04em; }
 .rail-item.drift .thumb { outline: 1.5px dashed var(--accent); }
 .thumb .fresh { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1.5px var(--bg); }
-/* 쪽 사이 + — 틈(12px)에 손을 대면 가는 줄과 + 가 뜬다 */
-.rail-ins { position: absolute; left: 24px; right: 0; bottom: -12px; height: 12px; opacity: 0; display: grid; place-items: center; z-index: 1; }
+/* 쪽 사이 + — 틈(14px)에 손을 대면 가는 줄과 + 가 뜬다 */
+.rail-ins { position: absolute; left: 28px; right: 6px; bottom: -8px; height: 14px; opacity: 0; display: grid; place-items: center; z-index: 1; }
 .rail-ins i { position: relative; width: 100%; height: 2px; border-radius: 1px; background: var(--accent); }
 .rail-ins i::after { content: "+"; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 13px/16px var(--ui); text-align: center; }
 .rail-ins:hover, .rail-ins:focus-visible { opacity: 1; }
-.rail-end button { margin-left: 24px; color: var(--faint); font-size: 12px; padding: 4px 0; }
+.rail-end { margin-top: 4px; }
+.rail-end button { margin-left: 28px; color: var(--faint); font-size: 12px; padding: 4px 0; }
 .rail-end button:hover { color: var(--text); }
 .rail-item .no .at { font: 600 11px var(--mono); color: var(--faint); opacity: 0; padding: 0 2px; border-radius: 3px; }
 .rail-item:hover .no .at, .rail-item .no .at:focus-visible { opacity: 1; }
 .rail-item .no .at:hover { color: var(--accent); background: var(--hair); }
 .thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 3px; overflow: hidden; background: var(--well); outline: 1px solid var(--hair); display: block; }
-.rail-item.on .thumb { outline: 1.5px solid var(--text); }
-.rail-item.drop-before .thumb { box-shadow: 0 -3px 0 var(--accent); }
+.rail-item.sel .thumb { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 놓을 자리 — 이 쪽 위 틈 가운데에 줄 */
+.rail-item.drop-before::before, .rail-end.drop-before::before { content: ""; position: absolute; left: 28px; right: 6px; top: -3px; height: 3px; border-radius: 2px; background: var(--accent); }
 /* 쪽 끌어 옮기기 (Workspace Rail · 2026.12.02) — 끄는 쪽은 들어 올린 듯 손을 따라오고(자리는 Rail 이 transform 으로), 맨 뒤에 놓을 자리는 「슬라이드 추가」 위에 줄 */
 .rail-item.dragging .thumb { opacity: 0.9; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28), 0 0 0 2px var(--accent); }
-.rail-end.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
+/* 여러 쪽을 함께 끌 때 — 끄는 쪽에 옮기는 수, 함께 가는 다른 고른 쪽은 흐리게 */
+.rail-item.carried { opacity: 0.35; }
+.thumb .drag-n { position: absolute; right: 4px; bottom: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 600 11px/18px var(--ui); text-align: center; }
+.rail-end { position: relative; }
 body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-select: none; }
 .thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 /* 구운 미리보기 (2026.12.02 thumbs.ts) — 처음 굽기 전에는 흰 쪽 바탕만 (대개 쪽 바탕이 희다. 바탕이 어두운 프레젠테이션은 잠깐 희게 보인다) */
@@ -1936,7 +1946,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rail-item.skip .no > span:first-child { text-decoration: line-through; }
 .rail-item.notmine:hover .thumb, .rail-item.notmine.on .thumb { opacity: 0.8; }
 /* 담당 거르기 · 담당표 (2026.11.27) — 쪽 목록 머리. 담당이 있거나 소유자가 공유 중일 때만 */
-.rail-filter { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px 24px; }
+.rail-filter { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px 28px; }
 .rail-board { padding: 3px 8px; border-radius: 12px; font-size: 11.5px; color: var(--dim); }
 .rail-board:hover, .rail-board.on { color: var(--text); background: var(--raise-2); }
 .rail-mine { display: inline-flex; gap: 4px; align-items: center; max-width: 100%; padding: 3px 10px; border-radius: 12px; font-size: 11.5px; color: var(--dim); outline: 1px solid var(--hair-2); outline-offset: -1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

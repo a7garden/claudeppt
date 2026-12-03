@@ -190,7 +190,8 @@ interface S {
 	setCurrent: (i: number) => void;
 	setFlow: (on: boolean) => void;
 	setTool: (t: Tool | "select" | "sketch") => void;
-	mentionSlide: (no: number) => void;
+	/** 요청칸에 @번호 를 넣는다. 여러 개면 한 번에 (쪽 목록에서 여러 개를 고른 채 끌어 놓기 · 우클릭) */
+	mentionSlide: (no: number | number[]) => void;
 	refill: (text: string) => void;
 	/** 새 슬라이드 — layout 이 없으면 PowerPoint 처럼 지금 쪽과 같은 틀(제목 슬라이드 다음이면 제목 및 내용) */
 	addSlide: (at: number, layout?: string) => Promise<void>;
@@ -707,6 +708,20 @@ function deckStep(get: () => S, change: () => Promise<void>, also: string[] = []
 		while (undoStack.length > UNDO_MAX) undoStack.shift();
 		redoStack = redoStack.filter((x) => x.by !== by);
 		syncHist();
+	});
+}
+
+/** 목차와 지금 쪽을 화면에 한 번에 넣고 deck.json 은 뒤에서 쓴다 (되돌리기 한 걸음은 deckStep 그대로). 쪽 목록 끌어 옮기기 · 지우기가 쓴다.
+ *  목차 · 지금 쪽을 따로 넣으면 그 사이 한 그림 동안 무대가 엉뚱한 쪽을 읽는다. 쓰기가 실패하면 파일 그대로 다시 읽어 화면을 되돌리고 알린다 */
+function putDeck(get: () => S, set: Setter, deck: Deck, current: number) {
+	set({ deck, current });
+	deckStep(get, () => writeDeck(get().dir, deck)).catch(async (e) => {
+		const d = await readDeck(get().dir).catch(() => null);
+		if (d && get().deck === deck) {
+			const id = deck.slides[get().current]?.id;
+			set({ deck: d, current: Math.max(0, d.slides.findIndex((s) => s.id === id)) });
+		}
+		get().notify(String(e), "err");
 	});
 }
 
@@ -1423,7 +1438,7 @@ export const useDeck = create<S>()((set, get) => ({
 		set({ flow });
 		try { localStorage.setItem("claudeppt.flow", flow ? "1" : "0"); } catch {}
 	},
-	mentionSlide: (no) => set({ insertReq: { text: `@${no}`, k: Date.now() } }),
+	mentionSlide: (no) => set({ insertReq: { text: [no].flat().map((n) => `@${n}`).join(" "), k: Date.now() } }),
 	refill: (text) => set({ insertReq: { text, whole: true, k: Date.now() } }),
 
 	// 쪽을 빼도 HTML 파일은 남긴다 — 지난 판 미리 보기 · 되돌리기가 그 파일을 읽는다
@@ -1637,7 +1652,10 @@ export const useDeck = create<S>()((set, get) => ({
 		if (id) get().removeSlides([id]);
 	},
 	// 2026.12.01 : 구역이 생기면서 옮기기 · 지우기를 sections.ts 로 모았다 — 구역 시작 슬라이드가 빠져도 구역이 이어진다
-	moveSlides: (ids, to) => void deckStep(get, async () => {
+	// 2026.12.03 : 옮기기 · 지우기는 화면에 먼저 넣고(목차 · 지금 쪽을 한 번에) 파일은 뒤에서 쓴다 (putDeck).
+	//   전에는 지금 쪽 번호만 먼저 바꾸고 deck.json 을 읽고 · 쓰고 · 다시 읽은 뒤에야 목차를 바꿔, 그동안 무대가 옛 차례의 엉뚱한 쪽과 그 앞뒤 쪽 창을 읽었다가
+	//   다시 읽었고(3번을 8번 뒤로 끌면 8번 쪽 창 넷을 헛되이 읽음 · 미리보기 실측), 끌어 놓은 쪽은 쓰기가 끝날 때까지 놓은 자리에 떠 있었다
+	moveSlides: (ids, to) => {
 		const deck = get().deck;
 		if (!deck || !ids.length) return;
 		const cur = deck.slides[get().current]?.id;
@@ -1645,10 +1663,9 @@ export const useDeck = create<S>()((set, get) => ({
 		if (r.slides.every((s, k) => s === deck.slides[k]) && JSON.stringify(r.sections) === JSON.stringify(normalize(deck.slides, deck.sections))) return;
 		// 지금 쪽은 옮긴 것의 첫 쪽 — PowerPoint 처럼 옮긴 곳이 무대에 보인다
 		const focus = r.slides.findIndex((s) => s.id === ids[0]);
-		get().setCurrent(focus >= 0 ? focus : Math.max(0, r.slides.findIndex((s) => s.id === cur)));
-		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
-	}),
-	removeSlides: (ids) => void deckStep(get, async () => {
+		putDeck(get, set, { ...deck, slides: r.slides, sections: r.sections }, focus >= 0 ? focus : Math.max(0, r.slides.findIndex((s) => s.id === cur)));
+	},
+	removeSlides: (ids) => {
 		const deck = get().deck;
 		if (!deck) return;
 		const r = removeIds(deck.slides, deck.sections, ids);
@@ -1656,9 +1673,8 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!r.slides.length || r.slides.length === deck.slides.length) return;
 		const cur = get().current;
 		const before = deck.slides.slice(0, cur).filter((s) => ids.includes(s.id)).length;
-		get().setCurrent(Math.min(cur - before, r.slides.length - 1));
-		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
-	}),
+		putDeck(get, set, { ...deck, slides: r.slides, sections: r.sections }, Math.min(cur - before, r.slides.length - 1));
+	},
 	addSection: async (at) => {
 		let made: string | null = null;
 		await deckStep(get, async () => {

@@ -8,7 +8,7 @@
 //                 처음 뜰 때는 다 그려질 때까지 쪽 크기의 빈 틀(스켈레톤)을 보인다
 //   ThumbFrame    쪽 목록 미리보기 — 슬라이드 창을 잠깐 띄워 그림으로 굽고 내린다 (thumbs.ts · 2026.12.02)
 //   useSlideRev · keepFrames   쪽 그림마다 제 rev 만 구독한다(쪽 목록은 잠잠해진 뒤 굽는다) · 이어 보기 차례가 바뀌어도 쪽 창을 다시 읽지 않고 옮긴다(moveBefore)
-//   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
+//   Rail          쪽 목록 — 끌어서 순서 바꾸기 · 여러 개 고르기(Ctrl · Shift · Ctrl+A, railSel.ts) · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
 //                 리본(Ribbon.tsx) — 무대 맨 위에 늘 붙어 있다(접으면 탭만) · 미니 도구 모음(FormatBar) — 요소를 고르면 그 곁에 선다.
@@ -62,6 +62,7 @@ import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { useZoomThumbs } from "./Zoom";
 import { bakeWidth, digest, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
+import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
@@ -441,6 +442,24 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[
 	];
 }
 
+/** 여러 쪽을 고른 채 우클릭 — 고른 쪽 모두에 한다 (PowerPoint 와 같다). ids 는 목차 차례 (railSel pickedIds) */
+function multiItems(ids: string[], t: ReturnType<typeof useT>): MenuItem[] {
+	const st = useDeck.getState();
+	const slides = st.deck?.slides ?? [];
+	const at = ids.map((id) => slides.findIndex((s) => s.id === id)).filter((k) => k >= 0);
+	const n = String(at.length);
+	const hidden = at.every((k) => slides[k].skip);
+	return [
+		{ label: t("mentionN"), run: () => st.mentionSlide(at.map((k) => k + 1)) },
+		"-",
+		// 뒤 쪽부터 — 복제는 바로 뒤에 끼워 넣으니 앞 쪽의 자리가 밀리지 않는다
+		{ label: t("duplicateN").replace("{n}", n), run: () => { for (const k of [...at].reverse()) void st.duplicateSlide(k); } },
+		{ label: t("skipSlide"), checked: hidden, run: () => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: hidden ? undefined : true } : s)) })) },
+		"-",
+		{ label: t("removeSlidesN").replace("{n}", n), kbd: "Delete", danger: true, run: () => st.removeSlides(ids), disabled: at.length >= slides.length },
+	];
+}
+
 /** 점 편집 중 우클릭한 점(v) · 선분(s) — rt.js contextmenu 가 보낸다. k 는 점 종류(c 꼭짓점 · s 부드러운 점 · t 직선 점) */
 type PtHit = { kind: "v" | "s"; ri: number; pi: number; k?: string; t?: number; curved?: boolean };
 /** 점 편집 메뉴 — PowerPoint 의 점 · 세그먼트 우클릭 메뉴와 같은 차례. 고르면 rt.js ptOp 이 고친다 (2026.12.02) */
@@ -550,7 +569,7 @@ export default function Workspace() {
 		return () => removeEventListener("keydown", k);
 	}, [setTool, setCurrent]);
 	const t = useT();
-	const [railW0, setRailW0] = useWidth("rail", 148, 96, 280);
+	const [railW0, setRailW0] = useWidth("rail", 164, 96, 280);
 	// 개요 보기는 글을 읽고 쓰는 칸이라 쪽 목록보다 넓다 — 너비를 따로 기억한다 (2026.12.01)
 	const outline = useOutline((s) => s.on);
 	const [outW, setOutW] = useWidth("outline", 320, 220, 600);
@@ -609,24 +628,37 @@ function Rail() {
 	const lastTools = useDeck((s) => s.turns[s.turns.length - 1]?.tools);
 	const vdiff = useDeck((s) => s.vdiff);
 	const mentionSlide = useDeck((s) => s.mentionSlide);
-	const move = useDeck((s) => s.moveSlide);
+	const moveSlides = useDeck((s) => s.moveSlides);
 	const addSlide = useDeck((s) => s.addSlide);
-	const removeSlide = useDeck((s) => s.removeSlide);
-	const [drag, setDrag] = useState<number | null>(null);
+	const removeSlides = useDeck((s) => s.removeSlides);
+	// 고른 쪽 (railSel.ts · 2026.12.03) — 그냥 누르기 · Ctrl · Shift 로 여러 개. 지금 쪽이 고른 것 밖으로 가면(휠 · 방향키) 그 쪽 하나로 돌아간다
+	const selIds = useRailSel((s) => s.ids);
+	const curId = live.slides[current]?.id;
+	useEffect(() => { if (curId && !useRailSel.getState().ids.includes(curId)) useRailSel.setState({ ids: [curId], anchor: curId }); }, [curId]);
+	const picked = useMemo(() => new Set(curId && selIds.includes(curId) ? selIds : curId ? [curId] : []), [selIds, curId]);
+	const pick = (e: React.MouseEvent | React.KeyboardEvent, i: number) => {
+		if (preview) return setCurrent(i);
+		const order = live.slides.map((s) => s.id);
+		const r = pickSlides(order, useRailSel.getState(), order[i], e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "one");
+		useRailSel.setState({ ids: r.ids, anchor: r.anchor });
+		setCurrent(order.indexOf(r.current));
+	};
+	// 끄는 쪽 자리와 함께 옮기는 쪽 수 — 여러 개면 끄는 쪽에 수를 달고 나머지 고른 쪽은 흐리게
+	const [drag, setDrag] = useState<{ i: number; n: number } | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
 	// 쪽 끌어 옮기기 — 포인터로 (2026.12.02). 전에는 HTML 끌기(draggable · dragover · drop)였는데, 창에 파일 끌어 놓기(tauri dragDropEnabled)를 켜 두면
 	//   Windows WebView2 가 페이지 안 끌기의 dragover · drop 을 보내지 않아 7번을 1번 자리로 끌어도 옮겨지지 않았다.
 	//   5px 넘게 움직이면 끌기로 본다. 쪽 위에 놓으면 그 쪽의 위 반이면 앞, 아래 반이면 뒤로 옮기고, 요청칸에 놓으면 그 쪽을 요청에 넣는다(전의 끌어 놓기와 같다)
 	//   끄는 쪽은 PowerPoint 처럼 손을 따라 움직이고(transform — 쪽 그림 iframe 을 다시 읽지 않는다), 놓으면 쪽들이 새 자리로 미끄러져 간다(FLIP)
-	const press = useRef<{ i: number; x: number; y: number; on: boolean; el: HTMLElement | null; top: number } | null>(null);
+	//   2026.12.03 : 고른 쪽이 여럿이면 함께 옮긴다. Ctrl · Shift 를 누른 채 누르면 끌지 않고 고르기만 한다
+	const press = useRef<{ i: number; ids: string[]; x: number; y: number; on: boolean; el: HTMLElement | null; top: number } | null>(null);
 	const dragged = useRef(false);
 	/** 놓은 순간 쪽마다의 자리 — 쪽 차례가 바뀌어 다시 그려진 뒤(useLayoutEffect) 그 자리에서 새 자리로 미끄러지게 */
-	const flip = useRef<{ at: Map<HTMLElement, DOMRect>; timer: number } | null>(null);
+	const flip = useRef<{ at: Map<HTMLElement, DOMRect> } | null>(null);
 	const glide = () => {
 		const f = flip.current;
 		if (!f) return;
 		flip.current = null;
-		clearTimeout(f.timer);
 		const els = [...f.at.keys()].filter((el) => el.isConnected);
 		for (const el of els) { el.style.transition = "none"; el.style.transform = ""; el.style.zIndex = ""; el.style.pointerEvents = ""; }
 		const moves = els.map((el) => { const a = f.at.get(el)!, b = el.getBoundingClientRect(); return [el, a.left - b.left, a.top - b.top] as const; }).filter(([, dx, dy]) => Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5);
@@ -641,8 +673,11 @@ function Rail() {
 	// 차례가 바뀐 그림이 화면에 오르기 전에 미끄러짐을 건다
 	useLayoutEffect(glide, [deck.slides]);
 	const railDrag = (e: React.PointerEvent, i: number) => {
-		if (e.button !== 0 || preview) return;
-		press.current = { i, x: e.clientX, y: e.clientY, on: false, el: e.currentTarget.closest<HTMLElement>(".rail-item"), top: listRef.current?.scrollTop ?? 0 };
+		if (e.button !== 0 || preview || e.shiftKey || e.ctrlKey || e.metaKey) return;
+		// 고른 쪽 하나를 끌면 고른 쪽 모두를(목차 차례로), 고르지 않은 쪽을 끌면 그 쪽만 옮긴다
+		const id = deck.slides[i].id;
+		const ids = picked.size > 1 && picked.has(id) ? live.slides.filter((s) => picked.has(s.id)).map((s) => s.id) : [id];
+		press.current = { i, ids, x: e.clientX, y: e.clientY, on: false, el: e.currentTarget.closest<HTMLElement>(".rail-item"), top: listRef.current?.scrollTop ?? 0 };
 		const box = () => document.querySelector(".talk .box");
 		/** 놓을 자리 — 쪽 번호(「이 자리 앞에」) · 요청칸이면 "talk" · 그 밖이면 null */
 		const target = (x: number, y: number): number | "talk" | null => {
@@ -662,7 +697,7 @@ function Rail() {
 			if (!p.on) {
 				if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < 5) return;
 				p.on = true;
-				setDrag(p.i);
+				setDrag({ i: p.i, n: p.ids.length });
 				document.body.classList.add("rail-dragging");
 				// 끄는 쪽이 놓을 자리 찾기(elementFromPoint)를 가리지 않게
 				if (p.el) { p.el.style.pointerEvents = "none"; p.el.style.zIndex = "5"; p.el.style.transition = "none"; }
@@ -694,12 +729,13 @@ function Rail() {
 			const at = ev.type === "pointercancel" ? null : target(ev.clientX, ev.clientY);
 			// 쪽마다 지금 자리를 적어 둔다(끄는 쪽은 놓은 자리). 차례가 바뀌면 그 자리에서 새 자리로, 안 바뀌면 끄는 쪽만 제자리로 미끄러진다
 			const items = [...(listRef.current?.querySelectorAll<HTMLElement>(".rail-item") ?? [])];
-			flip.current = { at: new Map(items.map((el) => [el, el.getBoundingClientRect()])), timer: 0 };
-			// 제 자리(바로 앞 · 바로 뒤) · 목록 밖 · 요청칸이면 차례가 그대로다. 옮겨도 쓰기가 실패하면 차례가 안 바뀐다 — 잠시 뒤 제자리로
-			const moving = typeof at === "number" && at !== p.i && at !== p.i + 1;
-			if (moving) { flip.current.timer = window.setTimeout(glide, 1500); move(p.i, at); }
-			else glide();
-			if (at === "talk") mentionSlide(p.i + 1);
+			flip.current = { at: new Map(items.map((el) => [el, el.getBoundingClientRect()])) };
+			// 차례는 화면에 바로 들어가고 파일은 뒤에서 쓴다 (store putDeck) — 바뀌었으면 다시 그린 뒤 미끄러진다(useLayoutEffect).
+			// 제 자리 · 목록 밖 · 요청칸 · 팀원(소유자만 옮긴다)이면 차례가 그대로다 — 끄는 쪽만 제자리로
+			const before = useDeck.getState().deck;
+			if (typeof at === "number") moveSlides(p.ids, at);
+			if (useDeck.getState().deck === before) glide();
+			if (at === "talk") { const now = useDeck.getState().deck?.slides ?? []; mentionSlide(p.ids.map((x) => now.findIndex((s) => s.id === x) + 1).filter((n) => n > 0)); }
 		};
 		addEventListener("pointermove", move_);
 		addEventListener("pointerup", up);
@@ -738,7 +774,25 @@ function Rail() {
 	return (
 		<nav className="rail" ref={listRef} aria-label={t("slides")}
 			onKeyDown={(e) => {
-				if (e.key === "Delete" && !preview) removeSlide(current);
+				if (preview || (e.target as Element).closest?.("input, textarea, [contenteditable]")) return;
+				const order = live.slides.map((s) => s.id);
+				// Delete · Backspace 고른 쪽 모두 삭제 · Ctrl+A 모두 고르기 · Shift+↑↓ 고른 범위 넓히기 · Esc 지금 쪽 하나로 (PowerPoint 와 같다)
+				if (e.key === "Delete" || e.key === "Backspace") {
+					removeSlides(pickedIds());
+					// 누르던 쪽이 지워져 초점이 문서로 빠지면 이어서 Delete 를 눌러도 목록이 받지 못한다 — 새 지금 쪽으로
+					requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(".rail-item.on .thumb")?.focus({ preventScroll: true }));
+				}
+				else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") useRailSel.setState({ ids: order, anchor: useRailSel.getState().anchor ?? curId ?? null });
+				else if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+					const to = Math.max(0, Math.min(order.length - 1, current + (e.key === "ArrowUp" ? -1 : 1)));
+					const r = pickSlides(order, useRailSel.getState(), order[to], "range");
+					useRailSel.setState({ ids: r.ids, anchor: r.anchor });
+					setCurrent(to);
+				} else if (e.key === "Escape" && picked.size > 1 && curId) useRailSel.setState({ ids: [curId], anchor: curId });
+				else return;
+				e.preventDefault();
+				// 앱 전체 키(쪽 넘김 · 도구 · Esc)로 가지 않게
+				e.stopPropagation();
 			}}>
 			{(people.length > 0 || (sharing && !remote)) && (
 				<div className="rail-filter">
@@ -762,9 +816,14 @@ function Rail() {
 				// 판 비교 중이면 고른 판과 다른 쪽에 점선 테두리 · 그 뒤에 생긴 쪽에 「새」 — 바뀐 쪽만 골라 넘겨 볼 수 있게
 				const vs = !preview ? vdiff?.slides[sl.id] : undefined;
 				return <Fragment key={sl.id}>{head}
-					<div data-i={i} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (drag === i ? " dragging" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
-						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다
-						onContextMenu={(e) => { setCurrent(i); openMenu(e, preview ? previewItems(t) : [...slideItems(i, live.slides.length, t), "-", ...sectionItems(t, i), ...assignItems(sl.id, t)]); }}>
+					<div data-i={i} className={"rail-item" + (i === current ? " on" : "") + (!preview && picked.has(sl.id) ? " sel" : "") + (dropAt === i ? " drop-before" : "") + (drag?.i === i ? " dragging" : "") + (drag && drag.n > 1 && drag.i !== i && picked.has(sl.id) ? " carried" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
+						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다. 여러 개 고른 쪽 위에서는 고른 것을 그대로 두고 고른 쪽 모두에
+						onContextMenu={(e) => {
+							if (!preview && picked.size > 1 && picked.has(sl.id)) return openMenu(e, multiItems(pickedIds(), t));
+							if (!preview) useRailSel.setState({ ids: [sl.id], anchor: sl.id });
+							setCurrent(i);
+							openMenu(e, preview ? previewItems(t) : [...slideItems(i, live.slides.length, t), "-", ...sectionItems(t, i), ...assignItems(sl.id, t)]);
+						}}>
 						<div className="no">
 							{/* 숨긴 슬라이드는 PowerPoint 처럼 번호에 빗금 */}
 							<span title={sl.skip ? t("skipSlide") : undefined}>{i + 1}</span>
@@ -777,9 +836,10 @@ function Rail() {
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
 						</div>
 						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={false} onPointerDown={(e) => railDrag(e, i)}
-							onClick={() => { if (!dragged.current) setCurrent(i); }} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
+							onClick={(e) => { if (!dragged.current) pick(e, i); }} aria-pressed={!preview && picked.size > 1 ? picked.has(sl.id) : undefined} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
 							<ThumbFrame sid={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
+							{drag?.i === i && drag.n > 1 && <span className="drag-n" aria-hidden>{drag.n}</span>}
 						</button>
 						{/* 쪽 사이 틈에 손을 대면 「+」 줄이 뜬다 — 끝에만 있는 빈 쪽 상자보다 원하는 자리에 바로 끼운다 */}
 						{!preview && <button className="rail-ins" onClick={() => addSlide(i + 1)} title={t("addSlide")} aria-label={`${t("addSlide")} (${i + 1} ↓)`}><i /></button>}

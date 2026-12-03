@@ -681,6 +681,8 @@ function remoteActions() {
 		duplicateSlide: hostOnly,
 		moveSlide: () => { hostOnly(); },
 		removeSlide: () => { hostOnly(); },
+		moveSlides: () => { hostOnly(); },
+		removeSlides: () => { hostOnly(); },
 		saveDeck: hostOnly,
 		restore: hostOnly,
 		restoreSlide: hostOnly,
