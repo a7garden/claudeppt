@@ -419,8 +419,6 @@ function Templates({ onClose }: { onClose: () => void }) {
 								? <span className="on">{t("tplNewUses")}</span>
 								: <button onClick={() => useForNew(owned?.id ?? addPreset(peek).id)} title={owned ? t("tplRecUseOwned").replace("{name}", owned.name) : t("tplRecUseAdd")}>{t("useForNew")}</button>)
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
-							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
-							{!peek && sh.original && <span title={t("tplOriginalHint")}>{t("tplOriginal")}</span>}
 						</div>
 						{/* 큰 단추 한 줄 — 샘플을 고쳤으면 그 오른쪽에 「원래대로」 (사용자 · 2026.12.03) */}
 						<div className="tpl-acts">
