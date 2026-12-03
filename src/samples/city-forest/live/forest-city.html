@@ -159,31 +159,35 @@ function frame(now) {
 	const t = elapsed % LOOP;
 
 	let g = 1, count;
+	const hold = t >= GROW && t < GROW + HOLD;
 	if (t < GROW) count = Math.floor(t / GROW * TREES);
-	else if (t < GROW + HOLD) count = TREES;
+	else if (hold) count = TREES;
 	else { g = 1 - inOut(clamp01((t - GROW - HOLD) / SHRINK)); count = Math.round(TREES * g); }
 
-	for (let i = 0; i < TREES; i++) {
-		const tr = trees[i];
-		const x = clamp01((t - tr.start) / 0.9);
-		const sc = x <= 0 ? 0 : outBack(x) * g;
-		scales[i] = clamp01(sc);
-		const k = Math.max(sc, 0.0001) * tr.k;
-		p.set(tr.x, 0.06, tr.z); s.set(k, k, k); q.setFromAxisAngle(yAxis, tr.rot);
-		m4.compose(p, q, s);
-		trunks.setMatrixAt(i, m4);
-		crowns.setMatrixAt(i, m4);
-	}
-	trunks.instanceMatrix.needsUpdate = true;
-	crowns.instanceMatrix.needsUpdate = true;
+	// 다 자란 뒤 멈춰 있는 동안은 도시만 돈다. 나무 천 그루의 행렬을 매 장 다시 쓰면 그 쪽이 열린 동안 앱이 바쁘다
+	if (!hold) {
+		for (let i = 0; i < TREES; i++) {
+			const tr = trees[i];
+			const x = clamp01((t - tr.start) / 0.9);
+			const sc = x <= 0 ? 0 : outBack(x) * g;
+			scales[i] = clamp01(sc);
+			const k = Math.max(sc, 0.0001) * tr.k;
+			p.set(tr.x, 0.06, tr.z); s.set(k, k, k); q.setFromAxisAngle(yAxis, tr.rot);
+			m4.compose(p, q, s);
+			trunks.setMatrixAt(i, m4);
+			crowns.setMatrixAt(i, m4);
+		}
+		trunks.instanceMatrix.needsUpdate = true;
+		crowns.instanceMatrix.needsUpdate = true;
 
-	for (let ci = 0; ci < cells.length; ci++) {
-		const ids = cells[ci].trees;
-		let f = 0;
-		for (let n = 0; n < ids.length; n++) f += scales[ids[n]];
-		tiles.setColorAt(ci, tmpC.copy(GREY).lerp(GREEN, f / ids.length));
+		for (let ci = 0; ci < cells.length; ci++) {
+			const ids = cells[ci].trees;
+			let f = 0;
+			for (let n = 0; n < ids.length; n++) f += scales[ids[n]];
+			tiles.setColorAt(ci, tmpC.copy(GREY).lerp(GREEN, f / ids.length));
+		}
+		tiles.instanceColor.needsUpdate = true;
 	}
-	tiles.instanceColor.needsUpdate = true;
 
 	if (count !== shown) {
 		shown = count;

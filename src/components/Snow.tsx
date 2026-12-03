@@ -42,7 +42,7 @@ function Flakes() {
 			vy: 12 + Math.random() * 22,
 			sway: 6 + Math.random() * 14,
 			phase: Math.random() * Math.PI * 2,
-			a: 0.25 + Math.random() * 0.35,
+			a: [0.3, 0.4, 0.5, 0.58][Math.floor(Math.random() * 4)],
 		});
 		const fit = () => {
 			const dpr = devicePixelRatio || 1;
@@ -54,27 +54,53 @@ function Flakes() {
 			while (flakes.length < n) flakes.push(make(false));
 			flakes.length = n;
 		};
+		// 같은 밝기끼리 모아 한 번에 칠한다. 눈송이마다 색을 바꾸면 처음 화면이 내내 바빠진다
+		const bands = [0.3, 0.4, 0.5, 0.58];
 		const tick = (now: number) => {
-			const dt = Math.min(0.05, (now - last) / 1000);
+			raf = 0;
+			if (document.hidden) return;
+			const dt = (now - last) / 1000;
+			// 천천히 내리는 눈은 초당 서른 장이면 충분하다. 카드 그림 굽기와 프레임을 다투지 않게
+			if (dt < 0.032) { raf = requestAnimationFrame(tick); return; }
 			last = now;
-			ctx.clearRect(0, 0, w, h);
+			const step = Math.min(0.05, dt);
 			for (const f of flakes) {
-				f.y += f.vy * dt;
-				f.phase += dt * 0.8;
+				f.y += f.vy * step;
+				f.phase += step * 0.8;
 				if (f.y > h + 10) Object.assign(f, make(true));
-				const x = f.x + Math.sin(f.phase) * f.sway;
+			}
+			ctx.clearRect(0, 0, w, h);
+			ctx.fillStyle = "#fff";
+			for (const a of bands) {
+				ctx.globalAlpha = a;
 				ctx.beginPath();
-				ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
-				ctx.fillStyle = `rgba(255,255,255,${f.a})`;
+				for (const f of flakes) {
+					if (f.a !== a) continue;
+					const x = f.x + Math.sin(f.phase) * f.sway;
+					ctx.moveTo(x + f.r, f.y);
+					ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
+				}
 				ctx.fill();
 			}
+			ctx.globalAlpha = 1;
 			raf = requestAnimationFrame(tick);
 		};
+		const wake = () => { if (!document.hidden && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
 		const ro = new ResizeObserver(fit);
 		ro.observe(cv);
 		fit();
-		raf = requestAnimationFrame(tick);
-		return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+		const begin = () => wake();
+		const idle = typeof requestIdleCallback === "function"
+			? requestIdleCallback(begin, { timeout: 700 })
+			: window.setTimeout(begin, 400);
+		document.addEventListener("visibilitychange", wake);
+		return () => {
+			if (typeof requestIdleCallback === "function" && typeof idle === "number") cancelIdleCallback(idle);
+			else clearTimeout(idle as number);
+			document.removeEventListener("visibilitychange", wake);
+			cancelAnimationFrame(raf);
+			ro.disconnect();
+		};
 	}, []);
 	return <canvas ref={ref} className="snow" aria-hidden />;
 }

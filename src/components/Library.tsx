@@ -70,19 +70,25 @@ export function useLibItems() {
 	useEffect(() => {
 		let on = true;
 		(async () => {
+			const show = async (list: { dir: string; deck: unknown; modified: number }[]) => {
+				const seen = new Set(list.map((l) => keyOf(l.dir)));
+				const extra: LibItem[] = [];
+				for (const d of [...s.recent, ...knownDirs(useSettings.getState().s.catalog)]) {
+					if (seen.has(keyOf(d))) continue;
+					seen.add(keyOf(d));
+					try { extra.push({ dir: d, deck: JSON.parse(await api.readText(d, "deck.json")), modified: 0 }); } catch {}
+				}
+				if (!on) return;
+				setInLib(new Set(list.map((l) => keyOf(l.dir))));
+				setItems([...list, ...extra]);
+			};
 			let lib = await api.library(s.library).catch(() => []);
+			// 있는 목록을 먼저 보여 준다. 샘플을 까는 동안 처음 화면이 빈 채로 기다리지 않게
+			await show(lib);
 			// 처음 설치면 샘플 덱을 깔고 다시 읽는다 (samples.ts)
-			if (!remote && await maybeSeed(lib.length)) lib = await api.library(s.library).catch(() => []);
-			const seen = new Set(lib.map((l) => keyOf(l.dir)));
-			const extra: LibItem[] = [];
-			for (const d of [...s.recent, ...knownDirs(useSettings.getState().s.catalog)]) {
-				if (seen.has(keyOf(d))) continue;
-				seen.add(keyOf(d));
-				try { extra.push({ dir: d, deck: JSON.parse(await api.readText(d, "deck.json")), modified: 0 }); } catch {}
-			}
-			if (!on) return;
-			setInLib(new Set(lib.map((l) => keyOf(l.dir))));
-			setItems([...lib, ...extra]);
+			if (!on || remote || !await maybeSeed(lib.length)) return;
+			lib = await api.library(s.library).catch(() => []);
+			await show(lib);
 		})();
 		return () => { on = false; };
 	}, [s.library, s.recent, tick]);

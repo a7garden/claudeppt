@@ -476,9 +476,12 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	return deck;
 }
 
+// 샘플 덱을 여러 개 깔 때 2MB 글꼴을 덱마다 다시 받지 않게 한 번만 읽는다
+let fontBytes: Promise<Uint8Array> | null = null;
 export async function embedFont(dir: string) {
 	if (await api.exists(dir, "assets/fonts/PretendardVariable.woff2")) return;
-	const buf = new Uint8Array(await (await fetch(fontUrl)).arrayBuffer());
+	fontBytes ??= fetch(fontUrl).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b));
+	const buf = await fontBytes.catch((e) => { fontBytes = null; throw e; });
 	await api.writeBytes(dir, "assets/fonts/PretendardVariable.woff2", buf); // 2026.11.30 : 2MB 글꼴을 base64 로 바꾸지 않고 바이트 그대로
 }
 

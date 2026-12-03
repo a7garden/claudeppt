@@ -24,17 +24,32 @@ export default function Mascot() {
 	const [happy, setHappy] = useState(false);
 
 	// 눈 · 몸 기울기: 그릴 때마다 React 를 거치지 않고 transform 만 바꾼다. 마우스가 창 밖이면 정면을 본다.
-	// 슬라이드 창(iframe) 위에서는 움직임이 이 문서에 오지 않아 마지막 자리를 보고 있다
+	// 슬라이드 창(iframe) 위에서는 움직임이 이 문서에 오지 않아 마지막 자리를 보고 있다.
+	// 도마뱀 자리는 제목 줄이 바뀔 때만 잰다. 마우스가 움직일 때마다 재면, 쪽을 끄는 동안 창 전체가 다시 배치된다.
 	useEffect(() => {
 		let raf = 0, x = 0, y = 0, away = true;
+		let cx = 0, cy = 0, px = Number.NaN, py = Number.NaN, pt = Number.NaN;
+		const b = btn.current;
+		const measure = () => {
+			if (!b) return;
+			const r = b.getBoundingClientRect();
+			cx = r.left + r.width / 2;
+			cy = r.top + r.height / 2;
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		if (b) ro.observe(b);
+		const center = b?.parentElement;
+		if (center) ro.observe(center);
+		const bar = b?.closest(".titlebar");
+		if (bar && bar !== center) ro.observe(bar);
+		addEventListener("resize", measure);
 		const draw = () => {
 			raf = 0;
-			const b = btn.current;
-			if (!b || !look.current || !lean.current) return;
+			if (!look.current || !lean.current) return;
 			let ex = 0, ey = 0, tilt = 0;
 			if (!away) {
-				const r = b.getBoundingClientRect();
-				const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+				const dx = x - cx, dy = y - cy;
 				const d = Math.hypot(dx, dy) || 1;
 				// 바로 위에 있으면 덜 굴린다. 멀리 있는 것을 볼 때만 눈이 끝까지 간다
 				const k = Math.min(1, d / 140);
@@ -42,15 +57,18 @@ export default function Mascot() {
 				ey = (dy / d) * 4.5 * k;
 				tilt = Math.max(-1, Math.min(1, dx / 500)) * 7;
 			}
-			look.current.style.transform = `translate(${ex.toFixed(2)}px, ${ey.toFixed(2)}px)`;
-			lean.current.style.transform = `rotate(${tilt.toFixed(2)}deg)`;
+			const rx = Math.round(ex * 20) / 20, ry = Math.round(ey * 20) / 20, rt = Math.round(tilt * 20) / 20;
+			if (rx === px && ry === py && rt === pt) return;
+			px = rx; py = ry; pt = rt;
+			look.current.style.transform = `translate(${rx}px, ${ry}px)`;
+			lean.current.style.transform = `rotate(${rt}deg)`;
 		};
 		const move = (e: PointerEvent) => { x = e.clientX; y = e.clientY; away = false; if (!raf) raf = requestAnimationFrame(draw); };
 		const leave = (e: MouseEvent) => { if (!e.relatedTarget) { away = true; if (!raf) raf = requestAnimationFrame(draw); } };
 		addEventListener("pointermove", move, { passive: true });
 		document.addEventListener("mouseout", leave);
-		return () => { removeEventListener("pointermove", move); document.removeEventListener("mouseout", leave); cancelAnimationFrame(raf); };
-	}, []);
+		return () => { removeEventListener("pointermove", move); document.removeEventListener("mouseout", leave); removeEventListener("resize", measure); ro.disconnect(); cancelAnimationFrame(raf); };
+	}, [deck]);
 
 	// 깜빡임: 2.5 ~ 6초마다 한 번, 가끔은 두 번
 	useEffect(() => {
