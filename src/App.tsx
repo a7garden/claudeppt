@@ -50,21 +50,21 @@ export default function App() {
 	useTheme();
 	// 띄운 메뉴 · 팝업이 창 · 좁은 칸 밖으로 나가 잘리면 안으로 당긴다 (keepInView.ts)
 	useEffect(() => watchKeepInView(), []);
-	// 2026.12.02 : 덱 창이 여럿이다 (windows.ts) — 앱 전체에 하나뿐인 일(업데이트 · CLI 통로 · 협업 서버 · 초대 링크 · 내 Claude)은 main 창만 맡는다
+	// 2026.12.02 : 프레젠테이션 창이 여럿이다 (windows.ts) — 앱 전체에 하나뿐인 일(업데이트 · CLI 통로 · 협업 서버 · 초대 링크 · 내 Claude)은 main 창만 맡는다
 	const host = loaded && !remote && isMain;
 	useAutoUpdate(loaded && isMain);
-	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 덱을 만든다
+	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 프레젠테이션을 만든다
 	useEffect(() => { if (host) startRemote().catch((e) => console.error("제어 통로", e)); }, [host]);
-	// 업데이트를 설치하며 다시 켰으면 그때 열려 있던 덱을 다시 연다
+	// 업데이트를 설치하며 다시 켰으면 그때 열려 있던 프레젠테이션을 다시 연다
 	useEffect(() => { if (host) resumeAfterUpdate(); }, [host]);
-	// 「새 창」으로 연 창 — 받은 덱을 연다. 덱이 없으면 처음 화면
+	// 「새 창」으로 연 창 — 받은 프레젠테이션을 연다. 프레젠테이션이 없으면 처음 화면
 	useEffect(() => { if (loaded && !isMain && firstDeck) openAny(firstDeck); }, [loaded]);
-	// 협업 브라우저 — 호스트 서버에 붙어 덱 · 대화를 받는다 (collab.ts)
+	// 협업 브라우저 — 호스트 서버에 붙어 프레젠테이션 · 대화를 받는다 (collab.ts)
 	useEffect(() => { if (loaded && remote) connect(); }, [loaded]);
 	useEffect(() => { if (host) resumeHost().catch(() => {}); }, [host]);
-	// 누른 초대 링크(claudeppt://…)로 공유 덱에 들어간다 (lib/join.ts)
+	// 누른 초대 링크(claudeppt://…)로 공유 프레젠테이션에 들어간다 (lib/join.ts)
 	useEffect(() => { if (host) import("./lib/join").then((j) => j.watchJoinLinks()).catch(() => {}); }, [host]);
-	// 내 PC 의 Claude 를 켜 둔 공유 덱에 다시 붙는다 (runner.ts)
+	// 내 PC 의 Claude 를 켜 둔 공유 프레젠테이션에 다시 붙는다 (runner.ts)
 	useEffect(() => { if (host) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [host]);
 	// 제목 줄 설정 단추 — 다시 누르면 닫는다
 	useEffect(() => onAppCmd("settingsToggle", () => { if (!remote) setSettings((v) => !v); }), []);
@@ -73,7 +73,7 @@ export default function App() {
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			if (e.ctrlKey && e.key === "," && !remote) { e.preventDefault(); setSettings((v) => !v); }
-			// 새 창 — 처음 화면을 새 창에. 이 창의 덱 · Claude 작업은 그대로 둔다 (PowerPoint 의 Ctrl+N 은 새 프레젠테이션이라 Shift 를 더했다)
+			// 새 창 — 처음 화면을 새 창에. 이 창의 프레젠테이션 · Claude 작업은 그대로 둔다 (PowerPoint 의 Ctrl+N 은 새 프레젠테이션이라 Shift 를 더했다)
 			if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyN" && !remote) { e.preventDefault(); openWindow(); }
 			if (e.key === "Escape" && settings) setSettings(false);
 			// 되돌리기 · 다시 하기 — 글 칸 안에서는 그 칸의 되돌리기를 쓴다
@@ -148,7 +148,7 @@ function Toasts() {
 	);
 }
 
-/** 협업 브라우저 — 호스트가 덱을 열기 전 · 연결이 끊긴 동안 */
+/** 협업 브라우저 — 호스트가 프레젠테이션을 열기 전 · 연결이 끊긴 동안 */
 function RemoteWaiting() {
 	const t = useT();
 	const { connected, ended, kicked, away } = useCollab();

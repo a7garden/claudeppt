@@ -16,7 +16,7 @@ pub fn inside(root: &str, rel: &str) -> Res<PathBuf> {
 	let Ok(root_canon) = root_path.canonicalize() else {
 		return Ok(root_path.join(rel));
 	};
-	// 있는 곳까지 풀어, 덱 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
+	// 있는 곳까지 풀어, 프레젠테이션 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
 	let joined = root_canon.join(rel);
 	let mut tail = Vec::new();
 	let mut cur = joined.as_path();
@@ -85,6 +85,32 @@ pub fn fs_exists(root: String, rel: String) -> Res<bool> {
 	Ok(inside(&root, &rel)?.exists())
 }
 
+/// 첨부 폴더(.claudeppt/attach)의 파일 하나를 지운다 — 자료함의 지우기 (2026.12.02).
+/// 그 폴더 바로 아래 파일만 받는다: 화면이 다른 경로를 넘겨도 덱 파일 · 기록(.git)을 지우지 못하게
+#[tauri::command]
+pub fn fs_remove_attach(root: String, name: String) -> Res<()> {
+	if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
+		return Err("첨부 파일 이름이 아니다".into());
+	}
+	let p = inside(&root, &format!(".claudeppt/attach/{name}"))?;
+	if !p.is_file() {
+		return Ok(());
+	}
+	std::fs::remove_file(p).map_err(err)
+}
+
+/// 폴더 바로 아래의 파일들 — (이름, 크기, 고친 때 ms). 하위 폴더는 뺀다. 폴더가 없으면 빈 목록.
+/// 2026.12.02 : 자료함(MaterialBox)이 첨부 폴더(.claudeppt/attach)를 본다. 지난 요청 기록만 보면 기록에 없는 첨부가 빠졌다
+#[tauri::command]
+pub fn fs_list(root: String, rel: String) -> Res<Vec<(String, u64, u64)>> {
+	let Ok(rd) = std::fs::read_dir(inside(&root, &rel)?) else { return Ok(vec![]) };
+	Ok(rd.flatten().filter_map(|e| {
+		let m = e.metadata().ok().filter(|m| m.is_file())?;
+		let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+		Some((e.file_name().to_string_lossy().into_owned(), m.len(), at))
+	}).collect())
+}
+
 /// 큰 파일을 날바이트로 주고받는다. base64 문자열로 오가면 수백 MB PPTX 에서 웹뷰가 메모리를 못 이겨 멈춘다
 /// (base64 로 ⅓ 불고 · JSON 문자열로 한 번 더 복사되고 · JS 에서 글자마다 다시 바이트로 바꾼다).
 #[tauri::command(async)]
@@ -126,6 +152,31 @@ fn header(request: &tauri::ipc::Request, k: &str) -> Res<String> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// 자료함의 지우기 · 목록 — 첨부 폴더 바로 아래 파일만 지우고, 덱 파일 · 다른 폴더는 이름을 꾸며도 건드리지 못한다 (2026.12.02)
+	#[test]
+	fn remove_attach_only_touches_the_attach_folder() {
+		let root = std::env::temp_dir().join(format!("cppt-attach-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&root);
+		std::fs::create_dir_all(root.join(".claudeppt/attach/sub")).unwrap();
+		std::fs::write(root.join(".claudeppt/attach/a.pdf"), b"pdf").unwrap();
+		std::fs::write(root.join(".claudeppt/attach/a.pdf.txt"), b"txt").unwrap();
+		std::fs::write(root.join("deck.json"), b"{}").unwrap();
+		let r = root.to_string_lossy().into_owned();
+		let mut names: Vec<String> = fs_list(r.clone(), ".claudeppt/attach".into()).unwrap().into_iter().map(|x| x.0).collect();
+		names.sort();
+		assert_eq!(names, ["a.pdf", "a.pdf.txt"], "하위 폴더는 목록에 없다");
+		assert!(fs_list(r.clone(), "none".into()).unwrap().is_empty(), "없는 폴더는 빈 목록");
+		for bad in ["../../deck.json", "..\\..\\deck.json", "sub/x", "C:x", ".", "..", ""] {
+			assert!(fs_remove_attach(r.clone(), bad.into()).is_err(), "{bad}");
+		}
+		assert!(root.join("deck.json").exists());
+		fs_remove_attach(r.clone(), "a.pdf".into()).unwrap();
+		assert!(!root.join(".claudeppt/attach/a.pdf").exists());
+		assert!(root.join(".claudeppt/attach/a.pdf.txt").exists(), "짝은 화면이 따로 지운다");
+		fs_remove_attach(r.clone(), "gone.pdf".into()).unwrap();
+		let _ = std::fs::remove_dir_all(&root);
+	}
 
 	#[test]
 	fn stays_inside_and_rejects_a_link_out() {

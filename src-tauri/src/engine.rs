@@ -21,7 +21,7 @@
 //
 // 세션 id 는 「codex:<id>」 · 「gemini:<id>」 로 엔진을 붙여 화면에 넘긴다. Claude 세션은 지금처럼 id 만이다.
 // 다른 엔진의 세션을 이으려 하면 띄우지 않고 「No conversation found」로 돌려준다. 화면이 그 세션의 지난 대화를 요약해 새 세션으로 다시 돌린다
-// (store.ts 「세션 기록을 claude 쪽에서도 덱에서도 찾지 못했다」). 엔진을 바꾼 뒤에도 장표의 맥락이 끊기지 않는다.
+// (store.ts 「세션 기록을 claude 쪽에서도 프레젠테이션에서도 찾지 못했다」). 엔진을 바꾼 뒤에도 장표의 맥락이 끊기지 않는다.
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -148,6 +148,35 @@ fn node(dir: &Path) -> Option<PathBuf> {
 	on_path("node").into_iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
 }
 
+/// 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (2026.12.02). 비운 값(기본 모델)과 「직접 입력」은 화면이 더한다.
+///   Claude   Claude Code 의 별칭 — 늘 그 갈래의 최신 모델로 풀린다
+///   Codex    Codex CLI 가 받아 둔 모델 목록(<CODEX_HOME>/models_cache.json)에서 「list」로 보이는 것만, 그 차례대로.
+///            모델마다 받는 추론 강도가 달라 함께 넘긴다. 파일이 없으면(한 번도 안 띄웠다) 빈 목록 — 직접 입력으로 고른다
+///   Gemini   Gemini CLI 는 목록을 남기지 않아 널리 쓰는 이름을 적어 둔다
+pub fn models(engine: Engine) -> Vec<Value> {
+	let named = |v: &[(&str, &str)]| v.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+	match engine {
+		Engine::Claude => named(&[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable")]),
+		Engine::Gemini => named(&[("gemini-2.5-pro", "Gemini 2.5 Pro"), ("gemini-2.5-flash", "Gemini 2.5 Flash"), ("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite")]),
+		Engine::Codex => {
+			let home = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".codex")));
+			codex_models(&home.and_then(|h| std::fs::read_to_string(h.join("models_cache.json")).ok()).unwrap_or_default())
+		}
+	}
+}
+
+fn codex_models(text: &str) -> Vec<Value> {
+	let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+	let mut list: Vec<&Value> = v["models"].as_array().map(|a| a.iter().filter(|m| m["visibility"] == "list" && m["slug"].is_string()).collect()).unwrap_or_default();
+	list.sort_by_key(|m| m["priority"].as_i64().unwrap_or(i64::MAX));
+	list.into_iter()
+		.map(|m| {
+			let efforts: Vec<&Value> = m["supported_reasoning_levels"].as_array().map(|a| a.iter().map(|x| &x["effort"]).collect()).unwrap_or_default();
+			json!({ "id": m["slug"], "name": m["display_name"].as_str().or(m["slug"].as_str()), "efforts": efforts })
+		})
+		.collect()
+}
+
 /// 다른 엔진에게 주는 지침 머리. 앱의 지침은 Claude Code 의 도구 이름으로 적혀 있다 (prompt.ts)
 fn tool_note(engine: Engine) -> &'static str {
 	match engine {
@@ -161,7 +190,7 @@ pub fn system_text(engine: Engine, system: &str) -> String {
 	if engine == Engine::Claude { system.to_string() } else { format!("{system}\n\n{}", tool_note(engine)) }
 }
 
-/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 덱의 .claudeppt/run 에 써 둔 지침 파일이다
+/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 프레젠테이션의 .claudeppt/run 에 써 둔 지침 파일이다
 pub struct Prepared {
 	pub args: Vec<String>,
 	pub envs: Vec<(String, String)>,
@@ -591,6 +620,20 @@ mod tests {
 		assert_eq!(res.len(), 1);
 		assert_eq!(res[0]["result"], "Done.");
 		assert_eq!(res[0]["is_error"], false);
+	}
+
+	#[test]
+	fn codex_models_keep_listed_ones_in_priority_order() {
+		let text = r#"{"models":[
+			{"slug":"b","display_name":"B","visibility":"list","priority":3,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},
+			{"slug":"hidden","display_name":"H","visibility":"hide","priority":1},
+			{"slug":"a","visibility":"list","priority":2}
+		]}"#;
+		let v = codex_models(text);
+		assert_eq!(v.iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b"]);
+		assert_eq!(v[0]["name"], "a", "이름이 없으면 slug");
+		assert_eq!(v[1]["efforts"], serde_json::json!(["low", "high"]));
+		assert!(codex_models("").is_empty());
 	}
 
 	#[test]

@@ -4,7 +4,7 @@
 // 목차
 //   imagePdf    JPEG 쪽 그림들 → PDF 바이트. 라이브러리 없이 쓴다 — 그림만 담는 PDF 는 객체 다섯 갈래뿐이다
 //   snapSlide   쪽 하나를 화면 밖 창에 그려 굽는다(rt.js snapshot) — PNG 데이터 주소. 인쇄(print.ts)도 쓴다
-//   slidesPdf   덱의 쪽을 구워 JPEG 로 바꿔 imagePdf 로. 숨긴 슬라이드는 뺀다 (PowerPoint 의 PDF 와 같다)
+//   slidesPdf   프레젠테이션의 쪽을 구워 JPEG 로 바꿔 imagePdf 로. 숨긴 슬라이드는 뺀다 (PowerPoint 의 PDF 와 같다)
 import type { Deck } from "./deck";
 import { ask, offscreen } from "./frames";
 
@@ -74,7 +74,7 @@ export async function snapSlide(deck: Deck, projectId: string, file: string, sca
 	} finally { dispose(); }
 }
 
-/** 덱 → 쪽 그림 PDF. 숨긴 슬라이드 · 자리만 받은 쪽(공유 덱에서 담당이 아닌 쪽)은 뺀다 */
+/** 프레젠테이션 → 쪽 그림 PDF. 숨긴 슬라이드 · 자리만 받은 쪽(공유 프레젠테이션에서 담당이 아닌 쪽)은 뺀다 */
 export async function slidesPdf(deck: Deck, projectId: string, progress: (i: number, n: number) => void): Promise<Uint8Array> {
 	const list = deck.slides.filter((s) => !s.skip && s.file);
 	const pages: { jpeg: Uint8Array; w: number; h: number }[] = [];

@@ -13,7 +13,7 @@
 //   합치기        mergeReview — Claude 의 답을 점검 결과에 넣는다 (순수 함수 · page.test.ts)
 //   돌리기        runReview · stopReview — 읽기 · 찾기만 주고 띄운다 (claude.rs mode = "review")
 //
-// 2026.11.27 : 처음 만들었다. 쪽당 다섯 건 · 그림 너비 1280px 은 실제 덱을 돌려 보며 조정한다
+// 2026.11.27 : 처음 만들었다. 쪽당 다섯 건 · 그림 너비 1280px 은 실제 프레젠테이션을 돌려 보며 조정한다
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { type AuditReport, type Box, type Finding, type Node, SHOT_W, SHOTS } from "./audit";
@@ -23,10 +23,10 @@ import { houseStyle } from "./prompt";
 import { engineRun, useSettings } from "./settings";
 
 /** 볼 것 — 앱 안 검토와 바깥 CLI 세션이 같은 지침으로 본다. 규칙 점검이 이미 보는 것은 넣지 않는다 (겹치면 같은 것을 두 번 짚는다)
- *  2026.11.30 : 한국어 덱 기준을 더했다. 근거는 국립국어원 한글 맞춤법 · 문장 부호 규정 · 표준국어대사전 · 외래어 표기 용례,
+ *  2026.11.30 : 한국어 프레젠테이션 기준을 더했다. 근거는 국립국어원 한글 맞춤법 · 문장 부호 규정 · 표준국어대사전 · 외래어 표기 용례,
  *               「한눈에 알아보는 공공언어 바로 쓰기」(2022) · 「바른 국어 생활」(2013), 국어기본법 제14조,
  *               행정안전부 「2025 행정업무운영 편람」 · 행정업무의 운영 및 혁신에 관한 규정(시행규칙 제2조 항목 기호). 규정이 두 꼴을 다 허용하는 것(3개/3 개 · 30g/30 g ·
- *               전문 용어 붙여 쓰기 · 가운뎃점 대신 쉼표 …)은 틀렸다고 하지 않고 한 덱 안에서 섞였을 때만 짚는다 — 허용 표기를 오류로 짚으면 검토를 믿지 않게 된다.
+ *               전문 용어 붙여 쓰기 · 가운뎃점 대신 쉼표 …)은 틀렸다고 하지 않고 한 프레젠테이션 안에서 섞였을 때만 짚는다 — 허용 표기를 오류로 짚으면 검토를 믿지 않게 된다.
  *               번역투(-에 있어서 · -을 통해 …)는 국립국어원도 오류로 단정하지 않아 「제안」으로만 둔다
  *  2026.11.30 : 사내 「문서작성 요령」에서 발표 자료에도 맞는 것(출처 · 캡션 자리 · 단정적 비판 · 및 · 의 · 대로/데 · 같은 소리 다른 뜻 · 영문 대소문자)을 더했다.
  *               만들기 쪽(prompt.ts WRITING_RULES)과 같은 기준이다. 분야 전용 용어와 회사 · 기관 이름 예시는 뺐다 */
@@ -99,10 +99,10 @@ export const slideText = (nodes: Node[]) => {
 	return out.length > 2500 ? out.slice(0, 2500) + " …" : out;
 };
 
-/** 요청 — 덱 · 서식 규칙 · 추가 지시 · 쪽마다 그림 · 파일 · 글 · 규칙 점검이 짚은 것 */
+/** 요청 — 프레젠테이션 · 서식 규칙 · 추가 지시 · 쪽마다 그림 · 파일 · 글 · 규칙 점검이 짚은 것 */
 export function reviewPrompt(deck: Deck, r: AuditReport, per: Node[][], style: string) {
 	const slides = r.slides.map((s, i) => {
-		// 범위를 정해 점검하면 r.slides 가 덱의 일부라 차례가 아니라 id 로 찾는다
+		// 범위를 정해 점검하면 r.slides 가 프레젠테이션의 일부라 차례가 아니라 id 로 찾는다
 		const ref = deck.slides.find((x) => x.id === s.id);
 		const rules = s.findings.map((f) => `  - [${f.rule}] ${f.fix}`).join("\n");
 		return `## Slide ${s.no}${s.title ? ` "${s.title.replace(/\s+/g, " ").slice(0, 60)}"` : ""}

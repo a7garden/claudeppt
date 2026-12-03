@@ -19,7 +19,7 @@ const OPTS_KEY = "claudeppt.print";
 const DEFAULT: PrintOpts = { kind: "full", per: 3, landscape: false, frame: true, hidden: false, range: null };
 type Which = "all" | "current" | "custom";
 
-/** 「내보내기 › 인쇄」 · Ctrl+P 로 연다. 공유 덱 창(남의 PC)에서는 열지 않는다 — 파일을 쓰고 여는 일이 호스트 PC 의 일이다 */
+/** 「내보내기 › 인쇄」 · Ctrl+P 로 연다. 공유 프레젠테이션 창(남의 PC)에서는 열지 않는다 — 파일을 쓰고 여는 일이 호스트 PC 의 일이다 */
 export function PrintHost() {
 	const [open, setOpen] = useState(false);
 	useEffect(() => onAppCmd("print", () => { if (!remote) setOpen(true); }), []);

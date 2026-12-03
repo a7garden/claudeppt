@@ -3,12 +3,12 @@
 // 2026.11.24 : 새 판은 제목 줄 「새 판」 칩으로 알린다 — 처음 찾은 판이면 칩 아래 설명을 저절로 펴고, 닫아도 칩은 설치할 때까지 남는다.
 //              전에는 아래 알림 한 줄이라 다른 알림 · 진행 줄과 같은 자리에서 겹치거나 가려져 못 보고 지나갔다.
 // 2026.11.25 : 누르지 않아도 설치한다 (설정 「자동 설치」 · 기본 켬). 찾으면 뒤에서 내려받아 두고, 방해되지 않는 때에 설치하고 다시 켠다.
-//              다시 켜면 설치하던 때 열려 있던 덱을 다시 연다 (App.tsx resumeAfterUpdate).
+//              다시 켜면 설치하던 때 열려 있던 프레젠테이션을 다시 연다 (App.tsx resumeAfterUpdate).
 //   방해되지 않는 때   앱 안 Claude 가 쉬고 · 화면을 막는 일(내보내기 · 되돌리기)과 뒤 일(가져오기 · 검사)이 없고 ·
 //                     앱 밖 Claude Code 가 5분 넘게 이 앱을 부르지 않았고 · 요청칸에 보내지 않은 글 · 첨부가 없고 ·
 //                     창을 2분 넘게 떠나 있었거나 5분 넘게 손대지 않았을 때.
 //                     글을 고치거나 Claude 의 턴이 도는 중에 앱이 꺼지면 그 일이 끊긴다 — 그래서 사람이 쉬는 틈을 기다린다
-// 2026.12.02 : 덱 창이 여럿이면(windows.ts) 저절로 설치하지 않는다 — 다른 창의 일은 이 창(main)이 볼 수 없다. 사람이 설치를 누르면 그 창들의 덱도 다시 연다
+// 2026.12.02 : 프레젠테이션 창이 여럿이면(windows.ts) 저절로 설치하지 않는다 — 다른 창의 일은 이 창(main)이 볼 수 없다. 사람이 설치를 누르면 그 창들의 프레젠테이션도 다시 연다
 // 2026.11.25 : 요청칸에 써 두고 자리를 비우면(창을 2분 떠남) 설치해 다시 켜며 그 글 · 첨부가 사라졌다 — 보내지 않은 글이 있으면 미룬다.
 //              바깥 Claude Code 기준(2분)이 보내기 전에 묻는 기준(store OUTSIDE_MS 5분)보다 짧아, 묻는 동안에도 설치될 수 있었다 — 같은 값을 쓴다
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -30,7 +30,7 @@ const IDLE_MS = 5 * 60 * 1000;
 /** 앱 밖 Claude Code 의 마지막 명령 뒤 이만큼은 설치하지 않는다 — 그 세션의 다음 명령이 꺼진 앱을 다시 띄우며 엉킨다.
  *  보내기 전에 「앱 밖 Claude Code 가 방금 다뤘다」고 묻는 기준과 같다 */
 const OUTSIDE_QUIET_MS = OUTSIDE_MS;
-/** 다시 켠 뒤 열 덱 · 다른 창들의 덱 */
+/** 다시 켠 뒤 열 프레젠테이션 · 다른 창들의 프레젠테이션 */
 export const RESUME_KEY = "claudeppt.resume";
 const RESUME_WINDOWS = "claudeppt.resume.windows";
 
@@ -98,7 +98,7 @@ export const useUpdate = create<U>()((set, get) => ({
 		if (!pending || get().phase === "installing") return;
 		if (!(await fetchUpdate(set))) return;
 		set({ phase: "installing" });
-		// 다시 켠 뒤 같은 덱을 연다
+		// 다시 켠 뒤 같은 프레젠테이션을 연다
 		try {
 			const dir = useDeck.getState().dir;
 			if (dir) localStorage.setItem(RESUME_KEY, dir); else localStorage.removeItem(RESUME_KEY);
@@ -127,7 +127,7 @@ export const noteDraft = (on: boolean) => { drafting = on; };
 export function holdsUpdate(): "work" | "draft" | "outside" | "members" | null {
 	const d = useDeck.getState();
 	if (d.running || d.busy || d.jobs.length) return "work";
-	// 보내지 않은 요청 글 · 첨부는 다시 켜면 사라진다 (핀은 덱에 남아 그대로다)
+	// 보내지 않은 요청 글 · 첨부는 다시 켜면 사라진다 (핀은 프레젠테이션에 남아 그대로다)
 	if (drafting || useAttach.getState().files.length) return "draft";
 	if (d.outside && Date.now() - d.outside.at < OUTSIDE_QUIET_MS) return "outside";
 	// 협업으로 팀원이 붙어 있으면 — 다시 켜는 동안 모두 끊긴다
@@ -181,7 +181,7 @@ export function useAutoUpdate(ready: boolean) {
 	}, [ready, autoInstall]);
 }
 
-/** 업데이트로 다시 켰으면 그때 열려 있던 덱을 연다 — 한 번만 */
+/** 업데이트로 다시 켰으면 그때 열려 있던 프레젠테이션을 연다 — 한 번만 */
 export async function resumeAfterUpdate() {
 	let dir: string | null = null;
 	try { dir = localStorage.getItem(RESUME_KEY); localStorage.removeItem(RESUME_KEY); } catch {}

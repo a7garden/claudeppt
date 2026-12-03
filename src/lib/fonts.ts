@@ -1,13 +1,13 @@
-// 글꼴 맞추기 — 덱이 쓰는 글꼴이 PowerPoint 에서와 똑같이 보이게 한다.
+// 글꼴 맞추기 — 프레젠테이션이 쓰는 글꼴이 PowerPoint 에서와 똑같이 보이게 한다.
 //
 // 목차
 //   fontIndex      이 PC 에 깔린 글꼴 (Rust font_index) — 한 번 읽어 두고, 새로 깔면 다시 읽는다
 //   installedNames 내보내기가 「깔린 글꼴인가」를 가릴 때 쓰는 이름 모음 (가족 · 전체 이름, 모든 나라말)
 //   faceResolver   글꼴 이름 → 깔린 글꼴(보통 판)과 굵은 판이 있는지. 가져오기가 줄 자리 · 굵게 흉내를 PowerPoint 와 맞출 때 쓴다
-//   linkFonts      덱이 쓰는 글꼴 이름마다 깔린 글꼴을 찾아 theme.css 에 별칭(@font-face)을 쓴다. 못 찾은 이름을 돌려준다
+//   linkFonts      프레젠테이션이 쓰는 글꼴 이름마다 깔린 글꼴을 찾아 theme.css 에 별칭(@font-face)을 쓴다. 못 찾은 이름을 돌려준다
 //   askClaude      못 찾은 글꼴을 Claude 가 웹에서 찾고(받을 주소만), 앱이 받아 깔고 다시 잇는다. 유료면 무료 대체 글꼴을 깐다
 //   installFiles   사용자가 손으로 받은 글꼴 파일을 깐다
-//   replaceFonts   덱의 글꼴 이름을 다른 글꼴로 바꾼다 (대체 글꼴로 옮길 때)
+//   replaceFonts   프레젠테이션의 글꼴 이름을 다른 글꼴로 바꾼다 (대체 글꼴로 옮길 때)
 //
 // 왜 별칭인가: 쪽에는 원본 PPTX 의 글꼴 이름(「에스코어 드림 5 Medium」)을 그대로 둔다 — 그래야 내보낸 PPTX 도 원본과 같은 이름을 쓴다.
 // 그런데 웹뷰는 가족 이름으로는 영어 이름만 알아보므로, 원본 이름을 가족 이름으로 하는 @font-face 를 두고 src 를 local("영어 전체 이름")으로 잇는다.
@@ -31,8 +31,10 @@ const GENERIC = new Set(["serif", "sans-serif", "monospace", "system-ui", "cursi
 /** 대소문자 · 띄어쓰기 · 붙임표를 가리지 않는다 — 「S-Core Dream」 · 「SCore Dream」 · 「에스코어드림」 이 서로 어긋나 못 찾는 일이 없게 */
 const norm = (s: string) => s.toLowerCase().replace(/[\s\-_]/g, "");
 
-const BEGIN = "/* <글꼴> 앱이 고쳐 쓰는 구획 — 덱이 쓰는 글꼴 이름을 이 PC 에 깔린 글꼴로 잇는다. 손으로 고치지 않는다 */";
+const BEGIN = "/* <글꼴> 앱이 고쳐 쓰는 구획 — 프레젠테이션이 쓰는 글꼴 이름을 이 PC 에 깔린 글꼴로 잇는다. 손으로 고치지 않는다 */";
 const END = "/* </글꼴> */";
+// 구획은 머리말 글이 아니라 「<글꼴>」 표시로 찾는다 — 2026.12.02 머리말의 「덱」을 「프레젠테이션」으로 바꿨다. 글 그대로 찾으면 전에 만든 theme.css 의 구획을 못 찾아 두 벌이 쌓인다
+const BLOCK = /\/\* <글꼴> [^*]*\*\/[\s\S]*?\/\* <\/글꼴> \*\/\n?/;
 
 /** CSS 의 font-family 값 → 글꼴 이름들 */
 function namesIn(value: string): string[] {
@@ -44,10 +46,10 @@ function namesIn(value: string): string[] {
 	return out;
 }
 
-/** 덱이 쓰는 글꼴 이름 — 쪽 HTML 의 인라인 서식 · <style> 과 theme.css (앱 구획 밖) */
+/** 프레젠테이션이 쓰는 글꼴 이름 — 쪽 HTML 의 인라인 서식 · <style> 과 theme.css (앱 구획 밖) */
 async function usedFonts(dir: string, deck: Deck, css: string): Promise<{ used: Set<string>; declared: Set<string> }> {
 	const used = new Set<string>(), declared = new Set<string>();
-	const outside = css.replace(new RegExp(`${esc(BEGIN)}[\\s\\S]*?${esc(END)}\\n?`), "");
+	const outside = css.replace(BLOCK, "");
 	for (const m of outside.matchAll(/@font-face\s*{[^}]*font-family\s*:\s*["']?([^"';}]+)/g)) declared.add(norm(m[1]));
 	const scan = (text: string) => {
 		// 인라인 style="…" 은 &quot; 로 감싸일 수 있다
@@ -55,7 +57,7 @@ async function usedFonts(dir: string, deck: Deck, css: string): Promise<{ used: 
 		for (const m of text.matchAll(/--font\s*:\s*([^;}]+)/g)) for (const n of namesIn(m[1])) used.add(n);
 	};
 	scan(outside);
-	// 쪽 파일은 한꺼번에 읽는다 — 바깥 CLI 의 쪽 그림 · 내보내기 · 점검마다 열지 않은 덱의 글꼴을 이으며 쪽 수만큼 차례로 기다렸다
+	// 쪽 파일은 한꺼번에 읽는다 — 바깥 CLI 의 쪽 그림 · 내보내기 · 점검마다 열지 않은 프레젠테이션의 글꼴을 이으며 쪽 수만큼 차례로 기다렸다
 	for (const text of await Promise.all(deck.slides.map((s) => api.readText(dir, s.file).catch(() => "")))) scan(text);
 	return { used, declared };
 }
@@ -78,7 +80,7 @@ export async function faceResolver(): Promise<(name: string) => { regular: FontF
 	};
 }
 
-/** 덱이 쓰는 글꼴을 이 PC 의 글꼴로 잇는다. theme.css 의 앱 구획만 고쳐 쓰고, 바뀐 게 없으면 쓰지 않는다. 못 찾은 이름을 돌려준다. */
+/** 프레젠테이션이 쓰는 글꼴을 이 PC 의 글꼴로 잇는다. theme.css 의 앱 구획만 고쳐 쓰고, 바뀐 게 없으면 쓰지 않는다. 못 찾은 이름을 돌려준다. */
 export async function linkFonts(dir: string, deck: Deck): Promise<{ missing: string[]; changed: boolean }> {
 	const css = await api.readText(dir, "theme.css").catch(() => "");
 	const { used, declared } = await usedFonts(dir, deck, css);
@@ -106,7 +108,7 @@ export async function linkFonts(dir: string, deck: Deck): Promise<{ missing: str
 		}
 	}
 	const block = rules.length ? `${BEGIN}\n${rules.join("\n")}\n${END}\n` : "";
-	const rest = css.replace(new RegExp(`${esc(BEGIN)}[\\s\\S]*?${esc(END)}\\n?`), "");
+	const rest = css.replace(BLOCK, "");
 	// 구획은 맨 앞에 둔다 — 다른 서식이 이 글꼴을 쓰기 전에 정의되도록
 	const next = block + rest;
 	const changed = next !== css;
@@ -118,7 +120,7 @@ export async function linkFonts(dir: string, deck: Deck): Promise<{ missing: str
 //
 // 2026.11.30 : 받을 주소를 못 찾거나(공식 페이지가 스크립트로 내려받기를 여는 곳) 유료 글꼴이면 「아직 없는 글꼴」 알림에서 끝났다.
 // 이제 끝까지 가는 길이 셋이다 — ① 파일 주소 대신 배포 페이지를 받아도 앱이 그 안의 글꼴 링크를 따라간다 (Rust font_install)
-// ② 유료 · 라이선스 불명이면 비슷한 무료 글꼴을 깔고, 덱의 글꼴 이름을 그것으로 바꿀지 묻는다 (replaceFonts)
+// ② 유료 · 라이선스 불명이면 비슷한 무료 글꼴을 깔고, 프레젠테이션의 글꼴 이름을 그것으로 바꿀지 묻는다 (replaceFonts)
 // ③ 그래도 못 받은 것은 배포 페이지를 열어 주고, 사용자가 받은 파일을 앱이 깐다 (installFiles)
 // 2026.12.02 : ① 은 단추 · 스크립트가 여는 링크도 두 단계까지 따라간다 (서울서체). 받은 글꼴이 새 이름으로 깔리면(「08서울남산체 M」 → 「서울남산체 M」)
 // 그 이름으로, 무료 글꼴을 끝내 못 받으면 비슷한 무료 글꼴(fallback)로 바꾸는 단추를 준다 — 전에는 둘 다 「아직 없는 글꼴」로 끝났다
@@ -145,7 +147,7 @@ interface Found {
 	unavailable?: { name: string; reason: string; page?: string; substitute?: Sub }[];
 }
 
-/** 못 깐 글꼴 하나 — 까닭 · 손으로 받을 페이지 · 깔아 둔 대체 글꼴(덱 글꼴을 바꿀 때 쓴다) */
+/** 못 깐 글꼴 하나 — 까닭 · 손으로 받을 페이지 · 깔아 둔 대체 글꼴(프레젠테이션 글꼴을 바꿀 때 쓴다) */
 export interface FontGap { name: string; reason: string; page?: string; substitute?: string }
 
 const https = (u?: string) => (u && /^https:\/\//.test(u) ? u : undefined);
@@ -268,7 +270,7 @@ export function replaceFontNames(text: string, map: Record<string, string>): str
 		.replace(/(--font(?:-head)?\s*:\s*)([^;}]+)/g, (_, k: string, v: string) => k + swap(v));
 }
 
-/** 덱의 글꼴 이름을 바꾸고 다시 잇는다. 고친 파일 수를 돌려준다.
+/** 프레젠테이션의 글꼴 이름을 바꾸고 다시 잇는다. 고친 파일 수를 돌려준다.
  *  미리보기만 대체 글꼴로 잇지 않고 이름 자체를 바꾸는 까닭: 내보낸 PPTX 도 같은 글꼴을 써야 화면과 PowerPoint 가 같게 보인다 */
 export async function replaceFonts(dir: string, deck: Deck, map: Record<string, string>): Promise<number> {
 	let n = 0;

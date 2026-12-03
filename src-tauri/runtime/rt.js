@@ -60,7 +60,7 @@
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
 //   tblGrid {on}        편집 화면에 표 눈금선 (리본 「레이아웃 › 눈금선 보기」 · mode 에도 tblGrid 로 온다)
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
-//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
+//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 프레젠테이션의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //   layer {req?, html}  마스터 · 레이아웃 층 HTML (빈 글이면 걷는다) — 그림을 다 읽으면 layered {req} (layer.ts)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
 //   bleed {left, top}   무대 창만: 쪽 둘레 작업 영역 — 창 안에서 쪽을 그만큼 안쪽에 둔다. 주고받는 자리(hit · menu · selHit)는 그대로 쪽 기준
@@ -160,7 +160,7 @@
 	const pending = new Map();
 	const style = document.createElement("style");
 	style.textContent = `
-		[data-deck-edit] .slide *:hover { outline: calc(1px / var(--deck-z, 1)) solid rgba(229,72,45,.32); outline-offset: calc(1px / var(--deck-z, 1)); cursor: default }
+		[data-deck-edit] .slide *:hover { cursor: default }
 		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
 		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; cursor: text }
@@ -172,7 +172,7 @@
 		[data-deck-paint], [data-deck-paint] * { cursor: copy !important }
 		[data-deck-ink=pen] .slide, [data-deck-ink=pen] .slide *, [data-deck-ink=pencil] .slide, [data-deck-ink=pencil] .slide *, [data-deck-ink=highlighter] .slide, [data-deck-ink=highlighter] .slide * { cursor: crosshair !important }
 		[data-deck-ink=eraser] .slide, [data-deck-ink=eraser] .slide *, [data-deck-ink=pointEraser] .slide, [data-deck-ink=pointEraser] .slide * { cursor: cell !important }
-		[data-deck-ink] .slide *:hover { outline: none !important }
+		[data-deck-ink] #deck-ui .hov { display: none !important }
 		#deck-layer { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; z-index: -1 !important; pointer-events: none !important; overflow: hidden }
 		#deck-layer * { pointer-events: none !important; outline: none !important }
 		.slide:has(> #deck-layer) { isolation: isolate }
@@ -185,6 +185,8 @@
 		#deck-ui .gap { position: absolute; display: none; box-sizing: border-box; border: 0 solid #d6336c }
 		#deck-ui .gap.gh { height: calc(9px / var(--deck-z, 1)); margin-top: calc(-4.5px / var(--deck-z, 1)); border-left-width: calc(1px / var(--deck-z, 1)); border-right-width: calc(1px / var(--deck-z, 1)); background: linear-gradient(#d6336c, #d6336c) center / 100% calc(1px / var(--deck-z, 1)) no-repeat }
 		#deck-ui .gap.gv { width: calc(9px / var(--deck-z, 1)); margin-left: calc(-4.5px / var(--deck-z, 1)); border-top-width: calc(1px / var(--deck-z, 1)); border-bottom-width: calc(1px / var(--deck-z, 1)); background: linear-gradient(#d6336c, #d6336c) center / calc(1px / var(--deck-z, 1)) 100% no-repeat }
+		#deck-ui .hov { position: absolute; box-sizing: border-box; border: calc(1px / var(--deck-z, 1)) solid rgba(229,72,45,.32); display: none }
+		#deck-ui .scope { position: absolute; box-sizing: border-box; border: calc(1px / var(--deck-z, 1)) dashed rgba(229,72,45,.55); display: none }
 		#deck-ui .ghost { position: absolute; box-sizing: border-box; border: calc(1px / var(--deck-z, 1)) dashed #e5482d; background: rgba(229,72,45,.06) }
 		#deck-ui .spin { border-radius: 50%; cursor: grab }
 		::highlight(deck-find) { background-color: #ffd84d; color: #111 }
@@ -225,6 +227,14 @@
 		ui.appendChild(h);
 		return h;
 	});
+	// 안쪽 덩이를 골랐으면 그 윗 덩이를 옅은 점선으로 — 지금 어느 단계에 들어와 있는지 (#175)
+	const scopeBox = document.createElement("div");
+	scopeBox.className = "scope";
+	ui.appendChild(scopeBox);
+	// 마우스를 올린 덩이 — 누르면 골라질 것. 전에는 맨 안쪽 요소(:hover)에 테가 떠 누르면 다른 것이 골라졌다 (#175)
+	const hovBox = document.createElement("div");
+	hovBox.className = "hov";
+	ui.appendChild(hovBox);
 	const ghost = document.createElement("div");
 	ghost.className = "ghost";
 	ghost.style.display = "none";
@@ -304,12 +314,55 @@
 		walk(root);
 		return [...new Set(out)];
 	};
-	/** 쪽의 개체들 — 쪽을 가득 덮는 틀 하나뿐이면(Claude 가 짓는 쪽에 흔하다) 그 안의 요소들. 모두 고르기 · Tab 이 쓴다 */
-	const topItems = () => {
-		const S = root.getBoundingClientRect();
+	// ── 덩이 ── 고르기 · 선택 창 · 묶기 · 모두 고르기가 함께 쓰는 단위 (2026.12.02 · #175 #176).
+	//   덩이   옮길 수 있는 요소(canMove). 자식 하나뿐인 감싸기 칸은 그 자식과 한 덩이로 접고 바깥 것으로 센다 (shapeOf 와 같은 기준)
+	//   틀     쪽을 가득 덮는 틀(Claude 가 짓는 쪽에 흔하다). 누르기 · 모두 고르기 · Tab 은 건너뛰고 그 안의 덩이를 첫 단위로 본다
+	//   단계   고른 덩이의 윗 덩이 안을 누르면 그 단계의 덩이를 고른다 — 카드 하나를 골라 들어가면 곁의 카드도 카드 단위로 (Figma 와 같다)
+	//   들어가기 · 나오기   여러 덩이를 품은 상자는 그룹처럼 상자부터 고르고, 두 번 누르면 · Enter 면 한 단계 안으로, Esc 면 한 단계 밖으로. Alt+누르기는 가장 안쪽을 바로
+	/** 쪽을 가득 덮는 틀들 — 바깥부터. 쪽 넓이의 90% 넘게 덮고 그 안에 덩이가 있는 요소 하나뿐일 때 한 겹씩 들어간다.
+	 *  전에는 「자식이 둘 넘는 외톨이」였다 — 쪽에 문단 둘인 글상자 하나만 있어도 그 글상자를 틀로 보고 문단을 골랐다 */
+	let frameMemo = null;
+	const frames = () => {
+		// 누르기 · 커서 모양 · 선택 창 목록마다 부른다 — 잠깐 동안은 지난 값을 쓴다 (안을 훑는 inside 는 요소마다 네모를 잰다)
+		if (frameMemo && performance.now() - frameMemo.at < 250) return frameMemo.v;
+		const S = root.getBoundingClientRect(), out = [];
 		let all = inside({ x: 0, y: 0, w: S.width, h: S.height });
-		while (all.length === 1 && [...all[0].children].filter((c) => canMove(c) && visible(c)).length > 1 && !all[0].hasAttribute("data-group")) all = [...all[0].children].filter((c) => canMove(c) && visible(c));
-		return all;
+		while (all.length === 1 && !all[0].hasAttribute("data-group") && !all[0].matches(NOTEXT)) {
+			const r = all[0].getBoundingClientRect(), kids = [...all[0].children].filter((c) => canMove(c) && visible(c));
+			if (!kids.length || r.width < S.width * 0.9 || r.height < S.height * 0.9) break;
+			out.push(all[0]);
+			all = kids;
+		}
+		frameMemo = { at: performance.now(), v: out, top: all };
+		return out;
+	};
+	/** 쪽의 개체들 — 틀 안의 덩이들. 누르기 · 모두 고르기의 첫 단위 */
+	const topItems = () => { frames(); return frameMemo.top.filter((x) => x.isConnected); };
+	const isFrame = (el) => frames().includes(el);
+	/** 덩이의 바깥 것 — 자식 하나뿐인 감싸기 칸까지 오른다. 쪽 뿌리 · 틀에서 멈춘다 */
+	const outerOf = (x) => {
+		while (!movable(x) && x.parentElement && x.parentElement !== root && root.contains(x.parentElement) && x.parentElement.children.length === 1 && !isFrame(x.parentElement)) x = x.parentElement;
+		return x;
+	};
+	/** 덩이의 안쪽 것 — 자식 하나뿐이면 그 자식까지 내려간다 (outerOf 의 거꾸로) */
+	const innerOf = (x) => {
+		while (x.children.length === 1 && canMove(x.children[0]) && !movable(x.children[0])) x = x.children[0];
+		return x;
+	};
+	/** 덩이 안의 덩이들 (그린 차례). 런타임이 만든 것 · 스크립트 · 마스터 층은 뺀다 */
+	const unitKids = (u) => [...innerOf(u).children].filter((c) => c.id !== LAYER && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(c.tagName) && !c.hasAttribute("data-deck-gen") && canMove(c));
+	/** 윗 덩이 — 쪽 뿌리 · 틀 바로 아래면 null */
+	const unitUp = (u) => {
+		const p = u?.parentElement;
+		if (!p || p === root || !root.contains(p) || isFrame(p)) return null;
+		return outerOf(p);
+	};
+	/** 덩이 u 안에서 t 를 품은 바로 아래 덩이 */
+	const kidAt = (u, t) => unitKids(u).find((c) => c === t || c.contains(t)) || null;
+	/** 바탕 · 테두리 · 그림자로 그려지는 상자인가 — 풀면 그 꾸밈이 사라진다 */
+	const decorated = (el) => {
+		const s = css(el);
+		return !!color(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((k) => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0);
 	};
 	const selectAll = () => { const all = topItems(); if (all.length) select(all[0], all.slice(1)); };
 	/** 요소가 든 묶음 중 가장 바깥 묶음 (묶음 안 요소를 누르면 묶음째 고른다) */
@@ -486,6 +539,8 @@
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
 			// 고른 것(고치는 글)의 자리 — 리본 값 칸이 열릴 때 잡아 두었다가 명령에 실어 보낸다 (command 의 path)
 			target: pathOf(el),
+			// 단계 — 여러 덩이를 품은 상자(두 번 누르면 · Enter 로 안으로)인지, 안쪽 덩이(Esc 로 밖으로)인지. 상태 표시줄 안내가 쓴다 (#175)
+			inside: !edit && !more.length && compound(el), inner: !edit && !more.length && !!unitUp(outerOf(el)),
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
@@ -498,6 +553,22 @@
 		} });
 		if (edit) editSeen = editSeenOf();
 	};
+	/** 마우스를 올린 덩이 (hoverOn) */
+	let hovered = null;
+	const placeHover = () => {
+		const h = mode === "edit" && !drag && !size && !turn && !band && hovered?.isConnected && !picks().includes(hovered) && hovered !== edit?.box ? hovered : null;
+		hovBox.style.display = h ? "" : "none";
+		if (!h) return;
+		const r = h.getBoundingClientRect();
+		Object.assign(hovBox.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+	};
+	const placeScope = () => {
+		const up = mode === "edit" && !edit && sel?.isConnected && root.contains(sel) ? unitUp(outerOf(sel)) : null;
+		scopeBox.style.display = up ? "" : "none";
+		if (!up) return;
+		const r = up.getBoundingClientRect();
+		Object.assign(scopeBox.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+	};
 	const placeHandles = () => {
 		// 끄는 동안에도 불린다. 꺼진 눈금선 · 차례 번호 · 점 편집은 요소를 걷었다 다시 만들지 않는다 (2026.12.02)
 		if (badges) drawBadges();
@@ -506,6 +577,8 @@
 		placeCrop();
 		for (const h of handles) h.style.display = "none";
 		spin.style.display = "none";
+		placeScope();
+		placeHover();
 		// 점 편집 중에는 크기 손잡이 대신 꼭짓점만 (PowerPoint 와 같다)
 		// 글을 고치는 동안에는 고치는 상자에 — 손잡이가 사라져 크기를 바꾸려면 고치기부터 마쳐야 했다 (2026.12.02)
 		const s = edit ? edit.box : sel;
@@ -741,7 +814,8 @@
 	const startEdit = (el, at, all) => {
 		if (edit || place || !(el === fresh || editable(el))) return;
 		// box: 고치는 동안 점선 테두리와 손잡이를 다는 상자 (editBoxOf)
-		edit = { el, before: el.innerHTML, cancel: false, cols: holdCols(el), box: editBoxOf(el) };
+		// from: 고치기 전에 고른 덩이 — Enter · Esc 로 마치면 그 단계로 돌아간다 (카드 안 제목을 골라 고쳤으면 제목, 카드를 골라 고쳤으면 카드)
+		edit = { el, before: el.innerHTML, cancel: false, cols: holdCols(el), box: editBoxOf(el), from: sel && sel.contains(el) ? sel : null };
 		edit.box?.setAttribute("data-deck-ebox", "");
 		eh = { undo: [], redo: [], kind: "", at: 0, base: new Map(chainOf(el).map((x) => [x, x.getAttribute("style")])) };
 		select(null);
@@ -781,7 +855,7 @@
 	const finishEdit = () => {
 		if (!edit) return;
 		const rg = ranged() ? getSelection().getRangeAt(0).cloneRange() : null;
-		const { el, before, cancel, cols, box: ebox } = edit;
+		const { el, before, cancel, cols, box: ebox, from } = edit;
 		edit = null;
 		// 고치던 상자의 점선 · 손잡이를 걷는다 — 원본에 쓰기(clean) 전에. 마친 뒤 고를 것이 없으면(빈 새 글상자) 손잡이가 빈자리에 남는다
 		ebox?.removeAttribute("data-deck-ebox");
@@ -821,7 +895,7 @@
 			else if (el.innerHTML !== before) { keep(box); const html = el.innerHTML; sameShape(el, html); post({ t: "edit", path: pathOf(el), html, live: true }); }
 		});
 		// Enter · Esc 로 마쳤으면 그 요소를 고른 채로 둔다. 다른 요소를 눌러 마쳤으면 그 요소가 이미 골라져 있다 — 덮지 않는다
-		if (!sel) select(box);
+		if (!sel) select(from?.isConnected && from.contains(el) ? from : box);
 		// 칸 · 고른 글자는 고르기(select) 뒤에 적는다: select 가 지난 것을 버린다
 		const td = el.closest("td, th");
 		if (td && root.contains(td)) lastCell = td;
@@ -2055,14 +2129,100 @@
 			at += r[Z] + gap;
 		}));
 	};
-	/** 묶을 수 있다 — 둘 이상이고, 모두 절대 위치이며 한 부모 아래 있다. 흐름 배치 요소를 묶으면 빠진 자리로 이웃이 밀려든다 */
-	const canGroup = () => { const a = picks(); return a.length > 1 && a.every((x) => movable(x) && x.parentElement === a[0].parentElement); };
-	/** 묶음 풀기 — 묶음으로 만든 것, 또는 바탕 · 테두리 없이 절대 위치 요소만 둔 상자 (가져온 PPTX 의 그룹). 돌린 묶음은 풀면 자식 자리가 어긋난다 */
+	/** 글만 든 덩이 — 그림 · 표 · 꾸민 상자 · 절대 위치 상자를 품지 않는다 (문단 여럿인 글상자도 여기 든다) */
+	const textish = (el) => !el.matches(NOTEXT) && !el.querySelector(NOTEXT) && unitKids(el).every((c) => !movable(c) && !decorated(c) && textish(c));
+	/** 여러 덩이를 품은 상자 — 묶음 · 아이콘과 글이 든 카드 · 카드 여럿을 담은 칸. 그룹처럼 누르면 상자부터 고르고, 두 번 누르면 한 단계 들어간다.
+	 *  글만 든 글상자는 여기 들지 않는다 — 누르면 지금처럼 바로 글을 고친다 (2026.12.01 「텍스트 박스 옮기기가 너무 어렵다」) */
+	const compound = (el) => !!el && (el.hasAttribute("data-group") || (unitKids(el).length >= 2 && !textish(el)));
+	/** 누른 요소 t 에서 고를 덩이. 고른 덩이의 윗 덩이 안이면 그 단계에서, 아니면 상자(절대 위치) · 쪽의 개체 단위로 */
+	const unitAt = (t) => {
+		if (!t || t === root || !root.contains(t) || t.closest("#" + LAYER)) return null;
+		if (sel && sel.isConnected && root.contains(sel)) for (let p = unitUp(outerOf(sel)); p; p = unitUp(p)) if (p === t || p.contains(t)) return kidAt(p, t) || p;
+		const b = boxOf(t);
+		if (b && !isFrame(b)) return b;
+		return topItems().find((u) => u === t || u.contains(t)) || null;
+	};
+	/** 누른 자리의 가장 안쪽 덩이 — Alt+누르기 (Figma 의 Ctrl+누르기) */
+	const deepAt = (t) => {
+		let x = t;
+		while (x && x !== root && root.contains(x) && !canMove(x)) x = x.parentElement;
+		return x && x !== root && root.contains(x) && !isFrame(x) ? outerOf(x) : null;
+	};
+	/** 묶을 수 있다 — 둘 이상이고 한 부모 아래 있으며, 모두 절대 위치이거나 모두 흐름 배치의 이웃한 덩이다.
+	 *  흐름 배치는 감싸는 칸을 그 자리에 끼워 묶는다 (groupFlow). 떨어진 덩이를 감싸면 사이의 것을 건너뛸 수 없어 막는다 (2026.12.02 · #176 · 전에는 절대 위치만) */
+	const canGroup = () => {
+		const a = picks();
+		if (a.length < 2 || !a.every((x) => x.parentElement === a[0].parentElement)) return false;
+		if (a.every(movable)) return true;
+		if (!a.every((x) => canMove(x) && !movable(x))) return false;
+		const kids = [...a[0].parentElement.children], at = a.map((x) => kids.indexOf(x)).sort((x, y) => x - y);
+		return at[at.length - 1] - at[0] === at.length - 1;
+	};
+	/** 묶음 풀기 — 묶음으로 만든 것, 바탕 · 테두리 없이 절대 위치 요소만 둔 상자 (가져온 PPTX 의 그룹), 꾸밈 없는 흐름 배치 칸.
+	 *  돌린 묶음은 풀면 자식 자리가 어긋난다. 꾸민 상자는 풀면 바탕 · 테두리가 사라져 막는다. 흐름 칸은 풀어서 자리가 바뀌면 그때 막는다 (ungroupFlow) */
 	const canUngroup = (el) => {
-		if (!el || !movable(el) || el.children.length < 1 || rotOf(el) || flipOf(el, "x") || flipOf(el, "y") || ![...el.children].every((c) => movable(c))) return false;
+		if (!el || !canMove(el) || el.children.length < 1 || rotOf(el) || flipOf(el, "x") || flipOf(el, "y")) return false;
+		if (el.getAttribute("data-group") === "flow") return true;
+		if (!movable(el)) return !decorated(el) && !isFrame(el) && el.children.length > 1 && [...el.children].every(canMove);
+		if (![...el.children].every((c) => movable(c))) return false;
 		if (el.hasAttribute("data-group")) return true;
-		const s = css(el);
-		return el.children.length > 1 && !color(s.backgroundColor) && s.backgroundImage === "none" && !["Top", "Right", "Bottom", "Left"].some((k) => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0);
+		return el.children.length > 1 && !decorated(el);
+	};
+	/** 묶기 · 풀기로 자리가 바뀌는지 — 부모의 자식들(과 풀린 자식들)이 그 자리 그대로인가. 화면 1px 안팎은 같다고 본다 */
+	const keepsPlace = (els) => {
+		const rs = els.map((x) => x.getBoundingClientRect());
+		return () => els.every((x, i) => { const r = x.getBoundingClientRect(), b = rs[i]; return Math.abs(r.left - b.left) + Math.abs(r.top - b.top) + Math.abs(r.width - b.width) + Math.abs(r.height - b.height) < 2; });
+	};
+	/** 격자(grid) 부모 안에서 네모 U 가 덮는 칸 줄 번호 — 「grid-column: a / b; grid-row: c / d」. 칸 경계에 맞지 않으면 null */
+	const gridSpan = (par, U) => {
+		const s = css(par), R = par.getBoundingClientRect();
+		/** 칸마다 [시작, 끝] (화면 좌표). 계산 값은 칸 너비를 px 로 풀어 준다 */
+		const cells = (list, gap, at) => list.split(/\s+/).map(parseFloat).map((v) => { const c = [at, at + v]; at += v + gap; return c; });
+		const cx = cells(s.gridTemplateColumns, parseFloat(s.columnGap) || 0, R.left + par.clientLeft + (parseFloat(s.paddingLeft) || 0));
+		const cy = cells(s.gridTemplateRows, parseFloat(s.rowGap) || 0, R.top + par.clientTop + (parseFloat(s.paddingTop) || 0));
+		const at = (cs, k, v) => cs.findIndex((c) => Math.abs(c[k] - v) < 1.5);
+		const a = at(cx, 0, U.l), b = at(cx, 1, U.r), c = at(cy, 0, U.t), d = at(cy, 1, U.b);
+		return a < 0 || b < a || c < 0 || d < c ? null : `;grid-column:${a + 1} / ${b + 2};grid-row:${c + 1} / ${d + 2}`;
+	};
+	/** 흐름 배치의 이웃한 덩이들을 자리 그대로 감싼다 — 감싸는 칸을 그 자리에 끼우고, 이웃 · 자기 자리가 바뀌지 않는 꼴을 차례로 해 본다.
+	 *    ① 꾸밈 없는 칸 (보통 흐름 · 세로 쌓기)  ② 부모의 flex 줄 · 간격 · 맞춤을 그대로 옮긴 칸  ③ 그린 자리로 굳힌 칸(안은 절대 위치 · 격자면 덮던 칸을 그대로)
+	 *  모두 자리가 바뀌면 묶지 않는다. 고른 것을 절대 위치로 굳혀 빼내면 빈자리로 이웃이 밀려들고, 부모째 굳히면 Claude 가 지은 배치가 사라진다 */
+	const groupFlow = (order, par) => {
+		const kids = [...par.children], same = keepsPlace(kids), ps = css(par);
+		const rs = order.map((x) => x.getBoundingClientRect());
+		const U = { l: Math.min(...rs.map((r) => r.left)), t: Math.min(...rs.map((r) => r.top)), r: Math.max(...rs.map((r) => r.right)), b: Math.max(...rs.map((r) => r.bottom)) };
+		const ways = [];
+		if (!/flex|grid/.test(ps.display)) ways.push({ g: "" });
+		if (ps.display.includes("flex")) ways.push({ g: `display:flex;flex-direction:${ps.flexDirection};flex-wrap:${ps.flexWrap};align-items:${ps.alignItems};row-gap:${ps.rowGap};column-gap:${ps.columnGap};flex:none` });
+		const span = ps.display.includes("grid") ? gridSpan(par, U) : "";
+		if (span != null) ways.push({ g: `position:relative;flex:none;box-sizing:border-box;width:${P(U.r - U.l)};height:${P(U.b - U.t)};margin:0${span}`,
+			kid: (x, i) => `position:absolute;box-sizing:border-box;margin:0;left:${P(rs[i].left - U.l)};top:${P(rs[i].top - U.t)};width:${P(rs[i].width)};height:${P(rs[i].height)}` });
+		const st0 = order.map((x) => x.getAttribute("style"));
+		const g = document.createElement("div");
+		order[0].before(g);
+		g.append(...order);
+		let ok = null;
+		for (const w of ways) {
+			g.setAttribute("style", w.g);
+			order.forEach((x, i) => { if (w.kid) x.setAttribute("style", (st0[i] ? st0[i].replace(/;?\s*$/, ";") : "") + w.kid(x, i)); });
+			const good = same() && order.every((x, i) => { const r = x.getBoundingClientRect(); return Math.abs(r.left - rs[i].left) + Math.abs(r.top - rs[i].top) < 2; });
+			order.forEach((x, i) => { if (st0[i] == null) x.removeAttribute("style"); else x.setAttribute("style", st0[i]); });
+			if (good) { ok = w; break; }
+		}
+		// 해 본 것을 걷는다 — 원본에 쓰는 것은 아래에서 groupSel 과 같은 차례로
+		for (const x of order) g.before(x);
+		g.remove();
+		if (!ok) return null;
+		const out = document.createElement("div");
+		out.setAttribute("data-group", "flow");
+		if (ok.g) out.setAttribute("style", ok.g);
+		out.append(...order.map((x, i) => {
+			const c = clean(x);
+			// 굳힌 칸이면 풀 때 흐름 배치로 돌아가게 원래 style 을 적어 둔다 (ungroupSel)
+			if (ok.kid) { c.setAttribute("data-flow-style", st0[i] ?? ""); c.setAttribute("style", (st0[i] ? st0[i].replace(/;?\s*$/, ";") : "") + ok.kid(x, i)); }
+			return c;
+		}));
+		return out;
 	};
 	/** 자식을 옮겨 심을 때의 style — 퍼센트 크기는 새 부모 기준이 되면 달라지므로 px 로 굳힌다. 오른쪽 · 아래 기준 자리는 걷는다 */
 	const replant = (x, left, top) => {
@@ -2078,12 +2238,15 @@
 	const groupSel = () => {
 		if (edit || !canGroup()) return;
 		const all = picks(), par = all[0].parentElement, order = [...par.children].filter((c) => all.includes(c));
-		const L = Math.min(...order.map((x) => x.offsetLeft)), T = Math.min(...order.map((x) => x.offsetTop));
-		const R = Math.max(...order.map((x) => x.offsetLeft + x.offsetWidth)), B = Math.max(...order.map((x) => x.offsetTop + x.offsetHeight));
-		const g = document.createElement("div");
-		g.setAttribute("data-group", "");
-		g.setAttribute("style", `position:absolute;left:${P(L)};top:${P(T)};width:${P(R - L)};height:${P(B - T)}`);
-		g.append(...order.map((x) => replant(x, x.offsetLeft - L, x.offsetTop - T)));
+		let g;
+		if (all.every(movable)) {
+			const L = Math.min(...order.map((x) => x.offsetLeft)), T = Math.min(...order.map((x) => x.offsetTop));
+			const R = Math.max(...order.map((x) => x.offsetLeft + x.offsetWidth)), B = Math.max(...order.map((x) => x.offsetTop + x.offsetHeight));
+			g = document.createElement("div");
+			g.setAttribute("data-group", "");
+			g.setAttribute("style", `position:absolute;left:${P(L)};top:${P(T)};width:${P(R - L)};height:${P(B - T)}`);
+			g.append(...order.map((x) => replant(x, x.offsetLeft - L, x.offsetTop - T)));
+		} else if (!(g = groupFlow(order, par))) return post({ t: "notice", key: "groupKeepFail" });
 		const last = order[order.length - 1];
 		together(() => {
 			post({ t: "after", path: pathOf(last), html: g.outerHTML });
@@ -2096,8 +2259,32 @@
 	const ungroupSel = () => {
 		const g = sel;
 		if (edit || more.length || !canUngroup(g)) return;
-		const gl = g.offsetLeft + g.clientLeft, gt = g.offsetTop + g.clientTop;
-		const kids = [...g.children].map((x) => replant(x, gl + x.offsetLeft, gt + x.offsetTop));
+		let kids;
+		if (g.getAttribute("data-group") === "flow") {
+			// 흐름 배치를 감싼 묶음 — 자식을 그 자리에 돌려놓는다. 굳힌 칸이었으면 적어 둔 원래 style 로 (groupFlow)
+			kids = [...g.children].map((x) => {
+				const c = clean(x);
+				if (c.hasAttribute("data-flow-style")) {
+					const s = c.getAttribute("data-flow-style");
+					if (s) c.setAttribute("style", s); else c.removeAttribute("style");
+					c.removeAttribute("data-flow-style");
+				}
+				return c;
+			});
+		} else if (!movable(g)) {
+			// 꾸밈 없는 흐름 칸 — 풀어서 안의 것 · 이웃 자리가 그대로일 때만 (아니면 Claude 가 지은 배치가 흐트러진다)
+			const inner = [...g.children], same = keepsPlace([...g.parentElement.children].filter((x) => x !== g).concat(inner)), at = g.nextSibling, par = g.parentElement;
+			g.before(...inner);
+			g.remove();
+			const ok = same();
+			par.insertBefore(g, at);
+			g.append(...inner);
+			if (!ok) return post({ t: "notice", key: "ungroupKeepFail" });
+			kids = inner.map((x) => clean(x));
+		} else {
+			const gl = g.offsetLeft + g.clientLeft, gt = g.offsetTop + g.clientTop;
+			kids = [...g.children].map((x) => replant(x, gl + x.offsetLeft, gt + x.offsetTop));
+		}
 		together(() => {
 			post({ t: "after", path: pathOf(g), html: kids.map((c) => c.outerHTML).join("") });
 			g.after(...kids);
@@ -2413,7 +2600,8 @@
 	/** (x, y) 에서 누르면 고칠 글 요소 — 글 요소의 네모 안이고 상자 가장자리 띠 밖일 때만. 아직 고르지 않은 그룹 · 표는 빼고 지금처럼 고르기부터 한다 */
 	const textHit = (t, m, x, y) => {
 		// 그룹은 PowerPoint 처럼 그룹 → 안의 도형 → 글 차례로 들어간다: 그룹 안 도형을 이미 골라 둔 때만 글을 바로 고친다
-		if (!t || t === root || (m && m.hasAttribute("data-group") && !(sel && sel !== m && m.contains(sel) && sel.contains(t)))) return null;
+		// 2026.12.02 : 아이콘 · 제목 · 설명이 든 카드처럼 여러 덩이를 품은 상자도 그렇다 — 카드 안 글을 누르면 곧장 고치기로 가 안쪽 요소를 고를 길이 없었다 (#175)
+		if (!t || t === root || (m && compound(m))) return null;
 		const tt = textAt(t, null);
 		if (!tt || !root.contains(tt) || tt.closest("table") || !(tt.innerText || "").trim()) return null;
 		const r = tt.getBoundingClientRect();
@@ -2851,20 +3039,41 @@
 				return;
 			}
 		}
+		// 글을 고치는 중 그 글 밖을 누름 — 먼저 고치기를 마친다(쓴 글은 원본에 쓴다). 그 뒤는 고치지 않을 때의 길을 그대로 탄다:
+		// 다른 글상자의 글이면 끌면 옮기기 · 떼면 누른 자리 커서, Shift · Ctrl 이면 고른 것에 더하기, 빈 곳이면 풀기 · 범위 고르기.
+		// 2026.12.02 : 아래 길들의 preventDefault 가 웹뷰의 포커스 이동도 막아 고치던 글이 blur 되지 않았다 — 다른 글상자를 눌러도
+		//              고른 표시만 생기고 커서 · 키 입력은 처음 글상자에 남아, 빈 곳을 한 번 누른 뒤에야 옮겨 갈 수 있었다 (#174)
+		// 고치는 요소 안(같은 글의 다른 문단 · 줄)은 지금처럼 웹뷰 기본 동작에 맡긴다
+		if (edit && !edit.el.contains(e.target)) {
+			edit.el.blur();
+			if (edit) finishEdit();
+		}
 		let t = e.target.closest("[contenteditable=true]") ? null : e.target;
 		// 2026.12.02 : 글 없는 도형(바탕 판 · 띠) 위를 눌렀어도 화면 6px 안에 글 요소가 있으면 그것을 잡는다 — 한 줄짜리 글상자는 줄여 보면 화면 20px 남짓이라
 		//   글을 잡으려다 조금만 비껴도 뒤에 깔린 큰 판이 잡혔다 (사용자: 「글 블록을 옮기려는데 왼쪽 검정 도형이 잡힌다」)
 		if (t && t !== root && root.contains(t) && e.button === 0 && !edit && t !== sel && !(t.innerText || "").trim()) t = textNear(t, e.clientX, e.clientY) || t;
-		// 빈 곳 — 끌면 범위 고르기 (Shift · Ctrl 이면 고른 것에 더한다). 누르기만 하면 고른 것을 푼다
-		if (!t || t === root || t === document.body || t === document.documentElement) {
+		// 빈 곳 — 끌면 범위 고르기 (Shift · Ctrl 이면 고른 것에 더한다). 누르기만 하면 고른 것을 푼다.
+		// 쪽 전체를 덮는 틀의 빈 자리도 빈 곳이다 (전에는 틀이 골라져 쪽 전체에 손잡이가 섰다)
+		if (!t || t === root || t === document.body || t === document.documentElement || isFrame(t)) {
 			const add = (e.shiftKey || e.ctrlKey) && !!sel;
 			if (!add) select(null);
 			if (t && e.button === 0 && !edit) { const [x0, y0] = slideXY(e); band = { x0, y0, add, moved: false }; e.preventDefault(); }
 			return;
 		}
-		// Shift · Ctrl 누르기 — 고른 것에 더하거나 뺀다 (상자 단위)
+		// Alt+누르기 — 누른 자리의 가장 안쪽 덩이를 곧장 고른다 (Figma 의 Ctrl+누르기 · Ctrl 은 여기서 더하기 · 복제 끌기라 Alt). 끌면 그것만 옮긴다
+		if (e.altKey && !e.shiftKey && !e.ctrlKey && e.button === 0 && !edit) {
+			const u = deepAt(t);
+			if (u) {
+				if (u !== sel) picked = Date.now();
+				select(u);
+				drag = { el: u, x: e.clientX, y: e.clientY, ...posOf(u), moved: false };
+				e.preventDefault();
+				return;
+			}
+		}
+		// Shift · Ctrl 누르기 — 고른 것에 더하거나 뺀다 (덩이 단위 · 지금 단계)
 		if ((e.shiftKey || e.ctrlKey) && e.button === 0 && !edit) {
-			const b = boxOf(t) || (canMove(t) ? t : null);
+			const b = unitAt(t) || (canMove(t) ? t : null);
 			// Ctrl(+Shift) 누르고 끌기 — 복제해서 옮긴다 (PowerPoint Ctrl+끌기). 고른 것을 누르면 고른 것 모두, 아니면 누른 것 하나.
 			// 끌지 않고 떼면 고른 것에 더하거나 뺀다
 			const many = b && picks().includes(b) ? picks() : b ? [b] : [];
@@ -2875,7 +3084,8 @@
 			}
 			if (b && sel) { togglePick(b); picked = Date.now(); e.preventDefault(); return; }
 		}
-		const m = boxOf(t);
+		// 누른 자리에서 고를 덩이 — 지금 단계 안이면 그 단계의 덩이, 아니면 상자 · 쪽의 개체 (unitAt)
+		const m = unitAt(t);
 		// 여러 개를 고른 채 그중 하나를 누름 — 끌면 모두 함께 옮긴다. 끌지 않고 떼면 그것 하나만 고른다 (pointerup)
 		if (more.length && (e.button === 0 || e.button === 2)) {
 			const hitPick = picks().find((x) => x === t || x.contains(t));
@@ -2908,8 +3118,8 @@
 			e.preventDefault();
 			return;
 		}
-		// 상자 밖에서 왔으면 상자를 고른다. 이미 상자 안의 요소를 골라 들어와 있으면 누른 요소를 그대로 고른다
-		const el = m && (m === sel || !(sel && m.contains(sel))) ? m : t;
+		// 누른 덩이를 고른다. 안쪽 단계에 들어와 있으면 unitAt 이 그 단계의 덩이를 준다 (전에는 맨 안쪽 요소를 그대로 골랐다)
+		const el = m || t;
 		const again = el === sel && e.button === 0 && Date.now() - picked > 450;
 		if (el !== sel) picked = Date.now();
 		select(el);
@@ -2935,6 +3145,12 @@
 		if (!grabbed) { grabbed = true; post({ t: "grab", on: true }); }
 	};
 	const busy = () => !!(drag || band || size || turn || ptDrag || stroke || (place && place.x0 != null));
+	/** 마우스를 올린 덩이 — 손잡이 층(#deck-ui)에 테를 그린다. 쪽 요소에 표시를 달면 원본에 되쓰는 HTML 에 섞일 수 있다 */
+	const hoverOn = (el) => {
+		hovered = el && root.contains(el) ? el : null;
+		placeHover();
+	};
+	document.documentElement.addEventListener("pointerleave", () => hoverOn(null));
 	// 끄는 자리를 이 창(무대의 작업 영역) 안으로 묶는다 — 포인터가 쪽 목록 · 대화 칸까지 나가도 개체는 보이는 작업 영역 끝에 선다.
 	// 묶지 않으면 보이지 않는 곳에 놓여 다시 잡을 수 없다 (무대는 쪽 밖으로 굴러가지 않는다)
 	const inView = (e) => {
@@ -3044,15 +3260,20 @@
 			// 2026.12.02 : 글 위를 I자로 보여 끌면 글자가 골라질 것처럼 보였는데 상자가 옮겨졌다 — 이동 커서는 테두리 5px 띠에서만 보였다
 			if (mode === "edit" && !e.buttons) {
 				const t = e.target, x = e.clientX, y = e.clientY;
-				let cur = "";
+				let cur = "", hov = null;
 				if (t?.closest?.("#deck-ui")) cur = "";
-				else if (edit) cur = onRim(edit.box, x, y) ? "move" : "";
-				else {
-					const m = t && t !== root && root.contains(t) ? boxOf(t) : null, tt = textHit(t, m, x, y);
+				else if (edit) {
+					cur = onRim(edit.box, x, y) ? "move" : "";
+					if (!edit.el.contains(t)) hov = e.altKey ? deepAt(t) : unitAt(t);
+				} else {
+					// 누르면 골라질 덩이에 옅은 테 — Alt 를 누르고 있으면 가장 안쪽 덩이
+					const m = t && t !== root && root.contains(t) && !isFrame(t) ? unitAt(t) : null, tt = e.altKey ? null : textHit(t, m, x, y);
+					hov = e.altKey ? deepAt(t) : m || (tt && canMove(tt) ? tt : null);
 					if (tt) cur = (m && canMove(m)) || canMove(tt) ? "move" : "text";
-					else if (m && canMove(m) && !(m.hasAttribute("data-group") && m !== sel)) cur = "move";
+					else if (hov && canMove(hov)) cur = "move";
 				}
 				if (document.documentElement.dataset.deckCur !== cur) document.documentElement.dataset.deckCur = cur;
+				hoverOn(hov);
 			}
 			return;
 		}
@@ -3170,11 +3391,17 @@
 		if (drag?.moved) { showGuides(null, null); keep(drag.el); post({ t: "patch", path: pathOf(drag.el), style: posPatch(drag.el, ["left", "top"]) }); announce(); }
 		// 글 위를 누르고 끌지 않고 뗐다 — 그 자리에 커서
 		else if (drag?.editAt) startEdit(drag.editAt, { x: e.clientX, y: e.clientY });
-		// 고른 상자를 끌지 않고 뗐다 — 누른 자리 글 고치기. 글이 없는 자리(그림 · 아이콘)면 그 요소를 고른다
+		// 고른 상자를 끌지 않고 뗐다 — 누른 자리 글 고치기. 글이 없는 자리(그림 · 아이콘)면 그 자리를 품은 바로 아래 덩이를 고른다.
+		// 여러 덩이를 품은 상자면 누른 자리의 덩이가 글 요소이고 그 글 위일 때만 고친다 (카드 바탕 · 아이콘 자리는 한 단계 들어간다).
+		// 2026.12.02 : 맨 안쪽 요소(span · svg 의 path)를 골라 옮기기 단위로 맞지 않았다 (#175)
 		else if (drag?.again) {
-			const tt = textAt(drag.hit, drag.el);
-			if (tt) startEdit(tt, { x: e.clientX, y: e.clientY });
-			else if (drag.hit !== drag.el) select(drag.hit);
+			const k = kidAt(drag.el, drag.hit), at = { x: e.clientX, y: e.clientY };
+			const tt = compound(drag.el) ? k && textHit(drag.hit, k, at.x, at.y) : textAt(drag.hit, drag.el);
+			if (tt) {
+				startEdit(tt, at);
+				// 둘째 누름이 바로 오면(두 번 누르기) 고치기를 걷고 한 단계 들어간다 (dblclick)
+				if (edit && compound(drag.el)) edit.tap = { box: drag.el, at: Date.now() };
+			} else if (k) { select(k); picked = Date.now(); keep(k); }
 		}
 		drag = null;
 		} finally {
@@ -3204,7 +3431,23 @@
 	// 그래서 직접 고른다 (2026.11.25 : 낱말이 안 골라져 두 번 누른 뒤 굵게를 누르면 글 전체가 굵어졌다)
 	addEventListener("dblclick", (e) => {
 		if (pathDraw) { endPathDraw(true); e.preventDefault(); return; }
+		// 여러 덩이를 품은 상자를 다시 누르자마자 고치기로 들어갔으면(떼기의 again) 걷고 한 단계 들어간다 — 쓴 글이 없어 원본에 쓰지 않는다
+		if (mode === "edit" && edit?.tap && Date.now() - edit.tap.at < 600 && edit.el.innerHTML === edit.before) {
+			const box = edit.tap.box;
+			edit.el.blur();
+			if (edit) finishEdit();
+			const k = box.isConnected && kidAt(box, e.target);
+			if (k) { select(k); picked = Date.now(); keep(k); getSelection().removeAllRanges(); }
+			return;
+		}
 		if (mode !== "edit" || edit || place || e.target.closest?.("#deck-ui")) return;
+		// 여러 덩이를 품은 상자(그룹 · 아이콘과 글이 든 카드 · 카드 여럿을 담은 칸) 안이면 누른 자리의 바로 아래 덩이를 고른다.
+		// 또 두 번 누르면 한 단계 더, 글 요소까지 내려가면 그때 글 고치기 (PowerPoint 그룹 · Figma 와 같다 · 2026.12.02 #175)
+		if (sel && !more.length && compound(sel) && sel.contains(e.target)) {
+			const k = kidAt(sel, e.target);
+			if (k) { select(k); picked = Date.now(); keep(k); }
+			return;
+		}
 		const eq = e.target.closest?.("[data-eq]");
 		if (eq && root.contains(eq)) { select(eq); return post({ t: "eqEdit", src: eq.getAttribute("data-eq") || "" }); }
 		const tt = textAt(e.target, null);
@@ -3423,6 +3666,14 @@
 		// Ctrl+방향키 — 1px 씩 조금 옮기기 (PowerPoint 의 미세 이동)
 		else if (ctrl && e.key.startsWith("Arrow") && picks().every(canMove)) nudgeBy(e, 1);
 		else if (e.ctrlKey || e.altKey) return;
+		// Enter — 여러 덩이를 품은 상자면 첫 덩이로 들어간다 (Figma 와 같다). 글상자면 지금처럼 글 고치기. F2 는 늘 글 고치기
+		else if (e.key === "Enter" && !more.length && compound(sel) && unitKids(sel).length) {
+			const k = unitKids(sel)[0];
+			select(k);
+			picked = Date.now();
+			keep(k);
+			e.preventDefault();
+		}
 		else if ((e.key === "Enter" || e.key === "F2") && !more.length && textAt(sel, null)) {
 			startEdit(textAt(sel, null), null, true);
 			e.preventDefault();
@@ -3432,7 +3683,8 @@
 			removeSel();
 			e.preventDefault();
 		} else if (e.key.startsWith("Arrow") && picks().every(canMove)) nudgeBy(e, NUDGE);
-		else if (e.key === "Escape") select(null);
+		// Esc — 안쪽 덩이를 골랐으면 그 윗 덩이로, 맨 윗단이면 고르기 풀기 (Figma 와 같다)
+		else if (e.key === "Escape") { const up = !more.length && root.contains(sel) ? unitUp(outerOf(sel)) : null; select(up); if (up) keep(up); }
 		// 고른 것이 하나고 글을 품었으면 글자 키로 바로 글 끝에 이어 쓴다 (PowerPoint 와 같다: 바꿔 쓰지 않고 끝에 붙는다).
 		// 한글은 첫 키가 조합 중(Process)으로 온다 — 그때도 고치기를 열어 두면 조합이 그 글로 들어간다
 		else if (!more.length && (e.key.length === 1 || e.key === "Process") && textAt(sel, null)) {
@@ -3621,7 +3873,7 @@
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
 	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset", "picFile"]);
-	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 덱 테마 색. 없으면 Office 기본 색
+	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 프레젠테이션 테마 색. 없으면 Office 기본 색
 	const RECOLOR_VARS = ["--accent", "--c1", "--c2", "--c3", "--c4", "--c5"];
 	const OFFICE_ACCENTS = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
 	const RECOLOR = /url\(\s*["']?#recolor-(accent[1-6])-(dark|light)["']?\s*\)/;
@@ -4662,15 +4914,16 @@
 			: el.hasAttribute("data-eq") ? "equation" : /^(VIDEO|AUDIO)$/.test(el.tagName) || el.hasAttribute("data-media") ? "media" : el.hasAttribute("data-arrow") ? "arrow" : "shape";
 		return { kind, i: i + 1 };
 	};
-	/** 쪽의 개체 — 맨 위부터, 그룹은 안의 개체를 한 단계 들여서 바로 뒤에 */
+	/** 쪽의 개체 — 맨 위부터 쪽의 실제 짜임대로. 덩이마다 그 안의 덩이를 한 단계 들여서 바로 뒤에 (펼침 · 접기는 앱이 kids 로 한다).
+	 *  2026.12.02 : 쪽 뿌리의 자식과 묶음 안 한 단계만 보였다 — 쪽 전체를 덮는 틀로 짠 쪽은 개체가 하나뿐이고 카드 안의 요소는 없었다 (#176) */
 	const objTree = () => {
-		const out = [], cur = new Set(sel ? [shapeOf(sel), ...more.map(shapeOf)] : []);
-		const walk = (parent, depth) => {
-			const kids = [...parent.children].filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-deck-gen"));
+		const out = [], cur = new Set(picks().map(outerOf)), fr = frames();
+		const walk = (u, depth) => {
+			const kids = u === root ? kidsOf(root).filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-deck-gen")) : unitKids(u);
 			for (let i = kids.length - 1; i >= 0; i--) {
-				const el = kids[i];
-				out.push({ path: pathOf(el), name: objName(el, i), named: !!el.dataset?.name, hidden: el.hasAttribute("data-hide"), on: cur.has(el), abs: movable(el), depth, group: el.hasAttribute("data-group") });
-				if (el.hasAttribute("data-group")) walk(el, depth + 1);
+				const el = kids[i], sub = unitKids(el);
+				out.push({ path: pathOf(el), name: objName(el, i), named: !!el.dataset?.name, hidden: el.hasAttribute("data-hide"), on: cur.has(el), abs: movable(el), depth, group: el.hasAttribute("data-group"), kids: sub.length, frame: fr.includes(el) });
+				if (sub.length) walk(el, depth + 1);
 			}
 		};
 		walk(root, 0);
@@ -4684,11 +4937,14 @@
 		objsPosted = j;
 		post({ t: "objs", list });
 	};
-	/** Tab · Shift+Tab — 맨 아래 개체부터 그린 차례로 돈다 (PowerPoint 와 같다). 숨긴 개체 · 흐름 배치 안의 글은 건너뛴다 */
+	/** Tab · Shift+Tab — 맨 아래 개체부터 그린 차례로 돈다 (PowerPoint 와 같다). 숨긴 개체는 건너뛴다 */
+	// 2026.12.02 : 고른 덩이와 같은 단계에서 돈다 — 카드 안 제목을 골랐으면 그 카드 안의 덩이들, 쪽 전체 틀로 짠 쪽이면 틀 안의 덩이들 (#175)
 	const cycleSel = (d) => {
-		const all = kidsOf(root).filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-hide") && !x.hasAttribute("data-deck-gen") && visible(x));
+		const up = sel && root.contains(sel) ? unitUp(outerOf(sel)) : null, fr = frames();
+		const base = up || fr[fr.length - 1] || null;
+		const all = (base ? unitKids(base) : kidsOf(root)).filter((x) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName) && !x.hasAttribute("data-hide") && !x.hasAttribute("data-deck-gen") && visible(x));
 		if (!all.length) return;
-		const at = sel ? all.indexOf(shapeOf(sel)) : -1;
+		const at = sel ? all.indexOf(outerOf(sel)) : -1;
 		const next = all[at < 0 ? (d > 0 ? 0 : all.length - 1) : (at + d + all.length) % all.length];
 		select(next);
 		picked = Date.now();
@@ -4714,7 +4970,8 @@
 			if (v.hide.on && sel && (el === sel || el.contains(sel))) select(null);
 			together(() => post(attr(el, "data-hide", v.hide.on ? "" : null)));
 		} else if ("hideAll" in v) {
-			const els = objTree().map((o) => atPath(o.path)).filter((el) => el && el.parentElement === root && el.hasAttribute("data-hide") !== !!v.hideAll);
+			// 모두 숨기기는 맨 윗단만 (안의 것은 따라 숨는다) · 모두 표시는 어느 단계에 숨긴 것이든
+			const els = objTree().filter((o) => !v.hideAll || o.depth === 0).map((o) => atPath(o.path)).filter((el) => el && el.hasAttribute("data-hide") !== !!v.hideAll);
 			if (!els.length) return;
 			if (v.hideAll) select(null);
 			together(() => { for (const el of els) post(attr(el, "data-hide", v.hideAll ? "" : null)); });
@@ -4723,14 +4980,38 @@
 			if (!el || (el.dataset?.name || "") === name) return;
 			together(() => post(attr(el, "data-name", name || null)));
 		} else if (v.move) {
-			// 겹침 순서는 절대 위치 상자끼리만 — 흐름 배치 요소의 차례를 바꾸면 겹침이 아니라 배치가 바뀐다 (arrange 와 같다)
-			const el = at(v.move.path), over = at(v.move.over);
-			if (!el || !over || el === over || el.parentElement !== over.parentElement || !movable(el) || !movable(over)) return;
-			const p = el.parentElement, from = pathOf(el);
-			el.remove();
-			const to = [...p.children].indexOf(over) + 1;
-			p.insertBefore(el, p.children[to] ?? null);
-			post({ t: "order", path: from, to });
+			// 끌어 놓은 줄의 위(below 면 아래)로 옮긴다. 목록은 나중에 그린 것부터라 「위」는 원본에서 그 요소 바로 뒤다.
+			// 같은 부모 안이면 차례만 — 절대 위치는 겹침 순서, 흐름 배치는 배치 차례가 바뀐다 (선택 창에서 일부러 끌었으니 받는다 · 2026.12.02 #176).
+			// 다른 묶음 안으로 넣거나 밖으로 빼면 절대 위치 요소는 쪽에서 보이던 자리 그대로 두고(새 부모 기준으로 left · top 을 다시 잰다), 흐름 배치는 새 자리의 배치를 따른다
+			const el = at(v.move.path), over = at(v.move.over), below = !!v.move.below;
+			if (!el || !over || el === over || el.contains(over)) return;
+			const p = over.parentElement, from = pathOf(el);
+			if (el.parentElement === p) {
+				el.remove();
+				const to = [...p.children].indexOf(over) + (below ? 0 : 1);
+				p.insertBefore(el, p.children[to] ?? null);
+				post({ t: "order", path: from, to });
+			} else {
+				const r0 = el.getBoundingClientRect(), abs = movable(el);
+				el.remove();
+				over.after(el);
+				if (abs) {
+					const r1 = el.getBoundingClientRect(), s = css(el);
+					el.style.left = P((parseFloat(s.left) || el.offsetLeft) + r0.left - r1.left);
+					el.style.top = P((parseFloat(s.top) || el.offsetTop) + r0.top - r1.top);
+					el.style.removeProperty("right");
+					el.style.removeProperty("bottom");
+				}
+				const html = clean(el).outerHTML;
+				el.remove();
+				// 원본에도 같은 차례로: 옛 자리에서 지우고 → over 뒤에 넣고 → 아래면 over 앞으로. 길은 앞의 것을 한 뒤의 문서에서 잰다 (edits.ts batch)
+				together(() => {
+					post({ t: "remove", path: from });
+					post({ t: "after", path: pathOf(over), html });
+					over.after(el);
+					if (below) { post({ t: "order", path: pathOf(el), to: [...p.children].indexOf(over) }); over.before(el); }
+				});
+			}
 			keep(el);
 			select(el);
 		}
@@ -6017,7 +6298,7 @@
 		return out;
 	};
 	// 글꼴 — 문서의 @font-face 를 가족 이름별로 모아 두고, 굽는 요소 안 글자가 쓰는 가족만 넣는다. data: 로 바꾸는 것은 처음 쓸 때 한 번.
-	// 2026.11.25 : 전에는 굽기마다 모든 글꼴(덱에 든 Pretendard 만 2MB 넘음)을 통째로 넣어, 글자 없는 그림 · 도형 · 바탕을 구울 때도 SVG 가 몇 MB 였다
+	// 2026.11.25 : 전에는 굽기마다 모든 글꼴(프레젠테이션에 든 Pretendard 만 2MB 넘음)을 통째로 넣어, 글자 없는 그림 · 도형 · 바탕을 구울 때도 SVG 가 몇 MB 였다
 	const famKey = (f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase();
 	let faceList = null;
 	const faces = () => (faceList ||= (() => {
@@ -6731,7 +7012,7 @@
 	}
 
 	// ── CSS 움직임 ── 쪽 HTML 의 @keyframes · transition 가운데 끝이 있는 것(등장 · 한 번 돌기). 끝없이 도는 것(배경 흐름)은 건드리지 않는다.
-	// 2026.12.02 : 웹 우선 덱에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
+	// 2026.12.02 : 웹 우선 프레젠테이션에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
 	//              PowerPoint 처럼 편집 · 그림 뜨기는 끝난 모습, 슬라이드 쇼는 들어올 때 재생으로 나눈다
 	const finiteMotion = () => (document.getAnimations?.() ?? []).filter((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.effect?.getComputedTiming().endTime !== Infinity);
 	function restMotion() { for (const a of finiteMotion()) try { a.finish(); } catch {} }

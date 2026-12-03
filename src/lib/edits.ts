@@ -54,14 +54,14 @@ export function locate(src: string, path: number[] | null, label = ""): { css: s
 export const isAnimAttr = (k: string) => /^data-anim(-(order|start|dur|delay|dir|by|path|trigger|more))?$/.test(k);
 /** attr 연산이 쓸 수 있는 속성 — 애니메이션 · 미디어 재생 설정 · 차트 값 · 자동 맞춤 · 선택 창 · 도형 링크와 동작 · 대체 텍스트(2026.12.01) */
 // 2026.12.01 : 선택 창의 숨기기(data-hide) · 이름(data-name), 표 스타일 이름 · 켠 옵션(data-tbl-style · data-tbl-opts — 표 디자인 탭 · tableStyle.ts)을 더했다
-// 2026.12.02 : 「확대/축소」 서식 탭 — 돌아가기 · 기간(data-zoom-return · data-zoom-dur) · 그림(src: 덱 assets/ 안의 그림만 · isAssetSrc)
+// 2026.12.02 : 「확대/축소」 서식 탭 — 돌아가기 · 기간(data-zoom-return · data-zoom-dur) · 그림(src: 프레젠테이션 assets/ 안의 그림만 · isAssetSrc)
 export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|vol|hide))?$/.test(k) || k === "data-chart" || k === "data-fit" || k === "data-hide" || k === "data-name" ||
 	k === "data-link" || k === "data-link-hover" || k === "alt" || k === "aria-label" || k === "data-deco" || k === "data-shape" || k === "data-path" || k === "data-tbl-style" || k === "data-tbl-opts" ||
 	k === "data-zoom-return" || k === "data-zoom-dur" || k === "src" ||
 	// 2026.12.02 : 그림 서식의 배경 제거 · 꾸밈 효과 — 만든 그림으로 바꾼 src 와 원본 · 값 (rt.js picFile). 원본 주소도 src 와 같은 규칙(isAssetSrc)
 	k === "data-pic-orig" || k === "data-pic-bg" || k === "data-pic-fx";
 /** 그 속성에 쓸 수 있는 값인가 — 링크는 웹 · 메일 · 이 문서의 슬라이드 주소만 (javascript: 같은 주소를 심지 못하게) */
-/** 덱 assets/ 안의 그림 주소 (쪽 HTML 에서 본 ../assets/…) — 밖 주소 · 위로 올라가는 길 · 따옴표를 막는다 */
+/** 프레젠테이션 assets/ 안의 그림 주소 (쪽 HTML 에서 본 ../assets/…) — 밖 주소 · 위로 올라가는 길 · 따옴표를 막는다 */
 export const isAssetSrc = (v: string) => /^\.\.\/assets\/(?:[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*\/)*[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*$/.test(v) && !v.includes("/../");
 export const okRibbonValue = (k: string, v: string | null) => v == null || (k === "src" || k === "data-pic-orig" ? isAssetSrc(v) : (k !== "data-link" && k !== "data-link-hover") || isLinkHref(v));
 

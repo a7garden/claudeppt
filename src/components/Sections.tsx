@@ -3,7 +3,7 @@
 //              모든 쪽을 크게 훑는 일은 이어 보기가 한다. 바둑판은 최대 미리 보기도 작아 두 보기 사이에서 할 일이 없었다 (되살릴 때는 #74)
 //
 // 목차
-//   useSections    접은 구역 · 이름 바꾸는 중인 구역. 이 PC 의 화면 상태라 덱 파일에는 쓰지 않는다
+//   useSections    접은 구역 · 이름 바꾸는 중인 구역. 이 PC 의 화면 상태라 프레젠테이션 파일에는 쓰지 않는다
 //   setViewMode    기본 · 이어 보기 · 개요 — 보기 단추(리본 「보기」 · 상태 표시줄)가 함께 쓴다
 //   sectionItems   구역 메뉴 (리본 「구역」 · 구역 머리 우클릭 · 슬라이드 우클릭이 같이 쓴다)
 //   SectionHead    구역 머리 — 접기 · 펴기 · 두 번 누르거나 F2 로 이름 바꾸기 · 우클릭 메뉴. 쪽 목록의 그 구역 첫 쪽 위에 선다
@@ -31,7 +31,7 @@ export const useSections = create<{
 	rename: (start) => set({ renaming: start }),
 }));
 
-/** 보기 바꾸기 — 이어 보기는 덱 상태(이 PC 에 기억) */
+/** 보기 바꾸기 — 이어 보기는 프레젠테이션 상태(이 PC 에 기억) */
 /** outline — 개요 보기: 쪽 목록 자리에 개요 칸, 무대는 기본 보기 (2026.12.01 · Outline.tsx) */
 export function setViewMode(m: "normal" | "flow" | "outline") {
 	useOutline.getState().setOn(m === "outline");

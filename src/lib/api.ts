@@ -3,13 +3,13 @@ import { call as invoke, remote, remoteDeck } from "./transport";
 
 /** author — 이 판을 시킨 팀원 이름 (직접 편집 · 바깥 CLI 의 판은 ClaudePPT) */
 export interface Commit { n: number; hash: string; short: string; date: string; subject: string; tags: string[]; author: string }
-/** 덱에 들어가지 못한 변경 묶음 (vcs.rs Hold) — name 은 그 턴 id. conflicts 는 얹으려다 겹친 파일(얹을 때만 안다) */
+/** 프레젠테이션에 들어가지 못한 변경 묶음 (vcs.rs Hold) — name 은 그 턴 id. conflicts 는 얹으려다 겹친 파일(얹을 때만 안다) */
 export interface Hold { name: string; hash: string; author: string; subject: string; date: string; files: string[]; conflicts: string[] }
-/** 턴의 변경을 덱 위에 얹은 결과 (vcs.rs Landed) */
+/** 턴의 변경을 프레젠테이션 위에 얹은 결과 (vcs.rs Landed) */
 export type Landed = { kind: "none" } | { kind: "applied"; commit: Commit; files: string[] } | { kind: "held"; hold: Hold };
 /** 갈래 (branch.rs) — 가지 하나. ahead 는 줄기에 없는 변경 수 · behind 는 받지 않은 줄기의 변경 수 · path 는 열어 둔 작업 폴더 */
 export interface Sian { id: string; name: string; by: string; hash: string; date: string; ahead: number; behind: number; path: string | null; chain?: ChainRelation }
-/** 사본에서 가져올 때 사본의 서명 기록이 이 덱의 것과 어떤 사이인가 (trust.rs compare_copy) */
+/** 사본에서 가져올 때 사본의 서명 기록이 이 프레젠테이션의 것과 어떤 사이인가 (trust.rs compare_copy) */
 export type ChainRelation = "none" | "same" | "ahead" | "behind" | "diverged" | "foreign" | "invalid";
 /** 명부 · 승인 기록 (trust.rs View) */
 export type TrustRole = "approve" | "edit" | "assigned" | "comment" | "view";
@@ -34,7 +34,7 @@ export interface PeerRan { asked: number; reached: number; received: number; con
 /** 서명 대기 명부 판 (trust.rs PendingView) : changes 의 kind 는 add · remove · role · keys · rename · slides · review */
 export interface TrustPending { hash: string; signed: string[]; mine: boolean; changes: { kind: "add" | "remove" | "role" | "keys" | "rename" | "slides" | "review"; name: string; from: string | null; to: string | null }[] }
 export interface TrustView { deck: string; n: number; sealed: boolean; people: TrustPerson[]; review: boolean; me: string; approver: boolean; fragile: boolean; pending: TrustPending[] }
-/** 이 폴더는 어느 덱의 어느 줄인가 — sian 이 있으면 가지 폴더, main 은 본 덱 폴더 */
+/** 이 폴더는 어느 프레젠테이션의 어느 줄인가 — sian 이 있으면 가지 폴더, main 은 본 프레젠테이션 폴더 */
 export interface Where { main: string; sian: string | null; name: string | null; origin: string | null }
 /** 합친 결과 — ok 가 아니면 겹친 파일 */
 export interface Merged { ok: boolean; commit: Commit | null; conflicts: string[] }
@@ -52,6 +52,10 @@ export interface RemoteInfo {
 /** 에이전트 스킬 한 자리 (cli.rs skill_state). agent 는 claude · codex · gemini, 사용자가 더한 폴더면 "" */
 export interface SkillSpot { dir: string; agent: string; installed: boolean; current: boolean; exe: string; linked: string | null }
 export interface Tool { name: string; path: string | null; version: string }
+/** 찾은 에이전트 CLI — 실행 파일(npm 꾸러미면 그 스크립트)과 --version 이 찍은 글 */
+export interface Detected { path: string; version: string }
+/** efforts — 그 모델이 받는 추론 강도 (Codex 만 알려 준다). 비면 가리지 않는다 */
+export interface EngineModel { id: string; name: string; efforts?: string[] }
 /** Claude 구독 한도 (usage.rs) — used 는 0~100 %. state: ok · none(구독 로그인 없음) · expired(토큰 만료) · error */
 export interface UsageWindow { key: string; model: string | null; used: number; resets_at: string | null }
 export interface ClaudeUsage { state: "ok" | "none" | "expired" | "error"; plan: string | null; windows: UsageWindow[]; error: string | null; at: number }
@@ -68,6 +72,10 @@ export const api = {
 	writeText: (root: string, rel: string, text: string) => invoke<void>("fs_write_text", { root, rel, text }),
 	writeB64: (root: string, rel: string, data: string) => invoke<void>("fs_write_base64", { root, rel, data }),
 	exists: (root: string, rel: string) => invoke<boolean>("fs_exists", { root, rel }),
+	/** 폴더 바로 아래 파일들 — [이름, 크기, 고친 때 ms] (자료함) */
+	list: (root: string, rel: string) => invoke<[string, number, number][]>("fs_list", { root, rel }),
+	/** 첨부 폴더의 파일 하나 지우기 (자료함) — 그 폴더 바로 아래 이름만 받는다 */
+	removeAttach: (root: string, name: string) => invoke<void>("fs_remove_attach", { root, name }),
 	/** 큰 파일은 base64 를 거치지 않고 날바이트로 — 그림 · 동영상 · 원본 PPTX */
 	writeBytes: (root: string, rel: string, data: Uint8Array) => invoke<void>("fs_write_bytes", data, { headers: { "x-root": encodeURIComponent(root), "x-rel": encodeURIComponent(rel) } }),
 	absReadBytes: (path: string) => invoke<ArrayBuffer>("abs_read_bytes", { path }),
@@ -89,19 +97,19 @@ export const api = {
 	monitorsList: () => invoke<{ name: string; x: number; y: number; w: number; h: number; primary: boolean; main: boolean }[]>("monitors_list"),
 	audienceOpen: (choice: string) => invoke<boolean>("audience_open", { choice }),
 	audienceClose: () => invoke<void>("audience_close"),
-	/** 덱 창 여러 개 (windows.rs) — 새 창 · 다른 창이 쥔 덱(그 창을 앞으로) · 이 창이 연 덱 · 남은 창 수 · 다른 창들의 덱 */
+	/** 프레젠테이션 창 여러 개 (windows.rs) — 새 창 · 다른 창이 쥔 프레젠테이션(그 창을 앞으로) · 이 창이 연 프레젠테이션 · 남은 창 수 · 다른 창들의 프레젠테이션 */
 	windowOpen: (dir: string | null) => invoke<string>("window_open", { dir }),
 	windowHolder: (dir: string) => invoke<string | null>("window_holder", { dir }),
 	windowClaim: (dir: string | null) => invoke<void>("window_claim", { dir }),
 	windowOthers: () => invoke<number>("window_others"),
 	windowDecks: () => invoke<string[]>("window_decks"),
-	/** 덱 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
+	/** 프레젠테이션 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
 	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
 
 	vcsInit: (dir: string) => invoke<void>("vcs_init", { dir }),
 	/** author — 이 판을 시킨 팀원 이름. 주면 git 작성자로 남는다 */
 	commit: (dir: string, message: string, author?: string) => invoke<Commit | null>("vcs_commit", { dir, message, author: author || null }),
-	/** 작업 사본 (vcs.rs) — Claude 턴은 세션마다 둔 사본에서 돌고, 끝나면 묶음 하나로 덱 위에 얹는다. 겹치면 보류 갈래로 남는다 */
+	/** 작업 사본 (vcs.rs) — Claude 턴은 세션마다 둔 사본에서 돌고, 끝나면 묶음 하나로 프레젠테이션 위에 얹는다. 겹치면 보류 갈래로 남는다 */
 	workPrepare: (dir: string, key: string) => invoke<{ path: string; base: string }>("vcs_work_prepare", { dir, key }),
 	workBring: (dir: string, key: string, paths: string[]) => invoke<void>("vcs_work_bring", { dir, key, paths }),
 	workFinish: (dir: string, key: string, turn: string, message: string, author?: string) => invoke<Landed>("vcs_work_finish", { dir, key, turn, message, author: author || null }),
@@ -109,7 +117,7 @@ export const api = {
 	holdRetry: (dir: string, name: string) => invoke<Landed>("vcs_hold_retry", { dir, name }),
 	holdTake: (dir: string, name: string, message: string, author?: string) => invoke<Commit | null>("vcs_hold_take", { dir, name, message, author: author || null }),
 	holdDrop: (dir: string, name: string) => invoke<void>("vcs_hold_drop", { dir, name }),
-	/** 갈래 (branch.rs) — 가지 · 사본 · 그래프. dir 은 본 덱 폴더 (가지 폴더에서는 where().main) */
+	/** 갈래 (branch.rs) — 가지 · 사본 · 그래프. dir 은 본 프레젠테이션 폴더 (가지 폴더에서는 where().main) */
 	where: (dir: string) => invoke<Where>("vcs_where", { dir }),
 	sians: (dir: string) => invoke<Sian[]>("vcs_sians", { dir }),
 	sianNew: (dir: string, name: string, by?: string, from?: string) => invoke<Sian>("vcs_sian_new", { dir, name, by: by || null, from: from || null }),
@@ -144,7 +152,9 @@ export const api = {
 	restore: (dir: string, hash: string, message: string, author?: string) => invoke<Commit | null>("vcs_restore", { dir, hash, message, author: author || null }),
 
 	/** engine 을 주지 않으면 Claude Code. codex · gemini 는 그 CLI 를 찾는다 (engine.rs) */
-	claudeDetect: (path: string, engine?: string) => invoke<{ path: string; version: string } | null>("claude_detect", { path, engine: engine ?? null }),
+	claudeDetect: (path: string, engine?: string) => invoke<Detected | null>("claude_detect", { path, engine: engine ?? null }),
+	/** 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (engine.rs models) */
+	engineModels: (engine: string) => invoke<EngineModel[]>("engine_models", { engine }),
 	/** engine — 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다 */
 	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
 	claudeStop: (turn: string) => invoke<void>("claude_stop", { turn }),
@@ -178,7 +188,7 @@ export const api = {
 	extPack: (id: string, out: string) => invoke<void>("ext_pack", { id, out }),
 };
 
-/** 슬라이드 주소. Windows WebView2 는 사용자 프로토콜을 http://<이름>.localhost 로 연다. 협업 브라우저는 호스트 서버의 /_/d/<덱 열쇠> */
+/** 슬라이드 주소. Windows WebView2 는 사용자 프로토콜을 http://<이름>.localhost 로 연다. 협업 브라우저는 호스트 서버의 /_/d/<프레젠테이션 열쇠> */
 export const deckUrl = (id: string, rel: string, rev?: string) => {
 	const base = remote ? `${location.origin}/_/d/${remoteDeck.key}` : navigator.userAgent.includes("Windows") ? "http://deck.localhost" : "deck://localhost";
 	return `${base}/${id}${rev ? "@" + rev : ""}/${rel.split("/").map(encodeURIComponent).join("/")}`;

@@ -6,7 +6,7 @@ describe("점검 범위 글", () => {
 		expect(parseRange("3-6, 11", 12)).toEqual([3, 4, 5, 6, 11]);
 		expect(parseRange(" 2 ~ 4 ,4,1 ", 12)).toEqual([1, 2, 3, 4]);
 	});
-	it("덱 밖 번호 · 거꾸로 범위 · 빈 글 · 다른 글자는 받지 않는다", () => {
+	it("프레젠테이션 밖 번호 · 거꾸로 범위 · 빈 글 · 다른 글자는 받지 않는다", () => {
 		expect(parseRange("3-20", 12)).toBeNull();
 		expect(parseRange("0", 12)).toBeNull();
 		expect(parseRange("8-3", 12)).toBeNull();

@@ -1,13 +1,13 @@
-// 덱 창 여러 개 (2026.12.02) — PowerPoint 처럼 프레젠테이션마다 창 하나. 한 창에서 Claude 가 도는 동안 다른 창에서 다른 덱을 연다.
+// 프레젠테이션 창 여러 개 (2026.12.02) — PowerPoint 처럼 프레젠테이션마다 창 하나. 한 창에서 Claude 가 도는 동안 다른 창에서 다른 프레젠테이션을 연다.
 //
-// 창마다 화면(React)이 따로 돌아 덱 상태 · 되돌리기 · 대화가 섞이지 않는다. 앱 전체에 하나뿐인 일
+// 창마다 화면(React)이 따로 돌아 프레젠테이션 상태 · 되돌리기 · 대화가 섞이지 않는다. 앱 전체에 하나뿐인 일
 // (바깥 CLI 통로 · 협업 서버에 다시 붙기 · 초대 링크 · 업데이트)은 main 창 화면만 맡는다 (App.tsx · windows.ts).
 //
-//   main      처음 켜지는 창. 다른 덱 창이 남아 있는 동안 닫으면 숨기기만 한다 — 위의 일을 계속 맡는다
+//   main      처음 켜지는 창. 다른 프레젠테이션 창이 남아 있는 동안 닫으면 숨기기만 한다 — 위의 일을 계속 맡는다
 //   deck-<n>  「새 창」으로 연 창. 앱 명령 권한은 main 과 같다 (capabilities/default.json) — 앱 자신의 화면만 뜨는 창이다
 //
-// 한 덱은 한 창에만 연다 — 두 창이 같은 덱을 고치면 서로의 저장 · Claude 결과를 덮는다. 어느 창이 어느 덱을 쥐었는지 여기 적어 두고,
-// 다른 창이 쥔 덱을 열려 하면 그 창을 앞으로 가져온다. 마지막으로 보이는 창이 닫히면 숨긴 main 까지 함께 끈다.
+// 한 프레젠테이션은 한 창에만 연다 — 두 창이 같은 프레젠테이션을 고치면 서로의 저장 · Claude 결과를 덮는다. 어느 창이 어느 프레젠테이션을 쥐었는지 여기 적어 두고,
+// 다른 창이 쥔 프레젠테이션을 열려 하면 그 창을 앞으로 가져온다. 마지막으로 보이는 창이 닫히면 숨긴 main 까지 함께 끈다.
 
 use crate::{err, Res};
 use std::collections::HashMap;
@@ -17,12 +17,12 @@ use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, Window,
 
 #[derive(Default)]
 pub struct Windows {
-	/// 창 이름 → 그 창이 연 덱 폴더. 견줄 때는 same 으로
+	/// 창 이름 → 그 창이 연 프레젠테이션 폴더. 견줄 때는 same 으로
 	held: Mutex<HashMap<String, String>>,
 	next: AtomicU32,
 }
 
-/// 앱 화면이 뜨는 창인가 — 공유 덱 창(join-*) · 보는 사람 화면(audience)은 아니다
+/// 앱 화면이 뜨는 창인가 — 공유 프레젠테이션 창(join-*) · 보는 사람 화면(audience)은 아니다
 pub fn is_app(label: &str) -> bool {
 	label == "main" || label.starts_with("deck-")
 }
@@ -40,7 +40,7 @@ fn front(app: &AppHandle, label: &str) {
 	}
 }
 
-/// 다른 창이 쥔 덱이면 그 창 이름
+/// 다른 창이 쥔 프레젠테이션이면 그 창 이름
 fn holder(st: &Windows, dir: &str, me: &str) -> Option<String> {
 	let d = same(dir);
 	st.held.lock().unwrap().iter().find(|(l, x)| l.as_str() != me && same(x) == d).map(|(l, _)| l.clone())
@@ -57,8 +57,8 @@ pub fn focus_any(app: &AppHandle) {
 	front(app, &label);
 }
 
-/// 새 창을 연다. dir 이 있으면 그 덱을 연 창, 없으면 처음 화면.
-/// 그 덱을 이미 다른 창이 열었으면 그 창을, 처음 화면인데 숨긴 main 이 있으면 main 을 다시 보인다. 돌려주는 것은 앞에 온 창 이름.
+/// 새 창을 연다. dir 이 있으면 그 프레젠테이션을 연 창, 없으면 처음 화면.
+/// 그 프레젠테이션을 이미 다른 창이 열었으면 그 창을, 처음 화면인데 숨긴 main 이 있으면 main 을 다시 보인다. 돌려주는 것은 앞에 온 창 이름.
 /// async 여야 한다 — Windows 에서 동기 명령 안에서 창을 만들면 화면 스레드를 서로 기다리며 앱이 멈춘다 (2026.12.02 실측)
 #[tauri::command]
 pub async fn window_open(app: AppHandle, window: Window, state: State<'_, Windows>, dir: Option<String>) -> Res<String> {
@@ -92,7 +92,7 @@ pub async fn window_open(app: AppHandle, window: Window, state: State<'_, Window
 		Some(p) => b.position(p.x + 32.0, p.y + 32.0),
 		None => b.center(),
 	};
-	// 창이 뜨기 전에 쥐어 둔다 — 두 번 누르면 같은 덱 창이 둘 뜨지 않게
+	// 창이 뜨기 전에 쥐어 둔다 — 두 번 누르면 같은 프레젠테이션 창이 둘 뜨지 않게
 	if let Some(d) = &dir {
 		state.held.lock().unwrap().insert(label.clone(), d.clone());
 	}
@@ -103,7 +103,7 @@ pub async fn window_open(app: AppHandle, window: Window, state: State<'_, Window
 	Ok(label)
 }
 
-/// 이 창이 덱을 열기 전에 묻는다 — 다른 창이 쥐었으면 그 창을 앞으로 가져오고 그 이름을 돌려준다
+/// 이 창이 프레젠테이션을 열기 전에 묻는다 — 다른 창이 쥐었으면 그 창을 앞으로 가져오고 그 이름을 돌려준다
 #[tauri::command]
 pub fn window_holder(app: AppHandle, window: Window, state: State<Windows>, dir: String) -> Option<String> {
 	let l = holder(&state, &dir, window.label())?;
@@ -111,7 +111,7 @@ pub fn window_holder(app: AppHandle, window: Window, state: State<Windows>, dir:
 	Some(l)
 }
 
-/// 이 창이 덱을 열었다(dir) · 닫았다(None)
+/// 이 창이 프레젠테이션을 열었다(dir) · 닫았다(None)
 #[tauri::command]
 pub fn window_claim(window: Window, state: State<Windows>, dir: Option<String>) {
 	let mut held = state.held.lock().unwrap();
@@ -127,13 +127,13 @@ pub fn window_others(app: AppHandle, window: Window) -> usize {
 	app.webview_windows().keys().filter(|l| is_app(l) && l.as_str() != window.label()).count()
 }
 
-/// 다른 창들이 연 덱 폴더 — 업데이트로 다시 켤 때 그 창들도 다시 연다 (updater.ts)
+/// 다른 창들이 연 프레젠테이션 폴더 — 업데이트로 다시 켤 때 그 창들도 다시 연다 (updater.ts)
 #[tauri::command]
 pub fn window_decks(window: Window, state: State<Windows>) -> Vec<String> {
 	state.held.lock().unwrap().iter().filter(|(l, _)| l.as_str() != window.label()).map(|(_, d)| d.clone()).collect()
 }
 
-/// 창 사건 — 앱 창이 닫히면 쥔 덱을 놓고, 그 창이 띄운 보는 사람 화면을 닫고, 보이는 창이 하나도 안 남으면 앱을 끈다
+/// 창 사건 — 앱 창이 닫히면 쥔 프레젠테이션을 놓고, 그 창이 띄운 보는 사람 화면을 닫고, 보이는 창이 하나도 안 남으면 앱을 끈다
 pub fn on_event(w: &Window, e: &WindowEvent) {
 	let label = w.label().to_string();
 	if !is_app(&label) {

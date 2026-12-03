@@ -24,7 +24,7 @@ export function mentionTokens(text: string): MentionToken[] {
 	return out;
 }
 
-/** 글이 가리키는 쪽들 — 쪽 순서대로, 겹치지 않게. 덱에 없는 번호는 뺀다 */
+/** 글이 가리키는 쪽들 — 쪽 순서대로, 겹치지 않게. 프레젠테이션에 없는 번호는 뺀다 */
 export function mentionsIn(text: string, deck: Deck): Mention[] {
 	const nos = new Set<number>();
 	for (const t of mentionTokens(text)) for (let n = t.from; n <= Math.min(t.to, deck.slides.length); n++) if (n >= 1) nos.add(n);

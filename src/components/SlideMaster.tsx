@@ -1,15 +1,15 @@
-// 「보기 › 슬라이드 마스터」 — 덱 전체의 모양(theme.css 의 템플릿 구획)과 슬라이드 레이아웃을 화면에서 고친다 (2026.12.01).
+// 「보기 › 슬라이드 마스터」 — 프레젠테이션 전체의 모양(theme.css 의 템플릿 구획)과 슬라이드 레이아웃을 화면에서 고친다 (2026.12.01).
 //
 // 목차
 //   왼쪽     테마 색(텍스트 · 배경 · 강조 · 보조 색 여섯) · 글꼴(제목 · 본문) · 글자 크기와 굵기(표지 제목 · 제목 · 부제목 · 본문 · 캡션) · 여백 · 모서리 · 선 두께
 //   가운데   레이아웃 목록 — 레이아웃 삽입 · 복제 · 이름 바꾸기 · 삭제 (PowerPoint 「슬라이드 마스터」 탭 · 2026.12.02). deck.json layouts (layouts.ts)
-//   오른쪽   고른 레이아웃 — 고친 값으로 그려 보고, 누르면 그 틀을 덱 파일(layouts/<id>.html)로 떼어 쪽 편집기(rt.js)로 고친다.
+//   오른쪽   고른 레이아웃 — 고친 값으로 그려 보고, 누르면 그 틀을 프레젠테이션 파일(layouts/<id>.html)로 떼어 쪽 편집기(rt.js)로 고친다.
 //            개체 틀 삽입(제목 · 콘텐츠 · 텍스트 · 그림) · 개체 틀 옮기기 · 크기 · 지우기 (2026.12.02)
 //   슬라이드 마스터  목록 맨 위 — 마스터 파일(layouts/master.html)에 그린 것은 모든 쪽 뒤에, 레이아웃에 그린 것은 그 레이아웃 쪽 뒤에 깔린다 (layer.ts · 2026.12.02)
 //   그리기 도구      텍스트 상자 · 도형(사각형 · 둥근 사각형 · 타원 · 선 · 화살표) · 그림 · 채우기 · 글꼴 색 · 윤곽선 — 고른 틀 파일 창에 쪽 편집기 명령으로 보낸다
 //   템플릿으로 저장  지금 값 · 마스터 · 레이아웃을 앱 템플릿(설정 › 템플릿)으로 더한다 (2026.12.02)
 //   마스터 보기 닫기 = theme.css 에 쓴다 (Ctrl+Z 한 걸음) · 취소 = 테마 값을 버린다. 레이아웃 손보기는 할 때마다 바로 쓴다(한 걸음씩 되돌린다)
-//   useDeckLayouts   덱 레이아웃의 이름 · 틀 HTML · 개체 틀 자리 — 리본 레이아웃 갤러리도 쓴다
+//   useDeckLayouts   프레젠테이션 레이아웃의 이름 · 틀 HTML · 개체 틀 자리 — 리본 레이아웃 갤러리도 쓴다
 //
 // 왜 템플릿 구획만인가: 쪽은 색 · 글꼴 · 글자 크기를 변수와 .t-* 클래스로만 쓴다(테마 규칙). 그 값을 바꾸면 모든 쪽이 따라온다 — PowerPoint 마스터의 「테마 색 · 글꼴 · 배경」과 같은 일이다.
 // 레이아웃은 새 슬라이드 · 레이아웃 바꾸기의 틀이다. 틀을 고쳐도 이미 만든 쪽은 그대로다 — 「레이아웃 › 다시 설정」으로 개체 틀 자리를 새 틀에 맞춘다.
@@ -39,7 +39,7 @@ export function SlideMaster() {
 
 
 export interface LayoutView { id: string; label: string; file?: string; section: string; phs: ReturnType<typeof phsOf> }
-/** 덱 레이아웃 — 이름 · 틀 HTML · 개체 틀 자리 (차례대로). 파일인 틀은 읽어야 해서 한 박자 늦게 찬다 */
+/** 프레젠테이션 레이아웃 — 이름 · 틀 HTML · 개체 틀 자리 (차례대로). 파일인 틀은 읽어야 해서 한 박자 늦게 찬다 */
 export function useDeckLayouts(): LayoutView[] {
 	const deck = useDeck((s) => s.deck);
 	const dir = useDeck((s) => s.dir);
@@ -109,7 +109,7 @@ function Master({ onClose }: { onClose: () => void }) {
 	// 지금 편집 창 — 그리기 도구가 명령을 보낸다
 	const editWin = useRef<Window | null>(null);
 	const masterLayer = useMasterLayer();
-	// 지금 덱의 값 — 템플릿 값 위에 theme.css 의 변수를 얹는다 (Claude 가 고친 색도 살린다)
+	// 지금 프레젠테이션의 값 — 템플릿 값 위에 theme.css 의 변수를 얹는다 (Claude 가 고친 색도 살린다)
 	useEffect(() => {
 		const { dir, deck } = useDeck.getState();
 		if (!deck) return;
@@ -224,7 +224,7 @@ function Master({ onClose }: { onClose: () => void }) {
 		setTplName(null);
 		const d = st().deck!;
 		const base = templateOf(useSettings.getState().s, d.template);
-		// 덱에서 고친 틀 · 새 틀은 그 HTML 을 담는다. 목록에서 지운 틀의 HTML 은 버린다
+		// 프레젠테이션에서 고친 틀 · 새 틀은 그 HTML 을 담는다. 목록에서 지운 틀의 HTML 은 버린다
 		const layouts: Record<string, string> = Object.fromEntries(Object.entries(base.layouts ?? {}).filter(([k, v]) => v && list.some((l) => l.id === k))) as Record<string, string>;
 		for (const l of list) if (l.file) { const sec = await read(l); if (sec) layouts[l.id] = sec; }
 		const out = normalizeTemplate({
@@ -356,7 +356,7 @@ function Master({ onClose }: { onClose: () => void }) {
 }
 
 /** 틀 파일 하나를 쪽 편집기(rt.js)로 연다 — 무대와 같은 손 편집(고르기 · 옮기기 · 크기 · 글 · 지우기)을 그 파일에 되쓴다.
- *  편집은 차례대로 한 번에 하나씩 쓴다(끌기는 빨리 여러 번 온다). 되돌리기 · 다시 하기는 덱의 되돌리기로 하고 창을 다시 읽힌다 */
+ *  편집은 차례대로 한 번에 하나씩 쓴다(끌기는 빨리 여러 번 온다). 되돌리기 · 다시 하기는 프레젠테이션의 되돌리기로 하고 창을 다시 읽힌다 */
 function LayoutFrame({ projectId, file, w, h, scale, reload, layer, onWin }: { projectId: string; file: string; w: number; h: number; scale: number; reload: () => void; layer: string; onWin: (w: Window | null) => void }) {
 	const ref = useRef<HTMLIFrameElement>(null);
 	const [src] = useState(() => deckUrl(projectId, file) + "?v=" + Date.now());

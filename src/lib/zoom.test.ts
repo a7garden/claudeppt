@@ -70,7 +70,7 @@ describe("확대/축소 서식", () => {
 		expect(back).not.toContain("data-zoom-return");
 		expect(back).toContain(`src="../assets/k1-%EC%82%AC%EC%A7%84.png"`);
 	});
-	it("그림 주소는 덱 assets/ 안 · 확대/축소 그림에만", () => {
+	it("그림 주소는 프레젠테이션 assets/ 안 · 확대/축소 그림에만", () => {
 		for (const bad of ["https://x.kr/a.png", "../../etc/a.png", "../assets/../../a.png", "../assets/a.png\" onerror=\"x", "javascript:alert(1)", "data:image/png;base64,AA"])
 			expect(applyOpText(SRC, [0], { t: "attr", attrs: { src: bad } }), bad).toBeNull();
 		expect(applyOpText(SRC, [1], { t: "attr", attrs: { src: "../assets/b.png" } })).toBeNull();
