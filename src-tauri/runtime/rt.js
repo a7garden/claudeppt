@@ -172,6 +172,8 @@
 		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		/* 컴포넌트 인스턴스는 보라 테로 — 고친 것이 원본과 이어진 부품이라는 것이 보이게 (Figma 와 같은 색 · 2026.12.03) */
 		[data-deck-edit] [data-comp][data-deck-sel] { outline-color: #9747ff !important }
+		/* 같은 것 n 칩에 올린 동안 — 함께 고를 것들 (sameShow) */
+		[data-deck-edit] [data-deck-same] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
 		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; cursor: text }
 		[data-deck-edit] [data-deck-ebox] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
@@ -455,16 +457,31 @@
 	};
 	/** 고를 수 있는 덩이인가 — 앱이 그린 것 · 층 · 숨긴 것 · 차트 안(차트가 다시 그린다)은 빼고 */
 	const pickable = (x) => x !== root && !x.closest("#deck-ui, #" + LAYER + ", [data-deck-gen], [data-hide], [data-chart] *") && (canMove(x) || x.tagName === "IMG" || x.matches("svg[data-icon]")) && visible(x);
-	/** 고른 것과 지문이 같은 덩이를 쪽에서 모두 더 고른다. 고른 것 안팎의 요소 · 이미 찾은 것 안의 요소는 빼, 같은 단계의 것만 남는다 */
+	/** 고른 것과 지문이 같은 덩이들 — 고른 것 안팎의 요소 · 이미 찾은 것 안의 요소는 빼, 같은 단계의 것만 남는다.
+	 *  2026.12.03 : 미니 도구 모음의 「같은 것 n」 칩이 고를 때마다 수를 묻는다 — 고른 것 · 쪽이 그대로면 잠깐 지난 값을 쓴다 (쪽의 요소마다 서식을 잰다) */
+	let sameMemo = null;
+	const sameOf = (base) => {
+		if (sameMemo && sameMemo.at > performance.now() - 400 && sameMemo.base.length === base.length && sameMemo.base.every((x, i) => x === base[i])) return sameMemo.v;
+		const sigs = new Set(base.map(sigOf));
+		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
+		const v = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
+		sameMemo = { at: performance.now(), base: [...base], v };
+		return v;
+	};
+	/** 같은 것 모두 선택 — 더 고를 것이 없으면 앱이 「같은 것이 없습니다」를 알린다 (칩은 있을 때만 서니 키로 부른 때다) */
 	const selectSame = () => {
 		const base = picks();
 		if (!base.length) return;
 		if (edit) edit.el.blur();
-		const sigs = new Set(base.map(sigOf));
-		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
-		const add = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
+		sameShow(false);
+		const add = sameOf(base);
+		if (!add.length) return post({ t: "sameFound", n: 0 });
 		select(base[0], [...base.slice(1), ...add]);
-		post({ t: "sameFound", n: add.length });
+	};
+	/** 칩에 마우스를 올린 동안 더 고를 것들에 점선 테 — 누르기 전에 범위가 보이게 */
+	const sameShow = (on) => {
+		for (const x of root.querySelectorAll("[data-deck-same]")) x.removeAttribute("data-deck-same");
+		if (on && sel && !edit) for (const x of sameOf(picks())) x.setAttribute("data-deck-same", "");
 	};
 
 	/** 색을 쓰는 자리 — 범위 안 요소마다 글자 · 바탕 · 테두리 · SVG 채우기 · 윤곽선. 그라데이션 · 그림자 색은 세지 않는다.
@@ -724,6 +741,8 @@
 			// 자동 레이아웃 — 묶을 수 있는가 · 고른 상자의 틀 값(flex · grid) · 우리가 만든 틀인가
 			framable: !edit && canFrame(), layout: !edit && !more.length ? layoutOf(sel) : null, frame: !edit && !more.length && sel?.getAttribute?.("data-group") === "frame",
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
+			// 같은 것 — 이 쪽에서 더 고를 수 있는 같은 부품 수 (미니 도구 모음 「같은 것 n」 칩 · 2026.12.03). 글을 고치는 동안은 재지 않는다
+			same: edit ? 0 : sameOf(picks()).length,
 			// 컴포넌트 — 고른 것이 든 인스턴스의 id (components.ts · 2026.12.03). 우클릭 메뉴가 반영 · 되돌리기 · 분리를, 아니면 「컴포넌트 만들기」를 단다
 			comp: !more.length && root.contains(el.closest?.("[data-comp]")) ? el.closest("[data-comp]").getAttribute("data-comp") : null,
 			// 투표 상자 — 고른 것이 든 투표의 id (우클릭 「투표 결과 지우기」 · 2026.12.03)
@@ -6328,6 +6347,13 @@
 			if (edit) edit.el.blur();
 			if (m.add && sel) togglePick(el); else select(el);
 			picked = Date.now();
+		} else if (m.t === "sameHover") {
+			// 미니 도구 모음 「같은 것 n」 칩에 올렸다 · 내렸다 (2026.12.03)
+			if (mode === "edit") sameShow(!!m.on);
+		} else if (m.t === "compHtml") {
+			// 고른 것이 든 인스턴스의 지금 HTML — 앱이 원본과 견주어 「원본과 다름」을 보인다 (CompMenu.tsx · components.ts drifted)
+			const inst = (sel || edit?.el)?.closest?.("[data-comp]");
+			post({ t: "compHtml", req: m.req, html: inst && root.contains(inst) ? clean(inst).outerHTML : null });
 		} else if (m.t === "paneHover") {
 			// 선택 창 줄 · 경로 막대 · 우클릭 「선택」 메뉴에 마우스를 올렸다 — 쪽에서 그 개체에 옅은 테 (2026.12.03). path 가 없으면 걷는다
 			const el = mode === "edit" && Array.isArray(m.path) ? atPath(m.path) : null;
@@ -6377,8 +6403,14 @@
 				// clear — 쪽 바탕을 비우고 굽는다 (확대/축소 「확대/축소 배경」: 미리 보기가 놓인 쪽의 바탕에 녹아든다). 이 창은 미리 보기용으로 띄운 창이라 되돌리지 않아도 되지만 되돌린다
 				const bg0 = root.style.getPropertyValue("background"), pr0 = root.style.getPropertyPriority("background");
 				if (m.clear) root.style.setProperty("background", "transparent", "important");
-				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) }); }
-				finally { if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); } }
+				// live: 앱이 기억해 둔 라이브 요소 그림. 실어 보낸 굽기만 기억에서 쓰고 새로 찍은 것을 돌려준다 (liveShot)
+				const fresh = m.live ? {} : null;
+				if (m.live) { liveKnown = m.live; liveFresh = fresh; }
+				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1), live: fresh }); }
+				finally {
+					if (m.live) liveKnown = liveFresh = null;
+					if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); }
+				}
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
 			// 층은 마스터 · 레이아웃 도형으로 따로 나간다(exportPptx layerParts) — 쪽 도형에 겹쳐 넣지 않게 떼고 잰다
@@ -6685,17 +6717,28 @@
 			post({ t: "key", key: m.key });
 		}
 	});
+	// 앱이 기억해 둔 라이브 요소 그림 (2026.12.03). 쪽 목록 · 처음 화면 카드 그림은 구울 때마다 새 창을 띄우므로, 라이브 문서도 매번 새로 떠서
+	// 라이브러리(three.js · d3)를 읽고 「떴다」고 답할 때까지 기다렸다. 쪽마다 0.1~0.3초가 더 들고, 라이브러리를 읽는 동안 앱이 60ms 남짓 멈췄다.
+	// 앱이 굽기(snapshot)에 아는 그림(liveKnown)을 실어 보내면 기다리지 않고 쓰고, 새로 찍은 그림은 답에 실어 돌려준다(liveFresh).
+	// 열쇠는 문서 주소 · 상자 크기 · 배율. 라이브 문서는 틀 크기에 맞춰 그리므로 크기가 다르면 다른 그림이다.
+	// 앱은 live/ · assets/ 의 파일이 바뀌거나 프레젠테이션을 닫으면 버린다 (thumbs.ts). PPTX 내보내기 · 비교 검사는 싣지 않아 늘 지금 모습을 찍는다
+	let liveKnown = null, liveFresh = null;
+	const liveKey = (f, scale) => { const r = f.getBoundingClientRect(); return `${f.src}|${Math.round(r.width)}x${Math.round(r.height)}|${scale}`; };
 	/** 라이브 요소의 지금 모습 (data: PNG). 그 창이 아직 뜨지 않았으면 5초까지 기다린다. 끝내 답이 없으면 null — 빈 자리로 둔다 */
 	async function liveShot(f, scale = 2) {
 		const poster = f.getAttribute("data-poster");
 		if (poster) return toData(new URL(poster, location.href).href);
+		const key = liveKey(f, scale), fresh = liveFresh;
+		if (liveKnown?.[key]) return liveKnown[key];
 		for (let i = 0; i < 50 && !liveHello.has(f); i++) await new Promise((r) => setTimeout(r, 100));
 		const win = f.contentWindow;
 		if (!win || !liveHello.has(f)) return null;
 		const req = Math.random().toString(36).slice(2);
 		const m = await within(new Promise((r) => { liveWait.set(req, r); win.postMessage({ __live: 1, t: "snap", req, scale }, "*"); }), 10000);
 		liveWait.delete(req);
-		return m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+		const data = m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+		if (data && fresh) fresh[key] = data;
+		return data;
 	}
 	/** 그려진 문서 — 차트 · 머리글/바닥글 · 층 · 모양 도형처럼 이 런타임이 그린 것까지 담고, 편집 틀 · 스크립트는 뺀다.
 	 *  주소는 상대 주소 그대로다. 내보내는 쪽(exportHtml.ts)이 base 기준으로 그림 · 서식 · 라이브 문서를 읽어 한 파일에 담는다 */
@@ -6904,7 +6947,8 @@
 			// 라이브 요소 — 복제본 안의 iframe 은 빈 칸으로 그려진다. 그 창이 준 지금 모습으로 바꾼다
 			if (s.tagName === "IFRAME") {
 				const im = document.createElement("img");
-				const data = await liveShot(s);
+				// 작게 굽는 쪽 그림(배율 1 미만)은 라이브 요소도 그만큼만 찍는다. 앱이 기억해 두는 그림이 작아진다 (liveKnown). 내보내기 · 비교 검사는 전처럼 2배
+				const data = await liveShot(s, scale >= 1 ? 2 : Math.min(2, Math.max(0.5, scale * 2)));
 				if (data) im.src = data;
 				im.setAttribute("style", d.getAttribute("style"));
 				d.replaceWith(im);

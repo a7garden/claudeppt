@@ -18,13 +18,19 @@
 //              팀원 PC 실행(runner.rs) · 글꼴 찾기 · 점검 검토는 늘 격리다 — 남의 요청이 내 설정(MCP · 훅)으로 돌거나, 앱이 기대한 답 꼴이 사용자 설정에 흔들리면 안 된다.
 // 2026.12.02 : 「설정 › Claude › 엔진」에서 Codex CLI · Gemini CLI 를 고르면 같은 자리(execute)에서 그 CLI 를 띄운다.
 //              인자 · 출력을 이 꼴(stream-json)로 옮기는 일은 engine.rs 가 한다. 팀원 PC 실행(runner.rs)은 그 PC 의 Claude 로만 돈다.
+// 2026.12.03 : 턴 도구. 쪽 고치기 턴에 앱의 MCP 다리(mcp.rs)를 붙여 슬라이드를 그려 보고 재게 한다 (「설정 › Claude › 작업 중 그려 보기」).
+//              --safe-mode 는 앱이 넘긴 --mcp-config 까지 끄므로(2.1.332 실측) 도구를 줄 때는 --restricted 로 바꾼다.
+//              --restricted 는 셸 · 웹을 빼고, 파일 도구를 작업 폴더 안으로 가두고, .git · 설정 파일 쓰기를 사람만 허락하게 한다.
+//              사용자 CLAUDE.md · 스킬 · MCP 는 그대로 --setting-sources "" · --strict-mcp-config · --disable-slash-commands 가 막는다 (같은 실측).
+//              「웹 찾기」를 켜면 쪽 고치기 턴에 WebSearch · WebFetch 를 준다 (기본 끔: 프레젠테이션 내용이 검색어로 나가고, 웹 글의 숨은 지시가 섞여 든다).
+//              격리를 끈 턴은 스킬 「claudeppt」를 막는다. 그 스킬은 앱 밖 에이전트가 셸로 CLI 를 부르는 법이라, 셸이 없는 앱 안 턴이 부르면 헛돈다.
 
 use crate::engine::{self, Engine};
 use crate::{AppState, Res, err};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const TOOLS: &str = "Read,Edit,Write,Glob,Grep";
@@ -32,6 +38,32 @@ const FONT_TOOLS: &str = "WebSearch,WebFetch";
 const REVIEW_TOOLS: &str = "Read,Glob,Grep";
 /// 격리를 끈 대화 요청 — 사용자의 스킬을 부를 길을 더한다 (머리말 2026.12.01)
 const OPEN_TOOLS: &str = "Read,Edit,Write,Glob,Grep,Skill";
+/// 쪽 고치기의 웹 찾기 (머리말 2026.12.03)
+const WEB_TOOLS: &str = "WebSearch,WebFetch";
+/// 앱의 턴 도구 서버 이름: Claude 에게는 mcp__cppt__look 처럼 보인다 (mcp.rs)
+const AGENT_SERVER: &str = "cppt";
+
+/// 턴 도구를 붙일 때 MCP 다리에 넘길 것 (control.rs agent_open)
+#[derive(Clone)]
+pub struct Agent {
+	pub port: u16,
+	pub token: String,
+}
+
+/// MCP 다리를 띄우는 명령: 이 실행 파일의 `mcp --deck <작업 사본>` (mcp.rs)
+pub fn agent_command(dir: &Path) -> (String, Vec<String>) {
+	let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+	(exe, vec!["mcp".into(), "--deck".into(), dir.to_string_lossy().into_owned()])
+}
+
+/// Claude Code 의 --mcp-config 꼴
+fn agent_config(dir: &Path, a: &Agent) -> serde_json::Value {
+	let (command, args) = agent_command(dir);
+	serde_json::json!({ "mcpServers": { AGENT_SERVER: {
+		"type": "stdio", "command": command, "args": args,
+		"env": { "CPPT_AGENT_PORT": a.port.to_string(), "CPPT_AGENT_TOKEN": a.token },
+	} } })
+}
 
 #[derive(Serialize)]
 pub struct Detected {
@@ -199,6 +231,10 @@ pub struct RunSpec {
 	isolated: Option<bool>,
 	/// "codex" · "gemini" 면 그 CLI 로 돈다 (engine.rs). 주지 않으면 Claude Code. claude_path 는 고른 엔진의 실행 파일 경로다
 	engine: Option<String>,
+	/// 쪽 고치기에 턴 도구(그려 보기 · 재기)를 붙인다 (머리말 2026.12.03). Gemini 는 붙이지 않는다
+	tools: Option<bool>,
+	/// 쪽 고치기에 웹 찾기를 준다
+	web: Option<bool>,
 }
 
 // ── 세션 기록 지키기 ──
@@ -341,6 +377,10 @@ pub struct Job<'a> {
 	pub mode: Mode,
 	/// 사용자 Claude 설정과 떼어 돌린다 (머리말). Mode::Edit 에서만 false 가 먹는다
 	pub isolated: bool,
+	/// 턴 도구: Mode::Edit 에서만 붙는다 (머리말 2026.12.03)
+	pub agent: Option<Agent>,
+	/// 웹 찾기: Mode::Edit 에서만
+	pub web: bool,
 }
 
 /// 무엇을 하러 띄우는가 — 줄 도구가 갈린다 (머리말)
@@ -368,11 +408,19 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 
 	// 격리를 끄는 것은 쪽 고치기만 — 글꼴 찾기 · 검토는 앱이 답 꼴을 기대한다 (머리말)
 	let open = !job.isolated && job.mode == Mode::Edit;
+	// 턴 도구 · 웹 찾기도 쪽 고치기만. Gemini 는 앱이 넘긴 MCP 서버를 받는 길을 확인하지 못해 붙이지 않는다 (조사 보고서)
+	let agent = job.agent.clone().filter(|_| job.mode == Mode::Edit && job.engine != Engine::Gemini);
+	let web = job.web && job.mode == Mode::Edit;
+	let mcp_file = run_dir.join("mcp.json");
+	if let (Some(a), Engine::Claude) = (&agent, job.engine) {
+		std::fs::write(&mcp_file, agent_config(job.dir, a).to_string()).map_err(err)?;
+	}
 	// 다른 엔진은 인자 · 표준 입력을 engine.rs 가 만들고, 출력 줄을 이 꼴로 옮긴다(tr)
 	let (args, envs, input) = if job.engine == Engine::Claude {
-		(claude_args(&job, open, &sys_file), vec![], job.prompt.to_string())
+		(claude_args(&job, open, &sys_file, agent.is_some().then_some(mcp_file.as_path()), web), vec![], job.prompt.to_string())
 	} else {
-		let ask = engine::Ask { engine: job.engine, prompt: job.prompt, system: job.system, model: job.model, effort: job.effort, resume: job.resume, mode: job.mode, open };
+		let tools = agent.as_ref().map(|a| { let (command, args) = agent_command(job.dir); engine::AgentServer { command, args, port: a.port, token: a.token.clone() } });
+		let ask = engine::Ask { engine: job.engine, prompt: job.prompt, system: job.system, model: job.model, effort: job.effort, resume: job.resume, mode: job.mode, open, agent: tools, web };
 		let p = engine::prepare(&ask, &sys_file);
 		(p.args, p.envs, p.input)
 	};
@@ -431,27 +479,38 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 			engine::remember_system(job.engine, id, job.system);
 		}
 	}
-	// 시스템 프롬프트를 프레젠테이션 폴더에 남기지 않는다 — claude 는 시작할 때 한 번 읽고 끝이다
+	// 시스템 프롬프트를 프레젠테이션 폴더에 남기지 않는다: claude 는 시작할 때 한 번 읽고 끝이다. 턴 도구 설정은 열쇠가 들어 있어 남기지 않는다
 	let _ = std::fs::remove_file(&sys_file);
+	let _ = std::fs::remove_file(&mcp_file);
 	Ok(Ended { code, stderr, sid })
 }
 
-/// Claude Code 인자 (머리말의 격리 인자)
-fn claude_args(job: &Job, open: bool, sys_file: &Path) -> Vec<String> {
+/// Claude Code 인자 (머리말의 격리 인자). mcp 는 턴 도구 설정 파일 (있으면 붙인다) · web 은 쪽 고치기의 웹 찾기
+fn claude_args(job: &Job, open: bool, sys_file: &Path, mcp: Option<&Path>, web: bool) -> Vec<String> {
 	let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].map(String::from).to_vec();
 	if !open {
-		args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"].map(String::from));
+		// --safe-mode 는 --mcp-config 까지 끈다. 턴 도구를 붙일 때는 --restricted 로 (머리말 2026.12.03)
+		let guard = if mcp.is_some() { "--restricted" } else { "--safe-mode" };
+		args.extend([guard, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"].map(String::from));
 	}
-	args.extend(
-		[
-			"--tools", match job.mode { Mode::Edit if open => OPEN_TOOLS, Mode::Edit => TOOLS, Mode::Fonts => FONT_TOOLS, Mode::Review => REVIEW_TOOLS },
-			"--permission-mode", "acceptEdits", "--permission-prompts", "none",
-		]
-		.map(String::from),
-	);
-	if job.mode == Mode::Fonts {
-		// 웹 도구는 acceptEdits 로 허락되지 않는다 — 물어볼 사람이 없으니 미리 허락해 둔다
-		args.extend(["--allowedTools".into(), FONT_TOOLS.into()]);
+	let base = match job.mode { Mode::Edit if open => OPEN_TOOLS, Mode::Edit => TOOLS, Mode::Fonts => FONT_TOOLS, Mode::Review => REVIEW_TOOLS };
+	let tools = if web && job.mode == Mode::Edit { format!("{base},{WEB_TOOLS}") } else { base.to_string() };
+	args.extend(["--tools".into(), tools, "--permission-mode".into(), "acceptEdits".into(), "--permission-prompts".into(), "none".into()]);
+	// 웹 도구 · MCP 도구는 acceptEdits 로 허락되지 않는다: 물어볼 사람이 없으니 미리 허락해 둔다
+	let mut allow: Vec<&str> = vec![];
+	if job.mode == Mode::Fonts || (web && job.mode == Mode::Edit) {
+		allow.push(WEB_TOOLS);
+	}
+	let server = format!("mcp__{AGENT_SERVER}");
+	if let Some(f) = mcp {
+		allow.push(&server);
+		args.extend(["--mcp-config".into(), f.to_string_lossy().into()]);
+	}
+	if !allow.is_empty() {
+		args.extend(["--allowedTools".into(), allow.join(",")]);
+	}
+	if open {
+		args.extend(["--disallowedTools".into(), "Skill(claudeppt)".into()]);
 	}
 	args.extend(["--system-prompt-file".into(), sys_file.to_string_lossy().into()]);
 	if !job.model.trim().is_empty() {
@@ -489,6 +548,13 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 	let turn = spec.turn.clone();
 	let (app2, turn2) = (app.clone(), turn.clone());
 	let runs = &state.runs;
+	let mode = match spec.mode.as_deref() { Some("fonts") => Mode::Fonts, Some("review") => Mode::Review, _ => Mode::Edit };
+	// 턴 도구: 이 턴이 도는 동안만 그 작업 사본을 연다 (control.rs agent_open)
+	let ctl = app.state::<crate::control::Control>();
+	let agent = (spec.tools == Some(true) && mode == Mode::Edit && eng != Engine::Gemini).then(|| {
+		let (port, token) = ctl.agent_open(&cwd);
+		Agent { port, token }
+	});
 	let job = Job {
 		exe: launch.program,
 		pre: launch.pre,
@@ -500,10 +566,15 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 		effort: &spec.effort,
 		resume,
 		session_id: spec.session_id.as_deref(),
-		mode: match spec.mode.as_deref() { Some("fonts") => Mode::Fonts, Some("review") => Mode::Review, _ => Mode::Edit },
+		mode,
 		isolated: spec.isolated.unwrap_or(true),
+		agent: agent.clone(),
+		web: spec.web == Some(true),
 	};
 	let ended = execute(job, move |line| { let _ = app2.emit("claude", Line { turn: turn2.clone(), line }); }, |pid| { runs.lock().unwrap().insert(turn.clone(), pid); }).await;
+	if agent.is_some() {
+		ctl.agent_close(&cwd);
+	}
 	state.runs.lock().unwrap().remove(&turn);
 	let ended = ended?;
 	if let (Some(r), Some(s)) = (&root, &ended.sid) {
@@ -574,6 +645,42 @@ mod tests {
 			assert!(t0.elapsed() < Duration::from_secs(5), "job 을 닫았는데 꺼지지 않았다");
 			std::thread::sleep(Duration::from_millis(50));
 		}
+	}
+
+	/// 격리 · 턴 도구 · 웹 찾기에 따라 갈리는 인자 (머리말 2026.12.03)
+	#[test]
+	fn claude_args_follow_tools_web_and_isolation() {
+		let dir = PathBuf::from("C:/w/s1");
+		let job = |mode, isolated| Job { exe: PathBuf::new(), pre: vec![], engine: Engine::Claude, dir: &dir, prompt: "", system: "", model: "", effort: "", resume: None, session_id: None, mode, isolated, agent: None, web: false };
+		let sys = Path::new("sys.md");
+		let mcp = Path::new("mcp.json");
+		let after = |a: &[String], k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
+
+		// 지금까지와 같다: 도구 없이 격리면 safe-mode
+		let a = claude_args(&job(Mode::Edit, true), false, sys, None, false);
+		assert!(a.contains(&"--safe-mode".into()) && !a.contains(&"--restricted".into()));
+		assert_eq!(after(&a, "--tools").unwrap(), TOOLS);
+		assert!(after(&a, "--allowedTools").is_none() && after(&a, "--mcp-config").is_none());
+
+		// 턴 도구: safe-mode 는 --mcp-config 를 끄므로 restricted 로. 서버 단위로 미리 허락
+		let a = claude_args(&job(Mode::Edit, true), false, sys, Some(mcp), false);
+		assert!(a.contains(&"--restricted".into()) && !a.contains(&"--safe-mode".into()));
+		assert!(a.contains(&"--strict-mcp-config".into()) && a.contains(&"--disable-slash-commands".into()));
+		assert_eq!(after(&a, "--setting-sources").unwrap(), "");
+		assert_eq!(after(&a, "--mcp-config").unwrap(), "mcp.json");
+		assert_eq!(after(&a, "--allowedTools").unwrap(), "mcp__cppt");
+
+		// 웹 찾기: 쪽 고치기에 웹 도구를 주고 미리 허락. 점검 검토에는 주지 않는다
+		let a = claude_args(&job(Mode::Edit, true), false, sys, Some(mcp), true);
+		assert_eq!(after(&a, "--tools").unwrap(), format!("{TOOLS},{WEB_TOOLS}"));
+		assert_eq!(after(&a, "--allowedTools").unwrap(), format!("{WEB_TOOLS},mcp__cppt"));
+		assert_eq!(after(&claude_args(&job(Mode::Review, true), false, sys, None, true), "--tools").unwrap(), REVIEW_TOOLS);
+
+		// 격리를 끈 턴: 사용자 설정을 쓰되 스킬 「claudeppt」(셸로 CLI 를 부르는 법)는 막는다
+		let a = claude_args(&job(Mode::Edit, false), true, sys, Some(mcp), false);
+		assert!(!a.contains(&"--setting-sources".into()) && !a.contains(&"--restricted".into()));
+		assert_eq!(after(&a, "--tools").unwrap(), OPEN_TOOLS);
+		assert_eq!(after(&a, "--disallowedTools").unwrap(), "Skill(claudeppt)");
 	}
 
 	#[test]

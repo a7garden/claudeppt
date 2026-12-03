@@ -1,15 +1,21 @@
-// 컴포넌트 화면 — 리본 「삽입 › 컴포넌트」 판과 개체 우클릭 메뉴의 항목 (components.ts · Figma 「Components」 · 2026.12.03)
+// 컴포넌트 화면 — 미니 도구 모음 앞머리 칩 · 개체 우클릭 메뉴 · 리본 「삽입 › 컴포넌트」 판 (components.ts · Figma 「Components」 · 2026.12.03)
 //
 // 목차
 //   compAct      고른 요소로 컴포넌트 만들기 · 반영 · 되돌리기 · 분리 (store compMake …). 고른 것의 길은 슬라이드 창에 묻는다 (rt.js selHit)
+//   SelChips     미니 도구 모음 앞머리 — 고른 것이 무엇과 이어져 있는지와 그 자리에서 할 일.
+//                ◇ 컴포넌트 이름(원본과 다르면 「모두에 반영」 · 「되돌리기」) · 같은 부품이 더 있으면 「같은 것 n」(올리면 쪽에 점선 테)
 //   compItems    우클릭 메뉴 — 인스턴스면 반영 · 되돌리기 · 분리, 아니면 「컴포넌트 만들기」
-//   CompInsert   리본 판 — 컴포넌트마다 이름(바로 고친다) · 넣기 · 삭제, 아래에 「모든 인스턴스 맞추기」
-import { useState } from "react";
+//   CompInsert   리본 판 — 컴포넌트마다 실제 모양 미리 보기 · 이름 · 쓰는 곳 수. 누르면 넣고, 우클릭으로 이름 바꾸기 · 삭제
+//   2026.12.03 : 리본 판이 줄마다 이름 입력칸 · 넣기 · × 라 고르는 판이 아니라 편집 판처럼 보였다. 부품은 눈으로 고르니 모양을 앞에 둔다
+import { useEffect, useRef, useState } from "react";
+import { api, deckUrl } from "../lib/api";
+import { drifted } from "../lib/components";
 import { ask, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
-import type { MenuItem } from "./ContextMenu";
-import { Icon, Pop, type SelInfo } from "./Ribbon";
+import { remote } from "../lib/transport";
+import { type MenuItem, openMenu } from "./ContextMenu";
+import { cmdTo, Icon, Pop, type SelInfo } from "./Ribbon";
 
 type T = ReturnType<typeof useT>;
 export type CompAct = "make" | "push" | "reset" | "detach";
@@ -33,6 +39,61 @@ export async function compAct(win: Window | null, slideId: string | undefined, w
 		} else if (what === "reset") await st.compReset(slideId, h.path);
 		else await st.compDetach(slideId, h.path);
 	} catch (e) { st.notify(String(e), "err"); }
+}
+
+const Diamond = () => <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M6 1l5 5-5 5-5-5z" /></svg>;
+
+/** 미니 도구 모음 앞머리 — 고른 것이 컴포넌트 인스턴스면 그 이름, 같은 부품이 더 있으면 「같은 것 n」 */
+export function SelChips({ win, info }: { win: React.MutableRefObject<Window | null>; info: SelInfo }) {
+	const t = useT();
+	const sid = useDeck((s) => s.deck?.slides[s.current]?.id);
+	const rev = useDeck((s) => (sid ? s.rev[sid] ?? 0 : 0));
+	const comp = useDeck((s) => (info.comp ? s.deck?.components?.find((c) => c.id === info.comp) : undefined));
+	const [drift, setDrift] = useState(false);
+	// 원본과 견준다 — 고른 것 · 그 서식 · 쪽 파일이 바뀔 때마다. 잇달아 오면 한 번만
+	const key = info.comp ? JSON.stringify(info) : "";
+	useEffect(() => {
+		if (!info.comp) return setDrift(false);
+		let on = true;
+		const h = setTimeout(() => {
+			const w = win.current;
+			if (!w) return;
+			void Promise.all([useDeck.getState().compMain(info.comp!), ask<{ html: string | null }>(w, { t: "compHtml" }, 1500)])
+				.then(([main, r]) => { if (on) setDrift(!!main && !!r.html && drifted(main, r.html)); }, () => { if (on) setDrift(false); });
+		}, 180);
+		return () => { on = false; clearTimeout(h); };
+	}, [key, rev]);
+	const same = info.same ?? 0;
+	const hover = (on: boolean) => tell(win.current, { t: "sameHover", on });
+	// 칩에서 마우스가 떠나기 전에 고르면 점선 테가 남는다 — 지금 고른 것이 바뀌면 걷는다
+	const shown = useRef(false);
+	useEffect(() => () => { if (shown.current) hover(false); }, [same]);
+	if (!comp && !same) return null;
+	return (
+		<span className="fb-chips">
+			{comp && (
+				<span className={"fb-comp" + (drift ? " drift" : "")}>
+					<span className="name" title={`${t("compTitle")} · ${comp.name}`}><Diamond />{comp.name}</span>
+					{drift && <span className="note">{t("compDrift")}</span>}
+					{/* 반영 · 되돌리기는 파일을 쓰는 일이라 소유자 앱에서만 (공유 참여자는 「원본과 다름」만 본다) */}
+					{drift && !remote && (
+						<>
+							<button onClick={() => void compAct(win.current, sid, "push", t)} title={t("compPushHint")}>{t("compPushShort")}</button>
+							<button onClick={() => void compAct(win.current, sid, "reset", t)} title={t("compReset")}>{t("compResetShort")}</button>
+						</>
+					)}
+				</span>
+			)}
+			{same > 0 && (
+				<button className="fb-same" title={t("sameChipHint").replace("{n}", String(same))}
+					onMouseEnter={() => { shown.current = true; hover(true); }} onMouseLeave={() => { shown.current = false; hover(false); }}
+					onClick={() => { shown.current = false; cmdTo(win, "selectSame"); }}>
+					<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden><rect x="1" y="1" width="5" height="4" rx="1" /><rect x="8" y="1" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="1" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="8" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /></svg>
+					{t("sameChip").replace("{n}", String(same))}
+				</button>
+			)}
+		</span>
+	);
 }
 
 /** 우클릭 메뉴의 컴포넌트 항목 — 하나만 골랐을 때만 */
@@ -67,12 +128,70 @@ export function placeHtml(main: string, w?: number, h?: number, size = { w: 1280
 	return el.outerHTML;
 }
 
-/** 리본 「삽입 › 컴포넌트」 — 이 프레젠테이션의 컴포넌트를 넣고 이름을 바꾸고 지운다 */
+/** 미리 보기 문서 — 원본을 테마 서식과 함께 제자리(왼쪽 위)에 그린다. 스크립트는 돌지 않는다(sandbox). 그림 주소는 쪽에서 본 ../assets/… 그대로 풀린다 */
+export function previewDoc(main: string, themeHref: string, slidesHref: string, w: number) {
+	const t = document.createElement("template");
+	t.innerHTML = main.trim();
+	const el = t.content.firstElementChild as HTMLElement | null;
+	if (!el) return "";
+	Object.assign(el.style, { position: "relative", left: "0", top: "0", right: "auto", bottom: "auto", margin: "0", width: `${w}px`, transform: "none" });
+	return `<!doctype html><html><head><base href="${slidesHref}"><link rel="stylesheet" href="${themeHref}"><style>html,body{margin:0;background:transparent;overflow:hidden}.slide{width:auto!important;height:auto!important;overflow:visible!important;background:transparent!important}</style></head><body><section class="slide">${el.outerHTML}</section></body></html>`;
+}
+
+/** 쓰는 곳 수 — 쪽마다 그 컴포넌트의 인스턴스 수를 더한다. 판을 열 때 한 번 */
+async function usesOf(): Promise<Record<string, number>> {
+	const { dir, deck } = useDeck.getState();
+	const n: Record<string, number> = {};
+	for (const s of deck?.slides ?? []) {
+		if (!s.file) continue;
+		const src = await api.readText(dir, s.file).catch(() => "");
+		for (const m of src.matchAll(/data-comp="(c[a-z0-9]{4,16})"/g)) n[m[1]] = (n[m[1]] ?? 0) + 1;
+	}
+	return n;
+}
+
+// 미리 보기 칸 안쪽 크기 — 칸(약 126×92)에 여백을 두고 가운데에 놓는다
+const TILE = 112, TILE_H = 76;
+/** 컴포넌트 한 칸 — 실제 모양을 칸 폭에 맞춰 줄여 그린다 */
+function CompTile({ id, name, w, h, uses, renaming, onPut, onMenu, onRename, t }: {
+	id: string; name: string; w?: number; h?: number; uses: number | undefined; renaming: boolean;
+	onPut: () => void; onMenu: (e: React.MouseEvent) => void; onRename: (v: string | null) => void; t: T;
+}) {
+	const deckId = useDeck((s) => s.id);
+	const theme = useDeck((s) => s.deck?.theme || "theme.css");
+	const [doc, setDoc] = useState<string | null>(null);
+	const W = Math.max(40, Math.round(w || 320)), H = Math.max(24, Math.round(h || W * 0.6)), k = Math.min(TILE / W, TILE_H / H);
+	useEffect(() => {
+		let on = true;
+		void useDeck.getState().compMain(id).then((m) => { if (on && m) setDoc(previewDoc(m, deckUrl(deckId, theme), deckUrl(deckId, "slides/x").replace(/x$/, ""), W)); });
+		return () => { on = false; };
+	}, [id, deckId, theme, W]);
+	return (
+		<li>
+			<button className="comp-tile" onClick={onPut} onContextMenu={onMenu} title={`${t("compPut")} · ${name}`}>
+				<span className="pv" aria-hidden>
+					{doc && <iframe sandbox="" srcDoc={doc} tabIndex={-1} style={{ width: W, height: H, marginLeft: -(W * k) / 2, marginTop: -(H * k) / 2, transform: `scale(${k})` }} />}
+				</span>
+				{!renaming && <span className="nm">{name}</span>}
+				{!renaming && uses != null && <span className="uses">{uses ? t("compUses").replace("{n}", String(uses)) : t("compUnused")}</span>}
+			</button>
+			{renaming && (
+				<input className="rn" autoFocus defaultValue={name} aria-label={t("compName")} spellCheck={false}
+					onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") onRename(null); }}
+					onBlur={(e) => onRename(e.target.value)} />
+			)}
+		</li>
+	);
+}
+
+/** 리본 「삽입 › 컴포넌트」 — 이 프레젠테이션의 컴포넌트를 모양으로 보고 넣는다 */
 export function CompInsert({ win, onDone }: { win: React.MutableRefObject<Window | null>; onDone: () => void }) {
 	const t = useT();
 	const comps = useDeck((s) => s.deck?.components ?? []);
 	const size = useDeck((s) => s.deck?.size);
 	const [busy, setBusy] = useState(false);
+	const [uses, setUses] = useState<Record<string, number> | null>(null);
+	const [renaming, setRenaming] = useState<string | null>(null);
 	const put = async (id: string, close: () => void) => {
 		const st = useDeck.getState(), c = comps.find((x) => x.id === id);
 		const main = await st.compMain(id);
@@ -86,25 +205,36 @@ export function CompInsert({ win, onDone }: { win: React.MutableRefObject<Window
 		try { const n = await useDeck.getState().compSync(); useDeck.getState().notify(n ? t("compSynced").replace("{n}", String(n)) : t("compInSync"), "ok"); }
 		finally { setBusy(false); }
 	};
+	const rename = (id: string, v: string | null) => {
+		setRenaming(null);
+		const c = comps.find((x) => x.id === id), name = v?.trim();
+		if (c && name && name !== c.name) void useDeck.getState().compRename(id, name);
+	};
 	return (
-		<Pop label={t("compTitle")} big={t("compTitle")} className="comp-menu"
+		<Pop label={t("compTitle")} big={t("compTitle")} className="comp-menu" onOpen={() => { setUses(null); void usesOf().then(setUses); }}
 			icon={<Icon><path d="M8 1.5l2.5 2.5L8 6.5 5.5 4zM4 5.5l2.5 2.5L4 10.5 1.5 8zM12 5.5l2.5 2.5-2.5 2.5L9.5 8zM8 9.5l2.5 2.5L8 14.5 5.5 12z" /></Icon>}>
 			{(close) => (
 				<>
 					<h4>{t("compTitle")}</h4>
 					{!comps.length && <p className="comp-empty">{t("compNone")}</p>}
-					<ul className="comp-list">
+					<ul className="comp-grid">
 						{comps.map((c) => (
-							<li key={c.id}>
-								<input defaultValue={c.name} aria-label={t("compName")} spellCheck={false}
-									onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); e.stopPropagation(); }}
-									onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) void useDeck.getState().compRename(c.id, v); }} />
-								<button onClick={() => void put(c.id, close)} title={t("compPut")}>{t("compPut")}</button>
-								<button className="danger" onClick={() => void useDeck.getState().compRemove(c.id)} title={t("compRemoveHint")} aria-label={t("compRemove")}>×</button>
-							</li>
+							<CompTile key={c.id} {...c} uses={uses?.[c.id] ?? (uses ? 0 : undefined)} renaming={renaming === c.id} t={t}
+								onPut={() => void put(c.id, close)} onRename={(v) => rename(c.id, v)}
+								onMenu={(e) => openMenu(e, [
+									{ label: t("compPut"), run: () => void put(c.id, close) },
+									{ label: `${t("compRename")}…`, run: () => setRenaming(c.id) },
+									"-",
+									{ label: t("compRemove"), danger: true, run: () => void useDeck.getState().compRemove(c.id) },
+								])} />
 						))}
 					</ul>
-					{comps.length > 0 && <div className="rb-row rb-foot"><button disabled={busy} onClick={() => void syncAll()}>{t("compSyncAll")}</button></div>}
+					{comps.length > 0 && (
+						<div className="rb-row rb-foot">
+							<span className="comp-tip">{t("compTip")}</span>
+							<button disabled={busy} onClick={() => void syncAll()} title={t("compSyncAll")}>{t("compSyncShort")}</button>
+						</div>
+					)}
 				</>
 			)}
 		</Pop>

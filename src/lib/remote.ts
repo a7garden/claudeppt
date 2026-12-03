@@ -9,6 +9,9 @@
 //   pins · unpin             사용자가 꽂은 핀을 앱 안 턴과 같은 글(pinLine) · 같은 표시 그림(markedPictures)으로 / 다 고친 핀 지우기
 //   gen                      그림 자리(data-gen) 채우기 — 앱 안 턴 끝과 같은 함수(fillGenerated)
 //   touch                    CLI 가 프레젠테이션을 다룰 때마다 알린다 → store.outside. 그 프레젠테이션에서 보내기 전에 한 번 묻는다
+//   agent_*                  앱 안 턴의 도구 (2026.12.03 · MCP 다리 mcp.rs → control.rs 「턴 도구」). 지금 도는 턴의 작업 사본만 온다.
+//                            look(그림 + 규칙 점검) · measure(규칙 점검) · pptx(PPTX 에서 굳는 것) · icon(아이콘 찾기) · fonts(깔린 글꼴).
+//                            답은 MCP 내용 꼴({content, isError?})이다. 글은 Claude 가 읽으므로 영어로 쓴다
 //
 // 열려 있지 않은 프레젠테이션도 화면을 바꾸지 않고 처리한다 — deck:// 에 잠깐 올렸다가(api.open) 감시만 내린다.
 // 오래 걸리는 일은 오른쪽 아래 진행 막대(jobs)에 「CLI · …」 로 보인다 — 사용자가 밖에서 무엇을 시켰는지 알게.
@@ -47,6 +50,175 @@ async function withDeck<T>(dir: string, fn: (id: string, deck: Deck) => Promise<
 		await api.close(id).catch(() => {});
 	}
 }
+
+/** PPTX 로 나갈 모양: 바깥 CLI 의 inspect 와 턴 도구 pptx 가 같이 쓴다 */
+async function inspectSlides(id: string, deck: Deck, list: { no: number; ref: Deck["slides"][number] }[]) {
+	const { w: W, h: H } = deck.size;
+	const out = [];
+	for (const { no, ref } of list) {
+		const { win, dispose } = await offscreen(id, ref.file, W, H);
+		let res: any;
+		try { res = await ask(win, { t: "extract" }, 30000); } finally { dispose(); }
+		if (res.error) throw new Error(`${no}쪽: ${res.error}`);
+		const items: any[] = res.data.items;
+		const count: Record<string, number> = {};
+		for (const it of items) count[it.type] = (count[it.type] || 0) + 1;
+		const r = (v: number) => Math.round(v);
+		const boxOf = (it: any) => it.type === "line"
+			? { x: r(Math.min(it.x1, it.x2)), y: r(Math.min(it.y1, it.y2)), w: r(Math.abs(it.x2 - it.x1)), h: r(Math.abs(it.y2 - it.y1)) }
+			: { x: r(it.x), y: r(it.y), w: r(it.w), h: r(it.h) };
+		// 쪽 밖으로 1px 넘게 나간 것 — PPTX 에서는 잘리지 않고 쪽 밖에 그대로 보인다
+		const overflow = items
+			.map((it) => ({ it, b: boxOf(it) }))
+			.filter(({ b }) => b.x < -1 || b.y < -1 || b.x + b.w > W + 1 || b.y + b.h > H + 1)
+			.map(({ it, b }) => ({ type: it.type, ...b, text: it.runs ? it.runs.map((x: any) => x.text || "").join("").slice(0, 40) : undefined }));
+		out.push({
+			no,
+			id: ref.id,
+			file: ref.file,
+			count,
+			// 그림으로 굳는 것 — whole: 그 요소와 자식 전부(<img> · <svg> 는 원래 그림이라 괜찮다) · background: 바탕만 그림, 글자는 편집 가능
+			baked: items.filter((it) => it.type === "image").map((it) => ({ baked: it.baked, tag: it.tag, ...boxOf(it) })),
+			overflow,
+			// CSS 움직임 — PPTX 에서는 멈춘 모습. 라이브 요소는 baked 에 「live」로 든다
+			motion: res.data.motion || [],
+			fails: res.data.fails,
+		});
+	}
+	return out;
+}
+
+// ── 턴 도구 (agent_*) ──
+// 턴 하나가 도구를 여러 번 부르므로 작업 사본을 deck:// 에 올려 두고 잠깐 쉬면 내린다. 부를 때마다 올렸다 내리면 처음 그리기(약 4초)를 매번 치른다.
+// 글꼴은 잇지 않는다(linkFonts 는 theme.css 를 고쳐 쓴다). 작업 사본은 글꼴을 이어 둔 프레젠테이션의 사본이라 이미 이어져 있고, 앱이 쓴 줄이 Claude 의 변경에 섞이면 안 된다
+const mounts = new Map<string, { id: Promise<string>; timer?: ReturnType<typeof setTimeout> }>();
+const MOUNT_IDLE = 90_000;
+
+async function withWork<T>(dir: string, fn: (id: string, deck: Deck) => Promise<T>): Promise<T> {
+	const key = dir.replace(/\\/g, "/").toLowerCase();
+	let m = mounts.get(key);
+	if (!m) mounts.set(key, (m = { id: api.open(dir) }));
+	clearTimeout(m.timer);
+	const mount = m;
+	try {
+		const id = await mount.id;
+		return await fn(id, await readDeck(dir));
+	} catch (e) {
+		// 올리지 못했으면 다음 호출이 다시 올린다
+		if (!(await mount.id.then(() => true, () => false))) mounts.delete(key);
+		throw e;
+	} finally {
+		mount.timer = setTimeout(() => {
+			mounts.delete(key);
+			mount.id.then((id) => api.close(id)).catch(() => {});
+		}, MOUNT_IDLE);
+	}
+}
+
+/** 슬라이드 번호 → 쪽. 틀리면 Claude 가 바로 고칠 수 있게 영어로 */
+function pickFor(deck: Deck, nums: unknown): { no: number; ref: Deck["slides"][number] }[] {
+	const all = deck.slides.map((ref, i) => ({ no: i + 1, ref }));
+	if (!Array.isArray(nums) || !nums.length) return all;
+	const bad = nums.filter((n) => !Number.isInteger(n) || n < 1 || n > all.length);
+	if (bad.length) throw new Error(`No slide ${bad.join(", ")}: the deck has ${all.length} slides (numbers follow deck.json order, 1 = first). If you just added a slide, add it to deck.json first.`);
+	return [...new Set(nums as number[])].map((n) => all[n - 1]);
+}
+
+const say = (text: string) => ({ type: "text", text });
+const fail = (text: string) => ({ content: [say(text)], isError: true });
+
+/** 점검 결과 한 덩이: 고칠 말(fix)만. 화면 글(msg)은 사람이 읽는 한국어 요약이다 */
+function findingLines(findings: { fix: string }[]) {
+	return findings.length ? findings.map((f) => `  - ${f.fix}`).join("\n") : "  (the rule check found nothing)";
+}
+
+const agentHandlers: Record<string, (a: Args) => Promise<unknown>> = {
+	agent_look: async ({ dir, slides, scale }) => {
+		if (!Array.isArray(slides) || !slides.length) return fail('Give the slides to render, e.g. {"slides": [2]}.');
+		if (slides.length > 6) return fail("At most 6 slides per call. Use measure for many slides, or call look again for the rest.");
+		return withWork(dir, async (id, deck) => {
+			const list = pickFor(deck, slides);
+			const s = useSettings.getState().s;
+			const tpl = deckTemplate(s, deck);
+			const pm = pageMargins(deck, tpl);
+			const margins = deck.page || !pm ? pm : { ...pm, t: 24, b: 24 };
+			const { w, h } = deck.size;
+			// 배율은 1280px 너비 기준: 큰 쪽 크기(1920 등)도 같은 토큰으로 본다
+			const k = Math.max(0.25, Math.min(1, Number(scale) || (list.length <= 2 ? 1 : 0.5)));
+			const { auditSlide, SELF_SKIP } = await import("./audit");
+			const content: unknown[] = [];
+			for (const { no, ref } of list) {
+				const { win, dispose } = await offscreen(id, ref.file, w, h);
+				let res: any, snap: any;
+				// 같은 창에서 재고 찍는다: 잰 자리와 그림이 어긋나지 않게 (audit.ts runAudit 와 같은 까닭)
+				try {
+					res = await ask(win, { t: "audit", line: false }, 20000);
+					snap = await ask(win, { t: "snapshot", scale: k * Math.min(1, 1280 / w) }, 60000);
+				} finally { dispose(); }
+				if (res.error || snap.error) { content.push(say(`Slide ${no} (${ref.file}) could not be rendered: ${res.error || snap.error}`)); continue; }
+				const found = auditSlide(res.data.nodes, res.data.w, res.data.h, tpl, margins, deck.target === "web").filter((f) => !SELF_SKIP.has(f.rule));
+				const [head, data] = String(snap.data).split(",");
+				content.push(say(`Slide ${no} (${ref.file}), ${w}×${h}px:\n${findingLines(found)}`));
+				content.push({ type: "image", data, mimeType: /image\/(\w+)/.exec(head)?.[0] ?? "image/png" });
+			}
+			return { content };
+		});
+	},
+
+	agent_measure: async ({ dir, slides }) =>
+		withWork(dir, async (id, deck) => {
+			const list = pickFor(deck, slides);
+			const s = useSettings.getState().s;
+			const tpl = deckTemplate(s, deck);
+			const { runAudit } = await import("./audit");
+			const all = list.length === deck.slides.length;
+			const r = await runAudit(dir, id, deck, tpl, () => {}, { margins: pageMargins(deck, tpl), only: all ? undefined : list.map((x) => x.ref.id) });
+			// 대체 텍스트는 앱에 바로 고치기가 있고, 템플릿 회색은 Claude 가 고칠 수 없는 템플릿 구획이다 (audit.ts SELF_SKIP). 제목 자리는 여러 쪽을 함께 볼 때만 뜻이 있어 남긴다
+			const bad = r.slides.map((x) => ({ ...x, findings: x.findings.filter((f) => f.rule !== "alt" && f.rule !== "contrastTpl") })).filter((x) => x.findings.length);
+			const head = `Checked ${list.length} slide${list.length > 1 ? "s" : ""}${tpl ? ` against the template "${tpl.name}"` : " (imported deck: its own look is kept, so only layout and wording are checked)"}.`;
+			if (!bad.length) return { content: [say(`${head} No problems found.`)] };
+			return { content: [say(`${head} Fix these, or leave one that is intentional (a full-bleed band, a logo color) and say so:\n` + bad.map((x) => `- slide ${x.no} (${deck.slides[x.no - 1]?.file ?? x.id}):\n${findingLines(x.findings)}`).join("\n"))] };
+		}),
+
+	agent_pptx: async ({ dir, slides }) =>
+		withWork(dir, async (id, deck) => {
+			const out = await inspectSlides(id, deck, pickFor(deck, slides));
+			// 원래 그림인 것(<img> · <svg>)은 굳어도 잃는 것이 없어 뺀다
+			const brief = out.map((x) => ({
+				slide: x.no,
+				file: x.file,
+				becomesPicture: x.baked.filter((b: any) => !(b.baked === "whole" && (b.tag === "img" || b.tag === "svg"))),
+				pastTheEdge: x.overflow,
+				motionThatStops: x.motion,
+			})).filter((x) => x.becomesPicture.length || x.pastTheEdge.length || x.motionThatStops.length);
+			if (!brief.length) return { content: [say("Everything on these slides exports as editable PowerPoint shapes, text and pictures. Nothing is past the slide edge.")] };
+			return { content: [say(
+				"How these slides come out in PowerPoint. becomesPicture: the element (baked: \"whole\" = with all its children, text no longer editable; \"background\" = only its fill becomes a picture, text stays editable; \"live\" = a live element exported as a still). pastTheEdge: boxes outside the slide (they show outside the slide in PowerPoint). motionThatStops: CSS animations that are still in PPTX. Coordinates are slide pixels.\n" +
+				JSON.stringify(brief),
+			)] };
+		}),
+
+	agent_icon: async ({ query, limit }) => {
+		const { findIcons, iconSvg } = await import("./icons");
+		const n = Math.max(1, Math.min(12, Number(limit) || 6));
+		// 낱말이 여럿이면 모두 든 것부터, 없으면 낱말 하나씩 (「데이터 보안」 → 「보안」)
+		const q = String(query || "").trim();
+		let hits = q ? findIcons(q) : [];
+		if (!hits.length) hits = [...new Set(q.split(/\s+/).flatMap((w) => findIcons(w)))];
+		if (!hits.length) return { content: [say(`No icon matches "${q}". Try a simpler or English word (e.g. "chart", "shield", "people"), or draw a simple shape.`)] };
+		const lines = hits.slice(0, n).map(([group, name, ko, , inner]) => `${name} (${group} · ${ko})\n${iconSvg(name, inner, "width:48px;height:48px;color:var(--accent)")}`);
+		return { content: [say(`Icons for "${q}" (${hits.length} found, showing ${lines.length}). Keep data-icon, viewBox and stroke="currentColor"; change only the style (position, width, height, color):\n\n${lines.join("\n\n")}`)] };
+	},
+
+	agent_fonts: async ({ query }) => {
+		const { fontIndex } = await import("./fonts");
+		const q = String(query || "").trim().toLowerCase().replace(/\s+/g, "");
+		const names = [...new Set((await fontIndex()).flatMap((f) => f.family))].filter((n) => !q || n.toLowerCase().replace(/\s+/g, "").includes(q)).sort((a, b) => a.localeCompare(b));
+		if (!names.length) return { content: [say(q ? `No installed font matches "${query}". Use the template fonts.` : "The font list could not be read.")] };
+		const shown = names.slice(0, 200);
+		return { content: [say(`${names.length} installed font famil${names.length > 1 ? "ies" : "y"}${q ? ` matching "${query}"` : ""}${shown.length < names.length ? ` (first ${shown.length})` : ""}:\n${shown.join("\n")}`)] };
+	},
+};
 
 /** 진행 막대 하나를 띄우고 일을 돌린다 */
 async function job<T>(label: string, fn: (step: (i: number, n: number) => void) => Promise<T>): Promise<T> {
@@ -274,41 +446,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		}),
 
 	inspect: async ({ dir, slides }) =>
-		withDeck(dir, async (id, deck) => {
-			const { w: W, h: H } = deck.size;
-			const out = [];
-			for (const { no, ref } of pick(deck, slides)) {
-				const { win, dispose } = await offscreen(id, ref.file, W, H);
-				let res: any;
-				try { res = await ask(win, { t: "extract" }, 30000); } finally { dispose(); }
-				if (res.error) throw new Error(`${no}쪽: ${res.error}`);
-				const items: any[] = res.data.items;
-				const count: Record<string, number> = {};
-				for (const it of items) count[it.type] = (count[it.type] || 0) + 1;
-				const r = (v: number) => Math.round(v);
-				const boxOf = (it: any) => it.type === "line"
-					? { x: r(Math.min(it.x1, it.x2)), y: r(Math.min(it.y1, it.y2)), w: r(Math.abs(it.x2 - it.x1)), h: r(Math.abs(it.y2 - it.y1)) }
-					: { x: r(it.x), y: r(it.y), w: r(it.w), h: r(it.h) };
-				// 쪽 밖으로 1px 넘게 나간 것 — PPTX 에서는 잘리지 않고 쪽 밖에 그대로 보인다
-				const overflow = items
-					.map((it) => ({ it, b: boxOf(it) }))
-					.filter(({ b }) => b.x < -1 || b.y < -1 || b.x + b.w > W + 1 || b.y + b.h > H + 1)
-					.map(({ it, b }) => ({ type: it.type, ...b, text: it.runs ? it.runs.map((x: any) => x.text || "").join("").slice(0, 40) : undefined }));
-				out.push({
-					no,
-					id: ref.id,
-					file: ref.file,
-					count,
-					// 그림으로 굳는 것 — whole: 그 요소와 자식 전부(<img> · <svg> 는 원래 그림이라 괜찮다) · background: 바탕만 그림, 글자는 편집 가능
-					baked: items.filter((it) => it.type === "image").map((it) => ({ baked: it.baked, tag: it.tag, ...boxOf(it) })),
-					overflow,
-					// CSS 움직임 — PPTX 에서는 멈춘 모습. 라이브 요소는 baked 에 「live」로 든다
-					motion: res.data.motion || [],
-					fails: res.data.fails,
-				});
-			}
-			return { size: deck.size, slides: out };
-		}),
+		withDeck(dir, async (id, deck) => ({ size: deck.size, slides: await inspectSlides(id, deck, pick(deck, slides)) })),
 
 	check: async ({ dir }) =>
 		withDeck(dir, (id, deck) =>
@@ -358,7 +496,7 @@ export async function startRemote() {
 	started = true;
 	await listen<{ id: string; cmd: string; args: Args }>("remote", async (e) => {
 		const { id, cmd, args } = e.payload;
-		const h = handlers[cmd];
+		const h = handlers[cmd] ?? agentHandlers[cmd];
 		let reply: unknown;
 		try {
 			if (!h) throw new Error(`모르는 명령: ${cmd}`);

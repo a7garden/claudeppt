@@ -37,7 +37,7 @@ import { ask as askFrame, onFrame, SLIDE_SANDBOX } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { bakeHost, bakeWidth, putCardShot, takeSlot, useCardShots } from "../lib/thumbs";
+import { bakeHost, bakeWidth, keepLive, liveAsk, putCardShot, takeSlot, useCardShots } from "../lib/thumbs";
 import { openWindow } from "../lib/windows";
 import { below, type MenuItem, openMenu } from "./ContextMenu";
 import IconPicker from "./IconPicker";
@@ -919,7 +919,9 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 					bakeHost().append(f);
 				});
 				await askFrame(win, { t: "settle" }, 3000).catch(() => {});
-				const r = await askFrame<{ data?: string }>(win, { t: "snapshot", scale: bw / size.w }, 20000);
+				const live = liveAsk();
+				const r = await askFrame<{ data?: string; live?: unknown }>(win, { t: "snapshot", scale: bw / size.w, live: live.known }, 20000);
+				keepLive(r.live, live.gen);
 				if (r.data) await putCardShot(item.dir, key, r.data);
 			} catch { /* 굽지 못하면 지난 그림(없으면 빈 틀)을 그대로 둔다 */ }
 			finally {

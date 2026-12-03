@@ -166,8 +166,9 @@ export const api = {
 	claudeDetect: (path: string, engine?: string) => invoke<Detected | null>("claude_detect", { path, engine: engine ?? null }),
 	/** 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (engine.rs models) */
 	engineModels: (engine: string) => invoke<EngineModel[]>("engine_models", { engine }),
-	/** engine — 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다 */
-	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
+	/** engine: 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다.
+	 *  tools: 쪽 고치기에 턴 도구(그려 보기 · 재기, mcp.rs)를 붙인다 · web: 쪽 고치기에 웹 찾기를 준다 (claude.rs 머리말 2026.12.03) */
+	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string; tools?: boolean; web?: boolean }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
 	claudeStop: (turn: string) => invoke<void>("claude_stop", { turn }),
 	/** force 가 아니면 1분 안의 지난 답을 준다 */
 	claudeUsage: (force = false) => invoke<ClaudeUsage>("claude_usage", { force }),

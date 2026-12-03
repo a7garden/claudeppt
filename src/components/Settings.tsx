@@ -199,6 +199,20 @@ function Agent() {
 				<Seg value={c.selfCheck ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ selfCheck: !!v })} />
 			</Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("selfCheckNote")}</span></Row>
+			{/* 2026.12.03 : 작업 중 그려 보기 (mcp.rs). 그림 값만큼 사용량이 늘어 끌 수 있게 둔다. Gemini 에는 붙지 않는다 */}
+			{e !== "gemini" && (
+				<>
+					<Row k={t("agentTools")}>
+						<Seg value={c.tools ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ tools: !!v })} />
+					</Row>
+					<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("agentToolsNote")}</span></Row>
+				</>
+			)}
+			{/* 2026.12.03 : 웹 찾기. 기본 끔: 프레젠테이션 내용이 검색어로 나가고, 웹 글에 숨은 지시가 섞여 들 수 있다 (claude.rs 머리말) */}
+			<Row k={t("agentWeb")}>
+				<Seg value={c.web ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ web: !!v })} />
+			</Row>
+			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("agentWebNote")}</span></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("styleInTemplate")}</span></Row>
 			{e === "claude" && <UsageRows Row={Row} />}
 		</>

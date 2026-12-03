@@ -601,6 +601,9 @@ async fn run(app: AppHandle, host: Host, mirror: Arc<tokio::sync::Mutex<Mirror>>
 		mode: crate::claude::Mode::Edit,
 		// 남의 요청이다 — 이 PC 사용자의 Claude 설정(MCP · 훅 · 스킬)을 빌려 주지 않는다. 설정의 「격리」를 꺼도 늘 격리 (claude.rs 머리말)
 		isolated: true,
+		// 턴 도구 · 웹 찾기는 소유자 PC 의 일이다. 다리가 닿는 앱 · 작업 사본이 이 PC 에 없다 (조사 보고서 「지킬 것」)
+		agent: None,
+		web: false,
 	};
 	let (out2, turn2, turn3, pids2, cancel2) = (out.clone(), turn.clone(), turn.clone(), pids.clone(), cancel.clone());
 	// 줄을 보내기 전에 쓴 파일부터 — 「고쳤다」는 줄이 화면에 닿을 때 프레젠테이션에도 그 파일이 있게

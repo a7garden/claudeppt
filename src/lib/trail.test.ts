@@ -27,7 +27,7 @@ describe("작업 과정", () => {
 		const r = rows(tr);
 		expect(r.map((x) => x.k === "tool" ? `${x.verb}:${x.files.join(",")}${x.err ? "!" : ""}${x.end == null ? "…" : ""}` : x.k)).toEqual(["think", "read:slides/a.html,slides/b.html", "edit:slides/a.html!", "edit:slides/a.html…"]);
 		expect(openStep(tr)).toBe(tr[4]);
-		expect(tally(closeAll(tr, 4000))).toEqual({ think: 3000, read: 2, edit: 1, fail: 1 });
+		expect(tally(closeAll(tr, 4000))).toEqual({ think: 3000, read: 2, edit: 1, look: 0, fail: 1 });
 	});
 
 	it("걸린 시간", () => {

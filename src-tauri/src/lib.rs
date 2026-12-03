@@ -22,6 +22,7 @@ mod fonts;
 mod fsx;
 mod imagegen;
 mod invite;
+mod mcp;
 mod metafile;
 mod p2p;
 mod peers;

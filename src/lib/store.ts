@@ -55,13 +55,16 @@ import { type Step, closeAll, toolInfo } from "./trail";
 import { engineRun, type Template, templateOf, useSettings } from "./settings";
 // 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
 import { buildHtml } from "./exportHtml";
+import { dropLiveShots } from "./thumbs";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
 /** by — 꽂은 사람 (협업 의견). done — 해결됨 (무대 · 목록에서 감춘다). 바깥 CLI 가 읽는 꼴은 그대로 — 칸만 더했다 */
-export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean }
+/** memo — 나만 보는 메모 (Claude 에게 보내지 않는다 · 2026.12.03). done 이면 끝낸 메모 · 해결한 의견 */
+export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean; memo?: boolean }
 /** 내 핀인가 — 요청칸 위 초안 · 보내기에 드는 것은 내가 꽂은 열린 핀만 (다른 사람 의견은 무대 · 의견 목록에) */
-export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
+// 메모(memo)는 요청에 들지 않는다 — 고칠 곳을 적어 두는 것이라 보내기에 섞이면 안 된다
+export const isMine = (p: Pin, who: string) => !p.done && !p.memo && (!p.by || p.by === who);
 /** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 프레젠테이션에 남지 않는다 */
 export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
 /** 대화 칸 핀 띠에서 누른 핀 — 무대가 그 쪽으로 넘어가며 그 핀의 메모를 연다 (Talk.tsx Composer · Workspace.tsx). 받은 무대가 비운다 */
@@ -430,6 +433,8 @@ const fsSeen = new Map<string, number>();
 
 /** 바뀐 파일(프레젠테이션 폴더 기준 상대 경로) → 목차 · 쪽 그림 · 무대 창 · 서식을 다시 읽힌다. 폴더 감시(deck-fs)와 턴 얹기 뒤 확인이 함께 쓴다 */
 async function filesChanged(get: () => S, set: Setter, paths: string[]) {
+	// 라이브 문서나 그것이 쓰는 그림이 바뀌면 기억해 둔 라이브 요소 그림을 버린다. 다음 쪽 그림이 지금 모습을 새로 찍는다 (thumbs.ts liveAsk)
+	if (paths.some((p) => (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/"))) dropLiveShots();
 	if (paths.includes("deck.json")) {
 		try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
 	}
@@ -1277,9 +1282,12 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 새 세션은 앱이 id 를 정한다 — 턴이 멈춰도 그 세션의 기록을 찾아 프레젠테이션에 남긴다 (claude.rs)
 			// 팀원 PC 의 Claude 로 보낸 턴이면 claude 만 그 PC 에서 돈다 — 줄 · 파일은 이 PC 로 와서 이 PC 에서 돈 턴과 똑같이 그려지고 판에 남는다.
 			// 모델 · 생각 깊이 · claude 경로는 그 PC 의 설정을 쓴다 (runner.rs)
+			// 턴 도구 · 웹 찾기 (2026.12.03 claude.rs): 이 PC 에서 도는 턴만. 팀원 PC 에는 다리가 닿는 앱이 없고, Gemini 는 앱의 MCP 서버를 받는 길을 확인하지 못했다.
+			// 시스템 프롬프트도 실제로 붙는 도구에 맞춘다: 없는 도구를 쓰라고 하면 Claude 가 찾다 헛돈다
+			const can = { tools: !turn.runner && s.claude.tools && s.claude.engine !== "gemini", web: !turn.runner && s.claude.web };
 			const run = (p: string, resume: string | null) => turn.runner
 				? api.claudeRunRemote({ turn: turn.id, dir, work, device: turn.runner.device, prompt: p, system: systemPrompt(s, seen), resume, sessionId: resume ? null : uuid() })
-				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, resume, sessionId: resume ? null : uuid() });
+				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen, can), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, ...can, resume, sessionId: resume ? null : uuid() });
 			let r = await run(prompt, session.claude);
 			flushText(get, set);
 			// 세션 기록을 claude 쪽에서도 프레젠테이션에서도 찾지 못했다 (기록 없이 옮겨 온 프레젠테이션 · 지운 기록 · UUID 가 아닌 옛 id). 그대로 두면 이 세션을 이을 때마다 실패하고

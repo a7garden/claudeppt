@@ -69,10 +69,22 @@ export function bakeHost(): HTMLDivElement {
 	return bakeEl;
 }
 
+/** 라이브 요소 그림 (2026.12.03). 라이브 문서 주소|상자 크기|배율 → data: PNG. 쪽 그림 굽기(snapshot)에 실어 보내 라이브 문서가 다시 뜨기를 기다리지 않게 한다 (rt.js liveKnown).
+ *  live/ · assets/ 의 파일이 바뀌거나(store filesChanged) 프레젠테이션을 닫으면 버린다. PPTX 내보내기 · 비교 검사는 싣지 않아 늘 새로 찍는다 */
+let liveShots: Record<string, string> = {}, liveGen = 0;
+/** 굽기에 실어 보낼 그림과 지금 세대. 답이 오기 전에 버렸으면(세대가 바뀌면) 그 답의 그림은 옛 모습이라 기억하지 않는다 */
+export const liveAsk = () => ({ known: liveShots, gen: liveGen });
+/** 굽기 답에 실려 온 새 라이브 그림을 기억한다 */
+export const keepLive = (fresh: unknown, gen: number) => {
+	if (gen === liveGen && fresh && typeof fresh === "object") liveShots = { ...liveShots, ...(fresh as Record<string, string>) };
+};
+export const dropLiveShots = () => { liveShots = {}; liveGen++; };
+
 /** 프레젠테이션을 바꾸거나 닫으면 그림을 모두 버린다 */
 export function dropShots() {
 	for (const v of Object.values(useThumbs.getState().shots)) URL.revokeObjectURL(v.url);
 	useThumbs.setState({ shots: {} });
+	dropLiveShots();
 }
 
 /** 굽는 폭 — 화면 픽셀(고해상도 화면 배율 포함)을 80px 단위로 올린다. 쪽 목록 폭을 조금 바꿀 때마다 다시 굽지 않게 */
