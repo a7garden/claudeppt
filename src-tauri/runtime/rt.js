@@ -6335,6 +6335,8 @@
 		for (const el of [document.documentElement, document.body, root]) el.style.background = "transparent";
 	};
 
+	/** 서식 다시 읽기 중인지 · 그 사이 또 왔는지 (아래 「css」) */
+	let cssBusy = false, cssAgain = false;
 	addEventListener("message", async (e) => {
 		// 부모(앱 · 협업 화면)가 보낸 것만. 쪽 안의 iframe 이 같은 꼴로 편집 · 모드 변경을 못 하게
 		if (e.source !== parent) return;
@@ -6344,23 +6346,32 @@
 			// 새 링크를 옛 링크 바로 앞에 붙여 읽고, 쓰던 글꼴의 새 정의까지 읽힌 뒤에 옛 것을 걷는다 (2026.12.02).
 			// 전에는 href 를 바로 바꿔 새 서식이 올 때까지 서식 없는 쪽이 한 그림 그려졌다 — 글꼴이 바뀌고 상자 · 바탕이 사라져 쪽이 하얗게 번쩍였다 (WebView2 실측).
 			// 앞에 붙이는 까닭: 같은 글꼴 이름은 뒤에 정의된 것이 이긴다. 뒤에 붙이면 아직 안 읽힌 새 @font-face 가 이겨 그동안 대신 글꼴로 그려졌다.
-			// 그 사이(길어야 1초) 옛 서식이 새 서식을 덮어 옛 모습이 보이다가 한 번에 바뀐다. 잇달아 오면 읽는 중인 새 링크(data-deck-next)는 건너뛴다
-			const used = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family}|${f.weight}|${f.style}`));
-			await Promise.all([...document.querySelectorAll("link[rel=stylesheet]:not([data-deck-next])")].map((l) => new Promise((done) => {
-				const n = l.cloneNode();
-				n.setAttribute("data-deck-next", "");
-				n.href = l.href.split("?")[0] + "?t=" + Date.now();
-				const swap = async () => {
-					const wait = [...document.fonts].filter((f) => f.status === "unloaded" && used.has(`${f.family}|${f.weight}|${f.style}`)).map((f) => f.load().catch(() => {}));
-					await within(Promise.all(wait), 1000).catch(() => {});
-					n.removeAttribute("data-deck-next");
-					l.remove();
-					done();
-				};
-				n.onload = swap;
-				n.onerror = swap;
-				l.before(n);
-			})));
+			// 그 사이(길어야 1초) 옛 서식이 새 서식을 덮어 옛 모습이 보이다가 한 번에 바뀐다.
+			// 2026.12.03 : 읽는 중에 또 오면 지금 것이 끝난 뒤 한 번만 더 읽는다. 전에는 아직 걷히지 않은 옛 링크를 다시 복제해
+			//              새 링크 둘이 남았고, 앱이 바로 보내는 것과 폴더 감시가 보내는 것이 겹칠 때마다 서식 링크가 하나씩 쌓였다
+			if (cssBusy) { cssAgain = true; return; }
+			cssBusy = true;
+			do {
+				cssAgain = false;
+				const used = new Set([...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family}|${f.weight}|${f.style}`));
+				// 링크가 끝내 답하지 않아도 5초 뒤에는 풀린다. 안 풀리면 다음 서식 바꾸기를 모두 건너뛴다
+				await within(Promise.all([...document.querySelectorAll("link[rel=stylesheet]:not([data-deck-next])")].map((l) => new Promise((done) => {
+					const n = l.cloneNode();
+					n.setAttribute("data-deck-next", "");
+					n.href = l.href.split("?")[0] + "?t=" + Date.now();
+					const swap = async () => {
+						const wait = [...document.fonts].filter((f) => f.status === "unloaded" && used.has(`${f.family}|${f.weight}|${f.style}`)).map((f) => f.load().catch(() => {}));
+						await within(Promise.all(wait), 1000).catch(() => {});
+						n.removeAttribute("data-deck-next");
+						l.remove();
+						done();
+					};
+					n.onload = swap;
+					n.onerror = swap;
+					l.before(n);
+				}))), 5000);
+			} while (cssAgain);
+			cssBusy = false;
 			// 쪽 바탕을 <body> 에서 옮겨 칠했으면 새 서식으로 다시 잰다 (작업 영역)
 			setTimeout(() => { if (bleed.l || bleed.t) setBleed(bleed.l, bleed.t); else placeHandles(); if (recolorSvg) recolorDefs(); }, 300);
 		} else if (m.t === "ptr") {
