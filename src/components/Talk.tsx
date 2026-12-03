@@ -12,7 +12,7 @@
 // 2026.12.01 : 요청칸에서 ↑ ↓ 로 지난 요청을 꺼낸다(셸 · Claude Code 처럼). 「/」 로 시작하면 명령 창 — 새 대화 · 내보내기 · 점검 · 변경 기록 · 설정 · 슬라이드 쇼.
 //              목록에 없는 /명령은 글 그대로 Claude 에게 간다(격리를 끄면 내 스킬 · 명령이 받는다 · claude.rs 머리말).
 //              범위 줄은 한 줄을 지킨다. 좁은 대화칸에서 클립이 둘째 줄로 떨어졌다. 클립을 맨 앞에 두고, 칩이 넘치면 옆으로 민다.
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
@@ -37,6 +37,7 @@ import { HScroll } from "./HScroll";
 import { noteDraft } from "../lib/updater";
 import { appWindow, remote } from "../lib/transport";
 import { useCollab, useMine, usePool, useRole } from "../lib/collab";
+import { TALK_PAGE, talkTail } from "../lib/talkTail";
 
 /** 이 화면의 세션 묶음 (2026.11.27) — 소유자가 세션 공유를 켜지 않았으면 내 묶음의 세션만 보이고, 지금 대화도 그 안에서.
  *  지금 대화(talkKey)가 묶음 밖이면(소유자 것을 처음 받았을 때) 묶음의 마지막 세션으로 본다 */
@@ -86,14 +87,30 @@ export default function Talk() {
 	// 2026.11.26 : 협업을 꺼도 대화를 나눈다. 전에는 「새 대화」가 협업을 켜야만 보여, 새로 시작하는 길을 찾지 못했다
 	// 묶음에 세션이 아직 없으면 세션 없는 옛 턴만 (남의 묶음 대화를 내 대화처럼 보이지 않게)
 	const turns = useMemo(() => (talkKey ? all.filter((x) => (x.session ?? allSessions[0]?.key) === talkKey) : pool === undefined ? all : all.filter((x) => !x.session)), [all, allSessions, talkKey, pool]);
+	// 긴 대화는 끝만 그린다. 덱을 열거나 다른 대화를 열 때 지난 턴을 한꺼번에 만들면 첫 쪽이 늦게 뜬다
+	const [winKey, setWinKey] = useState(talkKey);
+	const [shown, setShown] = useState(TALK_PAGE);
+	if (winKey !== talkKey) { setWinKey(talkKey); setShown(TALK_PAGE); }
+	const { tail, hidden } = useMemo(() => talkTail(turns, shown), [turns, shown]);
 	// 지금 대화가 비었으면 새 대화를 열 까닭이 없다 (store.newTalk 도 빈 세션을 다시 쓴다)
 	const fresh = turns.length === 0;
 	const logRef = useRef<HTMLDivElement>(null);
 	const stick = useRef(true);
+	const pin = useRef<{ top: number; h: number } | null>(null);
+	useLayoutEffect(() => {
+		const el = logRef.current, p = pin.current;
+		pin.current = null;
+		if (el && p) el.scrollTop = p.top + (el.scrollHeight - p.h);
+	}, [tail]);
 	useEffect(() => {
 		const el = logRef.current;
 		if (el && stick.current) el.scrollTop = el.scrollHeight;
 	}, [turns, folded]);
+	const earlier = () => {
+		const el = logRef.current;
+		if (el) pin.current = { top: el.scrollTop, h: el.scrollHeight };
+		setShown((n) => n + TALK_PAGE);
+	};
 	// Ctrl+B — 접기 · 펴기. 글 칸 안에서도 받는다(굵게 같은 뜻이 없는 칸들이다)
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
@@ -134,10 +151,11 @@ export default function Talk() {
 					{list && <SessionList onClose={() => setList(false)} />}
 				</header>
 				<div className="log" ref={logRef} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+					{hidden > 0 && <button type="button" className="log-earlier" onClick={earlier}>{t("talkEarlier").replace("{n}", String(hidden))}</button>}
 					{turns.length === 0 ? (
 						<EmptyTalk />
 					) : (
-						turns.map((x) => <TurnView key={x.id} turn={x} head={!!head && x.version?.hash === head.hash} />)
+						tail.map((x) => <TurnView key={x.id} turn={x} head={!!head && x.version?.hash === head.hash} />)
 					)}
 				</div>
 				<ComposerOrLock />

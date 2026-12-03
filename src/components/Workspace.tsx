@@ -1065,6 +1065,14 @@ function Stage() {
 		return sl ? [{ file: sl.file, rev: s.frameRev[sl.id] ?? s.rev[sl.id] ?? 0, at: i }] : [];
 	})));
 	const warm = useMemo(() => JSON.parse(nearKey) as Warm[], [nearKey]);
+	// 덱을 연 직후에는 보이는 쪽만 읽는다. 앞뒤 쪽을 같이 띄우면 첫 그림이 늦다. 쪽을 넘길 때는 그대로 미리 읽어 둔다
+	const deckId = useDeck((s) => s.id);
+	const [warmOn, setWarmOn] = useState(false);
+	useEffect(() => {
+		setWarmOn(false);
+		const t = window.setTimeout(() => setWarmOn(true), 800);
+		return () => window.clearTimeout(t);
+	}, [deckId]);
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 
@@ -1460,7 +1468,7 @@ function Stage() {
 							{/* 작업 영역을 무대 내용 넓이로 잘라 낸다 — 창은 BLEED_STEP 으로 올려 잡아 그보다 크다 (bleedOf) */}
 							<div className="bleed-clip" style={{ position: "absolute", left: -left, top: -top, width: cw, height: ch, overflow: "hidden" }}>
 							<div style={{ position: "absolute", left, top }}>
-								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warm} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warmOn ? warm : []} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 							</div>

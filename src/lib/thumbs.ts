@@ -18,15 +18,31 @@ export const useThumbs = create<{ shots: Record<string, Shot> }>()(() => ({ shot
 const SLOTS = 3;
 let busy = 0;
 const queue: (() => void)[] = [];
+/** 이 시각 전에는 굽지 않는다. 덱을 연 직후 보이는 쪽 창이 먼저 그려지게 (2026.12.03) */
+let bakeHold = 0;
+export function pauseBakes(ms: number) {
+	bakeHold = Math.max(bakeHold, performance.now() + ms);
+}
 
 /** 굽기 자리를 받는다 — 받으면 돌려줄 함수를 준다. 받기 전에 그만두면 줄에서 빠진다 */
 export function takeSlot(go: (release: () => void) => void): () => void {
-	let done = false, started = false;
+	let done = false, started = false, timer = 0;
 	const release = () => { if (done) return; done = true; busy--; queue.shift()?.(); };
-	const run = () => { if (done) return void queue.shift()?.(); started = true; busy++; go(release); };
+	const run = () => {
+		timer = 0;
+		if (done) return;
+		const wait = bakeHold - performance.now();
+		// 기다리는 동안은 자리를 잡지 않는다. 자리를 잡아 두면 보이는 쪽까지 굽기 줄에 막힌다
+		if (wait > 0) { timer = window.setTimeout(run, wait); return; }
+		if (busy >= SLOTS) { queue.push(run); return; }
+		started = true;
+		busy++;
+		go(release);
+	};
 	if (busy < SLOTS) run();
 	else queue.push(run);
 	return () => {
+		if (timer) window.clearTimeout(timer);
 		if (started) return release();
 		done = true;
 		const i = queue.indexOf(run);

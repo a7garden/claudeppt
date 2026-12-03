@@ -56,7 +56,7 @@ import { type Step, closeAll, toolInfo } from "./trail";
 import { engineRun, type Template, templateOf, useSettings } from "./settings";
 // 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
 import { buildHtml } from "./exportHtml";
-import { dropLiveShots } from "./thumbs";
+import { dropLiveShots, pauseBakes } from "./thumbs";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
@@ -491,6 +491,14 @@ export async function slidesUsing(dir: string, deck: Deck, paths: string[]): Pro
 	if ((await Promise.all(others.map(read))).some(uses)) return "all";
 	const texts = await Promise.all(deck.slides.map((s) => read(s.file)));
 	return new Set(deck.slides.filter((_, i) => uses(texts[i])).map((s) => s.file));
+}
+
+/** 덱을 연 직후 delay 만큼은 기다렸다가, 그 다음 빈 틈에 돌린다. 바로 빈 틈을 보면 첫 그림과 겹친다 */
+function whenIdle(fn: () => void, delay = 1500) {
+	window.setTimeout(() => {
+		if (typeof requestIdleCallback === "function") requestIdleCallback(() => fn(), { timeout: 600 });
+		else fn();
+	}, delay);
 }
 
 /** 새로 이은 글꼴이 이미 그린 글자에 늦게 입히는 일이 있어 쪽을 모두 다시 띄운다 */
@@ -1538,33 +1546,42 @@ export const useDeck = create<S>()((set, get) => ({
 		const deck = await readDeck(dir);
 		const id = await api.open(dir);
 		if (!remote) api.windowClaim(dir).catch(() => {});
-		await api.vcsInit(dir);
-		const pins = await readJson<Pin[]>(dir, ".decko/pins.json", []);
-		fileAssign = await readJson<Assign>(dir, ".decko/assign.json", {});
-		rosterPeople = await rosterOf(dir);
+		// 쪽 목록 · 대화 · 판 기록은 서로 안 기다리므로 함께 읽는다. git 저장소가 생긴 뒤에 가지인지를 본다
+		const [pins, assignFile, roster, voters, talk, releases, line] = await Promise.all([
+			readJson<Pin[]>(dir, ".decko/pins.json", []),
+			readJson<Assign>(dir, ".decko/assign.json", {}),
+			rosterOf(dir),
+			readJson<Voters>(dir, POLLS_FILE, {}),
+			readJson<TalkFile>(dir, ".decko/talk.json", { turns: [] }),
+			readJson<Release[]>(dir, "releases/releases.json", []),
+			api.vcsInit(dir).then(() => api.where(dir).catch(() => null)),
+		]);
+		fileAssign = assignFile;
+		rosterPeople = roster;
 		const assign = mergeAssign(fileAssign, rosterPeople);
-		pollVoters = await readJson<Voters>(dir, POLLS_FILE, {});
+		pollVoters = voters;
 		const polls = pollCounts(pollVoters);
-		const talk = await readJson<TalkFile>(dir, ".decko/talk.json", { turns: [] });
 		// 2026.11.25 전 talk.json 은 세션 하나(sessionId)뿐이었다 — 그 세션을 세션 1 로 옮기고 지난 턴을 그 세션에 단다.
 		// 쪽 확정(bind)은 비워 둔다 — 그 쪽들은 다음에 고칠 때 지금 대화(= 세션 1)로 가서 확정된다
 		const sessions: Session[] = talk.sessions ?? (talk.sessionId ? [{ key: "s1", claude: talk.sessionId, at: 0 }] : []);
 		const turns = talk.sessions ? talk.turns : talk.turns.map((t) => ({ ...t, session: t.session ?? sessions[0]?.key }));
 		const talkKey = talk.talkKey ?? sessions.at(-1)?.key ?? null;
-		const releases = await readJson<Release[]>(dir, "releases/releases.json", []);
 		clearUndo();
-		// 가지 폴더인가 — 가지는 본 덱의 한 줄이라 최근 덱 목록에 따로 올리지 않는다 (본 덱의 「변경 기록」에서 연다)
-		const line = await api.where(dir).catch(() => null);
 		findCache.clear();
 		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, polls, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
+		// 쪽 그림 굽기는 보이는 쪽이 뜬 뒤로 미룬다. 열자마자 목록 창과 무대 창이 같이 뜨면 첫 쪽이 늦게 나온다
+		pauseBakes(1200);
 		// 템플릿 편집용 덱(tplEdit)도 올리지 않는다 — 앱 데이터 폴더에 두고 설정 › 템플릿에서만 연다 (2026.12.03)
 		if (!line?.sian && !deck.tplEdit) useSettings.getState().remember(dir);
-		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
+		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다. 판 목록 · 보류 · 가지는 첫 그림 뒤에 읽는다
 		const log = await api.log(dir, 1);
-		if (!log.length) await api.commit(dir, deck.source?.kind === "pptx" ? "PPTX 가져옴" : "새로 만듦", me());
-		await get().refreshVersions();
-		get().refreshHolds();
-		get().refreshSians();
+		if (get().dir === dir && !log.length) await api.commit(dir, deck.source?.kind === "pptx" ? "PPTX 가져옴" : "새로 만듦", me());
+		whenIdle(() => {
+			if (get().dir !== dir) return;
+			void get().refreshVersions();
+			get().refreshHolds();
+			get().refreshSians();
+		});
 		// 템플릿이 그 뒤 바뀌었으면 알린다 (tplUpdate.ts · 2026.12.03)
 		void checkTemplate(get, set);
 		tplWatch ??= useSettings.subscribe((a, b) => {
@@ -1658,15 +1675,17 @@ export const useDeck = create<S>()((set, get) => ({
 		// 고쳤으면 쪽을 다시 띄운다 — 새 @font-face 를 CSS 다시 읽기만으로는 이미 그린 글자에 늦게 입히는 일이 있어 확실히 한다
 		linkFonts(dir, deck).then(({ missing, changed }) => {
 			if (get().dir !== dir) return;
-			if (changed) {
-				const now = Date.now(), rev = { ...get().rev };
-				for (const s of get().deck?.slides || []) rev[s.id] = now;
-				set({ rev, frameRev: { ...get().frameRev, ...rev } });
-			}
-			if (!missing.length || fontAsked.has(dir)) return;
-			fontAsked.add(dir);
-			const list = missing.slice(0, 4).join(" · ") + (missing.length > 4 ? ` 외 ${missing.length - 4}개` : "");
-			get().notify(`이 PC 에 없는 글꼴 ${missing.length}개: ${list}. Claude 에게 글꼴 설정을 요청할까요?`, "ok", { action: { label: "요청", run: () => get().fixFonts(missing) } });
+			const finish = () => {
+				if (get().dir !== dir) return;
+				// 글꼴을 이었으면 쪽을 다시 띄운다. 열리는 중에 하면 첫 쪽이 두 번 읽혀 늦게 나온다
+				if (changed) redrawSlides(get, set);
+				if (!missing.length || fontAsked.has(dir)) return;
+				fontAsked.add(dir);
+				const list = missing.slice(0, 4).join(" · ") + (missing.length > 4 ? ` 외 ${missing.length - 4}개` : "");
+				get().notify(`이 PC 에 없는 글꼴 ${missing.length}개: ${list}. Claude 에게 글꼴 설정을 요청할까요?`, "ok", { action: { label: "요청", run: () => get().fixFonts(missing) } });
+			};
+			if (changed) whenIdle(finish, 2000);
+			else finish();
 		}, () => {});
 	},
 
@@ -2141,7 +2160,8 @@ export const useDeck = create<S>()((set, get) => ({
 		const cur = sessions.find((x) => x.key === talkKey);
 		const ns = cur && inPool(cur, hostPool()) && !cur.claude && !turns.some((t) => t.session === cur.key) ? cur : nextSession(sessions, hostPool(), me());
 		if (ns !== cur) set({ sessions: [...sessions, ns], talkKey: ns.key });
-		persistTalk(dir, get());
+		// 대화 파일을 누르는 자리에서 통째로 쓰면, 긴 대화를 걷어 내는 그림과 겹쳐 끊긴다
+		window.setTimeout(() => { if (get().dir === dir) persistTalk(dir, get()); }, 0);
 		get().notify(tNow("newTalkDone").replace("{n}", ns.key.slice(1)), "ok");
 	},
 
@@ -2149,7 +2169,7 @@ export const useDeck = create<S>()((set, get) => ({
 		const { dir, sessions } = get();
 		if (!dir || !sessions.some((x) => x.key === key)) return;
 		set({ talkKey: key });
-		persistTalk(dir, get());
+		window.setTimeout(() => { if (get().dir === dir) persistTalk(dir, get()); }, 0);
 	},
 
 	stop: (turn) => {
