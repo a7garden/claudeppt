@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { childrenOf, EMPTY_CATALOG, flatTree, folderOf, forgetDirs, isStarred, moveFolder, newFolder, normCatalog, pathOf, place, removeFolder, renameFolder, star, within } from "./catalog";
+import { childrenOf, EMPTY_CATALOG, flatTree, folderOf, forgetDirs, isStarred, moveFolder, newFolder, normCatalog, pathOf, place, removeFolder, renameFolder, setFolderIcon, star, within } from "./catalog";
 import { merge } from "./settings";
 
 /** 보고 ─ 2026 ─ 상반기 · 강의 */
@@ -83,5 +83,18 @@ describe("catalog", () => {
 		expect(c.placed).toEqual({ D1: "a" });
 		expect(c.starred).toEqual(["s"]);
 		expect(c.sort).toBe("opened");
+	});
+
+	it("폴더 아이콘은 이모지 한 개만 받는다", () => {
+		let c = setFolderIcon(tree(), "a", "📊");
+		expect(c.folders.find((f) => f.id === "a")!.icon).toBe("📊");
+		expect(setFolderIcon(c, "a", "보고")).toBe(c);
+		expect(setFolderIcon(c, "a", "📊")).toBe(c);
+		c = setFolderIcon(c, "a", "🇰🇷");
+		expect(c.folders.find((f) => f.id === "a")!.icon).toBe("🇰🇷");
+		c = setFolderIcon(c, "a", null);
+		expect("icon" in c.folders.find((f) => f.id === "a")!).toBe(false);
+		const n = normCatalog({ folders: [{ id: "a", name: "A", parent: null, icon: "🌱" }, { id: "b", name: "B", parent: null, icon: "abc" }, { id: "c", name: "C", parent: null, icon: 5 }] });
+		expect(n.folders.map((f) => f.icon)).toEqual(["🌱", undefined, undefined]);
 	});
 });

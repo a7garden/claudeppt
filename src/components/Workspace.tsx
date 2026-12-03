@@ -61,6 +61,7 @@ import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { compAct, compItems } from "./CompMenu";
+import { PaintBox } from "./Paints";
 import { useZoomThumbs } from "./Zoom";
 import { bakeWidth, digest, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
@@ -984,6 +985,7 @@ function Stage() {
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
+	const findOpen = useFind((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
 	// rev 맵 전체를 보면, 끌어 놓은 뒤 파일을 쓴 것만으로도 리본 · 무대가 통째로 다시 그려져 끝이 끊긴다 (2026.12.02)
@@ -1133,6 +1135,8 @@ function Stage() {
 		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
 		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 프레젠테이션 창에서는 소유자만 만든다
 		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
+		// 같은 것 모두 선택 — 몇 개를 더 골랐는지 (rt.js selectSame · 2026.12.03)
+		if (now && m.t === "sameFound") return void useDeck.getState().notify(m.n ? t("sameFound").replace("{n}", String(m.n)) : t("sameNone"));
 		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
 		if (now && m.t === "mergeGeo") {
 			const from = src;
@@ -1295,6 +1299,10 @@ function Stage() {
 			pasteItem,
 			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
 			"-",
+			// 같은 부품을 모두 고르고 · 쓰인 색을 한꺼번에 바꾼다 (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
+			{ label: t("selectSame"), kbd: "Ctrl+Alt+A", run: () => cmd("selectSame") },
+			{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
+			"-",
 			...(sel?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
 			...(sel?.grouped ? [{ label: t(sel.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
 			...(order.length ? [{ label: t("rbOrder"), sub: order }] : []),
@@ -1400,6 +1408,7 @@ function Stage() {
 			{/* 쪽이 무대보다 커서(확대 · 이어 보기) 띠 자리까지 쪽이 들어오면 띠를 물린다 (recede) */}
 			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={canUndoMark} recede={flow || scrollY} />}
 			{!preview && !flow && <FindBar win={win} info={selInfo} />}
+			{!preview && !flow && findOpen === "paints" && <PaintBox win={win} />}
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}

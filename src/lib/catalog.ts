@@ -6,9 +6,10 @@
 //   Catalog       폴더 목록 · 프레젠테이션 → 폴더 · 즐겨찾기 · 정렬
 //   normCatalog   옛 설정 · 틀린 값 걸러 내기 (settings merge)
 //   폴더 나무      childrenOf · pathOf · within · flatTree
-//   바꾸기         newFolder · renameFolder · removeFolder · moveFolder · place · star  — 모두 새 Catalog 를 돌려준다 (시험이 부른다)
+//   바꾸기         newFolder · renameFolder · setFolderIcon · removeFolder · moveFolder · place · star  — 모두 새 Catalog 를 돌려준다 (시험이 부른다)
+// 2026.12.03 : 폴더마다 아이콘(이모지 한 개)을 단다. 없으면 폴더 그림이다. 노션의 페이지 아이콘처럼 나무 · 타일 · 제목에서 폴더를 눈으로 가린다.
 
-export interface Folder { id: string; name: string; parent: string | null }
+export interface Folder { id: string; name: string; parent: string | null; icon?: string }
 export type Sort = "opened" | "modified" | "name";
 export interface Catalog {
 	folders: Folder[];
@@ -26,7 +27,7 @@ export const keyOf = (dir: string) => dir.toLowerCase();
 
 export function normCatalog(v: any): Catalog {
 	const folders: Folder[] = Array.isArray(v?.folders)
-		? v.folders.filter((f: any) => typeof f?.id === "string" && typeof f?.name === "string").map((f: any) => ({ id: f.id, name: f.name.slice(0, 80), parent: typeof f.parent === "string" ? f.parent : null }))
+		? v.folders.filter((f: any) => typeof f?.id === "string" && typeof f?.name === "string").map((f: any) => ({ id: f.id, name: f.name.slice(0, 80), parent: typeof f.parent === "string" ? f.parent : null, ...(okIcon(f.icon) ? { icon: f.icon } : {}) }))
 		: [];
 	const ids = new Set(folders.map((f) => f.id));
 	// 지워진 부모를 가리키면 맨 위로 — 고리(서로를 부모로)도 끊는다
@@ -36,6 +37,9 @@ export function normCatalog(v: any): Catalog {
 	const starred = Array.isArray(v?.starred) ? [...new Map(v.starred.filter((d: any) => typeof d === "string" && d).map((d: string) => [keyOf(d), d])).values()] as string[] : [];
 	return { folders, placed, starred, sort: SORTS.includes(v?.sort) ? v.sort : "opened" };
 }
+
+/** 아이콘은 이모지 한 개. 이어 붙인 이모지(사람 + 노트북 · 국기)도 한 개라 길이는 넉넉히 본다. 글자가 섞이면 이름과 헷갈려 받지 않는다 */
+export const okIcon = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x) && !/[\p{L}\s]/u.test(x);
 
 function loops(all: Folder[], f: Folder) {
 	const seen = new Set<string>([f.id]);
@@ -93,6 +97,13 @@ export function renameFolder(c: Catalog, id: string, name: string): Catalog {
 	const nm = name.trim().slice(0, 80);
 	if (!f || !nm || nm === f.name) return c;
 	return { ...c, folders: c.folders.map((x) => (x.id === id ? { ...x, name: freeName(c, x.parent, nm, id) } : x)) };
+}
+
+/** 아이콘을 바꾼다 (null 이면 떼어 내 폴더 그림으로) */
+export function setFolderIcon(c: Catalog, id: string, icon: string | null): Catalog {
+	const f = c.folders.find((x) => x.id === id);
+	if (!f || (icon ?? undefined) === f.icon || (icon && !okIcon(icon))) return c;
+	return { ...c, folders: c.folders.map((x) => { if (x.id !== id) return x; const { icon: _, ...rest } = x; return icon ? { ...rest, icon } : rest; }) };
 }
 
 /** 폴더를 지운다 — 안의 프레젠테이션 · 하위 폴더는 지우지 않고 한 칸 위로 올린다. 폴더는 분류일 뿐이라 프레젠테이션을 잃지 않게 */

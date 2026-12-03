@@ -850,7 +850,13 @@ function HomeTab(c: Ctx) {
 						])}>
 						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}<Caret />
 					</button>
-					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }, { label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) }])}>
+					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [
+							{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") },
+							// 같은 것 모두 선택 · 선택 영역 색 (Figma · 2026.12.03) — 고른 것과 같은 부품을 모두 고르고, 쓰인 색을 한꺼번에 바꾼다
+							{ label: t("selectSame"), kbd: "Ctrl+Alt+A", disabled: none, run: () => send("selectSame") },
+							{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
+							{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
+						])}>
 						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />
 					</button>
 				</Col>
@@ -2020,9 +2026,7 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; children: React.ReactNode;
 }) {
 	const t = useT();
-	// 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다
-	const theme: [string, string][] = noTheme ? [] : [...THEME.filter(([v]) => vars[v]).map(([v, k]): [string, string] => [v, t(k)]),
-		...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort().map((v): [string, string] => [v, `${t("paletteMore")} ${v.slice(3)}`])];
+	const theme = noTheme ? [] : themeSwatches(vars, t);
 	return (
 		<Pop label={label} icon={children} disabled={disabled} current={current ?? null}>
 			{(close) => <ColorPanel {...{ current, vars, std, theme, onPick, onNone, extra, close }} />}
@@ -2030,7 +2034,13 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 	);
 }
 
-function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
+/** 테마 색 칸 — [변수, 이름]. 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다 (선택 영역 색 Paints.tsx 도 쓴다) */
+export const themeSwatches = (vars: Record<string, string>, t: ReturnType<typeof useT>): [string, string][] => [
+	...THEME.filter(([v]) => vars[v]).map(([v, k]): [string, string] => [v, t(k)]),
+	...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort().map((v): [string, string] => [v, `${t("paletteMore")} ${v.slice(3)}`]),
+];
+
+export function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
 	current?: string | null; vars: Record<string, string>; std: string[]; theme: [string, string][];
 	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; close: () => void;
 }) {

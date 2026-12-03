@@ -28,6 +28,8 @@
 //   회전 · 대칭            옮길 수 있는 요소면 흐름 배치도 돌리고 뒤집는다 (turnOf · 회전 손잡이 · rotate · rotateTo · flip)
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //                         · 계층 경로(trailOf · 상태 표시줄 경로 막대) · 누른 자리에 겹친 덩이(stackAt · 우클릭 「선택」) · 앱에서 올린 개체에 테(paneHover)
+//   같은 것 · 선택 영역 색  지문(sigOf)이 같은 덩이를 모두 고르기(selectSame · Ctrl+Alt+A) · 고른 것(없으면 쪽)에 쓰인 색 목록(paintList)과
+//                         한 색을 한꺼번에 바꾸기(swapPaint: 글자는 같은 색을 물려준 윗 요소에 · currentColor 그림은 그 SVG 의 글자 색에) · 2026.12.03
 //   흐름 배치 · 자동 레이아웃  flex · grid 틀 안의 덩이를 끌면 놓은 틈으로 차례를 바꾼다(flowSlot · slotAt · dropSlot)
 //                         · 고른 것을 가로 줄 · 세로 줄 · 격자 틀로 묶기(frameSel · Shift+A) · 틀의 방향 · 간격 · 맞춤 · 열 수(frameSet) · 풀기(unframeKids)
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
@@ -47,6 +49,8 @@
 //   settle {req}        다 그려지면 답         settled {req}             글꼴 · 자동 맞춤까지 끝났다 (앱이 옛 쪽 창을 걷는다)
 //   html {req}          그려진 문서 (HTML 내보내기)  htmled {req, data: {html, base}}
 //   liveRects {req}     라이브 요소 자리 (쇼)     liveRects {req, rects: [{x,y,w,h}]}
+//   paints {req}        선택 영역 색 목록         paints {req?, scope, list: [{hex,alpha,n,kinds}]}   바꾼 뒤에는 req 없이 다시 보낸다
+//   cmd selectSame · paintSwap {from, to}      sameFound {n}             같은 것을 몇 개 더 골랐는지
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
@@ -436,6 +440,109 @@
 		return !!color(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((k) => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0);
 	};
 	const selectAll = () => { const all = topItems(); if (all.length) select(all[0], all.slice(1)); };
+
+	// ── 같은 것 모두 선택 · 선택 영역 색 ── (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
+	/** 같은 것의 지문. 클래스가 있으면 태그 + 클래스다: Claude 가 짓는 쪽은 같은 부품(카드 · 배지 · 제목)에 같은 클래스를 단다.
+	 *  클래스가 없으면(가져온 PPTX · 손으로 넣은 상자) 그려진 서식으로 가른다: 상자는 바탕 · 테두리 · 모서리, 글은 첫 글자의 글꼴 · 크기 · 굵기 · 색 */
+	const sigOf = (el) => {
+		const cls = typeof el.className === "string" ? el.className.split(/\s+/).filter(Boolean).sort().join(".") : "";
+		if (cls) return el.tagName + "." + cls;
+		if (el.tagName === "IMG" || el.tagName.toLowerCase() === "svg") return el.tagName + (el.hasAttribute("data-icon") ? ":icon" : "");
+		const s = css(el), rn = firstRun(el), ts = rn ? css(rn) : null;
+		const side = (k) => (s.getPropertyValue(`border-${k}-style`) === "none" ? "" : s.getPropertyValue(`border-${k}-width`) + color(s.getPropertyValue(`border-${k}-color`))?.hex);
+		return [el.tagName, color(s.backgroundColor)?.hex, s.backgroundImage === "none" ? "" : "img", side("top"), side("left"), s.borderTopLeftRadius, el.getAttribute("data-shape") || "",
+			ts ? [ts.fontFamily, ts.fontSize, ts.fontWeight, color(ts.color)?.hex].join(",") : ""].join("|");
+	};
+	/** 고를 수 있는 덩이인가 — 앱이 그린 것 · 층 · 숨긴 것 · 차트 안(차트가 다시 그린다)은 빼고 */
+	const pickable = (x) => x !== root && !x.closest("#deck-ui, #" + LAYER + ", [data-deck-gen], [data-hide], [data-chart] *") && (canMove(x) || x.tagName === "IMG" || x.matches("svg[data-icon]")) && visible(x);
+	/** 고른 것과 지문이 같은 덩이를 쪽에서 모두 더 고른다. 고른 것 안팎의 요소 · 이미 찾은 것 안의 요소는 빼, 같은 단계의 것만 남는다 */
+	const selectSame = () => {
+		const base = picks();
+		if (!base.length) return;
+		if (edit) edit.el.blur();
+		const sigs = new Set(base.map(sigOf));
+		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
+		const add = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
+		select(base[0], [...base.slice(1), ...add]);
+		post({ t: "sameFound", n: add.length });
+	};
+
+	/** 색을 쓰는 자리 — 범위 안 요소마다 글자 · 바탕 · 테두리 · SVG 채우기 · 윤곽선. 그라데이션 · 그림자 색은 세지 않는다.
+	 *  글자 색은 제 글을 가진 요소에서만 센다: 물려받은 색까지 세면 감싸는 상자마다 한 번씩 더 세어진다 */
+	const PAINTED = /^(path|rect|circle|ellipse|line|polyline|polygon|text|tspan)$/;
+	const paintUses = (scope) => {
+		const out = [];
+		// color() 는 못 읽는 값(url(#그라데이션) 같은 것)을 검정으로 읽는다 — 색 값만 넘긴다
+		const col = (v) => (/^(rgb|#|color\(|oklch|hsl|lab|lch)/.test(v || "") ? color(v) : null);
+		for (const top of scope) for (const x of [top, ...top.querySelectorAll("*")]) {
+			if (x.closest("#deck-ui, #" + LAYER + ", [data-deck-gen], [data-chart], script, style") || !visible(x)) continue;
+			const s = css(x);
+			if (x.namespaceURI === "http://www.w3.org/2000/svg") {
+				if (!PAINTED.test(x.tagName)) continue;
+				const f = col(s.fill), k = col(s.stroke);
+				if (f) out.push({ el: x, k: "fill", c: f });
+				if (k && parseFloat(s.strokeWidth) > 0) out.push({ el: x, k: "stroke", c: k });
+				continue;
+			}
+			if (ownText(x)) { const c = col(s.color); if (c) out.push({ el: x, k: "color", c }); }
+			const bg = col(s.backgroundColor);
+			if (bg) out.push({ el: x, k: "background-color", c: bg });
+			for (const side of ["top", "right", "bottom", "left"]) {
+				if (s.getPropertyValue(`border-${side}-style`) === "none" || !(parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0)) continue;
+				const c = col(s.getPropertyValue(`border-${side}-color`));
+				if (c) out.push({ el: x, k: `border-${side}-color`, c });
+			}
+		}
+		return out;
+	};
+	/** 색 범위 — 고른 것, 없으면 쪽 전체 */
+	const paintScope = () => (sel ? picks() : [root]);
+	const ckey = (c) => c.hex + (c.alpha < 1 ? "/" + c.alpha : "");
+	/** 범위에 쓰인 색 목록 — 많이 쓴 것부터. kinds 는 어디에 쓰였는지 (글자 · 바탕 · 테두리 · 그림) */
+	const paintList = () => {
+		const m = new Map();
+		for (const u of paintUses(paintScope())) {
+			const key = ckey(u.c), it = m.get(key) || { hex: u.c.hex, alpha: u.c.alpha, n: 0, kinds: [] };
+			it.n++;
+			const kind = u.k === "color" ? "text" : u.k === "background-color" ? "fill" : u.k.startsWith("border") ? "line" : "svg";
+			if (!it.kinds.includes(kind)) it.kinds.push(kind);
+			m.set(key, it);
+		}
+		return { scope: sel ? "sel" : "slide", list: [...m.values()].sort((a, b) => b.n - a.n) };
+	};
+	/** SVG 채우기 · 윤곽선이 currentColor 에서 오는가 — 그러면 그 SVG 의 글자 색을 바꾼다 (아이콘마다 길 수십 개에 fill 을 박지 않게) */
+	const fromCurrent = (el, k) => {
+		for (let x = el; x && x.namespaceURI === "http://www.w3.org/2000/svg"; x = x.parentElement) {
+			const v = x.style.getPropertyValue(k) || x.getAttribute(k);
+			if (v) return /^currentcolor$/i.test(v.trim()) ? el.ownerSVGElement || el.closest("svg") : null;
+		}
+		return null;
+	};
+	/** 범위 안에서 from 색을 모두 to 로 — 한 걸음으로 쓴다. 반투명 색은 그 투명도를 지킨다 */
+	const swapPaint = (from, to) => {
+		if (!from || !to) return;
+		if (edit) edit.el.blur();
+		const scope = paintScope(), key = ckey(from);
+		const val = from.alpha < 1 ? `color-mix(in srgb, ${to} ${Math.round(from.alpha * 100)}%, transparent)` : to;
+		const put = new Map();
+		const set = (el, k) => put.set(el, { ...(put.get(el) || {}), [k]: val });
+		const inScope = (x) => scope.some((s) => s === x || s.contains(x));
+		for (const u of paintUses(scope)) {
+			if (ckey(u.c) !== key) continue;
+			if (u.k === "color") {
+				// 같은 색을 물려준 윗 요소까지 오른다 — 목록 항목마다가 아니라 목록 하나에 쓴다. 쪽 뿌리와 범위 밖은 넘지 않는다
+				let o = u.el;
+				while (o.parentElement && o.parentElement !== root && inScope(o.parentElement) && ckey(color(css(o.parentElement).color) || { hex: "", alpha: 1 }) === key) o = o.parentElement;
+				set(o, "color");
+			} else if (u.k === "fill" || u.k === "stroke") {
+				const svg = fromCurrent(u.el, u.k);
+				if (svg) set(svg, "color"); else set(u.el, u.k);
+			} else set(u.el, u.k);
+		}
+		if (!put.size) return;
+		together(() => { for (const [el, st] of put) setStyle(el, st); });
+		post({ t: "paints", ...paintList() });
+	};
 	/** 요소가 든 묶음 중 가장 바깥 묶음 (묶음 안 요소를 누르면 묶음째 고른다) */
 	const groupOf = (el) => { let g = el; for (let e = el; e && e !== root; e = e.parentElement) if (e.hasAttribute?.("data-group")) g = e; return g; };
 	const movable = (el) => !!el && el !== root && el.nodeType === 1 && ["absolute", "fixed"].includes(css(el).position);
@@ -2589,6 +2696,8 @@
 			return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined;
 		}
 		if (cmd === "selectAll") return selectAll();
+		if (cmd === "selectSame") return selectSame();
+		if (cmd === "paintSwap") return swapPaint(v?.from, v?.to);
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
 		if (cmd === "frame") return frameSel(v);
@@ -3886,6 +3995,8 @@
 		else if (ctrl && k === "g") { flushNudge(); command(e.shiftKey ? "ungroup" : "group"); e.preventDefault(); }
 		// Shift+A — 고른 것을 자동 레이아웃 틀로 (Figma 와 같다). 넓게 퍼진 쪽으로 가로 줄 · 세로 줄을 고른다. 둘 이상 골랐을 때만이라 글상자 하나에 대문자 A 를 치는 것과 겹치지 않는다. 한글 입력 중에는 key 가 ㅁ 이라 code 를 본다
 		else if (!ctrl && !e.altKey && e.shiftKey && e.code === "KeyA" && canFrame()) { flushNudge(); command("frame", "auto"); e.preventDefault(); }
+		// Ctrl+Alt+A — 같은 것 모두 선택 (Figma 「Select matching layers」와 같은 키). 한글 입력 중에도 되게 code 를 본다
+		else if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyA") { flushNudge(); selectSame(); e.preventDefault(); }
 		else if (ctrl && ["b", "i", "u"].includes(k)) { command("toggle", { b: "bold", i: "italic", u: "underline" }[k]); e.preventDefault(); }
 		else if (ctrl && hotkey(e)) e.preventDefault();
 		// Alt+← → 로 15° 씩 돌린다 (PowerPoint 와 같다)
@@ -6282,6 +6393,9 @@
 		} else if (m.t === "html") {
 			try { await within(document.fonts.ready, 3000); post({ t: "htmled", req: m.req, data: pageHtml() }); }
 			catch (err) { post({ t: "htmled", req: m.req, error: String(err) }); }
+		} else if (m.t === "paints") {
+			// 선택 영역 색 — 고른 것(없으면 쪽 전체)에 쓰인 색 목록 (리본 「홈 › 편집 › 선택 영역 색」)
+			post({ t: "paints", req: m.req, ...(mode === "edit" ? paintList() : { scope: "slide", list: [] }) });
 		} else if (m.t === "liveRects") {
 			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes)
 			const S = root.getBoundingClientRect();
