@@ -14,7 +14,7 @@
 // 쪽 id 는 파일 이름과 같다 — 순서를 바꿔도 파일 이름이 바뀌지 않아 판 사이 비교가 쉽다.
 
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
-import { api } from "./api";
+import { api, join } from "./api";
 import type { Section } from "./sections";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
@@ -405,6 +405,19 @@ export function themeVars(css: string): Partial<Template> {
  *  2026.12.03 : 템플릿에 시작 쪽들(starter)이 있으면 그 쪽들로 시작한다 — 포트폴리오 샘플처럼 배치를 잡아 둔 템플릿 (starters.ts) */
 export async function createDeck(dir: string, title: string, s: Settings, template?: string): Promise<Deck> {
 	const tpl = templateOf(s, template);
+	// 원본 그대로 들인 템플릿 — 보관해 둔 PPTX 를 가져오기와 같은 길로 들여 원본 쪽 · 배치 · 그림을 그대로 쓴다 (2026.12.03).
+	// 보관 파일이 없으면(지웠거나 다른 PC 에서 옮겨 온 설정) 아래 보통 길로 만든다
+	if (tpl.original) {
+		const src = join((await api.paths()).data, tpl.original);
+		const bytes = await api.absReadBytes(src).then((b) => new Uint8Array(b), () => null);
+		if (bytes) {
+			const { importPptx } = await import("./importPptx");
+			const { deck } = await importPptx(bytes, src, dir, title, s, () => {});
+			deck.template = tpl.id;
+			await writeDeck(dir, deck);
+			return deck;
+		}
+	}
 	await api.vcsInit(dir);
 	const id = newId();
 	const starter = tpl.starter?.length ? tpl.starter.map((p) => ({ ...p, id: newId() })) : null;

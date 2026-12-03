@@ -13,7 +13,8 @@ export const TEMPLATE_FORMAT = "claudeppt-template/1";
 export const TEMPLATE_EXT = "ctpl";
 
 export function templateJson(t: Template) {
-	const { id: _id, ...rest } = t;
+	// 원본 그대로(original)는 이 PC 의 앱 데이터 폴더를 가리킨다 — 다른 PC 에서는 없는 파일이라 템플릿 파일에는 넣지 않는다
+	const { id: _id, original: _o, ...rest } = t;
 	return JSON.stringify({ format: TEMPLATE_FORMAT, template: rest }, null, 2) + "\n";
 }
 
@@ -34,8 +35,9 @@ export function freeName(name: string) {
 	return n;
 }
 
-/** 파일 하나를 템플릿으로 들여 설정에 더한다. 더한 템플릿을 돌려준다 */
-export async function addTemplateFromPath(path: string): Promise<Template> {
+/** 파일 하나를 템플릿으로 들여 설정에 더한다. 더한 템플릿을 돌려준다.
+ *  keep — 원본 그대로: PPTX 를 앱 데이터 폴더에 복사해 두고, 이 템플릿으로 새로 만들면 원본 쪽들을 그대로 가져온다 (deck.ts createDeck · 2026.12.03) */
+export async function addTemplateFromPath(path: string, keep = false): Promise<Template> {
 	const file = path.split(/[\\/]/).pop() || path;
 	const name = file.replace(/\.(ctpl|json|potx|pptx)$/i, "");
 	let t: Template;
@@ -48,6 +50,11 @@ export async function addTemplateFromPath(path: string): Promise<Template> {
 		t.from = t.from || file;
 	}
 	t = { ...t, id: templateId(), name: freeName(t.name || name) };
+	if (keep && /\.pptx$/i.test(path)) {
+		const rel = `templates/${t.id}/original.pptx`;
+		await api.absCopyIn(path, (await api.paths()).data, rel);
+		t.original = rel;
+	}
 	useSettings.getState().set((x) => ({ ...x, templates: [...x.templates, t] }));
 	return t;
 }

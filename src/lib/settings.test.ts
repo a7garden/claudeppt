@@ -21,3 +21,17 @@ describe("대화 엔진 설정", () => {
 		expect(merge({ claude: { engine: "gpt" } }).claude.engine).toBe("claude");
 	});
 });
+
+// 원본 그대로 들인 템플릿 (2026.12.03) — 보관한 PPTX 자리는 앱 데이터 폴더 안의 정해진 꼴만 받는다
+describe("원본 그대로 템플릿", () => {
+	it("templates/<id>/original.pptx 꼴만 남기고, 템플릿 파일에는 넣지 않는다", async () => {
+		const { normalizeTemplate } = await import("./settings");
+		const { templateJson } = await import("./templates");
+		expect(normalizeTemplate({ name: "a", original: "templates/t1a2/original.pptx" }).original).toBe("templates/t1a2/original.pptx");
+		expect(normalizeTemplate({ name: "a", original: "../x/original.pptx" }).original).toBeUndefined();
+		expect(normalizeTemplate({ name: "a", original: "C:/x.pptx" }).original).toBeUndefined();
+		const t = normalizeTemplate({ name: "a", original: "templates/t1a2/original.pptx" });
+		expect(JSON.parse(templateJson({ ...t, id: "t1" })).template.original).toBeUndefined();
+		expect(merge({ templates: [{ ...t, id: "t1" }] }).templates[0].original).toBe("templates/t1a2/original.pptx");
+	});
+});
