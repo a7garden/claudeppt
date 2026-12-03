@@ -415,18 +415,23 @@ async function filesChanged(get: () => S, set: Setter, paths: string[]) {
 	// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
 	const quiet = new Set<string>();
 	for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
+	// 그림 · 라이브 요소는 여러 쪽이 쓸 수 있다. 쓰는 쪽만 다시 그린다 (slidesUsing)
+	const id = get().id;
+	const shared = paths.filter((p) => (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/"));
+	const using = shared.length && get().deck ? await slidesUsing(get().dir, get().deck!, shared) : new Set<string>();
 	const deck = get().deck;
-	if (!deck) return;
+	if (!deck || get().id !== id) return;
 	const rev = { ...get().rev }, frameRev = { ...get().frameRev };
 	const now = Date.now();
-	let all = false, hit = false;
-	for (const p of paths) {
-		const s = deck.slides.find((s) => s.file === p);
-		if (s) { frameRev[s.id] = quiet.has(p) ? frameRev[s.id] ?? rev[s.id] ?? 0 : now; rev[s.id] = now; hit = true; }
-		// 라이브 요소(live/)도 그림처럼 여러 쪽이 쓸 수 있다 — 어느 쪽이 쓰는지 찾지 않고 모두 다시 그린다 (2026.12.02)
-		else if ((p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/")) all = true;
+	let hit = false;
+	for (const s of deck.slides) {
+		const uses = using === "all" || using.has(s.file);
+		if (!uses && !paths.includes(s.file)) continue;
+		// 쓰는 그림이 함께 바뀌었으면 손 편집만 쓴 쪽이라도 무대 창을 다시 읽는다
+		frameRev[s.id] = quiet.has(s.file) && !uses ? frameRev[s.id] ?? rev[s.id] ?? 0 : now;
+		rev[s.id] = now;
+		hit = true;
 	}
-	if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
 	// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
 	if (paths.some((p) => p.startsWith("layouts/"))) useLayer.getState().bump();
 	if (paths.some((p) => p.endsWith(".css"))) {
@@ -436,6 +441,24 @@ async function filesChanged(get: () => S, set: Setter, paths: string[]) {
 	// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
 	if (hit) set({ rev, frameRev });
 	if (get().vdiff) refreshCompare(get, set);
+}
+
+/** 그림(assets/) · 라이브 문서(live/)가 바뀌었을 때 다시 그릴 쪽 파일 (2026.12.03).
+ *  전에는 어느 쪽이 쓰는지 찾지 않고 모든 쪽을 다시 그렸다. Claude 가 그림을 하나 넣을 때마다 쪽 목록에 보이는 쪽(20개 안팎)을 모두 다시 구워
+ *  (쪽 하나 0.5~1.4초 · 그동안 앱이 버벅인다) 만드는 동안 화면이 무거웠다. 이제 그 파일 경로가 든 쪽만 다시 그린다.
+ *  서식 · 마스터 · 레이아웃 · 라이브 문서가 쓰는 파일이면 어느 쪽에 걸리는지 몰라 전처럼 모두. 아무도 안 쓰는 새 파일이면 없다.
+ *  그 파일을 쓰는 쪽은 뒤이어 쪽 파일이 바뀌며 다시 그려진다 */
+export async function slidesUsing(dir: string, deck: Deck, paths: string[]): Promise<Set<string> | "all"> {
+	// 쪽 HTML 은 ../assets/a b.png 처럼 그대로 쓰거나 ../assets/a%20b.png 처럼 인코딩해 쓴다
+	const uses = (text: string) => paths.some((p) => text.includes(p) || text.includes(encodeURI(p)));
+	const others = [deck.theme || "theme.css"];
+	for (const sub of ["layouts", "live"]) {
+		for (const [n] of await api.list(dir, sub).catch(() => [] as [string, number, number][])) if (/\.(html?|css|svg|js)$/i.test(n)) others.push(`${sub}/${n}`);
+	}
+	const read = (f: string) => api.readText(dir, f).catch(() => "");
+	if ((await Promise.all(others.map(read))).some(uses)) return "all";
+	const texts = await Promise.all(deck.slides.map((s) => read(s.file)));
+	return new Set(deck.slides.filter((_, i) => uses(texts[i])).map((s) => s.file));
 }
 
 /** 새로 이은 글꼴이 이미 그린 글자에 늦게 입히는 일이 있어 쪽을 모두 다시 띄운다 */
