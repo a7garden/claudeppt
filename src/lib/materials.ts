@@ -1,8 +1,8 @@
 // 자료함의 자료 계산 — 화면 · 상점 없이 돌아 시험하기 쉽게 따로 둔다 (MaterialBox.tsx · attach.ts · 2026.12.02).
-// 자료 = 첨부 폴더(.claudeppt/attach)의 파일 하나. 앱이 만든 그림(핀 표시 marks-* · 스케치 sketch-*)은 뺀다.
+// 자료 = 첨부 폴더(.decko/attach)의 파일 하나. 앱이 만든 그림(핀 표시 marks-* · 스케치 sketch-*)은 뺀다.
 // PDF 와 그 「글자만」 짝(x.pdf 옆의 x.pdf.txt · attach.ts pdfAsText)은 한 자료로 본다. 지난 요청들(Turn.attach)에서 보낸 횟수 · 마지막 꼴을 센다.
 
-export const ATTACH_DIR = ".claudeppt/attach";
+export const ATTACH_DIR = ".decko/attach";
 const extOf = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toLowerCase();
 // 그림 종류 · 첨부 이름은 상점 없이 쓰는 곳(adopt.ts · prompt.ts)이 있어 여기 둔다. attach.ts 는 store 를 불러 그쪽에서 부르면 돌고 돈다 (2026.12.03)
 export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];

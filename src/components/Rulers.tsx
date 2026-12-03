@@ -34,7 +34,7 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 	const shown = useGuides((s) => s.on);
 	const saved = useDeck((s) => s.deck?.guides);
 	const ref = useRef<HTMLDivElement>(null);
-	// 끄는 중인 안내선 — 놓을 때 프레젠테이션에 쓴다. i 가 null 이면 눈금자에서 새로 꺼낸 것
+	// 끄는 중인 안내선 — 놓을 때 덱에 쓴다. i 가 null 이면 눈금자에서 새로 꺼낸 것
 	const [drag, setDrag] = useState<{ axis: "x" | "y"; i: number | null; v: number } | null>(null);
 	// 확대해서 무대가 구르면 눈금자를 무대 끝에 붙여 둔다
 	const [scroll, setScroll] = useState({ x: 0, y: 0 });

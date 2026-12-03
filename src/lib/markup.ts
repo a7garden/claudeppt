@@ -128,7 +128,7 @@ export function aimAbove(s: Shape) {
 	return { x: (b.x0 + b.x1) / 2, y: b.y0 - 14 };
 }
 
-/** 핀 · 표시가 있는 쪽마다 지금 모양을 굽고 그 위에 표시와 번호를 그려 .claudeppt/attach 에 둔다.
+/** 핀 · 표시가 있는 쪽마다 지금 모양을 굽고 그 위에 표시와 번호를 그려 .decko/attach 에 둔다.
  *  좌표 글만으로는 Claude 가 「어디를 가리키는지」를 자주 잘못 짚는다 — 그림을 같이 주면 바로 본다. 언제 굽는지는 needsPicture */
 /** 그림을 붙일 핀인가 — 그은 표시, 또는 요소를 못 잡은 핀(빈자리 · 쪽 바탕). 요소를 잡은 핀은 CSS 경로 · HTML 조각이 글로 가서 그림이 없어도 정확하다 */
 export const needsPicture = (n: { shape?: Shape; target?: { path: number[] | null } }) => !!n.shape || !n.target?.path?.length;
@@ -184,7 +184,7 @@ export async function markedPictures(dir: string, id: string, deck: Deck, notes:
 			g.textBaseline = "middle";
 			g.fillText(String(n.n), at.x, cy + 1);
 		}
-		const rel = `.claudeppt/attach/marks-${slide}-${Date.now().toString(36)}.png`;
+		const rel = `.decko/attach/marks-${slide}-${Date.now().toString(36)}.png`;
 		await api.writeB64(dir, rel, c.toDataURL("image/png").split(",")[1]);
 		out.push(rel);
 	}

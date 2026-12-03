@@ -1,12 +1,13 @@
 // 처음 화면의 템플릿 고르기 — 이름 목록 대신 템플릿마다 작은 표지를 그려 모양을 보고 고른다.
 // 2026.11.30 : 드롭다운을 바꿨다. 「기본」 · 「산림인접건축_최종보고_v1.1_20261125」처럼 이름만으로는 어떤 모양인지 몰라 설정에 들어가 봐야 했다.
-//   표지는 템플릿의 바탕 · 글자색 · 강조색 · 제목 글꼴 · 보조 색으로 그리고, 적고 있는 주제를 제목 자리에 넣는다. 만들 프레젠테이션의 첫 쪽을 미리 보는 셈이다.
+//   표지는 템플릿의 바탕 · 글자색 · 강조색 · 제목 글꼴 · 보조 색으로 그리고, 적고 있는 주제를 제목 자리에 넣는다. 만들 덱의 첫 쪽을 미리 보는 셈이다.
 //   템플릿은 몇 벌 안 되므로 접지 않고 다 펼친다(라디오 · ← → 로 옮긴다). 많아지면 줄이 옆으로 흐른다.
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, deckUrl, join } from "../lib/api";
 import { SLIDE_SANDBOX } from "../lib/frames";
 import { useT } from "../lib/i18n";
+import { withOld } from "../lib/legacy";
 import type { Template } from "../lib/settings";
 import { addTemplateFromPath, TEMPLATE_EXT } from "../lib/templates";
 import { sampleText } from "../lib/presets";
@@ -22,11 +23,11 @@ const face = (f: string) => `"${f}", "Pretendard Variable", "Malgun Gothic", san
 export default function TplPick({ templates, value, def, title, used, onPick, onManage }: {
 	templates: Template[];
 	value: string;
-	/** 설정의 「새 프레젠테이션」 템플릿 */
+	/** 설정의 「새 덱」 템플릿 */
 	def: string;
 	/** 표지 제목 자리에 넣을 글 — 적고 있는 주제 */
 	title: string;
-	/** 템플릿 id → 그 템플릿을 쓰는 프레젠테이션 수 */
+	/** 템플릿 id → 그 템플릿을 쓰는 덱 수 */
 	used: Map<string, number>;
 	onPick: (id: string) => void;
 	onManage?: () => void;
@@ -34,7 +35,7 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 	const t = useT();
 	const lang = useSettings((x) => x.s.lang);
 	const add = async () => {
-		const p = await open({ filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT, "pptx", "potx"] }] });
+		const p = await open({ filters: [{ name: t("templates"), extensions: withOld([TEMPLATE_EXT, "pptx", "potx"]) }] });
 		if (typeof p !== "string") return;
 		const { notify } = useDeck.getState();
 		try { const n = await addTemplateFromPath(p); onPick(n.id); notify(`${t("tplAdded")} · ${n.name}`); }

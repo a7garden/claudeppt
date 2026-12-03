@@ -69,7 +69,7 @@ export function wirePolls() {
 	useDeck.subscribe((s) => { if (s.polls !== last) { last = s.polls; push(); } });
 }
 
-// 공유 참여자의 표 — 사람은 서버가 정한 기기 id 로 센다(이름은 바꿔 적을 수 있다). 프레젠테이션 안에 있는 투표만 받는다
+// 공유 참여자의 표 — 사람은 서버가 정한 기기 id 로 센다(이름은 바꿔 적을 수 있다). 덱 안에 있는 투표만 받는다
 onIntent("vote", async (from, a) => {
 	const poll = String(a?.poll ?? "");
 	const opt = a?.opt == null ? null : Number(a.opt);

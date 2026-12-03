@@ -1,4 +1,4 @@
-// 쪽 설정 · 점검 요청 · 프레젠테이션 여백 규칙 — 화면 없이 도는 순수 함수만 본다 (npm test)
+// 쪽 설정 · 점검 요청 · 덱 여백 규칙 — 화면 없이 도는 순수 함수만 본다 (npm test)
 import { describe, expect, it, vi } from "vitest";
 
 // 점검(audit.ts)이 부르는 슬라이드 창 도구는 브라우저 창이 있어야 한다 — 여기서 쓰지 않으므로 비워 둔다
@@ -33,16 +33,16 @@ describe("쪽 설정 구획 (repageCss)", () => {
 	});
 });
 
-describe("프레젠테이션 여백 (pageMargins · houseStyle)", () => {
+describe("덱 여백 (pageMargins · houseStyle)", () => {
 	const s = { ...DEFAULTS, templates: [BASIC], template: BASIC.id };
 
-	it("쪽 설정이 있으면 그 값, 없으면 템플릿 여백을 네 변에, 가져온 프레젠테이션에 둘 다 없으면 null", () => {
+	it("쪽 설정이 있으면 그 값, 없으면 템플릿 여백을 네 변에, 가져온 덱에 둘 다 없으면 null", () => {
 		expect(pageMargins(deck({ page: { margin: { t: 1, r: 2, b: 3, l: 4 } } }), BASIC)).toEqual({ t: 1, r: 2, b: 3, l: 4 });
 		expect(pageMargins(deck(), BASIC)).toEqual({ t: BASIC.margin, r: BASIC.margin, b: BASIC.margin, l: BASIC.margin });
 		expect(pageMargins(deck({ source: { kind: "pptx" } }), null)).toBeNull();
 	});
 
-	it("쪽 설정이 있을 때만 Claude 에게 네 변 여백을 말한다 — 없는 프레젠테이션의 시스템 프롬프트는 그대로(캐시)", () => {
+	it("쪽 설정이 있을 때만 Claude 에게 네 변 여백을 말한다 — 없는 덱의 시스템 프롬프트는 그대로(캐시)", () => {
 		expect(houseStyle(s, deck())).not.toContain("Page margins");
 		const withPage = houseStyle(s, deck({ page: { margin: { t: 48, r: 64, b: 48, l: 64 } } }));
 		expect(withPage).toContain("Top 48px, right 64px, bottom 48px, left 64px");
@@ -164,7 +164,7 @@ describe("Claude 검토 (review.ts)", () => {
 
 	it("요청에 쪽 그림 · 파일 · 글 · 규칙 결과 · 추가 지시를 싣는다", () => {
 		const p = reviewPrompt(d, report(), per, "");
-		expect(p).toContain("Picture: .claudeppt/audit/shots/1.png · HTML: slides/s1.html");
+		expect(p).toContain("Picture: .decko/audit/shots/1.png · HTML: slides/s1.html");
 		expect(p).toContain("[color] Logo red outside the template.");
 		expect(p).toContain("Rule findings: none");
 		expect(p).toContain("출처를 아래에");
@@ -188,7 +188,7 @@ describe("Claude 검토 (review.ts)", () => {
 		expect(REVIEW_GUIDE).not.toMatch(/[—―]/);
 	});
 
-	it("글 쓰는 법은 만들기와 점검이 같은 기준을 쓰고, 가져온 PPTX 프레젠테이션에도 실린다", () => {
+	it("글 쓰는 법은 만들기와 점검이 같은 기준을 쓰고, 가져온 PPTX 덱에도 실린다", () => {
 		const s = { ...DEFAULTS, templates: [BASIC], template: BASIC.id };
 		expect(systemPrompt(s, deck({ source: { kind: "pptx" } as Deck["source"] }))).toContain(WRITING_RULES);
 		expect(WRITING_RULES).toContain("자료: 기관(연도)");

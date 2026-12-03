@@ -25,7 +25,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// tauri.conf.json 의 identifier. CLI 는 Tauri 없이 이 이름으로 앱 데이터 폴더를 찾는다
-pub const IDENT: &str = "com.seesun.claudeppt";
+pub const IDENT: &str = "com.seesun.decko";
 /// 한 명령을 기다리는 가장 긴 시간 — 큰 PPTX 가져오기 · 비교 검사가 몇 분 걸린다
 const WAIT: Duration = Duration::from_secs(60 * 60);
 

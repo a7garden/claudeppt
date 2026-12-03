@@ -105,8 +105,8 @@ describe("선택자로 고치기 (applyChanges)", () => {
 
 describe("작업자 글 (workerSource)", () => {
 	it("추가 기능 코드를 async 함수 안에 두고, 끝 줄 주석이 닫는 괄호를 먹지 않는다", () => {
-		const src = workerSource("cppt.command('a', async () => {});\n// 끝");
-		expect(src).toContain("const cppt =");
+		const src = workerSource("decko.command('a', async () => {});\n// 끝");
+		expect(src).toContain("const decko =");
 		expect(src).toMatch(/\/\/ 끝\n\}\)\(\)\.then/);
 		// 문법이 맞는 글인가: 함수로 만들어 본다 (돌리지는 않는다)
 		expect(() => new Function(src)).not.toThrow();

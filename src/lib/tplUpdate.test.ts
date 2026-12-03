@@ -1,4 +1,4 @@
-// 템플릿 업데이트 검토 — 프레젠테이션의 템플릿 구획과 지금 템플릿을 변수로 견준다 (npm test)
+// 템플릿 업데이트 검토 — 덱의 템플릿 구획과 지금 템플릿을 변수로 견준다 (npm test)
 import { describe, expect, it } from "vitest";
 import { themeCss } from "./deck";
 import { BASIC } from "./settings";

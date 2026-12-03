@@ -3,9 +3,11 @@
 // 2026.12.01 : 보내고 나서 첫 글자가 올 때까지 뛰는 점 하나뿐이라 Claude 가 일하는지 멈췄는지 알 수 없었다.
 //              생각(요약 글 · 토큰 수) · 도구 시작과 끝 · 앱이 하는 일(표시 그림 · 반영)을 모두 단계로 보인다.
 
+import { toolName } from "./legacy";
+
 /** 단계 하나. at · end 는 ms 시각 — end 가 없으면 아직 하는 중이다.
  *  think : 생각. text 는 Claude Code 가 주는 요약 글(모델 · 설정에 따라 비어 온다) · tokens 는 어림 토큰 수
- *  tool  : 도구. id 로 끝(tool_result)을 잇는다. file 은 프레젠테이션 기준 경로 · note 는 고친 뒤 글의 앞부분 · query 는 찾은 말
+ *  tool  : 도구. id 로 끝(tool_result)을 잇는다. file 은 덱 기준 경로 · note 는 고친 뒤 글의 앞부분 · query 는 찾은 말
  *  say   : 답 글 덩이. 글은 Turn.reply 에 있고 여기는 「답 쓰는 중」을 가리는 데만 쓴다 (줄로 그리지 않는다)
  *  phase : 앱이 하는 일 (표시 그림 · 그림 생성 · 반영 …). label 은 이미 화면 말이다 */
 export type Step =
@@ -30,11 +32,12 @@ export function plain(html: string | undefined, max = 48) {
 	return s.length > max ? s.slice(0, max - 1) + "…" : s;
 }
 
-/** 앱의 턴 도구 (mcp.rs): Claude Code 는 mcp__cppt__look 꼴로, Codex 도 그 꼴로 옮겨 온다 (engine.rs) */
-const AGENT = "mcp__cppt__";
+/** 앱의 턴 도구 (mcp.rs): Claude Code 는 mcp__decko__look 꼴로, Codex 도 그 꼴로 옮겨 온다 (engine.rs) */
+const AGENT = "mcp__decko__";
 
-/** 도구 입력 → 단계에 남길 것. rel 은 작업 사본 기준 경로를 프레젠테이션 기준으로 바꾼다 (store.ts relOf) */
-export function toolInfo(name: string, input: any, rel: (p?: string) => string | undefined): Pick<Extract<Step, { k: "tool" }>, "file" | "note" | "query" | "nos"> {
+/** 도구 입력 → 단계에 남길 것. rel 은 작업 사본 기준 경로를 덱 기준으로 바꾼다 (store.ts relOf) */
+export function toolInfo(raw: string, input: any, rel: (p?: string) => string | undefined): Pick<Extract<Step, { k: "tool" }>, "file" | "note" | "query" | "nos"> {
+	const name = toolName(raw);
 	const i = input || {};
 	if (name === "Glob" || name === "Grep") return { file: rel(i.path), query: i.pattern };
 	// 턴 도구: 그려 본 · 잰 슬라이드 번호, 찾은 말
@@ -66,7 +69,8 @@ export type Row =
 export type Verb = "read" | "edit" | "find" | "look" | "check" | "web" | "other";
 
 /** Write 도 「고침」이다 — 새 쪽인지 덮어쓴 쪽인지는 도구 입력으로 가릴 수 없고, 사람에게는 둘 다 그 쪽이 바뀐 것이다 */
-export const verbOf = (name: string): Verb => {
+export const verbOf = (raw: string): Verb => {
+	const name = toolName(raw);
 	if (name.startsWith(AGENT)) {
 		const t = name.slice(AGENT.length);
 		return t === "look" ? "look" : t === "measure" || t === "pptx" ? "check" : "find";

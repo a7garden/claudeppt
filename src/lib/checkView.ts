@@ -1,8 +1,8 @@
 // 점검 결과를 무대에 보이는 상태 — 마지막 점검 · 지금 보는 항목 · 표시 켜짐. 점검 엔진(audit.ts)은 쓸 때 불러오므로 상태는 여기 따로 둔다.
 //
-//   report   마지막 점검 결과 (프레젠테이션마다 하나 — 프레젠테이션이 바뀌면 걷는다)
+//   report   마지막 점검 결과 (덱마다 하나 — 덱이 바뀌면 걷는다)
 //   revs     점검할 때 쪽마다의 고친 횟수(store.rev). 그 뒤 고친 쪽은 표시 자리가 맞지 않을 수 있어 상자를 걷고 「다시 점검」을 권한다
-//   active   지금 보는 항목 — 쪽 id 와 그 쪽 안 차례. 무대 띠의 ◀ ▶ 가 프레젠테이션 전체를 차례로 넘긴다
+//   active   지금 보는 항목 — 쪽 id 와 그 쪽 안 차례. 무대 띠의 ◀ ▶ 가 덱 전체를 차례로 넘긴다
 //   skip     「Claude 에게 고치기」에서 뺀 항목(findingKey). 항목을 눌러 무대로 갔다 와도 남도록 상자 밖에 둔다. 새로 점검하면 걷는다 (차례가 바뀐다)
 import { create } from "zustand";
 import type { AuditKind, AuditReport } from "./audit";
@@ -35,7 +35,7 @@ export function toggleSkip(keys: string[]) {
 	useCheck.setState({ skip: [...now] });
 }
 
-/** 프레젠테이션 전체의 항목을 한 줄로 — ◀ ▶ 차례. Claude 검토가 의도한 것으로 본 것(ok)은 건너뛴다 */
+/** 덱 전체의 항목을 한 줄로 — ◀ ▶ 차례. Claude 검토가 의도한 것으로 본 것(ok)은 건너뛴다 */
 export function flat(r: AuditReport | null) {
 	return (r?.slides || []).flatMap((s) => s.findings.map((f, i) => ({ slide: s.id, no: s.no, i, f })).filter((x) => !x.f.ok));
 }
@@ -73,13 +73,13 @@ export async function runCheck(step: (i: number, n: number, note?: string) => vo
 }
 
 /** 쪽 여백 안내선 — 보는 사람 몫이라 이 PC 에만 기억한다 */
-const GUIDES = "cppt.pageGuides";
+const GUIDES = "decko.pageGuides";
 export const useGuides = create<{ on: boolean; set: (on: boolean) => void }>()((set) => ({
 	on: (() => { try { return localStorage.getItem(GUIDES) === "1"; } catch { return false; } })(),
 	set: (on) => { set({ on }); try { localStorage.setItem(GUIDES, on ? "1" : "0"); } catch {} },
 }));
 
-// 다른 프레젠테이션을 열면 걷는다
+// 다른 덱을 열면 걷는다
 let lastDir = "";
 useDeck.subscribe((s) => {
 	if (s.dir === lastDir) return;

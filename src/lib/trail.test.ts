@@ -10,7 +10,7 @@ describe("작업 과정", () => {
 		expect(plain("가".repeat(80), 10)).toHaveLength(10);
 	});
 
-	it("도구 입력을 프레젠테이션 기준 경로 · 찾은 말 · 고친 뒤 글로 바꾼다", () => {
+	it("도구 입력을 덱 기준 경로 · 찾은 말 · 고친 뒤 글로 바꾼다", () => {
 		const rel = (p?: string) => p?.replace("C:/w/", "");
 		expect(toolInfo("Edit", { file_path: "C:/w/slides/a.html", new_string: "<p>새 제목</p>" }, rel)).toEqual({ file: "slides/a.html", note: "새 제목" });
 		expect(toolInfo("Grep", { pattern: "매출", path: "C:/w/slides" }, rel)).toEqual({ file: "slides", query: "매출" });

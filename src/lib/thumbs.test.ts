@@ -18,7 +18,7 @@ describe("라이브 요소 그림 기억", () => {
 		expect(liveAsk().known).toEqual({});
 	});
 
-	it("프레젠테이션을 닫으면 함께 버린다", () => {
+	it("덱을 닫으면 함께 버린다", () => {
 		keepLive({ "u|400x300|0.5": "data:image/png;base64,A" }, liveAsk().gen);
 		dropShots();
 		expect(liveAsk().known).toEqual({});

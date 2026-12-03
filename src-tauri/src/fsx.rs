@@ -16,7 +16,7 @@ pub fn inside(root: &str, rel: &str) -> Res<PathBuf> {
 	let Ok(root_canon) = root_path.canonicalize() else {
 		return Ok(root_path.join(rel));
 	};
-	// 있는 곳까지 풀어, 프레젠테이션 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
+	// 있는 곳까지 풀어, 덱 안의 심볼릭 링크가 폴더 밖을 가리키면 거절한다. 아직 없는 파일 이름은 그 뒤에 붙인다
 	let joined = root_canon.join(rel);
 	let mut tail = Vec::new();
 	let mut cur = joined.as_path();
@@ -85,14 +85,14 @@ pub fn fs_exists(root: String, rel: String) -> Res<bool> {
 	Ok(inside(&root, &rel)?.exists())
 }
 
-/// 첨부 폴더(.claudeppt/attach)의 파일 하나를 지운다 — 자료함의 지우기 (2026.12.02).
+/// 첨부 폴더(.decko/attach)의 파일 하나를 지운다 — 자료함의 지우기 (2026.12.02).
 /// 그 폴더 바로 아래 파일만 받는다: 화면이 다른 경로를 넘겨도 덱 파일 · 기록(.git)을 지우지 못하게
 #[tauri::command]
 pub fn fs_remove_attach(root: String, name: String) -> Res<()> {
 	if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
 		return Err("첨부 파일 이름이 아니다".into());
 	}
-	let p = inside(&root, &format!(".claudeppt/attach/{name}"))?;
+	let p = inside(&root, &format!(".decko/attach/{name}"))?;
 	if !p.is_file() {
 		return Ok(());
 	}
@@ -100,7 +100,7 @@ pub fn fs_remove_attach(root: String, name: String) -> Res<()> {
 }
 
 /// 폴더 바로 아래의 파일들 — (이름, 크기, 고친 때 ms). 하위 폴더는 뺀다. 폴더가 없으면 빈 목록.
-/// 2026.12.02 : 자료함(MaterialBox)이 첨부 폴더(.claudeppt/attach)를 본다. 지난 요청 기록만 보면 기록에 없는 첨부가 빠졌다
+/// 2026.12.02 : 자료함(MaterialBox)이 첨부 폴더(.decko/attach)를 본다. 지난 요청 기록만 보면 기록에 없는 첨부가 빠졌다
 #[tauri::command]
 pub fn fs_list(root: String, rel: String) -> Res<Vec<(String, u64, u64)>> {
 	let Ok(rd) = std::fs::read_dir(inside(&root, &rel)?) else { return Ok(vec![]) };
@@ -156,14 +156,14 @@ mod tests {
 	/// 자료함의 지우기 · 목록 — 첨부 폴더 바로 아래 파일만 지우고, 덱 파일 · 다른 폴더는 이름을 꾸며도 건드리지 못한다 (2026.12.02)
 	#[test]
 	fn remove_attach_only_touches_the_attach_folder() {
-		let root = std::env::temp_dir().join(format!("cppt-attach-{}", std::process::id()));
+		let root = std::env::temp_dir().join(format!("decko-attach-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&root);
-		std::fs::create_dir_all(root.join(".claudeppt/attach/sub")).unwrap();
-		std::fs::write(root.join(".claudeppt/attach/a.pdf"), b"pdf").unwrap();
-		std::fs::write(root.join(".claudeppt/attach/a.pdf.txt"), b"txt").unwrap();
+		std::fs::create_dir_all(root.join(".decko/attach/sub")).unwrap();
+		std::fs::write(root.join(".decko/attach/a.pdf"), b"pdf").unwrap();
+		std::fs::write(root.join(".decko/attach/a.pdf.txt"), b"txt").unwrap();
 		std::fs::write(root.join("deck.json"), b"{}").unwrap();
 		let r = root.to_string_lossy().into_owned();
-		let mut names: Vec<String> = fs_list(r.clone(), ".claudeppt/attach".into()).unwrap().into_iter().map(|x| x.0).collect();
+		let mut names: Vec<String> = fs_list(r.clone(), ".decko/attach".into()).unwrap().into_iter().map(|x| x.0).collect();
 		names.sort();
 		assert_eq!(names, ["a.pdf", "a.pdf.txt"], "하위 폴더는 목록에 없다");
 		assert!(fs_list(r.clone(), "none".into()).unwrap().is_empty(), "없는 폴더는 빈 목록");
@@ -172,16 +172,16 @@ mod tests {
 		}
 		assert!(root.join("deck.json").exists());
 		fs_remove_attach(r.clone(), "a.pdf".into()).unwrap();
-		assert!(!root.join(".claudeppt/attach/a.pdf").exists());
-		assert!(root.join(".claudeppt/attach/a.pdf.txt").exists(), "짝은 화면이 따로 지운다");
+		assert!(!root.join(".decko/attach/a.pdf").exists());
+		assert!(root.join(".decko/attach/a.pdf.txt").exists(), "짝은 화면이 따로 지운다");
 		fs_remove_attach(r.clone(), "gone.pdf".into()).unwrap();
 		let _ = std::fs::remove_dir_all(&root);
 	}
 
 	#[test]
 	fn stays_inside_and_rejects_a_link_out() {
-		let root = std::env::temp_dir().join(format!("cppt-inside-{}", std::process::id()));
-		let outside = std::env::temp_dir().join(format!("cppt-outside-{}", std::process::id()));
+		let root = std::env::temp_dir().join(format!("decko-inside-{}", std::process::id()));
+		let outside = std::env::temp_dir().join(format!("decko-outside-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&root);
 		let _ = std::fs::remove_dir_all(&outside);
 		std::fs::create_dir_all(root.join("slides")).unwrap();

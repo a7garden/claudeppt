@@ -101,7 +101,7 @@ describe("만든 그림으로 바꾸기 되쓰기 (edits.ts attr)", () => {
 		expect(off).toContain(`src="../assets/a.jpg"`);
 		expect(off).not.toContain("data-pic");
 	});
-	it("프레젠테이션 assets/ 밖 주소 · 스크립트 주소는 그림 주소 · 원본으로 받지 않는다", () => {
+	it("덱 assets/ 밖 주소 · 스크립트 주소는 그림 주소 · 원본으로 받지 않는다", () => {
 		for (const bad of ["https://x.example/t.png", "javascript:alert(1)", "//x.example/a.png", "data:text/html,<b>", "../assets/../../x.png"])
 			for (const k of ["src", "data-pic-orig"]) expect(applyOpText(SRC, [0], { t: "attr", attrs: { [k]: bad } }), `${k} ${bad}`).toBeNull();
 		expect(applyOpText(SRC, [0], { t: "attr", attrs: { src: "../assets/%EC%82%AC%EC%A7%84-glass-x1.png", "data-pic-orig": "../assets/a.jpg" } })).not.toBeNull();

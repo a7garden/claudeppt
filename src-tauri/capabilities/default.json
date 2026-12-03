@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "앱 창 권한 — 처음 창(main)과 「새 창」으로 연 프레젠테이션 창(deck-*, windows.rs). 공유 프레젠테이션 창(join-*) · 보는 사람 화면은 빠진다",
+	"description": "앱 창 권한 — 처음 창(main)과 「새 창」으로 연 덱 창(deck-*, windows.rs). 공유 덱 창(join-*) · 보는 사람 화면은 빠진다",
 	"windows": ["main", "deck-*"],
 	"permissions": [
 		"core:default",

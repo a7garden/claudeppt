@@ -1,19 +1,19 @@
-// 붙인 사진을 프레젠테이션 그림으로 들인다. 턴이 끝난 뒤 판을 남기기 전에 사본(work)에서 돈다 (그림 자리 채우기 fillGenerated 와 같은 자리).
+// 붙인 사진을 덱 그림으로 들인다. 턴이 끝난 뒤 판을 남기기 전에 사본(work)에서 돈다 (그림 자리 채우기 fillGenerated 와 같은 자리).
 //
-// 앱의 Claude 는 글 파일 도구만 가져(claude.rs --tools) 사진 같은 이진 파일을 assets/ 로 복사하지 못하고, 프레젠테이션 폴더 밖도 읽지 못한다.
-// 그래서 요청에 붙인 사진(.claudeppt/attach/…)을 쪽에 쓰려면 Claude 는 그 경로를 그대로 src 에 적고(turnPrompt 안내),
+// 앱의 Claude 는 글 파일 도구만 가져(claude.rs --tools) 사진 같은 이진 파일을 assets/ 로 복사하지 못하고, 덱 폴더 밖도 읽지 못한다.
+// 그래서 요청에 붙인 사진(.decko/attach/…)을 쪽에 쓰려면 Claude 는 그 경로를 그대로 src 에 적고(turnPrompt 안내),
 // 앱이 여기서 그 사진을 assets/<원래 이름> 으로 복사하고 경로를 ../assets/… 로 바꾼다.
 // Claude 가 쪽에 쓴 사진만 옮긴다 — 「이런 느낌으로」 붙인 화면 갈무리 같은 참고 그림은 assets 에 쌓이지 않는다 (첨부는 대화의 일부, attach.ts).
-// 2026.12.03 : 사진을 쓰려면 탐색기에서 프레젠테이션의 assets 폴더를 찾아 손으로 복사해야 했다. Claude 가 알려 준 복사 자리가
+// 2026.12.03 : 사진을 쓰려면 탐색기에서 덱의 assets 폴더를 찾아 손으로 복사해야 했다. Claude 가 알려 준 복사 자리가
 //              턴의 임시 작업 폴더라 사진이 보류 갈래에만 남은 일도 있었다
 import { api, join } from "./api";
 import { attachName, isImage } from "./materials";
 import type { Deck } from "./deck";
 
-/** 쪽 글 안의 첨부 사진 경로 — src="../.claudeppt/attach/x.png" · url(../.claudeppt/attach/x.png) · 앞의 ../ 가 빠진 것도 */
-const REF = /(?:\.\.\/)?(\.claudeppt\/attach\/[^"'()\s?#<>]+)/g;
+/** 쪽 글 안의 첨부 사진 경로 — src="../.decko/attach/x.png" · url(../.decko/attach/x.png) · 앞의 ../ 가 빠진 것도 */
+const REF = /(?:\.\.\/)?(\.decko\/attach\/[^"'()\s?#<>]+)/g;
 
-/** 쪽 글에서 첨부 사진 경로(.claudeppt/attach/…)를 모은다. 사진이 아닌 첨부(글 · PDF)는 뺀다 */
+/** 쪽 글에서 첨부 사진 경로(.decko/attach/…)를 모은다. 사진이 아닌 첨부(글 · PDF)는 뺀다 */
 export function attachedRefs(html: string): string[] {
 	const out = new Set<string>();
 	for (const m of html.matchAll(REF)) if (isImage(decodeURIComponent(m[1]))) out.add(m[1]);
@@ -52,7 +52,7 @@ export async function adoptAttached(dir: string, deck: Deck): Promise<string[]> 
 	for (const ref of deck.slides) {
 		let src: string;
 		try { src = await api.readText(dir, ref.file); } catch { continue; }
-		if (!src.includes(".claudeppt/attach/")) continue;
+		if (!src.includes(".decko/attach/")) continue;
 		const found = attachedRefs(src);
 		if (!found.length) continue;
 		texts.set(ref.file, src);

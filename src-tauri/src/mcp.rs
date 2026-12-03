@@ -3,8 +3,8 @@
 // 앱 안 Claude 는 파일 도구만 있어 자기가 쓴 슬라이드가 어떻게 그려졌는지 몰랐다. 앱 밖 에이전트는 CLI 의 shot · audit · inspect 로 보며 고치는데,
 // 앱 안 Claude 가 오히려 눈이 없었다. 조사와 실측: design/앱 안 Claude 도구/조사 보고서.md
 //
-//   띄우기   claude.rs 가 턴마다 MCP 설정을 만들어 `claudeppt.exe mcp --deck <작업 사본>` 을 붙인다.
-//            포트 · 열쇠는 환경 변수(CPPT_AGENT_PORT · CPPT_AGENT_TOKEN)로만 받는다. control.json 의 바깥 열쇠는 쓰지 않는다.
+//   띄우기   claude.rs 가 턴마다 MCP 설정을 만들어 `decko.exe mcp --deck <작업 사본>` 을 붙인다.
+//            포트 · 열쇠는 환경 변수(DECKO_AGENT_PORT · DECKO_AGENT_TOKEN)로만 받는다. control.json 의 바깥 열쇠는 쓰지 않는다.
 //   통로     표준 입출력으로 MCP(JSON-RPC 한 줄씩)를 말하고, tools/call 은 제어 통로(control.rs 「턴 도구」)로 앱에 넘긴다.
 //            앱의 화면(remote.ts agent_*)이 그리고 재어 MCP 내용(글 · 그림)으로 답한다. 이 프로세스는 옮기기만 한다.
 //   울타리   다룰 폴더는 띄울 때 받은 --deck 하나다. 도구 입력에는 경로를 받지 않는다 (슬라이드 번호 · 배율 · 찾을 말만).
@@ -17,7 +17,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-/// 도구 목록: 이름은 control.rs AGENT_CMDS 와 같다. Claude 에게는 mcp__cppt__<이름> 으로 보인다
+/// 도구 목록: 이름은 control.rs AGENT_CMDS 와 같다. Claude 에게는 mcp__decko__<이름> 으로 보인다
 fn tools() -> Value {
 	let slides = |what: &str| json!({ "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": what });
 	json!([
@@ -101,7 +101,7 @@ fn answer(b: &Bridge, m: &Value) -> Option<Value> {
 			// 받은 판을 그대로 돌려준다: 이 다리는 tools 만 쓰고, 그 꼴은 판마다 같다
 			"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
 			"capabilities": { "tools": {} },
-			"serverInfo": { "name": "claudeppt", "version": env!("CARGO_PKG_VERSION") },
+			"serverInfo": { "name": "decko", "version": env!("CARGO_PKG_VERSION") },
 		}),
 		"ping" => json!({}),
 		"tools/list" => json!({ "tools": tools() }),
@@ -125,13 +125,13 @@ fn answer(b: &Bridge, m: &Value) -> Option<Value> {
 	Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-/// `claudeppt.exe mcp --deck <폴더>`: 표준 입력이 닫힐 때까지(= 턴이 끝날 때까지) 돈다
+/// `decko.exe mcp --deck <폴더>`: 표준 입력이 닫힐 때까지(= 턴이 끝날 때까지) 돈다
 pub fn serve(args: &[String]) -> i32 {
 	let deck = args.windows(2).find(|w| w[0] == "--deck").map(|w| w[1].clone()).unwrap_or_default();
-	let port = std::env::var("CPPT_AGENT_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0);
-	let token = std::env::var("CPPT_AGENT_TOKEN").unwrap_or_default();
+	let port = std::env::var("DECKO_AGENT_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0);
+	let token = std::env::var("DECKO_AGENT_TOKEN").unwrap_or_default();
 	if deck.is_empty() || port == 0 || token.is_empty() {
-		eprintln!("mcp: --deck 와 CPPT_AGENT_PORT · CPPT_AGENT_TOKEN 이 있어야 한다 (앱이 턴을 띄울 때 준다)");
+		eprintln!("mcp: --deck 와 DECKO_AGENT_PORT · DECKO_AGENT_TOKEN 이 있어야 한다 (앱이 턴을 띄울 때 준다)");
 		return 2;
 	}
 	let b = Bridge { deck, port, token };

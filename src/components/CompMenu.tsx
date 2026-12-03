@@ -184,7 +184,7 @@ function CompTile({ id, name, w, h, uses, renaming, onPut, onMenu, onRename, t }
 	);
 }
 
-/** 리본 「삽입 › 컴포넌트」 — 이 프레젠테이션의 컴포넌트를 모양으로 보고 넣는다 */
+/** 리본 「삽입 › 컴포넌트」 — 이 덱의 컴포넌트를 모양으로 보고 넣는다 */
 export function CompInsert({ win, onDone }: { win: React.MutableRefObject<Window | null>; onDone: () => void }) {
 	const t = useT();
 	const comps = useDeck((s) => s.deck?.components ?? []);

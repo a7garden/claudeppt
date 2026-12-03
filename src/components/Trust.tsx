@@ -13,8 +13,8 @@ import { copyText } from "./ContextMenu";
 
 const ROLES: TrustRole[] = ["edit", "assigned", "comment", "view", "approve"];
 
-/** 1분마다 주고받는다: 켜져 있는 명부 사람에게 iroh 로 묻고(peers.rs), 우편함을 정한 프레젠테이션이면 우편함도 돈다(sync.rs).
- *  명부에 나 말고 아무도 없으면 둘 다 아무것도 하지 않는다. 앱 안 Claude 가 일하는 동안은 건너뛴다(우편함이 프레젠테이션 폴더를 판으로 남기므로) */
+/** 1분마다 주고받는다: 켜져 있는 명부 사람에게 iroh 로 묻고(peers.rs), 우편함을 정한 덱이면 우편함도 돈다(sync.rs).
+ *  명부에 나 말고 아무도 없으면 둘 다 아무것도 하지 않는다. 앱 안 Claude 가 일하는 동안은 건너뛴다(우편함이 덱 폴더를 판으로 남기므로) */
 export function useSync(dir: string | null) {
 	// 앞 차례가 아직 도는 중이면 건너뛴다 : 꺼진 팀원 기다리기 · 큰 묶음 받기가 1분을 넘길 수 있다 (Rust 쪽도 sync.rs busy 로 막는다)
 	const going = useRef(false);
@@ -59,7 +59,7 @@ export async function unsentOk(): Promise<boolean> {
 		s = await api.syncStatus(st.dir).catch(() => null);
 	}
 	if (!s?.unsent) return true;
-	return askBox(tNow("syncCloseAsk"), { title: "ClaudePPT", kind: "warning", okLabel: tNow("syncCloseAnyway"), cancelLabel: tNow("syncCloseStay") }).catch(() => true);
+	return askBox(tNow("syncCloseAsk"), { title: "Decko", kind: "warning", okLabel: tNow("syncCloseAnyway"), cancelLabel: tNow("syncCloseStay") }).catch(() => true);
 }
 
 /** 서명 대기 명부 판 한 줄 : 무엇이 바뀌는지 */
@@ -176,13 +176,13 @@ export function TrustLine({ dir }: { dir: string }) {
 	const makeKey = () => run(async () => { setSecret(await api.trustRecovery(dir)); });
 	const exportTo = (full: boolean) => run(async () => {
 		const title = useDeck.getState().deck?.title ?? "deck";
-		const out = await save({ title: t(full ? "syncExportFull" : "syncExport"), defaultPath: `${title}${full ? " " + t("syncFullSuffix") : ""}.cpptb`, filters: [{ name: t("cpptbName"), extensions: ["cpptb"] }] });
+		const out = await save({ title: t(full ? "syncExportFull" : "syncExport"), defaultPath: `${title}${full ? " " + t("syncFullSuffix") : ""}.deckob`, filters: [{ name: t("deckobName"), extensions: ["deckob"] }] });
 		if (!out) return;
 		const made = await api.syncExport(dir, out, full);
 		notify(t(made ? "syncExported" : "syncNothing"), "ok");
 	});
 	const importFrom = () => run(async () => {
-		const f = await pickFile({ title: t("syncImport"), filters: [{ name: t("cpptbName"), extensions: ["cpptb"] }] });
+		const f = await pickFile({ title: t("syncImport"), filters: [{ name: t("deckobName"), extensions: ["deckob"] }] });
 		if (typeof f !== "string") return;
 		const r = await api.syncImport(dir, f);
 		if (r.chain === "foreign" || r.chain === "invalid") notify(t(r.chain === "foreign" ? "chainForeign" : "chainInvalid"), "err", { sticky: true });
@@ -215,7 +215,7 @@ export function TrustLine({ dir }: { dir: string }) {
 	});
 	// 명부 고치기 : 과반이 모자라면 서명 대기 판으로 남는다 (trust.rs change)
 	const edit = (e: TrustEdit, confirm?: { text: string; ok: string }) => run(async () => {
-		if (confirm && !(await askBox(confirm.text, { title: "ClaudePPT", kind: "warning", okLabel: confirm.ok, cancelLabel: t("cancel") }).catch(() => false))) return;
+		if (confirm && !(await askBox(confirm.text, { title: "Decko", kind: "warning", okLabel: confirm.ok, cancelLabel: t("cancel") }).catch(() => false))) return;
 		const before = v.pending.length;
 		const nv = await api.trustEdit(dir, e);
 		setV(nv);
@@ -230,7 +230,7 @@ export function TrustLine({ dir }: { dir: string }) {
 
 	// 명부에 나뿐이다 : 주고받을 사람이 아직 없으니 처음 받는 사람용 파일이 첫 할 일이다
 	const solo = v.people.length === 1 && v.people[0].me;
-	// 2026.12.03 : 혼자 쓰는 프레젠테이션은 승인자 · 열쇠가 하나라 늘 fragile 이다. 첫 판부터 빨간 테두리와 「복구 열쇠 없음」이 떠
+	// 2026.12.03 : 혼자 쓰는 덱은 승인자 · 열쇠가 하나라 늘 fragile 이다. 첫 판부터 빨간 테두리와 「복구 열쇠 없음」이 떠
 	//              「혼자 쓰면 달라 보이는 것이 없어야 한다」(design/분산 협업/1단계 설계.md 1절)를 어겼다.
 	//              경고는 명부에 다른 사람이 들어온 때부터 낸다. 그때부터 이 PC 를 잃으면 남들의 줄기가 멈춘다. 혼자일 때는 펼친 칸에 단추만 둔다
 	const fragile = v.approver && v.fragile && !solo;

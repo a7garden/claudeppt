@@ -6,7 +6,7 @@
 //              무대를 넓게 쓰면서도 Claude 가 일하는 중인지, 보낼 것이 쌓였는지는 잃지 않는다. 접어도 쓰던 글은 그대로다(숨길 뿐 내리지 않는다).
 // 2026.11.25 : 왼쪽 56px 실 여백 열과 요청칸 앞 다음 판(점선 v<n+1>)을 걷었다. 그 열 하나 때문에 머리 · 대화 · 요청칸이 모두 왼쪽이 비어
 //              좁은 사이드바 폭을 깎았다. 판 번호는 턴 끝줄의 알약으로 옮겼다.
-// 2026.11.25 : 요청칸 아랫줄을 「범위 줄」(ScopeLine)로 바꿨다. 보내기 바로 옆에 이 요청이 닿는 곳(프레젠테이션 전체 · @쪽 · @판)을 보인다.
+// 2026.11.25 : 요청칸 아랫줄을 「범위 줄」(ScopeLine)로 바꿨다. 보내기 바로 옆에 이 요청이 닿는 곳(덱 전체 · @쪽 · @판)을 보인다.
 //              전에는 범위가 어디에도 안 보였고, @쪽을 쓰면 아랫줄에 같은 칩이 한 번 더 나올 뿐이었다. 「@ 로 쪽 지정」은 안내 글에만 있어
 //              글을 쓰기 시작하면 사라졌다. 빈 대화의 큰 제목 · 단추 셋도 걷고 범위 줄이 하지 않는 일 둘만 요청칸 바로 위에 남겼다.
 // 2026.12.01 : 요청칸에서 ↑ ↓ 로 지난 요청을 꺼낸다(셸 · Claude Code 처럼). 「/」 로 시작하면 명령 창 — 새 대화 · 내보내기 · 점검 · 변경 기록 · 설정 · 슬라이드 쇼.
@@ -56,7 +56,7 @@ function usePoolSessions() {
 
 /** 사이드바 접힘 — 보는 사람의 편의라 이 PC 에만 남긴다. seen 은 접을 때 본 마지막 턴(그 뒤 끝난 턴이 「새 답」) */
 interface Fold { folded: boolean; seen: string | null; set: (v: boolean) => void }
-const FOLD_KEY = "claudeppt.talk.folded";
+const FOLD_KEY = "decko.talk.folded";
 export const useTalkFold = create<Fold>()((set) => ({
 	folded: (() => { try { return localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; } })(),
 	seen: null,
@@ -307,7 +307,7 @@ function SessionList({ onClose }: { onClose: () => void }) {
 }
 
 /** 턴 하나. memo — 글자가 흐르는 동안 바뀌는 것은 도는 턴 하나라 나머지 턴은 다시 그리지 않는다 (판 열기도 안에서 해 props 가 매번 새로 생기지 않게) */
-/** 프레젠테이션에 넣지 못하고 보류한 변경 (2026.11.27 vcs.rs 「작업 사본」) — 그사이 같은 곳을 남이 고쳤다. 사람이 고르기 전에는 프레젠테이션이 그대로다.
+/** 덱에 넣지 못하고 보류한 변경 (2026.11.27 vcs.rs 「작업 사본」) — 그사이 같은 곳을 남이 고쳤다. 사람이 고르기 전에는 덱이 그대로다.
  *  고르는 것은 소유자 화면만 — 팀원 화면에는 알림만 보인다. 이미 다른 곳에서 풀었으면(보류 목록에 없으면) 감춘다 */
 function HeldBox({ held }: { held: NonNullable<Turn["held"]> }) {
 	const t = useT();
@@ -465,7 +465,7 @@ function Mentioned({ text, turn }: { text: string; turn?: Turn }) {
 const Comments = memo(CommentsButton);
 const Usage = memo(UsageChip);
 
-/** 공유 프레젠테이션 창: 의견만 · 보기만 권한이면 요청칸 대신 까닭 한 줄 (2026.11.27). 보내도 소유자 쪽에서 막히니 적게 두지 않는다 */
+/** 공유 덱 창: 의견만 · 보기만 권한이면 요청칸 대신 까닭 한 줄 (2026.11.27). 보내도 소유자 쪽에서 막히니 적게 두지 않는다 */
 const ComposerOrLock = memo(function ComposerOrLock() {
 	const t = useT();
 	const role = useRole();
@@ -474,7 +474,7 @@ const ComposerOrLock = memo(function ComposerOrLock() {
 });
 
 /** 요청칸의 「/」 명령. name 은 영어(Claude Code 와 같은 버릇) · label 은 화면 이름 — 둘 다로 찾는다.
- *  local 은 소유자 앱에만 있는 창이다(공유 프레젠테이션 브라우저에는 받는 쪽이 없다) */
+ *  local 은 소유자 앱에만 있는 창이다(공유 덱 브라우저에는 받는 쪽이 없다) */
 const SLASH: { name: string; alias?: string; label: Key; local?: boolean; run: () => void }[] = [
 	{ name: "new", alias: "clear", label: "newTalk", run: () => useDeck.getState().newTalk() },
 	...([["export", "export", "export"], ["check", "audit", "audit"], ["history", "versions", "history"], ["settings", "settings", "settings"]] as [string, Key, AppCmd][]).map(([name, label, cmd]) => ({
@@ -532,7 +532,7 @@ function Composer() {
 		setSlash(null);
 		c.run();
 	};
-	// 지난 요청 — ↑ ↓ 로 꺼낸다. 이 프레젠테이션의 내 요청을 오래된 차례로, 같은 글이 잇따르면 하나로.
+	// 지난 요청 — ↑ ↓ 로 꺼낸다. 이 덱의 내 요청을 오래된 차례로, 같은 글이 잇따르면 하나로.
 	// at 은 꺼내 보는 자리(null 이면 쓰던 글), draft 는 꺼내기 전에 쓰던 글 — 맨 아래로 내려오면 되살린다
 	const allTurns = useDeck((s) => s.turns);
 	const asked = useMemo(() => {
@@ -660,7 +660,7 @@ function Composer() {
 	const hasRunner = useCollab((c) => remote && !!c.members.find((m) => m.conn === c.conn)?.runner);
 	const mine = useMine();
 	useEffect(() => { if (hasRunner && !mine.seen) useMine.setState({ seen: true }); }, [hasRunner]);
-	// 세션 공유가 꺼진 공유 프레젠테이션의 앱 창 — 늘 내 PC 의 Claude 로 보낸다(고르기 없음). 아직 안 붙었으면 보내기를 막는다 (collab.ts claudeFor)
+	// 세션 공유가 꺼진 공유 덱의 앱 창 — 늘 내 PC 의 Claude 로 보낸다(고르기 없음). 아직 안 붙었으면 보내기를 막는다 (collab.ts claudeFor)
 	const shareOn = useCollab((c) => c.shareClaude);
 	const ownOnly = remote && appWindow && !shareOn;
 	const needRunner = ownOnly && !hasRunner;
@@ -683,7 +683,7 @@ function Composer() {
 		recall.current = null;
 		useAttach.getState().clear();
 	};
-	// 붙여 넣은 파일(그림 · PDF · 글)은 .claudeppt/attach 에 두고 경로를 요청에 붙인다 (attach.ts). 글자만 붙이면 그대로 글이다
+	// 붙여 넣은 파일(그림 · PDF · 글)은 .decko/attach 에 두고 경로를 요청에 붙인다 (attach.ts). 글자만 붙이면 그대로 글이다
 	const onPaste = (e: React.ClipboardEvent) => {
 		const files = [...e.clipboardData.files];
 		if (!files.length) return;
@@ -720,7 +720,7 @@ function Composer() {
 			)}
 			{/* 핀 띠 — 2026.12.01 : 세로 목록(핀 하나에 한 줄 · 접기)을 걷고 가로 한 줄 띠로 바꿨다. 줄을 줄이고 접게 해도 핀이 쌓이면 목록이 요청칸을 밀어 올려 대화를 가렸다.
 			    띠는 높이가 늘 한 줄이고 넘치면 옆으로 민다(휠도 옆으로). 의견은 여기서 고치지 않는다 — 칩을 누르면 그 쪽으로 넘어가 무대의 핀 메모가 열린다.
-			    번호는 무대 핀과 같은 프레젠테이션 전체 차례 · 칩에 마우스를 올리면 무대의 그 핀이 반짝인다 · 의견을 안 단 핀은 테만 두른다 · 여러 쪽이면 쪽 번호로 끊는다 */}
+			    번호는 무대 핀과 같은 덱 전체 차례 · 칩에 마우스를 올리면 무대의 그 핀이 반짝인다 · 의견을 안 단 핀은 테만 두른다 · 여러 쪽이면 쪽 번호로 끊는다 */}
 			{pins.length > 0 && (
 				<div className="tray" role="group" aria-label={t("pins")} onMouseLeave={() => usePinHot.setState({ id: null })}>
 					<span className="tray-lbl" title={t("pinTrayHead")}>{t("pins")} <b>{pins.length}</b></span>
@@ -794,7 +794,7 @@ function Composer() {
 								onMouseDown={(e) => { e.preventDefault(); choose(i, ta.current?.selectionStart ?? text.length); }}
 								onMouseEnter={() => setPick({ ...pick, sel: i })}>
 								<span className="mono">@{m.no}</span>
-								{/* 작은 미리보기 — 제목이 없는 쪽(가져온 프레젠테이션에 흔하다)도 모양으로 가려 고르게 */}
+								{/* 작은 미리보기 — 제목이 없는 쪽(가져온 덱에 흔하다)도 모양으로 가려 고르게 */}
 								<span className="pthumb" style={{ height: (64 * deck.size.h) / deck.size.w }}><PickThumb id={m.id} file={m.file} w={deck.size.w} h={deck.size.h} /></span>
 								<span className="title">{m.title || t("untitled")}</span>
 								{m.no === current + 1 && <span className="here">{t("here")}</span>}
@@ -835,7 +835,7 @@ function Composer() {
 					onKeyUp={(e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) sense(text, e.currentTarget.selectionStart); }} />
 				<div className="bar">
 					<ScopeLine text={text} setText={setText} ta={ta} scope={scope} setScope={setScope} addScope={addScope} toScope={toScope} />
-					{/* 2026.12.02 : 공유 프레젠테이션 창에 막 들어온 몇 초(내 Claude 가 붙기 전)에도 붉은 「연결 끊김」이 섰고, 누를 수 없는 표시가 단추처럼 테를 둘렀다.
+					{/* 2026.12.02 : 공유 덱 창에 막 들어온 몇 초(내 Claude 가 붙기 전)에도 붉은 「연결 끊김」이 섰고, 누를 수 없는 표시가 단추처럼 테를 둘렀다.
 					    한 번도 붙은 적 없으면 「연결 중」, 붙었다 끊기면 「끊김」. 고를 수 없는 표시는 점과 글만 두고, 고르는 것만 단추 테를 두른다 */}
 					{ownOnly ? (
 						<span className={"runner-pick fixed" + (hasRunner ? " on" : mine.seen ? " lost" : " wait")} title={hasRunner ? t("runnerOwnHint") : t("runnerNeed")}>
@@ -860,8 +860,8 @@ function Composer() {
 /**
  * 범위 줄. 이 요청이 닿는 곳을 보내기 바로 옆에 보인다.
  *   고른 쪽 · 판마다 칩 「6쪽 ×」 「v12 판 ×」 (누르면 그 쪽 · 판으로, × 는 범위에서 뺀다)
- *   고른 것이 없으면 「프레젠테이션 전체 ▾」. 누르면 메뉴: 프레젠테이션 전체 · 지금 보는 쪽 · 다른 쪽 고르기 · 지난 판 참고
- * 2026.11.26 : 「프레젠테이션 전체 · n쪽만 · @」 세 단추를 메뉴 하나로 줄였다. @ 는 화면에 드러내지 않는다 — 요청칸에 직접 치는 사람만 쓴다
+ *   고른 것이 없으면 「덱 전체 ▾」. 누르면 메뉴: 덱 전체 · 지금 보는 쪽 · 다른 쪽 고르기 · 지난 판 참고
+ * 2026.11.26 : 「덱 전체 · n쪽만 · @」 세 단추를 메뉴 하나로 줄였다. @ 는 화면에 드러내지 않는다 — 요청칸에 직접 치는 사람만 쓴다
  */
 function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 	text: string; setText: (v: string) => void; ta: React.RefObject<HTMLTextAreaElement | null>;
@@ -909,7 +909,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 	const slideTitle = (no: number) => deck.slides[no - 1]?.title || "";
 	const label = (x: { from: number; to: number; v: number }) =>
 		x.v ? t("scopeVer").replace("{n}", String(x.v)) : x.from === x.to ? t("scopeSlide").replace("{n}", String(x.from)) : t("scopeSlides").replace("{a}", String(x.from)).replace("{b}", String(x.to));
-	/** 프레젠테이션 전체 — 범위와 글 안의 @ 를 모두 걷는다 */
+	/** 덱 전체 — 범위와 글 안의 @ 를 모두 걷는다 */
 	const all = () => {
 		setScope(() => []);
 		let next = text;
@@ -940,7 +940,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 			{!remote && <button className="scope-btn clip" onClick={choose} title={t("attachAdd")} aria-label={t("attachAdd")}>
 				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M10.5 4.5 5.4 9.6a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.3 7.7a4.4 4.4 0 0 0 6.2 6.2l4-4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 			</button>}
-			{/* 자료함 (2026.12.02) — 이 프레젠테이션에 붙였던 자료를 골라 이번 요청에 넣는다. 다시 끌어 오지 않고, 필요한 것만 보낸다 */}
+			{/* 자료함 (2026.12.02) — 이 덱에 붙였던 자료를 골라 이번 요청에 넣는다. 다시 끌어 오지 않고, 필요한 것만 보낸다 */}
 			{!remote && <MaterialBox />}
 			{/* 스케치로 요청 (2026.12.01) — 그린 배치를 그림으로 붙여 보내는 일이라 첨부 곁에 둔다 (Sketch.tsx). 무대 도구 띠에서 옮겨 왔다 */}
 			<button className={"scope-btn clip" + (sketching ? " on" : "")} aria-pressed={sketching} onClick={() => useDeck.getState().setTool(sketching ? "select" : "sketch")} title={t("sketchOpen")} aria-label={t("sketchOpen")}>

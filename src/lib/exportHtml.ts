@@ -1,4 +1,4 @@
-// HTML 내보내기 — 프레젠테이션을 브라우저로 여는 한 파일로 (2026.12.02)
+// HTML 내보내기 — 덱을 브라우저로 여는 한 파일로 (2026.12.02)
 //
 // 슬라이드는 웹으로 짓고 웹으로 보는 것이 가장 온전하다. PPTX · PDF 는 그 순간의 모습만 담지만, 이 파일은
 // CSS 움직임 · 라이브 요소(live/ · 캔버스 · WebGL · 스크립트)까지 앱 화면과 같게 돈다. 받는 사람은 앱 없이 브라우저로 연다.
@@ -13,7 +13,7 @@
 //
 // 담는 길
 //   - 쪽 문서는 iframe(srcdoc · sandbox="allow-scripts") 하나씩 — 앱의 슬라이드 창과 같다. 서식이 쪽끼리 섞이지 않는다
-//   - 그림 · 글꼴은 data: 로 바꿔 자원 표에 한 번만 두고, 쪽 문서에는 자리표(__CPPTR<n>__)를 둔다. 쪽을 띄울 때 채운다.
+//   - 그림 · 글꼴은 data: 로 바꿔 자원 표에 한 번만 두고, 쪽 문서에는 자리표(__DECKOR<n>__)를 둔다. 쪽을 띄울 때 채운다.
 //     쪽마다 테마 글꼴(수 MB)을 따로 담으면 열 장이면 파일이 수십 MB 가 되었다
 //   - 라이브 요소는 그 문서를 읽어 srcdoc 으로 넣는다. 앱이 붙인 라이브 런타임(live.js)은 떼고, 쪽 넘김 키만 넘기는 작은 스크립트를 단다
 //   - 라이브 문서의 스크립트 파일 · importmap · 인라인 모듈의 상대 import 도 자리표로 — 앱이 실은 라이브러리(../_lib/three.js)까지 담긴다
@@ -23,7 +23,7 @@ import { hfOf } from "./headerFooter";
 
 export interface HtmlBuild { data: Uint8Array; slides: number; live: number; bytes: number }
 
-const TOKEN = (i: number) => `__CPPTR${i}__`;
+const TOKEN = (i: number) => `__DECKOR${i}__`;
 const URLS = /url\(\s*(["']?)([^"')]+)\1\s*\)/g;
 const IMPORT = /@import\s+(?:url\()?\s*["']?([^"')\s;]+)["']?\s*\)?[^;]*;/g;
 
@@ -34,11 +34,11 @@ export class Packer {
 	live = 0;
 	constructor(private fetcher: { data: (url: string) => Promise<string>; text: (url: string) => Promise<string> }) {}
 
-	/** 담을 주소인가 — 프레젠테이션 안 파일(같은 출처)만. data: · blob: · # · 바깥 주소는 그대로 둔다 */
+	/** 담을 주소인가 — 덱 안 파일(같은 출처)만. data: · blob: · # · 바깥 주소는 그대로 둔다 */
 	private ours(u: string, base: string): URL | null {
 		const v = u.trim();
-		// 자리표(__CPPTR<n>__)는 이미 담은 것이다 — 링크 서식을 <style> 로 바꾼 뒤 다시 훑을 때 만난다
-		if (!v || v.startsWith("__CPPTR") || /^(data:|blob:|#|about:|javascript:|mailto:)/i.test(v)) return null;
+		// 자리표(__DECKOR<n>__)는 이미 담은 것이다 — 링크 서식을 <style> 로 바꾼 뒤 다시 훑을 때 만난다
+		if (!v || v.startsWith("__DECKOR") || /^(data:|blob:|#|about:|javascript:|mailto:)/i.test(v)) return null;
 		let abs: URL;
 		try { abs = new URL(v, base); } catch { return null; }
 		return abs.origin === new URL(base).origin ? abs : null;
@@ -112,7 +112,7 @@ export class Packer {
 		}
 		// 해상도별 그림은 담지 않는다 — src 하나로 충분하고, 담지 않은 주소가 남으면 파일 밖을 찾는다
 		for (const el of [...d.querySelectorAll("[srcset]")]) el.removeAttribute("srcset");
-		// 라이브 문서의 스크립트 파일(../_lib/d3.js · 프레젠테이션 안 .js) — srcdoc 안에서는 상대 주소가 풀리지 않는다
+		// 라이브 문서의 스크립트 파일(../_lib/d3.js · 덱 안 .js) — srcdoc 안에서는 상대 주소가 풀리지 않는다
 		for (const el of [...d.querySelectorAll("script[src]")]) el.setAttribute("src", await this.asset(el.getAttribute("src")!, base));
 		// 모듈 — importmap 의 주소와 인라인 모듈의 import "…" 도 담는다 (three.js 는 importmap 으로 잇는다 · 프롬프트 「Live elements」)
 		for (const el of [...d.querySelectorAll("script[type=importmap]")]) el.textContent = await this.importMap(el.textContent || "", base);
@@ -133,13 +133,13 @@ export class Packer {
 }
 
 /** 앱이 내줄 때 붙인 라이브 런타임을 뗀다 — 받은 사람의 브라우저에서는 앱이 없다 */
-export const liveSource = (html: string) => html.replace(/<script data-cppt-live>[\s\S]*?<\/script>/, "");
+export const liveSource = (html: string) => html.replace(/<script data-decko-live>[\s\S]*?<\/script>/, "");
 
 /** 라이브 문서 · 쪽 문서가 쓰지 않은 쪽 넘김 키를 위로 넘긴다 (보기 화면이 받는다) */
-const LIVE_KEYS = `addEventListener("keydown",function(e){if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(/^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Escape| |f|F)$/.test(e.key)){parent.postMessage({cpptKey:e.key,shift:e.shiftKey},"*");e.preventDefault()}});addEventListener("message",function(e){if(e.data&&e.data.cpptKey&&e.source!==parent)parent.postMessage(e.data,"*")});`;
-/** 쪽 문서 — 키를 넘기고, 라이브 요소 밖을 누르면 다음 쪽. 앞으로 넘어 들어오면(cpptEnter) 한 번 도는 CSS 움직임(등장)을 처음부터 다시 튼다.
+const LIVE_KEYS = `addEventListener("keydown",function(e){if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(/^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Escape| |f|F)$/.test(e.key)){parent.postMessage({deckoKey:e.key,shift:e.shiftKey},"*");e.preventDefault()}});addEventListener("message",function(e){if(e.data&&e.data.deckoKey&&e.source!==parent)parent.postMessage(e.data,"*")});`;
+/** 쪽 문서 — 키를 넘기고, 라이브 요소 밖을 누르면 다음 쪽. 앞으로 넘어 들어오면(deckoEnter) 한 번 도는 CSS 움직임(등장)을 처음부터 다시 튼다.
  *  2026.12.02 : 보기 화면은 다음 쪽을 미리 읽어 두어, 넘어갔을 때 등장 움직임이 이미 끝나 있었다 */
-const SLIDE_KEYS = LIVE_KEYS + `addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a,iframe,video,audio,button,input,select,textarea"))return;parent.postMessage({cpptKey:e.shiftKey?"ArrowLeft":"ArrowRight"},"*")});addEventListener("message",function(e){if(!e.data||!e.data.cpptEnter||e.source!==parent||!document.getAnimations)return;document.getAnimations().forEach(function(a){try{if(a.effect&&a.effect.getComputedTiming().endTime!==Infinity){a.cancel();a.play()}}catch(x){}})});`;
+const SLIDE_KEYS = LIVE_KEYS + `addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a,iframe,video,audio,button,input,select,textarea"))return;parent.postMessage({deckoKey:e.shiftKey?"ArrowLeft":"ArrowRight"},"*")});addEventListener("message",function(e){if(!e.data||!e.data.deckoEnter||e.source!==parent||!document.getAnimations)return;document.getAnimations().forEach(function(a){try{if(a.effect&&a.effect.getComputedTiming().endTime!==Infinity){a.cancel();a.play()}}catch(x){}})});`;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** <script> 안에 둘 JSON — </script 로 끝나지 않게 */
@@ -162,7 +162,7 @@ export function viewerHtml(title: string, size: { w: number; h: number }, slides
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="ClaudePPT">
+<meta name="generator" content="Decko">
 <title>${esc(title)}</title>
 <style>
 html,body{margin:0;height:100%;background:#111;overflow:hidden;font:13px/1.4 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
@@ -216,15 +216,15 @@ body.read #bar{opacity:1}
 <button id="mode" aria-pressed="false" title="${ko ? "읽기 보기: 슬라이드를 세로로 이어 읽기 (R)" : "Reading view: scroll through the slides (R)"}" aria-label="${ko ? "읽기 보기" : "Reading view"}">&#9636;</button>
 <button id="full" title="${ko ? "전체 화면 (F)" : "Full screen (F)"}" aria-label="${ko ? "전체 화면" : "Full screen"}">&#9974;</button>
 </div>
-<script type="application/json" id="cppt-res">${scriptJson(res)}</script>
-<script type="application/json" id="cppt-slides">${scriptJson(slides)}</script>
+<script type="application/json" id="decko-res">${scriptJson(res)}</script>
+<script type="application/json" id="decko-slides">${scriptJson(slides)}</script>
 <script>
 (function(){
-var R=JSON.parse(document.getElementById("cppt-res").textContent);
-var S=JSON.parse(document.getElementById("cppt-slides").textContent);
+var R=JSON.parse(document.getElementById("decko-res").textContent);
+var S=JSON.parse(document.getElementById("decko-slides").textContent);
 var W=${size.w},H=${size.h},cur=-1,slots={},stage=document.getElementById("stage"),body=document.body,timer=0;
 var calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
-function fill(h){return h.replace(/__CPPTR(\\d+)__/g,function(_,i){return R[+i]||""})}
+function fill(h){return h.replace(/__DECKOR(\\d+)__/g,function(_,i){return R[+i]||""})}
 function fit(f){var s=Math.min(innerWidth/W,innerHeight/H);f.style.width=W+"px";f.style.height=H+"px";f.style.transform="translate("+(innerWidth-W*s)/2+"px,"+(innerHeight-H*s)/2+"px) scale("+s+")"}
 function slot(i){if(slots[i])return slots[i];var d=document.createElement("div");d.className="slot";var f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.setAttribute("allow","autoplay; fullscreen");f.title=S[i].title||String(i+1);f.srcdoc=fill(S[i].html);fit(f);d.appendChild(f);stage.appendChild(d);return slots[i]=d}
 // 쪽으로 들어올 때의 전환 — 앱 쇼와 같은 이름 · 방향(dir: l 오른쪽에서 · r 왼쪽에서 · u 아래에서 · d 위에서). 그리지 않는 것(나누기 · 바퀴 · 블라인드 · 형태 변환)은 밝기 변화로
@@ -244,7 +244,7 @@ if(o){o.classList.add("out");Promise.all(run.map(function(x){return x.finished})
 function go(i,quiet){i=Math.max(0,Math.min(S.length-1,i));if(i===cur)return;var prev=cur;cur=i;clearTimeout(timer);
 var keep={};keep[i]=1;keep[i+1]=1;keep[i-1]=1;if(prev>=0)keep[prev]=1;
 var n=slot(i);if(i+1<S.length)slot(i+1);if(i>0)slot(i-1);
-if(prev>=0&&i>prev){var nf=n.querySelector("iframe");nf&&nf.contentWindow&&nf.contentWindow.postMessage({cpptEnter:1},"*")}
+if(prev>=0&&i>prev){var nf=n.querySelector("iframe");nf&&nf.contentWindow&&nf.contentWindow.postMessage({deckoEnter:1},"*")}
 var o=prev>=0?slots[prev]:null;
 for(var k in slots){slots[k].classList.toggle("on",+k===i);slots[k].getAnimations&&+k!==prev&&+k!==i&&slots[k].getAnimations().forEach(function(x){x.cancel()})}
 if(!quiet&&prev>=0&&i===prev+1){n.classList.add("in");enter(n,o,S[i].tr)}
@@ -310,7 +310,7 @@ var side=document.getElementById("side");
 S.forEach(function(s,i){var b=document.createElement("button");var n=document.createElement("i");n.textContent=String(i+1);var t=document.createElement("span");t.textContent=s.title||"${ko ? "제목 없음" : "Untitled"}";b.appendChild(n);b.appendChild(t);b.onclick=function(){if(isRead())goRead(i);else go(i,true);toggle("side","list")};side.appendChild(b)});
 addEventListener("keydown",function(e){if(e.ctrlKey||e.altKey||e.metaKey)return;if(body.classList.contains("side")&&e.target.closest&&e.target.closest("#side")&&/^(Enter| )$/.test(e.key))return;key(e.key,e.shiftKey);if(/^(Arrow|Page| |Home|End|Backspace)/.test(e.key))e.preventDefault()});
 // 쪽 창이 넘긴 키 · 누름 — 읽기 보기에서는 쪽을 누르면 다음으로 넘어가지 않고(누름이 오른쪽 화살표로 온다) 굴려 읽는다
-addEventListener("message",function(e){var m=e.data;if(m&&typeof m.cpptKey==="string"&&!(isRead()&&!/^(f|F|r|R|Escape)$/.test(m.cpptKey)))key(m.cpptKey,!!m.shift)});
+addEventListener("message",function(e){var m=e.data;if(m&&typeof m.deckoKey==="string"&&!(isRead()&&!/^(f|F|r|R|Escape)$/.test(m.deckoKey)))key(m.deckoKey,!!m.shift)});
 addEventListener("resize",function(){for(var k in slots)fit(slots[k].firstChild);if(isRead())pages.forEach(rfit)});
 var wheelAt=0;addEventListener("wheel",function(e){if(isRead()||e.target.closest&&e.target.closest("#side,#notes"))return;var n=Date.now();if(n-wheelAt<400)return;wheelAt=n;go(cur+(e.deltaY>0?1:-1))},{passive:true});
 var hide;addEventListener("mousemove",function(){body.classList.add("ui");clearTimeout(hide);hide=setTimeout(function(){body.classList.remove("ui")},1800)});
@@ -379,7 +379,7 @@ export function webOnlyIn(html: string): { live: number; motion: boolean } {
 	return { live, motion };
 }
 
-/** 프레젠테이션 전체 — 숨긴 슬라이드 포함 (PPTX 에는 숨긴 채 들어간다). 읽지 못한 쪽은 건너뛴다 */
+/** 덱 전체 — 숨긴 슬라이드 포함 (PPTX 에는 숨긴 채 들어간다). 읽지 못한 쪽은 건너뛴다 */
 export async function webOnlyOf(deck: Deck, read: (file: string) => Promise<string>): Promise<WebOnly[]> {
 	const out: WebOnly[] = [];
 	await Promise.all(deck.slides.map(async (ref, i) => {

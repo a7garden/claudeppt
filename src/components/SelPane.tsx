@@ -17,7 +17,7 @@ import { type Key, useT } from "../lib/i18n";
 /** kids 는 그 안의 덩이 수 (펼칠 수 있는가) · frame 은 쪽 전체를 덮는 틀 (처음부터 펼친다) */
 export interface ObjRow { path: number[]; name: string | { kind: string; i: number; of?: string }; named: boolean; hidden: boolean; on: boolean; abs: boolean; depth: number; group: boolean; kids?: number; frame?: boolean }
 
-const OPEN_KEY = "claudeppt.selPane";
+const OPEN_KEY = "decko.selPane";
 export const useSelPane = create<{ open: boolean; list: ObjRow[]; setOpen: (v: boolean) => void }>()((set) => ({
 	open: (() => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } })(),
 	list: [],

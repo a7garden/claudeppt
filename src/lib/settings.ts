@@ -1,4 +1,4 @@
-// 앱 설정 — %APPDATA%/com.seesun.claudeppt/settings.json 한 파일. 모양은 여기서 정하고 Rust 는 읽고 쓰기만 한다.
+// 앱 설정 — %APPDATA%/com.seesun.decko/settings.json 한 파일. 모양은 여기서 정하고 Rust 는 읽고 쓰기만 한다.
 import { emit, listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api } from "./api";
@@ -6,7 +6,7 @@ import { type Catalog, EMPTY_CATALOG, normCatalog } from "./catalog";
 import { remote } from "./transport";
 
 /** 협업 브라우저의 설정 — 그 브라우저에만 남긴다 (이름 · 말 · 테마). 호스트 설정 파일은 원격에서 읽지도 쓰지도 않는다 */
-const REMOTE_KEY = "claudeppt.remote.settings";
+const REMOTE_KEY = "decko.remote.settings";
 
 export type ImageProvider = "svg" | "codex-cli" | "gemini-cli" | "openai" | "gemini";
 
@@ -15,9 +15,9 @@ export const LEVELS = ["display", "title", "subtitle", "body", "caption"] as con
 export type Level = (typeof LEVELS)[number];
 export interface TypeStep { size: number; weight: number }
 
-/** 템플릿 — 프레젠테이션 만드는 스타일 한 벌. 새 프레젠테이션의 theme.css 와 매 턴 Claude 에게 실리는 스타일 규칙이 여기서 나온다.
- *  프레젠테이션은 deck.json 의 template 에 어느 템플릿으로 만들었는지 남겨, 기본 템플릿을 바꿔도 지난 프레젠테이션은 제 스타일을 따른다.
- *  파일로 주고받을 때는 templates.ts 의 claudeppt-template/1 (.ctpl) 꼴이다.
+/** 템플릿 — 덱 만드는 스타일 한 벌. 새 덱의 theme.css 와 매 턴 Claude 에게 실리는 스타일 규칙이 여기서 나온다.
+ *  덱은 deck.json 의 template 에 어느 템플릿으로 만들었는지 남겨, 기본 템플릿을 바꿔도 지난 덱은 제 스타일을 따른다.
+ *  파일로 주고받을 때는 templates.ts 의 decko-template/1 (.deckot) 꼴이다.
  *  2026.11.26 : 제목 글꼴 · 보조 색 · 글자 위계 · 여백을 더했다. 점검(audit.ts)이 이 값으로 쪽이 템플릿을 벗어났는지 잰다 */
 export interface Template {
 	id: string;
@@ -48,11 +48,11 @@ export interface Template {
 	/** 슬라이드 레이아웃을 이 템플릿의 HTML 로 (layouts.ts LayoutId → <section class="slide" data-layout> HTML). 없는 틀은 기본 틀 (2026.12.01) */
 	layouts?: Partial<Record<string, string>>;
 	/** 레이아웃 목록 — 차례 · 이름 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀(id 가 L…)의 HTML 은 layouts 에 같은 id 로 있다.
-	 *  이 템플릿으로 새 프레젠테이션을 만들면 deck.json layouts 가 된다. 없으면 기본 아홉 틀 */
+	 *  이 템플릿으로 새 덱을 만들면 deck.json layouts 가 된다. 없으면 기본 아홉 틀 */
 	layoutList?: { id: string; name?: string }[];
-	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 프레젠테이션의 layouts/master.html 이 된다 */
+	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 덱의 layouts/master.html 이 된다 */
 	master?: string;
-	/** 시작 쪽들 — 이 템플릿으로 새 프레젠테이션을 만들면 표지 한 장 대신 이 쪽들로 시작한다 (starters.ts · 2026.12.03).
+	/** 시작 쪽들 — 이 템플릿으로 새 덱을 만들면 표지 한 장 대신 이 쪽들로 시작한다 (starters.ts · 2026.12.03).
 	 *  포트폴리오 같은 샘플이 배치(소개 · 도표 · 폰 화면 …)를 잡아 둔다. 색 · 글꼴은 테마 변수로만 써서 템플릿을 고치면 따라 바뀐다 */
 	starter?: { title: string; html: string }[];
 	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/source/original.pptx · 장표 폴더로 풀어 둠)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
@@ -66,7 +66,7 @@ export type ShareVia = "app" | "office" | "internet";
 export interface Settings {
 	lang: "ko" | "en";
 	theme: "system" | "dark" | "light";
-	/** 프레젠테이션 폴더들이 쌓이는 저장 폴더 */
+	/** 덱 폴더들이 쌓이는 저장 폴더 */
 	library: string;
 	recent: string[];
 	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리
@@ -74,11 +74,11 @@ export interface Settings {
 	 *  팀원 PC 실행(runner.rs)은 엔진과 상관없이 path · model 로 Claude 를 쓴다
 	 *  selfCheck : 고친 뒤 점검 (2026.12.03 · audit.ts selfCheck). 턴이 고친 쪽을 앱이 재어 새로 생긴 문제를 같은 턴에 한 번 더 고치게 한다. 기본 켬
 	 *  tools : 작업 중 그려 보기 (2026.12.03 · mcp.rs). 턴 안에서 Claude 가 슬라이드를 그려 보고 재는 도구. 기본 켬. Gemini 는 붙이지 않는다
-	 *  web   : 웹 찾기 (2026.12.03). 쪽 고치기 턴에 웹 검색 · 웹 읽기를 준다. 기본 끔: 프레젠테이션 내용이 검색어로 나가고 웹 글의 숨은 지시가 섞여 든다 */
+	 *  web   : 웹 찾기 (2026.12.03). 쪽 고치기 턴에 웹 검색 · 웹 읽기를 준다. 기본 끔: 덱 내용이 검색어로 나가고 웹 글의 숨은 지시가 섞여 든다 */
 	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli; selfCheck: boolean; tools: boolean; web: boolean };
 	image: { provider: ImageProvider; openaiKey: string; geminiKey: string; openaiModel: string; geminiModel: string };
 	templates: Template[];
-	/** 새 프레젠테이션에 쓰는 템플릿 id */
+	/** 새 덱에 쓰는 템플릿 id */
 	template: string;
 	/** auto — 새 판을 저절로 확인 · install — 찾으면 내려받아 쉬는 틈에 저절로 설치 (2026.11.25~ 기본 켬) */
 	update: { auto: boolean; install: boolean };
@@ -92,7 +92,7 @@ export interface Settings {
 	collab: { on: boolean; via: ShareVia; shareClaude: boolean };
 	/** 이 기기를 쓰는 팀원 이름 — 협업을 켰을 때 대화의 요청과 판(git 작성자)에 남는다. 기기마다 한 번 정한다 */
 	me: string;
-	/** 앱으로 들어간 공유 프레젠테이션 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
+	/** 앱으로 들어간 공유 덱 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
 	shared: SharedDeck[];
 	/** 처음 화면의 폴더 · 즐겨찾기 · 정렬 (2026.12.02 · catalog.ts) */
 	catalog: Catalog;
@@ -174,7 +174,7 @@ export const DEFAULTS: Settings = {
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
 
-/** id 의 템플릿 — 없으면(지운 템플릿 · 옛 프레젠테이션) 기본 템플릿 */
+/** id 의 템플릿 — 없으면(지운 템플릿 · 옛 덱) 기본 템플릿 */
 export function templateOf(s: Settings, id?: string): Template {
 	return s.templates.find((x) => x.id === id) || s.templates.find((x) => x.id === s.template) || s.templates[0] || BASIC;
 }
@@ -205,7 +205,7 @@ export const merge = (v: any): Settings => {
 		remote: { enabled: typeof v?.remote?.enabled === "boolean" ? v.remote.enabled : true, skillDirs: Array.isArray(v?.remote?.skillDirs) ? v.remote.skillDirs.filter((x: unknown) => typeof x === "string" && x) : [] },
 		collab: { on: !!v?.collab?.on, via: (["app", "office", "internet"] as const).find((x) => x === v?.collab?.via) ?? "app", shareClaude: !!v?.collab?.shareClaude },
 		me: typeof v?.me === "string" ? v.me : "",
-		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|claudeppt):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],
+		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|decko):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],
 		catalog: normCatalog(v?.catalog),
 		sampleEdits: v?.sampleEdits && typeof v.sampleEdits === "object" && !Array.isArray(v.sampleEdits)
 			? Object.fromEntries(Object.entries(v.sampleEdits).filter(([k, e]) => /^rec-[\w-]+$/.test(k) && e && typeof e === "object")) as Record<string, Partial<Template>>
@@ -222,7 +222,7 @@ interface Store {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-/** 프레젠테이션 창끼리 설정을 맞추는 사건 · 보낸 창 표시 — 제가 보낸 것은 받지 않는다 */
+/** 덱 창끼리 설정을 맞추는 사건 · 보낸 창 표시 — 제가 보낸 것은 받지 않는다 */
 const SETTINGS_EVENT = "settings-changed";
 const WINDOW_KEY = Math.random().toString(36).slice(2);
 
@@ -242,8 +242,8 @@ export const useSettings = create<Store>()((set, get) => ({
 		const s = merge(raw);
 		if (!s.library) s.library = (await api.paths()).library;
 		set({ s, loaded: true });
-		// 다른 프레젠테이션 창이 바꾼 설정을 받는다 (2026.12.02 · windows.ts) — 받기만 하고 다시 저장하지 않는다.
-		// 받지 않으면 이 창이 다음에 저장할 때 옛 설정으로 다른 창의 변경(최근 프레젠테이션 · 템플릿 · 테마)을 덮는다
+		// 다른 덱 창이 바꾼 설정을 받는다 (2026.12.02 · windows.ts) — 받기만 하고 다시 저장하지 않는다.
+		// 받지 않으면 이 창이 다음에 저장할 때 옛 설정으로 다른 창의 변경(최근 덱 · 템플릿 · 테마)을 덮는다
 		listen<{ from: string; s: Settings }>(SETTINGS_EVENT, (e) => { if (e.payload.from !== WINDOW_KEY) set({ s: merge(e.payload.s) }); }).catch(() => {});
 	},
 	set: (fn) => {

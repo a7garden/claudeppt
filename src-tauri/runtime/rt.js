@@ -68,7 +68,7 @@
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
 //   tblGrid {on}        편집 화면에 표 눈금선 (리본 「레이아웃 › 눈금선 보기」 · mode 에도 tblGrid 로 온다)
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
-//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 프레젠테이션의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
+//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //   layer {req?, html}  마스터 · 레이아웃 층 HTML (빈 글이면 걷는다) — 그림을 다 읽으면 layered {req} (layer.ts)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
 //   bleed {left, top}   무대 창만: 쪽 둘레 작업 영역 — 창 안에서 쪽을 그만큼 안쪽에 둔다. 주고받는 자리(hit · menu · selHit)는 그대로 쪽 기준
@@ -4234,7 +4234,7 @@
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
 	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset", "picFile"]);
-	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 프레젠테이션 테마 색. 없으면 Office 기본 색
+	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 덱 테마 색. 없으면 Office 기본 색
 	const RECOLOR_VARS = ["--accent", "--c1", "--c2", "--c3", "--c4", "--c5"];
 	const OFFICE_ACCENTS = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
 	const RECOLOR = /url\(\s*["']?#recolor-(accent[1-6])-(dark|light)["']?\s*\)/;
@@ -6766,7 +6766,7 @@
 	// 라이브러리(three.js · d3)를 읽고 「떴다」고 답할 때까지 기다렸다. 쪽마다 0.1~0.3초가 더 들고, 라이브러리를 읽는 동안 앱이 60ms 남짓 멈췄다.
 	// 앱이 굽기(snapshot)에 아는 그림(liveKnown)을 실어 보내면 기다리지 않고 쓰고, 새로 찍은 그림은 답에 실어 돌려준다(liveFresh).
 	// 열쇠는 문서 주소 · 상자 크기 · 배율. 라이브 문서는 틀 크기에 맞춰 그리므로 크기가 다르면 다른 그림이다.
-	// 앱은 live/ · assets/ 의 파일이 바뀌거나 프레젠테이션을 닫으면 버린다 (thumbs.ts). PPTX 내보내기 · 비교 검사는 싣지 않아 늘 지금 모습을 찍는다
+	// 앱은 live/ · assets/ 의 파일이 바뀌거나 덱을 닫으면 버린다 (thumbs.ts). PPTX 내보내기 · 비교 검사는 싣지 않아 늘 지금 모습을 찍는다
 	let liveKnown = null, liveFresh = null;
 	const liveKey = (f, scale) => { const r = f.getBoundingClientRect(); return `${f.src}|${Math.round(r.width)}x${Math.round(r.height)}|${scale}`; };
 	/** 라이브 요소의 지금 모습 (data: PNG). 그 창이 아직 뜨지 않았으면 5초까지 기다린다. 끝내 답이 없으면 null — 빈 자리로 둔다 */
@@ -6850,7 +6850,7 @@
 		return out;
 	};
 	// 글꼴 — 문서의 @font-face 를 가족 이름별로 모아 두고, 굽는 요소 안 글자가 쓰는 가족만 넣는다. data: 로 바꾸는 것은 처음 쓸 때 한 번.
-	// 2026.11.25 : 전에는 굽기마다 모든 글꼴(프레젠테이션에 든 Pretendard 만 2MB 넘음)을 통째로 넣어, 글자 없는 그림 · 도형 · 바탕을 구울 때도 SVG 가 몇 MB 였다
+	// 2026.11.25 : 전에는 굽기마다 모든 글꼴(덱에 든 Pretendard 만 2MB 넘음)을 통째로 넣어, 글자 없는 그림 · 도형 · 바탕을 구울 때도 SVG 가 몇 MB 였다
 	const famKey = (f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase();
 	let faceList = null;
 	const faces = () => (faceList ||= (() => {
@@ -6897,7 +6897,7 @@
 		return t;
 	};
 	// 서식 줄이기 (2026.12.03). 계산 값을 모두(속성 400개 남짓) 적으면 요소 하나가 10KB 가까이 되어, 요소 200개 쪽의 SVG 가 2MB 를 넘었다.
-	// 그 글을 만들고(200ms) · 직렬화하고 · 읽는(180ms) 일이 쪽 하나 굽기의 절반이었다(그림 많은 가져온 프레젠테이션 실측).
+	// 그 글을 만들고(200ms) · 직렬화하고 · 읽는(180ms) 일이 쪽 하나 굽기의 절반이었다(그림 많은 가져온 덱 실측).
 	// 값이 「부모 값 = 초기값」과 같으면 적지 않는다. 상속되는 속성이면 부모에게서, 아니면 초기값으로 복제본도 같은 값이 된다.
 	// 다만 브라우저 기본 서식이 그 태그에 정한 속성(p 여백 · h1 글자 크기 · ul 들여쓰기 …)은 적지 않으면 기본 서식이 들어오므로 늘 적는다.
 	// 기본 서식은 태그마다 탐침(all: revert)을 만들어 기본 서식 없는 span 과 견주어 알아낸다. 링크 · 입력 요소 · 표현 속성(align · width …)이 있는 요소는 모두 적는다
@@ -7642,7 +7642,7 @@
 	}
 
 	// ── CSS 움직임 ── 쪽 HTML 의 @keyframes · transition 가운데 끝이 있는 것(등장 · 한 번 돌기). 끝없이 도는 것(배경 흐름)은 건드리지 않는다.
-	// 2026.12.02 : 웹 우선 프레젠테이션에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
+	// 2026.12.02 : 웹 우선 덱에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
 	//              PowerPoint 처럼 편집 · 그림 뜨기는 끝난 모습, 슬라이드 쇼는 들어올 때 재생으로 나눈다
 	const finiteMotion = () => (document.getAnimations?.() ?? []).filter((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.effect?.getComputedTiming().endTime !== Infinity);
 	function restMotion() { for (const a of finiteMotion()) try { a.finish(); } catch {} }

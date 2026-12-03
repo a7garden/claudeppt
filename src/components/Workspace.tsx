@@ -114,7 +114,7 @@ function useBox(ref: React.RefObject<HTMLElement | null>): { w: number; h: numbe
 
 /** 쪽 파일 하나의 마스터 · 레이아웃 층 HTML (layer.ts) — 읽는 동안은 null. 층에 드는 것(마스터 · 그 쪽 레이아웃 · 배경 그래픽 숨기기 · 틀 파일 번호)이 바뀔 때만 다시 읽는다 */
 function useLayerHtml(file: string): string | null {
-	// 깔 것이 없으면(마스터도 프레젠테이션 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 열쇠 — 읽지 않는다
+	// 깔 것이 없으면(마스터도 덱 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 열쇠 — 읽지 않는다
 	const key = useDeck((s) => {
 		const d = s.deck, ref = d?.slides.find((x) => x.file === file);
 		const lay = d && ref ? layoutList(d).find((l) => l.id === ref.layout)?.file : undefined;
@@ -145,7 +145,7 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView, bleed }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void; bleed?: Bleed }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
-	// 공유 프레젠테이션 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 소유자 앱은 그대로
+	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 소유자 앱은 그대로
 	const deckMode = useDeck((s) => s.mode);
 	const frameMode = useFrameMode(file, deckMode);
 	// 지난 판을 보는 중이면 보기만 — 2026.11.27 : 끌어 옮기고 글을 고칠 수 있게 보였지만 아무것도 저장되지 않았다 (preview 중 메시지는 버린다)
@@ -155,8 +155,8 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	const winRef = useRef<Window | null>(null);
 	const s = width / w;
 	const src = deckUrl(id, file, revHash) + `?v=${rev}` + (onPlay ? "&anim=start" : "");
-	// 모드가 바뀌면 다시 알린다 — store 의 도구 고르기는 모든 창에 프레젠테이션 모드를 그대로 보내므로, 권한으로 좁힌 모드를 그 뒤에 덮어 쓴다
-	// 프레젠테이션 모드가 바뀐 뒤에도 다시 덮는다 — 좁힌 모드가 그대로여도 store 가 방금 모든 창에 프레젠테이션 모드를 보냈다
+	// 모드가 바뀌면 다시 알린다 — store 의 도구 고르기는 모든 창에 덱 모드를 그대로 보내므로, 권한으로 좁힌 모드를 그 뒤에 덮어 쓴다
+	// 덱 모드가 바뀐 뒤에도 다시 덮는다 — 좁힌 모드가 그대로여도 store 가 방금 모든 창에 덱 모드를 보냈다
 	useEffect(() => { if (onWin && winRef.current) winRef.current.postMessage({ __deck: 1, t: "mode", mode }, "*"); }, [mode, deckMode]);
 	// 미리 읽어 둔 창이 무대 창이 되거나 물러날 때 (SwapFrame warm) — 이미 읽힌 창이라 onLoad 가 다시 오지 않는다.
 	// 무대 창이 되면 편집 모드와 창을 넘기고, 물러나면 보기로 돌려 고른 것을 놓게 한다
@@ -171,7 +171,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 		if (active) onWin?.(win);
 	}, [active]);
 	// 머리글/바닥글 — 이 쪽 차례로 정한 날짜 · 번호 · 바닥글 글. 글이 바뀔 때만 다시 보낸다 (headerFooter.ts hfOf).
-	// 글 한 줄로 구독한다 — 객체로 받으면 프레젠테이션이 바뀔 때마다 모든 쪽 창이 다시 그려진다
+	// 글 한 줄로 구독한다 — 객체로 받으면 덱이 바뀔 때마다 모든 쪽 창이 다시 그려진다
 	const hf = useDeck((s) => {
 		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === file) : -1;
 		const v = d && i >= 0 ? hfOf(d, i) : null;
@@ -179,7 +179,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	});
 	const hfMsg = () => { const [date, num, footer] = hf.split("\n"); return { __deck: 1, t: "hf", date, num, footer }; };
 	useEffect(() => { winRef.current?.postMessage(hfMsg(), "*"); }, [hf]);
-	// 마스터 · 레이아웃 층 — 이 쪽 뒤에 깔 그림 (layer.ts). 프레젠테이션 · 틀 파일이 바뀌면 다시 읽어 보낸다
+	// 마스터 · 레이아웃 층 — 이 쪽 뒤에 깔 그림 (layer.ts). 덱 · 틀 파일이 바뀌면 다시 읽어 보낸다
 	const layer = useLayerHtml(file);
 	const layerMsg = () => ({ __deck: 1, t: "layer", html: layer ?? "" });
 	useEffect(() => { if (layer != null) winRef.current?.postMessage(layerMsg(), "*"); }, [layer]);
@@ -205,7 +205,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 			ref={ref}
 			src={src}
 			// 슬라이드는 늘 이름 없는 출처(sandbox)에서 돈다. 앱 명령은 창 권한으로 막히고, 쪽 HTML 의 다른 스크립트는 응답 CSP(런타임 nonce)가 막는다.
-			// 2026.11.27 : 전에는 공유 프레젠테이션 창에서만 걸었다. 사본에서 가져온 쪽 · 앞으로 사본으로 받는 쪽은 남이 쓴 HTML 이라 내 앱 창에서도 건다.
+			// 2026.11.27 : 전에는 공유 덱 창에서만 걸었다. 사본에서 가져온 쪽 · 앞으로 사본으로 받는 쪽은 남이 쓴 HTML 이라 내 앱 창에서도 건다.
 			// 슬라이드와는 postMessage 로만 주고받고(frames.ts), deck:// 는 Access-Control-Allow-Origin: * 를 달아(lib.rs ok) 그림 · 글꼴이 그대로 읽힌다
 			sandbox={SLIDE_SANDBOX}
 			// 비디오 · 오디오 — 슬라이드 창은 다른 출처라 앱 창에서 누른 것(F5 · 클릭 · 「재생」)이 재생 허락으로 넘어가지 않는다.
@@ -278,7 +278,7 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size
 	// 잠긴 쪽은 읽을 창이 없어 「다 그려지면 갈아 끼우기」가 끝나지 않는다 — 바로 보인다
 	if (!file) return <LockedSlide width={size.width} height={size.height ?? (size.width * size.h) / size.w} />;
 	// 아직 다 그려진 창이 하나도 없다(처음 뜰 때) — 읽는 창은 숨기고 쪽 크기의 빈 틀(스켈레톤)을 보인다.
-	// 전에는 읽는 동안의 빈 창이 그대로 보여, 프레젠테이션을 열거나 쪽 목록을 굴리면 빈 칸에 글 · 그림이 조각조각 튀어나왔다 (2026.12.02)
+	// 전에는 읽는 동안의 빈 창이 그대로 보여, 덱을 열거나 쪽 목록을 굴리면 빈 칸에 글 · 그림이 조각조각 튀어나왔다 (2026.12.02)
 	const blank = !ready.current.has(v.k);
 	return (
 		<>
@@ -423,7 +423,7 @@ function escKey() {
 }
 
 /** 쪽을 끌 때 쪽 id 를 싣는다 — 요청칸에 놓으면 @쪽 으로 들어간다 (Talk Composer) */
-export const SLIDE_MIME = "application/x-claudeppt-slide";
+export const SLIDE_MIME = "application/x-decko-slide";
 function dragSlide(e: React.DragEvent, id: string) {
 	e.dataTransfer.setData(SLIDE_MIME, id);
 	e.dataTransfer.effectAllowed = "copyMove";
@@ -530,7 +530,7 @@ function previewItems(t: ReturnType<typeof useT>): MenuItem[] {
 
 /** 옆 영역 너비 — 이 PC 에만 남긴다(설정 파일에 넣을 만한 값이 아니다). 저장소가 막혀도 기본값으로 그린다 */
 function useWidth(key: string, init: number, min: number, max: number) {
-	const k = "claudeppt.width." + key;
+	const k = "decko.width." + key;
 	const [w, setW] = useState(() => {
 		try { const v = Number(localStorage.getItem(k)); return v ? Math.min(max, Math.max(min, v)) : init; } catch { return init; }
 	});
@@ -577,13 +577,13 @@ function Splitter({ side, at, set, label }: { side: "left" | "right"; at: number
 
 export default function Workspace() {
 	const setTool = useDeck((s) => s.setTool);
-	// 공유 폴더 우편함을 정한 프레젠테이션이면 열려 있는 동안 주고받는다 (sync.rs). 공유 프레젠테이션 창(팀원)은 소유자의 것이라 하지 않는다
+	// 공유 폴더 우편함을 정한 덱이면 열려 있는 동안 주고받는다 (sync.rs). 공유 덱 창(팀원)은 소유자의 것이라 하지 않는다
 	const line = useDeck((s) => s.line);
 	const deckDir = useDeck((s) => s.dir);
 	useSync(remote || line?.sian ? null : deckDir);
 	// 확대/축소 미리 보기 — 가리키는 쪽이 바뀌면 다시 굽는다 (Zoom.tsx)
 	useZoomThumbs();
-	// 쪽 목록 그림은 프레젠테이션을 닫거나 바꾸면 버린다 (thumbs.ts). 고쳤을 수 있으니 처음 화면 카드 그림도 버린다
+	// 쪽 목록 그림은 덱을 닫거나 바꾸면 버린다 (thumbs.ts). 고쳤을 수 있으니 처음 화면 카드 그림도 버린다
 	const deckId = useDeck((s) => s.id);
 	useEffect(() => () => { dropShots(); dropCardShot(deckDir); }, [deckId]);
 	const setCurrent = useDeck((s) => s.setCurrent);
@@ -736,7 +736,7 @@ function Rail() {
 				// 끄는 쪽이 놓을 자리 찾기(elementFromPoint)를 가리지 않게
 				if (p.el) { p.el.style.pointerEvents = "none"; p.el.style.zIndex = "5"; p.el.style.transition = "none"; }
 			}
-			// 목록 끝에 닿으면 굴린다 — 긴 프레젠테이션에서 아래 쪽을 위로 끌 때
+			// 목록 끝에 닿으면 굴린다 — 긴 덱에서 아래 쪽을 위로 끌 때
 			const r = listRef.current?.getBoundingClientRect();
 			if (r && ev.clientY < r.top + 32) listRef.current!.scrollBy(0, -14);
 			else if (r && ev.clientY > r.bottom - 32) listRef.current!.scrollBy(0, 14);
@@ -891,11 +891,11 @@ function Rail() {
 }
 
 /** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 굽는다.
- *  쪽마다 늘 띄우면 큰 프레젠테이션(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
+ *  쪽마다 늘 띄우면 큰 덱(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
  *  내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다.
  *  2026.12.02 : 미리보기를 늘 살아 있는 슬라이드 창으로 두던 것을 구운 그림으로 바꿨다 (thumbs.ts). 창은 구울 때만 잠깐 뜨고 내려간다.
- *               보이는 언저리 쪽마다 원본 크기 문서 · 런타임이 돌아 프레젠테이션 하나에 문서가 20개 남짓이었다 — 이제 무대와 앞뒤 쪽 셋만 남는다.
- *               그림은 프레젠테이션을 닫을 때까지 남아, 멀리 굴렸다 돌아와도 다시 굽지 않는다 */
+ *               보이는 언저리 쪽마다 원본 크기 문서 · 런타임이 돌아 덱 하나에 문서가 20개 남짓이었다 — 이제 무대와 앞뒤 쪽 셋만 남는다.
+ *               그림은 덱을 닫을 때까지 남아, 멀리 굴렸다 돌아와도 다시 굽지 않는다 */
 function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: number; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	// 이 쪽의 rev 만 — 방향키로 요소를 한 칸씩 옮기는 동안은 굽지 않고 멈춘 뒤 한 번 굽는다 (useSlideRev)
@@ -1154,7 +1154,7 @@ function Stage() {
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 슬라이드 창이 명령을 하지 않은 까닭 (묶기 · 풀기가 자리를 지키지 못할 때 · rt.js groupFlow). 정해 둔 글만 보인다
 		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
-		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 프레젠테이션 창에서는 소유자만 만든다
+		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 덱 창에서는 소유자만 만든다
 		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
 		// 같은 것 모두 선택 — 키로 불렀는데 더 고를 것이 없을 때만 (rt.js selectSame). 고른 결과는 선택 테두리와 상태 표시줄 「n개 선택」이 보인다
 		if (now && m.t === "sameFound") return void useDeck.getState().notify(t("sameNone"));
@@ -1486,7 +1486,7 @@ function markToPin(s: Shape, pinAt: (x: number, y: number, shape?: Shape) => voi
 	pinAt(a.x, a.y, s);
 }
 
-/** 한 쪽 위의 표시 · 핀 층. 한 쪽 보기와 이어 보기가 같이 쓴다 — 핀 번호는 프레젠테이션 전체에서 꽂은 차례다.
+/** 한 쪽 위의 표시 · 핀 층. 한 쪽 보기와 이어 보기가 같이 쓴다 — 핀 번호는 덱 전체에서 꽂은 차례다.
  *  표시의 번호 표식은 선 밖(badgeAt)에 두고 쪽 안에 가둔다 — 쪽 가장자리에 그은 표시의 번호가 잘리지 않게 */
 function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark, onPin }: { slideId: string; w: number; h: number; scale: number; drawing: boolean; active: string | null; setActive: (id: string | null) => void; onMark: (s: Shape) => void; onPin: (x: number, y: number) => void }) {
 	const pins = useDeck((s) => s.pins);
@@ -1634,7 +1634,7 @@ function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; o
 	);
 }
 
-/** 도구 띠 「메모 n」 — 이 프레젠테이션의 메모 목록 (2026.12.03). 누르면 그 쪽으로 가서 메모를 연다. 체크는 「완료」 — 메모가 사라진다.
+/** 도구 띠 「메모 n」 — 이 덱의 메모 목록 (2026.12.03). 누르면 그 쪽으로 가서 메모를 연다. 체크는 「완료」 — 메모가 사라진다.
  *  메모가 하나도 없으면 세우지 않는다 */
 function MemoList() {
 	const t = useT();
@@ -1687,7 +1687,7 @@ const FLOW_PAD = 56, FLOW_SIDE = 40, FLOW_GAP = 28;
 const flowWidth = (boxW: number, deck: Deck) => Math.max(160, Math.min(boxW - FLOW_SIDE * 2, deck.size.w));
 
 /** 모든 쪽을 세로로 늘어놓는다. 스크롤해서 화면 가운데에 온 쪽이 지금 쪽이 되고, 쪽 목록 · 방향키로 지금 쪽을 바꾸면 그 쪽으로 스크롤한다.
- *  쪽은 화면 언저리에 올 때만 띄운다(ThumbFrame 과 같은 까닭 — 큰 프레젠테이션에서 iframe 수십 개를 한꺼번에 띄우면 웹뷰가 멈춘다).
+ *  쪽은 화면 언저리에 올 때만 띄운다(ThumbFrame 과 같은 까닭 — 큰 덱에서 iframe 수십 개를 한꺼번에 띄우면 웹뷰가 멈춘다).
  *  누르면 그 쪽이 지금 쪽, 두 번 누르면 한 쪽 보기로 그 쪽을 크게 연다.
  *  펜 · 화살표 · 범위는 여기서도 쪽마다 긋는다(SlideMarks). 글자 고치기 · 끌어 옮기기는 한 쪽 보기에서 한다 */
 function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {

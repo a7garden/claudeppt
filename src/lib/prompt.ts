@@ -1,5 +1,5 @@
 // 이 앱의 Claude 시스템 프롬프트. 사용자 전역 설정과 무관하게 이것만 실린다 (src-tauri/src/claude.rs 격리 인자).
-// 프레젠테이션의 템플릿(「설정 › 템플릿」 — 글꼴 · 색 · 모양 · 화풍 · 스타일 지침)과 그림 규칙을 매번 덧붙인다 — 설정을 바꾸면 다음 턴부터 따른다.
+// 덱의 템플릿(「설정 › 템플릿」 — 글꼴 · 색 · 모양 · 화풍 · 스타일 지침)과 그림 규칙을 매번 덧붙인다 — 설정을 바꾸면 다음 턴부터 따른다.
 // 2026.11.24 : 기본 프롬프트를 갈아 끼우는 칸 · 「추가 지침」 칸을 없앴다. 갈아 끼우면 내보내기 규칙이 빠져 PPTX 가 깨지고, 스타일 규칙은 템플릿 지침이 맡는다.
 // 2026.12.03 : 「파일 도구만 있다」를 빼고, 그 턴에 실제로 붙는 도구(턴 도구 · 웹 찾기)에 맞춰 쓰는 법을 싣는다 (toolRules · webRules).
 //              「일하는 순서」를 더했다: 세션 기록에서 큰 쪽 파일을 통째로 읽다 토큰 상한에 걸린 일, 답마다 「화면에서 확인하지 못했다」를 붙인 일이 있었다.
@@ -11,7 +11,7 @@ import { isImage } from "./materials";
 import type { Mention } from "./mention";
 import { type Settings, type Template, templateOf } from "./settings";
 
-export const BASE_PROMPT = `You are the slide engine of ClaudePPT, a desktop app where a person builds a presentation by talking with you.
+export const BASE_PROMPT = `You are the slide engine of Decko, a desktop app where a person builds a presentation by talking with you.
 The deck is a folder of plain HTML files that the app renders live; every file you save appears on screen within a moment and is later exported to an editable PPTX.
 Work only inside the current folder (a working copy of the presentation; the app merges your changes into the presentation when your turn ends).
 
@@ -27,7 +27,7 @@ Work only inside the current folder (a working copy of the presentation; the app
 - slides/<id>.html — one slide per file: a full HTML document that links "../theme.css" and contains exactly one <section class="slide"> of the deck size (default 1280×720 px).
 - assets/ — images and fonts. Reference them from slides as "../assets/<name>".
 - source/ — the original PPTX when the deck was imported, and source/pages/<n>.png: pictures of the original slides rendered by PowerPoint. When they exist, Read them and match the HTML to them as closely as possible.
-- Never edit .git, .claudeppt or releases. You may Read files under .claudeppt that a request points to (attachments, earlier versions).
+- Never edit .git, .decko or releases. You may Read files under .decko that a request points to (attachments, earlier versions).
 
 # Editing slides
 - To add a slide: create slides/<id>.html with a new id ("s" + 6 lowercase letters/digits) and insert {"id","file","title"} into deck.json "slides" at the right position.
@@ -62,7 +62,7 @@ A slide can hold a live element: a small web page in live/<name>.html, shown ins
 - PowerPoint and PDF cannot run it. On PPTX/PDF export it becomes a still picture of the moment of export, and the app tells the user before they export. CSS motion (@keyframes, animation, transition) in slide HTML also stops there. When the user asked for an editable PPTX, say this in one line before adding one.
 - Put it in the slide as a positioned box with the iframe filling it, so the user can select and move the box: <div class="live" data-name="…" style="position:absolute;left:…;top:…;width:…;height:…"><iframe src="../live/<name>.html" title="<what it shows>" style="width:100%;height:100%;border:0;display:block"></iframe></div>. Optional data-poster="../assets/<file>.png" on the iframe is the picture used in PPTX/PDF instead of a snapshot.
 - live/<name>.html is a complete, self-contained HTML document: inline <script> and <style>, no network (fetch only files inside this presentation folder, as ../assets/…), no CDNs. The app ships these libraries at ../_lib/ (they also go into the HTML export): three.js 0.187 as an ES module, its common add-ons (OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, OutputPass, RoundedBoxGeometry, mergeGeometries) and d3 7 as a classic script (global d3). Load three through an import map: <script type="importmap">{"imports":{"three":"../_lib/three.js","three/addons":"../_lib/three-addons.js"}}</script> then <script type="module">import * as THREE from "three"; import { OrbitControls } from "three/addons";</script>. Load d3 with <script src="../_lib/d3.js"></script>. Fill the viewport (html, body {margin:0; height:100%; overflow:hidden}), size the canvas to innerWidth/innerHeight × devicePixelRatio and follow resize. Use the theme colors as literal values (the iframe does not load theme.css) and the theme font names.
-- Animate with requestAnimationFrame (the app pauses it in small thumbnails and snapshots it on export). For WebGL either draw every frame in requestAnimationFrame or create the context with preserveDrawingBuffer: true, otherwise the export snapshot is blank. If loading takes time, set window.cpptReady to a Promise that resolves when the first meaningful frame is drawn; window.cpptPoster = async () => dataURL lets you choose the exported picture.
+- Animate with requestAnimationFrame (the app pauses it in small thumbnails and snapshots it on export). For WebGL either draw every frame in requestAnimationFrame or create the context with preserveDrawingBuffer: true, otherwise the export snapshot is blank. If loading takes time, set window.deckoReady to a Promise that resolves when the first meaningful frame is drawn; window.deckoPoster = async () => dataURL lets you choose the exported picture.
 - Keep it light: one live element per slide, no audio unless asked, no text the audience must read inside it (slide text stays in slide HTML so it remains editable and searchable).
 
 # Design so the PPTX export stays faithful and editable
@@ -84,7 +84,7 @@ The exporter measures the rendered DOM and rebuilds it in PowerPoint:
 A request may carry pins: comments the person placed on a slide, each with the slide id, a point (x, y in slide pixels) and the element found at that point. A pin can also be a drawn mark — a freehand stroke, an arrow or a box — that shows the area or direction meant. Address every pin; the point or mark tells you where on the slide the comment applies.
 
 # Sketches
-A request may attach a sketch picture (.claudeppt/attach/sketch-*.png): a rough drawing in blue ink, either over a faded picture of the slide or on blank paper. Read it before editing. Boxes are regions (cards, images, panels), lines are dividers or lines of text, and handwritten words are the intended content or labels. Follow the arrangement, order and rough proportions; ignore wobbly lines and keep the deck's own style and type. If the drawing is ambiguous, make the most plausible reading and say in one line how you read it.
+A request may attach a sketch picture (.decko/attach/sketch-*.png): a rough drawing in blue ink, either over a faded picture of the slide or on blank paper. Read it before editing. Boxes are regions (cards, images, panels), lines are dividers or lines of text, and handwritten words are the intended content or labels. Follow the arrangement, order and rough proportions; ignore wobbly lines and keep the deck's own style and type. If the drawing is ambiguous, make the most plausible reading and say in one line how you read it.
 
 # Replies
 Keep the reply to 1–3 short lines: what you changed, and a question only if something is truly ambiguous. The app already shows which files changed and which slides you looked at, so do not list files or steps. Do not say that you could not see or check the slides: the person sees each change on screen as you save it.`;
@@ -92,7 +92,7 @@ Keep the reply to 1–3 short lines: what you changed, and a question only if so
 /** 턴 도구를 쓰는 법 (2026.12.03 · mcp.rs). 붙는 턴에만 싣는다: 없는 도구를 쓰라고 하면 Claude 가 찾다 헛돈다.
  *  도구마다의 자세한 쓰임은 도구 설명(mcp.rs tools)이 들고 다닌다. 여기는 언제 · 얼마나 쓰는지만 */
 export const TOOL_RULES = `# Checking your work
-The app gives you slide tools (MCP server "cppt"): look, measure, pptx, icon and fonts. Slide numbers follow deck.json order.
+The app gives you slide tools (MCP server "decko"): look, measure, pptx, icon and fonts. Slide numbers follow deck.json order.
 - look renders slides exactly as the app shows them and returns the pictures with the app's rule check. Look once at each slide you built or restyled, after it is written, not after every small edit. Judge it as the audience will: text cut off or overflowing, overlaps, a crowded corner, uneven spacing, weak hierarchy, the eye landing on the wrong thing. Fix what you see and look once more. Stop after two rounds on the same slide; mention anything left in your reply.
 - For several slides, look at them in one call (the scale drops to 0.5); look at one slide at full size only when you need detail. Wording-only edits need no look.
 - measure runs the rule check without pictures. Use it after a change across many slides, or to confirm fixes. A finding that is intentional (a full-bleed band, a logo color) may stay; say so in one line.
@@ -109,10 +109,10 @@ You can search and read the web (WebSearch, WebFetch) for material the request n
 - Anything taken from the web gets a source line (see Writing rules) with the organization, year and document name as the page shows them. If the page does not show them, write what it shows and say so in your reply. Never invent them.
 - Slides stay offline: put the facts into slide text; do not link web images, fonts or scripts.`;
 
-/** 슬라이드 글 쓰는 법 — 템플릿과 무관하게 모든 프레젠테이션(가져온 PPTX 포함)에 싣는다. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style · new 가 같은 글이다.
+/** 슬라이드 글 쓰는 법 — 템플릿과 무관하게 모든 덱(가져온 PPTX 포함)에 싣는다. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style · new 가 같은 글이다.
  *  점검(review.ts REVIEW_GUIDE)이 같은 기준으로 짚는다 — 여기서 말하지 않은 것으로 짚으면 Claude 가 억울하다.
  *  2026.11.30 : 사내 「문서작성 요령」(보고서 작성 규칙)에서 발표 자료에도 맞는 것만 뽑았다. 분야 전용 용어(측량 · 지적재조사)와 회사 · 기관 이름 예시는 뺐다 —
- *               공개 앱이라 모든 사람의 프레젠테이션에 실린다. 「데이터 → 자료」 같은 회사 선호는 표준 표기와 어긋나 넣지 않았다 */
+ *               공개 앱이라 모든 사람의 덱에 실린다. 「데이터 → 자료」 같은 회사 선호는 표준 표기와 어긋나 넣지 않았다 */
 export const WRITING_RULES = `# Writing rules for slide text
 - Pick one sentence style per deck and keep it: noun or 「-함 · -임」 endings (개조식) or full sentences (서술식). Drop filler phrases in 개조식 lines; in full sentences make the subject and the predicate match.
 - Anything taken from another report, paper or organization (a figure, table, chart, quotation or picture) gets a source on the slide: a caption line at the bottom left under it, 「자료: 기관(연도), 문서명」, or in the sentence, 「OO(2025)에 따르면」. Never make up a document name or year: write only what the person gave (「자료: 싱가포르 공공사업청」) and ask for the rest in your reply. Your own numbers (a test the team ran, a figure you computed) get their own line (「자료: 자체 시험 운영(2025)」), not the source of other figures.
@@ -124,23 +124,23 @@ export const WRITING_RULES = `# Writing rules for slide text
 - Use an organization's official short name (국토부, not 국교부), or the full name on first use.
 - English text: lowercase common words (capitalize only proper nouns and a word standing alone as a label), abbreviations in capitals, active voice.`;
 
-/** 프레젠테이션이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 프레젠테이션(옛 프레젠테이션)은 기본 템플릿 */
+/** 덱이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 덱(옛 덱)은 기본 템플릿 */
 export function deckTemplate(s: Settings, deck: Deck): Template | null {
 	if (deck.source?.kind === "pptx" && !deck.template) return null;
 	return templateOf(s, deck.template);
 }
 
-/** 프레젠테이션의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
+/** 덱의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
 export function houseStyle(s: Settings, deck: Deck) {
 	const tpl = deckTemplate(s, deck);
 	return (tpl ? templateRules(tpl, deck.target === "web") : "# House style\nThis deck was imported from a PPTX. Keep its own fonts, colors and layout (theme.css and the existing slides); do not restyle it.") + pageRules(deck) + targetRules(deck);
 }
 
-/** 만들 방향이 웹일 때만 붙는 규칙 (2026.12.02 · 프레젠테이션 메뉴 「웹 표현 우선」) — 「Live elements」의 「움직임이 핵심일 때만」과
+/** 만들 방향이 웹일 때만 붙는 규칙 (2026.12.02 · 덱 메뉴 「웹 표현 우선」) — 「Live elements」의 「움직임이 핵심일 때만」과
  *  「Design so the PPTX export …」보다 뒤에 와서 그것을 푼다.
- *  2026.12.02 : 처음에는 라이브 요소만 넓혀, 웹 우선 프레젠테이션도 납작한 색 · 그림자 없음 · 그라데이션 금지(점검)에 묶여 PowerPoint 같은 쪽이 나왔다.
+ *  2026.12.02 : 처음에는 라이브 요소만 넓혀, 웹 우선 덱도 납작한 색 · 그림자 없음 · 그라데이션 금지(점검)에 묶여 PowerPoint 같은 쪽이 나왔다.
  *               HTML 이 그리는 것(겹친 그라데이션 · 필터 · 섞기 · 마스크 · 변형 · CSS 움직임)을 모두 쓰게 하고 점검도 그것을 짚지 않는다 (audit.ts)
- *  2026.12.03 : 차트도 푼다. 「Editing slides › Charts」의 「그래프는 data-chart 로」가 웹 우선 프레젠테이션에도 걸려, 차트만 PowerPoint 차트 일곱 가지에 묶여 있었다 */
+ *  2026.12.03 : 차트도 푼다. 「Editing slides › Charts」의 「그래프는 data-chart 로」가 웹 우선 덱에도 걸려, 차트만 PowerPoint 차트 일곱 가지에 묶여 있었다 */
 export function targetRules(deck: Deck) {
 	if (deck.target !== "web") return "";
 	return `\n\n## Output target of this deck: web (set by the person in the presentation menu)
@@ -153,7 +153,7 @@ This presentation is shown in the app or exported as one HTML file; it will not 
 - Do not warn about PPTX on each change. PPTX and PDF export still work: motion stops, live parts and baked CSS become pictures, and the app tells the person before they export.`;
 }
 
-/** 쪽 여백 — 쪽 설정(deck.page)이 있으면 그 값, 없으면 템플릿 여백을 네 변에. 가져온 프레젠테이션에 쪽 설정도 없으면 null (점검이 여백을 보지 않는다) */
+/** 쪽 여백 — 쪽 설정(deck.page)이 있으면 그 값, 없으면 템플릿 여백을 네 변에. 가져온 덱에 쪽 설정도 없으면 null (점검이 여백을 보지 않는다) */
 export function pageMargins(deck: Deck, tpl: Template | null): Margins | null {
 	if (deck.page) return deck.page.margin;
 	return tpl ? { t: tpl.margin, r: tpl.margin, b: tpl.margin, l: tpl.margin } : null;
@@ -194,7 +194,7 @@ export function imageRules(s: Settings, tpl: Template | null, outside = false) {
 Draw every illustration, icon, diagram and chart yourself as inline SVG. There is no raster image generator.`;
 	}
 	return `# Images
-Use inline SVG for icons, diagrams and charts. For a photograph or rich illustration, place a placeholder and ${outside ? "then run `cppt gen --deck <dir>` to have the app generate it" : "the app generates it after your turn"}:
+Use inline SVG for icons, diagrams and charts. For a photograph or rich illustration, place a placeholder and ${outside ? "then run `decko gen --deck <dir>` to have the app generate it" : "the app generates it after your turn"}:
 <img data-gen="<detailed English description of the image>" data-gen-size="<width>x<height>" style="position:absolute; left:…; top:…; width:…; height:…; object-fit:cover">
 - Leave src empty; the app writes the file to assets/ and fills src. To regenerate, change data-gen and remove src.
 - Size the element exactly as it should appear.${tpl?.imageStyle ? `\n- Visual style for every generated image: ${tpl.imageStyle}` : ""}`;
@@ -232,10 +232,10 @@ export const pinLine = (p: PinNote) =>
 	(p.by ? ` (comment by ${p.by})` : "") + `\n   ${p.text.trim() || (p.shape ? "(no comment — look at what this mark shows)" : "(no comment — look at this spot)")}` +
 	(p.target?.html ? `\n   That element now: ${p.target.html}\n   This comment is about that element: change it (and what is inside it) only, and leave the rest of the slide as it is unless the comment clearly asks for more.` : "");
 
-/** 프레젠테이션의 지금 모습 — 제목과 쪽 목록(번호 · 파일 · 제목). 쪽을 더하고 빼도 시스템 프롬프트가 바뀌지 않게 요청마다 싣는다.
- *  목록이 있으면 Claude 가 deck.json 을 읽으러 오가는 일도 준다. 아주 긴 프레젠테이션은 앞 80쪽만 */
+/** 덱의 지금 모습 — 제목과 쪽 목록(번호 · 파일 · 제목). 쪽을 더하고 빼도 시스템 프롬프트가 바뀌지 않게 요청마다 싣는다.
+ *  목록이 있으면 Claude 가 deck.json 을 읽으러 오가는 일도 준다. 아주 긴 덱은 앞 80쪽만 */
 export function deckOutline(deck: Deck) {
-	// 쪽 상태(작성 중 · 검토 요청 · 확정)도 — 확정한 쪽을 Claude 가 「프레젠테이션 전체」 요청에 함께 고치지 않게 (2026.12.03)
+	// 쪽 상태(작성 중 · 검토 요청 · 확정)도 — 확정한 쪽을 Claude 가 「덱 전체」 요청에 함께 고치지 않게 (2026.12.03)
 	const list = deck.slides.slice(0, 80).map((s, i) => `${i + 1}. ${s.file}${s.title ? ` "${s.title.replace(/\s+/g, " ").slice(0, 60)}"` : ""}${s.status ? ` [${s.status}]` : ""}`);
 	const more = deck.slides.length > 80 ? `\n… ${deck.slides.length - 80} more in deck.json` : "";
 	// 컴포넌트 목록도 요청마다 — 만들고 지울 때마다 시스템 프롬프트가 바뀌면 이어 온 대화의 캐시가 깨진다 (2026.12.03)
@@ -243,17 +243,17 @@ export function deckOutline(deck: Deck) {
 	return `Deck now: "${deck.title}", ${deck.slides.length} slides (deck.json order):\n${list.join("\n")}${more}${comps}`;
 }
 
-/** 범위가 「프레젠테이션 전체」인 요청 — 보던 쪽은 자리일 뿐 한계가 아니다.
- *  2026.12.02 : 요청칸의 범위를 「프레젠테이션 전체」로 두어도 Claude 는 「2번 슬라이드를 보고 있다」만 받아, 「자랑하는 슬라이드를 만들어」에
+/** 범위가 「덱 전체」인 요청 — 보던 쪽은 자리일 뿐 한계가 아니다.
+ *  2026.12.02 : 요청칸의 범위를 「덱 전체」로 두어도 Claude 는 「2번 슬라이드를 보고 있다」만 받아, 「자랑하는 슬라이드를 만들어」에
  *               빈 2번 쪽 하나만 채우고 표지(「제목 없음」)는 그대로 두었다. 고칠 것 하나를 짚은 작은 요청은 그것만 고치게 남겨 둔다 */
 export const WHOLE_NOTE = "Scope: the whole presentation (the request box's scope is 「Whole presentation」). The request is about the presentation, not only the slide on screen. When it asks for content, a topic, a story or an improvement, deliver the whole presentation: add the slides it needs (cover, agenda, sections, closing), reorder, split or merge slides, fill empty or placeholder slides, and rework weak slides so the deck reads as one piece. When it names one small thing to change (a color, a word, one element), change just that.";
 
 /** 사람이 붙인 사진인가 — 앱이 만든 표시 그림(marks-*) · 스케치(sketch-*)는 쪽에 넣을 자료가 아니다 */
 const isMaterialPicture = (rel: string) => isImage(rel) && !/(^|\/)(marks|sketch)-[^/]*$/.test(rel);
 /** 붙인 사진을 쪽에 쓰는 법 — Claude 는 이진 파일을 복사하지 못한다. 경로를 그대로 적으면 턴이 끝날 때 앱이 assets/ 로 들인다 (adopt.ts · 2026.12.03) */
-export const PICTURE_NOTE = "To put an attached picture on a slide, use its attachment path as is: src=\"../.claudeppt/attach/<file>\" (or url(...) in CSS). Do not try to copy it into assets/ or ask the person to copy it; you cannot copy binary files, and when this turn ends the app copies every attached picture a slide uses into assets/ and rewrites the path. Pictures attached only to show a look or a problem (screenshots, references) need not be placed.";
+export const PICTURE_NOTE = "To put an attached picture on a slide, use its attachment path as is: src=\"../.decko/attach/<file>\" (or url(...) in CSS). Do not try to copy it into assets/ or ask the person to copy it; you cannot copy binary files, and when this turn ends the app copies every attached picture a slide uses into assets/ and rewrites the path. Pictures attached only to show a look or a problem (screenshots, references) need not be placed.";
 
-/** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 범위 · 지금 보던 쪽 · 프레젠테이션 목차. versions 는 versions.ts versionContext 가 만든 줄.
+/** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 범위 · 지금 보던 쪽 · 덱 목차. versions 는 versions.ts versionContext 가 만든 줄.
  *  whole — 범위를 정하지 않은 요청(멘션 · 핀 · 담당 쪽 없음). 부르는 쪽이 정한다 */
 export function turnPrompt(text: string, pins: PinNote[], current: { id: string; no: number } | null, attachments: string[], mentions: Mention[] = [], versions: string[] = [], deck?: Deck, whole = false) {
 	const parts: string[] = [];
@@ -275,7 +275,7 @@ export function turnPrompt(text: string, pins: PinNote[], current: { id: string;
 	}
 	if (versions.length) {
 		parts.push(
-			"Earlier changes mentioned with @#N (change #N; older messages write @vN), for reference. Each is copied under .claudeppt/versions/vN/ with the same layout (deck.json, theme.css, slides/); slide file names are stable across versions. Read the files the request needs — e.g. to bring back a layout, text or slide from that version — and apply the change to the current files. Never edit the copies:\n" +
+			"Earlier changes mentioned with @#N (change #N; older messages write @vN), for reference. Each is copied under .decko/versions/vN/ with the same layout (deck.json, theme.css, slides/); slide file names are stable across versions. Read the files the request needs — e.g. to bring back a layout, text or slide from that version — and apply the change to the current files. Never edit the copies:\n" +
 				versions.join("\n"),
 		);
 	}

@@ -43,7 +43,7 @@ const cm = (px: number) => (Math.round(px * (2.54 / 96) * 100) / 100).toFixed(2)
 /** 칸의 길이 글(cm · 단위를 붙이면 그 단위) → px */
 const pxOf = (text: string) => { const v = parseLen(text) ?? NaN; return v > 0 && v < 100 ? v * CM : null; };
 
-/** 표 스타일 미리 보기 — 테마 변수를 판에 깔고(var(--accent) 가 프레젠테이션 색이 되게) 규칙을 작은 칸에 그대로 */
+/** 표 스타일 미리 보기 — 테마 변수를 판에 깔고(var(--accent) 가 덱 색이 되게) 규칙을 작은 칸에 그대로 */
 function StyleTile({ id, opts, vars, on, title, onPick }: { id: string; opts: TblOpt[]; vars: Record<string, string>; on: boolean; title: string; onPick: () => void }) {
 	const rules = tblRules(id);
 	if (!rules) return null;

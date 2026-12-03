@@ -1,21 +1,21 @@
 // 바깥 제어 — 앱 밖 Claude Code 가 CLI 로 보낸 명령을 받아 처리한다 (src-tauri/src/control.rs · cli.rs).
 //
-//   status · refresh         열린 프레젠테이션 · 앱 안 Claude 가 일하는 중인지 / CLI 가 판을 남긴 뒤 판 목록 다시 읽기
-//   open                     프레젠테이션을 화면에 연다 · 그 쪽으로 간다
-//   new · import             저장 폴더에 새 프레젠테이션 — 앱의 처음 화면 · 가져오기와 같은 길(createDeck · flows.importDeck)
+//   status · refresh         열린 덱 · 앱 안 Claude 가 일하는 중인지 / CLI 가 판을 남긴 뒤 판 목록 다시 읽기
+//   open                     덱을 화면에 연다 · 그 쪽으로 간다
+//   new · import             저장 폴더에 새 덱 — 앱의 처음 화면 · 가져오기와 같은 길(createDeck · flows.importDeck)
 //   export · shot · inspect  웹뷰가 쪽을 그려야 하는 일 — 내보내기와 같은 런타임(rt.js)의 extract · snapshot 을 쓴다
 //   check · audit · release  비교 검사 · 점검 · 릴리즈 — 앱의 단추와 같은 함수(runCheck · runAudit · makeRelease)
-//   style                    프레젠테이션이 따를 스타일 · 그림 규칙 — 앱 안 Claude 의 시스템 프롬프트와 같은 글(prompt.ts houseStyle · imageRules)
+//   style                    덱이 따를 스타일 · 그림 규칙 — 앱 안 Claude 의 시스템 프롬프트와 같은 글(prompt.ts houseStyle · imageRules)
 //   pins · unpin             사용자가 꽂은 핀을 앱 안 턴과 같은 글(pinLine) · 같은 표시 그림(markedPictures)으로 / 다 고친 핀 지우기
 //   gen                      그림 자리(data-gen) 채우기 — 앱 안 턴 끝과 같은 함수(fillGenerated)
-//   touch                    CLI 가 프레젠테이션을 다룰 때마다 알린다 → store.outside. 그 프레젠테이션에서 보내기 전에 한 번 묻는다
+//   touch                    CLI 가 덱을 다룰 때마다 알린다 → store.outside. 그 덱에서 보내기 전에 한 번 묻는다
 //   agent_*                  앱 안 턴의 도구 (2026.12.03 · MCP 다리 mcp.rs → control.rs 「턴 도구」). 지금 도는 턴의 작업 사본만 온다.
 //                            look(그림 + 규칙 점검) · measure(규칙 점검) · pptx(PPTX 에서 굳는 것) · icon(아이콘 찾기) · fonts(깔린 글꼴).
 //                            답은 MCP 내용 꼴({content, isError?})이다. 글은 Claude 가 읽으므로 영어로 쓴다
 //
-// 열려 있지 않은 프레젠테이션도 화면을 바꾸지 않고 처리한다 — deck:// 에 잠깐 올렸다가(api.open) 감시만 내린다.
+// 열려 있지 않은 덱도 화면을 바꾸지 않고 처리한다 — deck:// 에 잠깐 올렸다가(api.open) 감시만 내린다.
 // 오래 걸리는 일은 오른쪽 아래 진행 막대(jobs)에 「CLI · …」 로 보인다 — 사용자가 밖에서 무엇을 시켰는지 알게.
-// 앱 안 Claude 가 일하는 중이면 화면의 프레젠테이션을 바꾸지 않는다 — 프레젠테이션을 닫으면 그 턴이 멈춘다 (store.closeProject).
+// 앱 안 Claude 가 일하는 중이면 화면의 덱을 바꾸지 않는다 — 덱을 닫으면 그 턴이 멈춘다 (store.closeProject).
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -35,18 +35,18 @@ import { makeRelease, OUTSIDE_MS, type Pin, type Release, sameDir, useDeck } fro
 type Args = Record<string, any>;
 
 
-/** 프레젠테이션을 deck:// 에 올려 둔 채 fn 을 돌린다. 화면에 열린 프레젠테이션이면 그 id 를 그대로 쓴다 */
+/** 덱을 deck:// 에 올려 둔 채 fn 을 돌린다. 화면에 열린 덱이면 그 id 를 그대로 쓴다 */
 async function withDeck<T>(dir: string, fn: (id: string, deck: Deck) => Promise<T>): Promise<T> {
 	const deck = await readDeck(dir);
 	const st = useDeck.getState();
 	if (sameDir(st.dir, dir)) return fn(st.id, deck);
-	// 열린 프레젠테이션은 openProject 가 글꼴을 이었다. 열지 않은 프레젠테이션도 그리기 전에 잇는다 — 안 그러면 쪽 그림 · 내보내기가 대체 글꼴로 나온다
+	// 열린 덱은 openProject 가 글꼴을 이었다. 열지 않은 덱도 그리기 전에 잇는다 — 안 그러면 쪽 그림 · 내보내기가 대체 글꼴로 나온다
 	await linkFonts(dir, deck).catch(() => {});
 	const id = await api.open(dir);
 	try {
 		return await fn(id, deck);
 	} finally {
-		// 연 만큼 닫는다 — 감시는 연 수를 세어, 그새 사용자가 이 프레젠테이션을 열었으면 그쪽 몫으로 남는다 (project.rs project_close)
+		// 연 만큼 닫는다 — 감시는 연 수를 세어, 그새 사용자가 이 덱을 열었으면 그쪽 몫으로 남는다 (project.rs project_close)
 		await api.close(id).catch(() => {});
 	}
 }
@@ -90,7 +90,7 @@ async function inspectSlides(id: string, deck: Deck, list: { no: number; ref: De
 
 // ── 턴 도구 (agent_*) ──
 // 턴 하나가 도구를 여러 번 부르므로 작업 사본을 deck:// 에 올려 두고 잠깐 쉬면 내린다. 부를 때마다 올렸다 내리면 처음 그리기(약 4초)를 매번 치른다.
-// 글꼴은 잇지 않는다(linkFonts 는 theme.css 를 고쳐 쓴다). 작업 사본은 글꼴을 이어 둔 프레젠테이션의 사본이라 이미 이어져 있고, 앱이 쓴 줄이 Claude 의 변경에 섞이면 안 된다
+// 글꼴은 잇지 않는다(linkFonts 는 theme.css 를 고쳐 쓴다). 작업 사본은 글꼴을 이어 둔 덱의 사본이라 이미 이어져 있고, 앱이 쓴 줄이 Claude 의 변경에 섞이면 안 된다
 const mounts = new Map<string, { id: Promise<string>; timer?: ReturnType<typeof setTimeout> }>();
 const MOUNT_IDLE = 90_000;
 
@@ -235,17 +235,17 @@ function pick(deck: Deck, nums: number[] | null) {
 	const all = deck.slides.map((ref, i) => ({ no: i + 1, ref }));
 	if (!nums) return all;
 	const bad = nums.filter((n) => n < 1 || n > all.length);
-	if (bad.length) throw new Error(`없는 쪽: ${bad.join(", ")} (이 프레젠테이션은 ${all.length}쪽)`);
+	if (bad.length) throw new Error(`없는 쪽: ${bad.join(", ")} (이 덱은 ${all.length}쪽)`);
 	return nums.map((n) => all[n - 1]);
 }
 
 const titleOf = (dir: string, d: Deck) => d.title || dir.split(/[\\/]/).pop();
 
-/** 프레젠테이션의 핀 — 화면에 열린 프레젠테이션이면 앱이 쥔 것(파일보다 앞설 수 있다), 아니면 .claudeppt/pins.json */
+/** 덱의 핀 — 화면에 열린 덱이면 앱이 쥔 것(파일보다 앞설 수 있다), 아니면 .decko/pins.json */
 async function pinsOf(dir: string): Promise<Pin[]> {
 	const st = useDeck.getState();
 	if (sameDir(st.dir, dir)) return st.pins;
-	try { return JSON.parse(await api.readText(dir, ".claudeppt/pins.json")); } catch { return []; }
+	try { return JSON.parse(await api.readText(dir, ".decko/pins.json")); } catch { return []; }
 }
 
 function status() {
@@ -263,13 +263,13 @@ function status() {
 	};
 }
 
-/** 화면의 프레젠테이션을 바꾼다. 앱 안 Claude 가 다른 프레젠테이션을 고치는 중이면 바꾸지 않는다 */
+/** 화면의 덱을 바꾼다. 앱 안 Claude 가 다른 덱을 고치는 중이면 바꾸지 않는다 */
 async function show(dir: string, slide?: number | null) {
 	const st = useDeck.getState();
 	if (!sameDir(st.dir, dir)) {
-		if (st.running) throw new Error("앱 안 Claude 가 다른 프레젠테이션을 고치는 중이라 화면을 바꾸지 않았다");
+		if (st.running) throw new Error("앱 안 Claude 가 다른 덱을 고치는 중이라 화면을 바꾸지 않았다");
 		await st.openProject(dir);
-		// 다른 프레젠테이션 창만 남아 main 을 숨겨 두었으면 다시 보인다 — 보이지 않는 창에 프레젠테이션을 열면 사람은 열린 줄 모른다 (windows.ts)
+		// 다른 덱 창만 남아 main 을 숨겨 두었으면 다시 보인다 — 보이지 않는 창에 덱을 열면 사람은 열린 줄 모른다 (windows.ts)
 		getCurrentWindow().show().catch(() => {});
 	}
 	if (slide) useDeck.getState().setCurrent(slide - 1);
@@ -302,7 +302,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		// 해결된 의견(협업)은 빼고, 팀원이 남긴 의견이면 누구의 것인지 함께 준다
 		const all: PinNote[] = (await pinsOf(dir)).filter((p) => !p.done).map((p, i) => ({ n: i + 1, slide: p.slide, slideNo: order(p.slide), x: p.x, y: p.y, text: p.text, target: p.target, shape: p.shape, by: p.by }));
 		const want = Array.isArray(slides) ? all.filter((p) => slides.includes(p.slideNo)) : all;
-		// 표시 그림 — 좌표 글만으로는 「어디를 가리키는지」를 자주 잘못 짚는다. 앱 안 턴과 같은 그림을 .claudeppt/attach 에 굽는다
+		// 표시 그림 — 좌표 글만으로는 「어디를 가리키는지」를 자주 잘못 짚는다. 앱 안 턴과 같은 그림을 .decko/attach 에 굽는다
 		const pictures = marks && want.length ? await withDeck(dir, (id, d) => markedPictures(dir, id, d, want)) : [];
 		return {
 			count: all.length,
@@ -330,10 +330,10 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		if (bad.length) throw new Error(`없는 핀: ${bad.join(", ")} (핀 ${all.length}개)`);
 		const drop = Array.isArray(nums) ? all.filter((_, i) => nums.includes(i + 1)) : all;
 		const st = useDeck.getState();
-		// 화면에 열린 프레젠테이션은 앱이 핀을 쥐고 있다 — 파일만 고치면 다음 핀 변경 때 앱이 옛 목록으로 덮어쓴다
+		// 화면에 열린 덱은 앱이 핀을 쥐고 있다 — 파일만 고치면 다음 핀 변경 때 앱이 옛 목록으로 덮어쓴다
 		// 되돌리기에 쌓지 않는다 — 사람이 지운 것이 아니라 CLI 가 고친 뒤 걷은 것이다
 		if (sameDir(st.dir, dir)) for (const p of drop) useDeck.getState().removePin(p.id, undefined, true);
-		else await api.writeText(dir, ".claudeppt/pins.json", JSON.stringify(every.filter((p) => !drop.includes(p)), null, 1));
+		else await api.writeText(dir, ".decko/pins.json", JSON.stringify(every.filter((p) => !drop.includes(p)), null, 1));
 		return { removed: drop.length, left: all.length - drop.length };
 	},
 
@@ -341,7 +341,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 		const s = useSettings.getState().s;
 		if (s.image.provider === "svg") throw new Error("그림 생성 방식이 SVG 라 그림을 만들지 않는다 — 인라인 SVG 로 그린다 (사용자가 앱 설정에서 바꿀 수 있다)");
 		const st = useDeck.getState();
-		if (st.running && sameDir(st.dir, dir)) throw new Error("앱 안 Claude 가 이 프레젠테이션을 고치는 중이다 — status --wait 뒤에 다시 한다");
+		if (st.running && sameDir(st.dir, dir)) throw new Error("앱 안 Claude 가 이 덱을 고치는 중이다 — status --wait 뒤에 다시 한다");
 		const deck = await readDeck(dir);
 		let tried = 0;
 		const errors = await job(`${titleOf(dir, deck)} · ${tNow("generating")}`, (step) => fillGenerated(dir, deck, s, () => step(++tried, 0)));
@@ -364,7 +364,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 	new: async ({ title, template, open }) => {
 		const s = useSettings.getState().s;
 		const t = String(title || "").trim() || tNow("untitled");
-		// --template 은 이름(또는 id). 없거나 못 찾으면 「새 프레젠테이션」 템플릿 — 틀린 이름은 조용히 넘기지 않고 고를 수 있는 이름을 알린다
+		// --template 은 이름(또는 id). 없거나 못 찾으면 「새 덱」 템플릿 — 틀린 이름은 조용히 넘기지 않고 고를 수 있는 이름을 알린다
 		const want = String(template || "").trim();
 		const tpl = want ? s.templates.find((x) => x.name === want || x.id === want) : undefined;
 		if (want && !tpl) throw new Error(`없는 템플릿: ${want} (있는 것: ${s.templates.map((x) => x.name).join(", ")})`);
@@ -407,8 +407,8 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 					// 화면의 「PDF」와 같다 — PowerPoint 가 PPTX 를 PDF 로. 없으면 쪽 그림 PDF (글자를 고를 수 없다)
 					let pictures = false;
 					try {
-						await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
-						await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), out);
+						await api.writeBytes(dir, ".decko/run/pdf.pptx", b.data);
+						await api.pptPdf(join(dir, ".decko", "run", "pdf.pptx"), out);
 					} catch {
 						pictures = true;
 						const { slidesPdf } = await import("./pdf");
@@ -490,7 +490,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 
 let started = false;
 
-/** 설정을 읽은 뒤 한 번 부른다 — 저장 폴더 · 템플릿이 있어야 새 프레젠테이션을 만든다 */
+/** 설정을 읽은 뒤 한 번 부른다 — 저장 폴더 · 템플릿이 있어야 새 덱을 만든다 */
 export async function startRemote() {
 	if (started) return;
 	started = true;

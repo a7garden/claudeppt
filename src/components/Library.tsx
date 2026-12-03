@@ -1,7 +1,7 @@
-// 처음 화면의 프레젠테이션 관리 (2026.12.02) — 왼쪽 탐색 · 오른쪽 카드.
-//   전에는 「최근 프레젠테이션」 카드 한 줄뿐이라 프레젠테이션이 쌓이면 찾기 어려웠고, 카드 메뉴의 내보내기는 ClaudePPT 파일 하나였다.
-//   왼쪽: 가져오기 · 파일 열기 · 초대 링크(가져오는 일) → 모든 프레젠테이션 · 즐겨찾기 · 공유 프레젠테이션 → 폴더 나무.
-//   폴더는 앱 안의 분류다 — 디스크의 프레젠테이션 폴더는 그대로 둔다 (catalog.ts 머리말).
+// 처음 화면의 덱 관리 (2026.12.02) — 왼쪽 탐색 · 오른쪽 카드.
+//   전에는 「최근 덱」 카드 한 줄뿐이라 덱이 쌓이면 찾기 어려웠고, 카드 메뉴의 내보내기는 Decko 파일 하나였다.
+//   왼쪽: 가져오기 · 파일 열기 · 초대 링크(가져오는 일) → 모든 덱 · 즐겨찾기 · 공유 덱 → 폴더 나무.
+//   폴더는 앱 안의 분류다 — 디스크의 덱 폴더는 그대로 둔다 (catalog.ts 머리말).
 //   끌어 옮기기는 포인터로 한다 — 창에 파일 끌어 놓기(tauri dragDropEnabled)를 켜 두면 HTML 끌기(dragover · drop)가 웹뷰에 오지 않는다 (Workspace 쪽 옮기기와 같은 까닭).
 //   고르기: Ctrl · Shift + 누르기, 카드 왼쪽 위 동그라미. 고른 것이 있으면 누르기가 열기 대신 고르기다(사진 앱처럼) · Esc 로 끝낸다.
 // 2026.12.03 : 고르면 머리 줄 전체가 고른 것 띠로 바뀐다 — 제목 자리에만 띠를 넣으니 찾기 · 정렬이 아랫줄로 밀려 누른 카드가 손 밑에서 내려갔다.
@@ -15,7 +15,7 @@
 //   전에는 Windows 휴지통으로 보내 앱에서는 지운 것이 보이지 않았다. 이제 보낼 때 묻지 않고 알림의 「실행 취소」로 되돌린다 (Google 드라이브와 같다).
 //   보낼 때 폴더 · 즐겨찾기 · 최근 목록 자리를 함께 맡겨 두고(keep), 복원하면 그 자리로 돌아간다. 카드를 「휴지통」으로 끌어 놓아도 보낸다.
 //
-//   useLibItems   저장 폴더의 프레젠테이션 + 최근 · 폴더 · 즐겨찾기에 든 바깥 프레젠테이션 읽기
+//   useLibItems   저장 폴더의 덱 + 최근 · 폴더 · 즐겨찾기에 든 바깥 덱 읽기
 //   useBin        앱 휴지통 목록 읽기
 //   groups        카드 묶음 머리 — 정렬이 나눈 차례에 붙이는 이름
 //   Library       탐색 · 머리(제목 · 찾기 · 정렬 · 고른 것 띠) · 폴더 타일 · 카드 · 끌기 유령
@@ -44,20 +44,20 @@ import IconPicker from "./IconPicker";
 import SharedDecks from "./SharedDecks";
 
 export type View = { k: "all" } | { k: "starred" } | { k: "shared" } | { k: "unfiled" } | { k: "trash" } | { k: "folder"; id: string };
-const VIEW_KEY = "cppt.home.view";
-const OPEN_KEY = "cppt.home.open";
+const VIEW_KEY = "decko.home.view";
+const OPEN_KEY = "decko.home.open";
 const readJson = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || "") ?? d; } catch { return d; } };
 const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
 const setCatalog = (fn: (c: Catalog) => Catalog) => useSettings.getState().set((s) => ({ ...s, catalog: fn(s.catalog) }));
 const titleOf = (it: { dir: string; deck: any }): string => it.deck?.title || it.dir.split(/[\\/]/).pop()!;
 
-/** 저장 폴더의 프레젠테이션 + 그 밖에서 최근에 열었거나 폴더 · 즐겨찾기에 넣은 프레젠테이션. items 가 null 이면 아직 읽는 중.
- *  폴더 · 즐겨찾기가 바뀌어도 다시 읽지 않는다 — 넣을 수 있는 프레젠테이션은 이미 목록에 있는 프레젠테이션뿐이고, 별표 하나에 저장 폴더 전체를 다시 읽지 않게 */
+/** 저장 폴더의 덱 + 그 밖에서 최근에 열었거나 폴더 · 즐겨찾기에 넣은 덱. items 가 null 이면 아직 읽는 중.
+ *  폴더 · 즐겨찾기가 바뀌어도 다시 읽지 않는다 — 넣을 수 있는 덱은 이미 목록에 있는 덱뿐이고, 별표 하나에 저장 폴더 전체를 다시 읽지 않게 */
 export function useLibItems() {
 	const s = useSettings((x) => x.s);
 	const [items, setItems] = useState<LibItem[] | null>(null);
-	// 저장 폴더 안의 프레젠테이션 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 제거」를 주지 않는다 (치우려면 휴지통)
+	// 저장 폴더 안의 덱 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 제거」를 주지 않는다 (치우려면 휴지통)
 	const [inLib, setInLib] = useState<Set<string>>(new Set());
 	const [tick, setTick] = useState(0);
 	useEffect(() => {
@@ -162,7 +162,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	useEffect(() => setIconFor(null), [view]);
 	const search = useRef<HTMLInputElement>(null);
 
-	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 프레젠테이션으로
+	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 덱으로
 	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared ? { k: "all" } : view;
 	const toggleOpen = (id: string, on?: boolean) => setOpen((o) => {
 		const n = new Set(o);
@@ -175,14 +175,14 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		// 연 폴더가 나무에서도 보이게 위 폴더들과 그 폴더를 편다 — 타일 · 경로로 들어가면 나무의 어디인지 놓쳤다
 		if (x.k === "folder") for (const f of pathOf(c, x.id)) if (childrenOf(c, f.id).length) toggleOpen(f.id, true);
 	};
-	// 여기서 만들거나 가져온 프레젠테이션이 들어갈 폴더 (flows.ts) — 처음 화면을 떠나면 비운다
+	// 여기서 만들거나 가져온 덱이 들어갈 폴더 (flows.ts) — 처음 화면을 떠나면 비운다
 	const into = v.k === "folder" ? v.id : null;
 	useEffect(() => { homeFolder.id = into; return () => { homeFolder.id = null; }; }, [into]);
 	const pathName = (id: string) => pathOf(c, id).map((f) => f.name).join(" › ");
 	const inBin = v.k === "trash";
 	const { bin, reloadBin } = useBin(inBin);
 
-	// 프레젠테이션마다 든 폴더 · 폴더마다 프레젠테이션 수 — 지금 있는 프레젠테이션만 센다(지운 프레젠테이션이 숫자에 남지 않게)
+	// 덱마다 든 폴더 · 폴더마다 덱 수 — 지금 있는 덱만 센다(지운 덱이 숫자에 남지 않게)
 	const where = useMemo(() => new Map((items ?? []).map((it) => [keyOf(it.dir), folderOf(c, it.dir)])), [items, c]);
 	const counts = useMemo(() => {
 		const m = new Map<string | null, number>();
@@ -260,7 +260,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		useSettings.getState().set((s) => ({ ...s, recent: s.recent.filter((d) => !ks.has(keyOf(d))) }));
 	};
 	// 앱 휴지통으로: 묻지 않고 보내고 알림의 「실행 취소」로 되돌린다. 하나가 실패해도 나머지는 보내고, 실패한 것만 모아 알린다.
-	// 다른 창에서 열린 프레젠테이션은 보내지 않는다: 그 창이 쥔 폴더가 발밑에서 사라진다
+	// 다른 창에서 열린 덱은 보내지 않는다: 그 창이 쥔 폴더가 발밑에서 사라진다
 	const trash = async (list: LibItem[]) => {
 		if (!list.length) return;
 		const now = useSettings.getState().s;
@@ -333,7 +333,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		if (fail.length) notify(fail.join("\n"), "err");
 		else notify(n > 1 ? t("trashPurgedMany").replace("{n}", String(n)) : t("trashPurged"));
 	};
-	// 저장 폴더 밖의 프레젠테이션을 목록에서만 뺀다 — 파일은 둔다. 저장 폴더 안의 것은 폴더를 읽어 늘 다시 뜨므로 대상이 아니다
+	// 저장 폴더 밖의 덱을 목록에서만 뺀다 — 파일은 둔다. 저장 폴더 안의 것은 폴더를 읽어 늘 다시 뜨므로 대상이 아니다
 	const forget = (dirs: string[]) => {
 		const out = dirs.filter((d) => !inLib.has(keyOf(d)));
 		if (!out.length) return;
@@ -432,7 +432,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	};
 
 	// ── 고르기
-	// k 는 카드 열쇠: 프레젠테이션은 keyOf(경로), 휴지통은 휴지통 id
+	// k 는 카드 열쇠: 덱은 keyOf(경로), 휴지통은 휴지통 id
 	const pick = (e: React.MouseEvent, k: string) => {
 		if (e.shiftKey && anchor.current) {
 			const [a, b] = [keys.indexOf(anchor.current), keys.indexOf(k)].sort((x, y) => x - y);
@@ -518,7 +518,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 					<button className="add" onClick={() => addFolder(null)} aria-label={t("folderNew")} title={t("folderNew")}><Ico d={ICON.plus} /></button>
 				</div>
 				<div className="side-tree" role="tree" aria-label={t("libFolders")} onContextMenu={(e) => openMenu(e, [{ label: t("folderNew"), run: () => addFolder(null) }])}>
-					{/* 폴더가 없으면 미분류가 곧 모든 프레젠테이션이라 숨긴다 */}
+					{/* 폴더가 없으면 미분류가 곧 모든 덱이라 숨긴다 */}
 					{c.folders.length > 0 && nav({ k: "unfiled" }, t("libUnfiled"), <Ico d={ICON.inbox} />, counts.get(null) || 0, "unfiled")}
 					{childrenOf(c, null).map((f) => (
 						<FolderRow key={f.id} id={f.id} depth={0} c={c} v={v} open={open} counts={deep.n} over={drag?.over ?? null} lifting={drag?.p.k === "folder" ? drag.p.id : null}
@@ -810,7 +810,7 @@ function DeckCard(p: {
 	return (
 		<div className={"deck-item" + (p.selected ? " sel" : "") + (p.selecting ? " selecting" : "") + (p.lifting ? " lifting" : "") + (p.starred ? " starred" : "")}
 			onContextMenu={p.onMenu} onPointerDown={p.onDrag}>
-			{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 프레젠테이션을 연다 */}
+			{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 덱을 연다 */}
 			{p.renaming ? (
 				<div className="deck-card">
 					<DeckThumb item={it} />
@@ -890,7 +890,7 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	// 카드 틀은 16:9 로 고정하고 쪽은 그 안에 맞춰 넣는다 — 4:3 프레젠테이션이 섞여도 카드 줄이 고르다
+	// 카드 틀은 16:9 로 고정하고 쪽은 그 안에 맞춰 넣는다 — 4:3 덱이 섞여도 카드 줄이 고르다
 	const boxH = (width * 9) / 16;
 	const k = Math.min(width / size.w, boxH / size.h);
 	const bw = width > 0 ? bakeWidth(size.w * k) : 0;

@@ -8,7 +8,7 @@ const CSS = `:root { --font: "Pretendard", sans-serif; --head-font: 'Noto Serif 
 const HTML = `<p style="font-family:&quot;맑은 고딕&quot;, sans-serif">Pretendard 라는 글꼴</p><h1 style="font: 700 40px 'Noto Serif KR'">t</h1>`;
 
 describe("글꼴 바꾸기", () => {
-	it("프레젠테이션이 쓰는 글꼴을 센다 — 일반 이름 · 변수는 뺀다", () => {
+	it("덱이 쓰는 글꼴을 센다 — 일반 이름 · 변수는 뺀다", () => {
 		expect([...fontsIn([CSS, HTML])]).toEqual([["Pretendard", 2], ["Noto Serif KR", 2], ["맑은 고딕", 2]]);
 	});
 	it("선언 안의 이름만 바꾸고 따옴표 꼴을 지킨다", () => {

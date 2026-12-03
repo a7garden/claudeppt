@@ -1,18 +1,18 @@
-// 내 PC 의 Claude 를 공유 프레젠테이션에 붙인다 (2026.11.26) — 팀원이 「내 PC 의 Claude」로 보낸 턴을 이 PC 에서 돌린다.
+// 내 PC 의 Claude 를 공유 덱에 붙인다 (2026.11.26) — 팀원이 「내 PC 의 Claude」로 보낸 턴을 이 PC 에서 돌린다.
 //
 // 소유자 앱이 턴을 지휘하고(줄 세우기 · 대화 · 판), 여기는 claude 프로세스만 돌린다 (소유자 쪽: collab.rs 「팀원 PC 의 Claude」).
 //
-//   붙기      처음에는 공유 프레젠테이션 창(collab_join)이 받은 기기 쿠키로 소유자의 /_/runner 에 붙고, 그때 「내 Claude」 전용 열쇠를 받는다.
+//   붙기      처음에는 공유 덱 창(collab_join)이 받은 기기 쿠키로 소유자의 /_/runner 에 붙고, 그때 「내 Claude」 전용 열쇠를 받는다.
 //             열쇠는 Windows 보호 저장(DPAPI · 이 PC 의 이 사용자만 푼다)으로 싸서 앱 데이터 runner-keys.json 에 둔다 — 다음부터는 창 없이 앱을 켜자마자 붙는다.
 //             열쇠는 /_/runner 에만 쓰인다(화면 · 의도에는 못 쓴다). 소유자가 기기를 내보내면 함께 무효 — 그때는 지우고 쿠키로 돌아간다.
-//             소유자는 이름(p2p::canon)으로 가린다 — 앱 링크면 claudeppt://<열쇠>, 붙을 때마다 이 PC 안 출입구 주소를 다시 얻는다 (p2p.rs reach)
-//   사본      앱 데이터 shared/<호스트>/<프레젠테이션 id>/ 에 프레젠테이션 파일을 받아 둔다. 처음 · 턴 시작마다 목록(manifest)을 맞추고, 그 사이에는 바뀐 경로만 받는다
+//             소유자는 이름(p2p::canon)으로 가린다 — 앱 링크면 decko://<열쇠>, 붙을 때마다 이 PC 안 출입구 주소를 다시 얻는다 (p2p.rs reach)
+//   사본      앱 데이터 shared/<호스트>/<덱 id>/ 에 덱 파일을 받아 둔다. 처음 · 턴 시작마다 목록(manifest)을 맞추고, 그 사이에는 바뀐 경로만 받는다
 //   실행      지시(run)를 받으면 사본에서 claude 를 돌린다 — 격리 인자는 소유자 PC 와 같다(claude.rs execute). 작업 폴더 밖은 읽지도 쓰지도 못한다.
 //             claude 경로 · 모델 · 생각 깊이는 이 PC 의 설정을 쓴다 (사용량도 이 PC 의 계정)
 //   돌려주기  출력 줄은 그대로(사본 경로만 표시로 바꿔 — 이 PC 의 경로가 건너가지 않게), Claude 가 사본에 쓴 파일은 다 쓰는 대로(put) 보낸다.
 //             끝나면 대화 기록에서 늘어난 뒷부분만 보낸다
 //
-// 이 PC 의 Claude 를 쓰게 할지는 사람이 처음 화면 「공유 프레젠테이션」에서 소유자마다 켠다. 소유자가 내준 화면(공유 프레젠테이션 창)은 이것을 켜지 못한다 —
+// 이 PC 의 Claude 를 쓰게 할지는 사람이 처음 화면 「공유 덱」에서 소유자마다 켠다. 소유자가 내준 화면(공유 덱 창)은 이것을 켜지 못한다 —
 // 그 창에는 명령 권한이 없다(capabilities). 켠 동안 소유자 앱은 이 PC 의 사용량으로 턴을 돌릴 수 있다 — 그래서 소유자마다 사람이 켠다
 
 use crate::{Res, err};
@@ -28,13 +28,13 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 
-const COOKIE: &str = "cppt_d";
+const COOKIE: &str = "decko_d";
 /// 「내 Claude」 열쇠를 싣는 머리글 (collab.rs RUNNER_KEY)
-const KEY_HEADER: &str = "x-cppt-runner";
+const KEY_HEADER: &str = "x-decko-runner";
 /// 소유자가 열쇠 · 쿠키를 거절했다 — 열쇠면 지우고 쿠키로 다시 해 본다
 const UNAUTHORIZED: &str = "소유자가 이 기기를 받지 않았다";
 
-/// 소유자에게 보이는 이 기기 — 기기 쿠키(공유 프레젠테이션 창에서 읽음) 또는 「내 Claude」 열쇠
+/// 소유자에게 보이는 이 기기 — 기기 쿠키(공유 덱 창에서 읽음) 또는 「내 Claude」 열쇠
 #[derive(Clone)]
 enum Cred {
 	Cookie(String),
@@ -132,12 +132,12 @@ struct Handle {
 
 #[derive(Serialize, Clone)]
 pub struct Status {
-	/// 소유자 이름 (p2p::canon) — 화면의 공유 프레젠테이션 목록이 이것으로 찾는다
+	/// 소유자 이름 (p2p::canon) — 화면의 공유 덱 목록이 이것으로 찾는다
 	origin: String,
-	/// waiting — 공유 프레젠테이션 창에서 들어가기를 기다린다 · connected — 붙었다 · running — 턴을 돌린다 · error — 다시 붙는 중
+	/// waiting — 공유 덱 창에서 들어가기를 기다린다 · connected — 붙었다 · running — 턴을 돌린다 · error — 다시 붙는 중
 	state: &'static str,
 	detail: String,
-	/// 소유자가 연 프레젠테이션의 제목 — 처음 화면 「공유 프레젠테이션」 목록에 주소 대신 보인다
+	/// 소유자가 연 덱의 제목 — 처음 화면 「공유 덱」 목록에 주소 대신 보인다
 	title: String,
 }
 
@@ -181,14 +181,14 @@ pub fn runner_list(app: AppHandle) -> Vec<Status> {
 	app.state::<Runners>().list.lock().unwrap().values().map(|h| h.status.lock().unwrap().clone()).collect()
 }
 
-/// 공유 프레젠테이션 창이 받은 기기 쿠키 — 그 창이 열려 있어야 읽는다. 창 이름은 소유자 이름(canon), 쿠키는 창이 연 주소(origin)에 있다
+/// 공유 덱 창이 받은 기기 쿠키 — 그 창이 열려 있어야 읽는다. 창 이름은 소유자 이름(canon), 쿠키는 창이 연 주소(origin)에 있다
 fn cookie(app: &AppHandle, canon: &str, origin: &str) -> Option<String> {
 	let w = app.get_webview_window(&crate::collab::join_label(canon))?;
 	let url = tauri::Url::parse(&format!("{origin}/")).ok()?;
 	w.cookies_for_url(url).ok()?.into_iter().find(|c| c.name() == COOKIE).map(|c| c.value().to_string())
 }
 
-/// 끌 때까지 붙어 있는다 — 끊기면 다시 붙는다. 남겨 둔 열쇠가 있으면 그것으로, 없으면 공유 프레젠테이션 창의 쿠키로
+/// 끌 때까지 붙어 있는다 — 끊기면 다시 붙는다. 남겨 둔 열쇠가 있으면 그것으로, 없으면 공유 덱 창의 쿠키로
 async fn keep(app: AppHandle, canon: String, status: Arc<Mutex<Status>>, mut stop: tokio::sync::watch::Receiver<bool>) {
 	let mut wait = 1u64;
 	while !*stop.borrow() {
@@ -257,7 +257,7 @@ impl Host {
 	}
 }
 
-/// 사본 — 프레젠테이션 id · 폴더 · 파일마다 마지막으로 맞춘 내용 지문
+/// 사본 — 덱 id · 폴더 · 파일마다 마지막으로 맞춘 내용 지문
 struct Mirror {
 	root: PathBuf,
 	id: String,
@@ -266,7 +266,7 @@ struct Mirror {
 	/// 지난 훑기에서 본 파일의 크기 · 고친 때 · 그때 지문 (2026.11.30) — 셋이 그대로고 그 지문이 아는 것(known)과 같으면 다시 읽지 않는다.
 	/// 도는 턴 동안 0.2초마다 사본의 모든 파일(그림 · source/ 포함)을 읽어 지문을 냈다. 소유자 쪽(collab.rs hash_of)과 같은 방법
 	stat: HashMap<String, (u64, std::time::SystemTime, String)>,
-	/// 프레젠테이션 제목 (소유자가 목록에 실어 준다)
+	/// 덱 제목 (소유자가 목록에 실어 준다)
 	title: String,
 }
 
@@ -310,9 +310,9 @@ impl Mirror {
 			}
 			self.fetch(host, rel).await?;
 		}
-		// 소유자에게 없어진 파일 — 사본에서도 뺀다 (.claudeppt/run 은 이 PC 의 claude 가 쓰는 자리라 둔다)
+		// 소유자에게 없어진 파일 — 사본에서도 뺀다 (.decko/run 은 이 PC 의 claude 가 쓰는 자리라 둔다)
 		for rel in walk(&self.dir) {
-			if !files.contains_key(&rel) && !rel.starts_with(".claudeppt/run") && !rel.starts_with(".claudeppt/sessions") {
+			if !files.contains_key(&rel) && !rel.starts_with(".decko/run") && !rel.starts_with(".decko/sessions") {
 				let _ = std::fs::remove_file(self.dir.join(&rel));
 				self.known.remove(&rel);
 			}
@@ -378,12 +378,12 @@ impl Mirror {
 		std::fs::write(p, &b).map_err(err)
 	}
 
-	/// Claude 가 쓴 파일 — 지문이 달라진 프레젠테이션 파일 (앱 상태 · 실행 자리는 빼고).
+	/// Claude 가 쓴 파일 — 지문이 달라진 덱 파일 (앱 상태 · 실행 자리는 빼고).
 	/// settle 이면 방금(0.15초 안) 고친 파일은 다음 훑기로 미룬다 — 쓰는 도중의 반쪽 파일을 보내 모두의 화면이 깨졌다 돌아오지 않게
 	fn written(&mut self, settle: bool) -> Vec<(String, Vec<u8>)> {
 		let mut out = vec![];
 		for rel in walk(&self.dir) {
-			if rel.starts_with(".claudeppt") || rel.starts_with(".git") {
+			if rel.starts_with(".decko") || rel.starts_with(".git") {
 				continue;
 			}
 			let p = self.dir.join(&rel);
@@ -460,12 +460,12 @@ async fn session(app: &AppHandle, canon: &str, origin: &str, cred: &Cred, status
 		e => format!("소유자에게 붙지 못했다: {e}"),
 	})?;
 	let (mut sink, mut stream) = ws.split();
-	// 처음 붙었으면(쿠키) 열쇠를 받아 둔다 — 다음에는 공유 프레젠테이션 창 없이 붙는다
+	// 처음 붙었으면(쿠키) 열쇠를 받아 둔다 — 다음에는 공유 덱 창 없이 붙는다
 	host.take_key().await;
 
 	let key = crate::collab::join_label(canon);
 	let mirror = Arc::new(tokio::sync::Mutex::new(Mirror { root: crate::control::data_dir().join("shared").join(&key), id: String::new(), dir: PathBuf::new(), known: HashMap::new(), stat: HashMap::new(), title: String::new() }));
-	// 미리 받아 둔다 — 소유자가 아직 프레젠테이션을 열지 않았으면 못 받아도 붙어 있는다(턴을 받을 때 다시 맞춘다)
+	// 미리 받아 둔다 — 소유자가 아직 덱을 열지 않았으면 못 받아도 붙어 있는다(턴을 받을 때 다시 맞춘다)
 	let _ = mirror.lock().await.sync(&host).await;
 	status.lock().unwrap().title = mirror.lock().await.title.clone();
 	let (out, mut outbox) = mpsc::unbounded_channel::<String>();
@@ -475,7 +475,7 @@ async fn session(app: &AppHandle, canon: &str, origin: &str, cred: &Cred, status
 	let pids: Arc<Mutex<HashMap<String, u32>>> = Arc::default();
 	// claude 가 뜨기 전(사본을 맞추는 동안)에 멈춘 턴 — 뜨자마자 끈다
 	let cancel: Arc<Mutex<std::collections::HashSet<String>>> = Arc::default();
-	// Claude 가 쓴 파일을 바로 보낸다 — 도는 턴이 있을 때만 0.2초마다 사본을 훑는다 (프레젠테이션은 작아 훑는 값이 싸다)
+	// Claude 가 쓴 파일을 바로 보낸다 — 도는 턴이 있을 때만 0.2초마다 사본을 훑는다 (덱은 작아 훑는 값이 싸다)
 	let push = {
 		let (mirror, out, pids) = (mirror.clone(), out.clone(), pids.clone());
 		tauri::async_runtime::spawn(async move {
@@ -561,7 +561,7 @@ async fn run(app: AppHandle, host: Host, mirror: Arc<tokio::sync::Mutex<Mirror>>
 	let dir = {
 		let mut m = mirror.lock().await;
 		if let Err(e) = m.sync(&host).await {
-			let _ = out.send(exit(&turn, -1, format!("프레젠테이션을 받지 못했다: {e}"), None, (0, None, None)));
+			let _ = out.send(exit(&turn, -1, format!("덱을 받지 못했다: {e}"), None, (0, None, None)));
 			return;
 		}
 		m.dir.clone()
@@ -606,9 +606,9 @@ async fn run(app: AppHandle, host: Host, mirror: Arc<tokio::sync::Mutex<Mirror>>
 		web: false,
 	};
 	let (out2, turn2, turn3, pids2, cancel2) = (out.clone(), turn.clone(), turn.clone(), pids.clone(), cancel.clone());
-	// 줄을 보내기 전에 쓴 파일부터 — 「고쳤다」는 줄이 화면에 닿을 때 프레젠테이션에도 그 파일이 있게
+	// 줄을 보내기 전에 쓴 파일부터 — 「고쳤다」는 줄이 화면에 닿을 때 덱에도 그 파일이 있게
 	let mirror2 = mirror.clone();
-	// 출력 줄 안의 사본 경로 → 표시 (collab.rs rewrite 가 프레젠테이션 경로로 채운다). JSON 글 안이라 역슬래시가 둘이다
+	// 출력 줄 안의 사본 경로 → 표시 (collab.rs rewrite 가 덱 경로로 채운다). JSON 글 안이라 역슬래시가 둘이다
 	let here = dir.to_string_lossy().to_string();
 	let (esc, fwd) = (here.replace('\\', "\\\\"), here.replace('\\', "/"));
 	let ended = crate::claude::execute(
@@ -659,10 +659,10 @@ mod tests {
 
 	#[test]
 	fn only_claude_writes_go_back() {
-		let d = std::env::temp_dir().join(format!("cppt-runner-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-runner-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		std::fs::create_dir_all(d.join("slides")).unwrap();
-		std::fs::create_dir_all(d.join(".claudeppt/run")).unwrap();
+		std::fs::create_dir_all(d.join(".decko/run")).unwrap();
 		std::fs::write(d.join("slides/s1.html"), "a").unwrap();
 		let mut m = Mirror { root: d.clone(), id: "x".into(), dir: d.clone(), known: HashMap::from([("slides/s1.html".to_string(), fnv(b"a"))]), stat: HashMap::new(), title: String::new() };
 		assert!(m.written(false).is_empty(), "받은 그대로면 보내지 않는다");
@@ -671,7 +671,7 @@ mod tests {
 		std::fs::write(d.join("slides/s1.html"), "b").unwrap();
 		std::fs::File::options().write(true).open(d.join("slides/s1.html")).unwrap().set_modified(t0).unwrap();
 		std::fs::write(d.join("slides/s2.html"), "new").unwrap();
-		std::fs::write(d.join(".claudeppt/run/system.md"), "x").unwrap();
+		std::fs::write(d.join(".decko/run/system.md"), "x").unwrap();
 		// 방금 쓴 파일은 다음 훑기로 미룬다 — 느린 CI 에서는 0.15초가 지나 일부가 먼저 나올 수 있어, 두 번 훑은 것을 합쳐 본다
 		let mut w: Vec<String> = m.written(true).into_iter().chain(m.written(false)).map(|(r, _)| r).collect();
 		w.sort();
@@ -729,10 +729,10 @@ mod tests {
 	#[tokio::test]
 	async fn mirror_follows_the_host_and_keeps_unsent_writes() {
 		use std::sync::atomic::Ordering::SeqCst;
-		let t = std::env::temp_dir().join(format!("cppt-mirror-{}", std::process::id()));
+		let t = std::env::temp_dir().join(format!("decko-mirror-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&t);
 		let (hd, md) = (t.join("host"), t.join("mirror"));
-		for (r, c) in [("slides/s1.html", "one"), ("theme.css", "css"), (".claudeppt/attach/a.png", "img")] {
+		for (r, c) in [("slides/s1.html", "one"), ("theme.css", "css"), (".decko/attach/a.png", "img")] {
 			std::fs::create_dir_all(hd.join(r).parent().unwrap()).unwrap();
 			std::fs::write(hd.join(r), c).unwrap();
 		}
@@ -741,11 +741,11 @@ mod tests {
 		let host = Host { name: origin.clone(), origin: origin.clone(), cred: Cred::Key("k".into()), http: reqwest::Client::new() };
 		let mut m = Mirror { root: md.clone(), id: String::new(), dir: PathBuf::new(), known: HashMap::new(), stat: HashMap::new(), title: String::new() };
 
-		// 처음 — 모두 받는다. 프레젠테이션 id 폴더 아래에
+		// 처음 — 모두 받는다. 덱 id 폴더 아래에
 		m.sync(&host).await.unwrap();
 		assert_eq!(m.dir, md.join("d1"));
 		assert_eq!(std::fs::read_to_string(m.dir.join("slides/s1.html")).unwrap(), "one");
-		assert_eq!(std::fs::read_to_string(m.dir.join(".claudeppt/attach/a.png")).unwrap(), "img");
+		assert_eq!(std::fs::read_to_string(m.dir.join(".decko/attach/a.png")).unwrap(), "img");
 		assert_eq!(gets.load(SeqCst), 3);
 
 		// 다시 맞춰도 같은 파일은 받지 않고, 소유자에게 없는 파일은 지운다
@@ -795,7 +795,7 @@ mod tests {
 
 	#[test]
 	fn mirror_paths_stay_inside() {
-		for ok in ["slides/s1.html", "theme.css", ".claudeppt/attach/a.png"] {
+		for ok in ["slides/s1.html", "theme.css", ".decko/attach/a.png"] {
 			assert!(safe(ok), "{ok}");
 		}
 		for no in ["", "/etc/x", "../x", "a/../../x", "C:/x", ".git/config"] {

@@ -9,7 +9,7 @@ import { tNow } from "./i18n";
 import { engineRun, useSettings } from "./settings";
 
 /** 그림을 둘 자리 — 앱 데이터 폴더 안. 한 장만 두고 매번 덮어쓴다 */
-const PIC = ".claudeppt/run/ink-math.png";
+const PIC = ".decko/run/ink-math.png";
 
 const SYSTEM = `You transcribe handwritten math from a picture into LaTeX for a presentation app.
 
@@ -28,7 +28,7 @@ export const stopInkMath = () => { if (current) api.claudeStop(current).catch(()
 /** 잉크 그림(PNG data URL) → LaTeX 한 줄 */
 export async function readInkMath(png: string): Promise<string> {
 	const s = useSettings.getState().s;
-	// 돌 자리는 앱 데이터 폴더 — 프레젠테이션 폴더에서 돌리면 그 프레젠테이션의 대화 기록에 수식 읽기가 섞인다 (colorAsk 와 같다)
+	// 돌 자리는 앱 데이터 폴더 — 덱 폴더에서 돌리면 그 덱의 대화 기록에 수식 읽기가 섞인다 (colorAsk 와 같다)
 	const { data } = await api.paths();
 	await api.writeB64(data, PIC, png.replace(/^data:image\/png;base64,/, ""));
 	const turn = "m" + Date.now().toString(36);

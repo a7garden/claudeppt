@@ -1,6 +1,6 @@
 // 템플릿 업데이트 검토 (Figma 「라이브러리 업데이트」 · 2026.12.03)
 //
-// 프레젠테이션은 템플릿 id 만 적어 두고(deck.json template), 색 · 글꼴 · 글자 크기는 theme.css 의 템플릿 구획에 「적용」할 때 베껴 넣는다.
+// 덱은 템플릿 id 만 적어 두고(deck.json template), 색 · 글꼴 · 글자 크기는 theme.css 의 템플릿 구획에 「적용」할 때 베껴 넣는다.
 // 그래서 설정에서 템플릿을 고치면 Claude 가 받는 규칙(prompt.ts templateRules)은 새 값인데 쪽은 옛 값으로 그려져 둘이 어긋난다.
 // 열 때 · 템플릿을 고칠 때 두 값을 견주어, 다르면 알리고 검토 판(TplReview.tsx)에 바뀐 값 전후를 보인다. 건너뛴 업데이트는 이 PC 가 기억한다
 import { templateBlock } from "./deck";
@@ -13,7 +13,7 @@ const varsOf = (block: string) => {
 	return m;
 };
 
-/** theme.css 의 템플릿 구획 (표시 줄째). 없으면 null — 구획이 없는 옛 프레젠테이션은 견주지 않는다 */
+/** theme.css 의 템플릿 구획 (표시 줄째). 없으면 null — 구획이 없는 옛 덱은 견주지 않는다 */
 export function tplBlockOf(css: string) {
 	const a = css.indexOf("/* @template start"), b = css.indexOf("/* @template end */");
 	return a >= 0 && b > a ? css.slice(a, b) : null;
@@ -42,5 +42,5 @@ export const fontName = (v: string | null) => (!v || v.startsWith("var(") ? null
 export function updateKey(deckId: string, tpl: Template) {
 	let h = 0;
 	for (const ch of templateBlock(tpl)) h = (h * 31 + ch.charCodeAt(0)) | 0;
-	return `claudeppt.tplSkip.${deckId}.${(h >>> 0).toString(36)}`;
+	return `decko.tplSkip.${deckId}.${(h >>> 0).toString(36)}`;
 }

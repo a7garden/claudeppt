@@ -1,4 +1,4 @@
-// 서명 사슬 (2026.11.27): 프레젠테이션마다 「누가 어떤 권한인가(명부)」와 「줄기를 어디까지 승인했나」를 서명한 기록 한 줄로 쌓는다.
+// 서명 사슬 (2026.11.27): 덱마다 「누가 어떤 권한인가(명부)」와 「줄기를 어디까지 승인했나」를 서명한 기록 한 줄로 쌓는다.
 // 분산 협업 1단계 (design/분산 협업/1단계 설계.md). 늘 켜진 서버 없이 모두가 사본을 갖게 되면, 줄기는 자리가 아니라
 // 「승인 권한이 있는 사람이 서명한 기록」으로 정해진다. 받는 쪽마다 이 사슬을 처음부터 따라가 같은 결론을 낸다.
 //
@@ -7,14 +7,14 @@
 //   서명      signed_bytes · hash · sign · check_sig: 열쇠는 앱마다 있는 iroh ed25519 열쇠(p2p.key)
 //   검증      apply(한 칸) · verify(처음부터): git 으로 볼 것(조상 · 트리 · 바뀐 파일)은 Repo 로 받는다
 //   갈래 고르기 relate · choose: 두 사본의 사슬이 갈라졌을 때 모두가 같은 쪽을 고르는 규칙
-//   저장      refs/cppt/chain (커밋 한 칸 = entry.json 하나) · 읽기 read_chain · 쓰기 append · 캐시 .git/claudeppt-chain.json
+//   저장      refs/decko/chain (커밋 한 칸 = entry.json 하나) · 읽기 read_chain · 쓰기 append · 캐시 .git/decko-chain.json
 //   봉하기    seal: 줄기가 앞으로 가면 내가 승인자일 때 승인 기록을 붙인다 (판 남기기 · 턴 얹기 · 가지 넣기 끝에 부른다)
 //   앱 명령   trust_state · trust_rename · trust_recovery · trust_recover
 //
 // 명부 판과 승인을 한 사슬에 둔다. 따로 두면 「권한을 뺀 판」과 「그 사람의 승인」 중 무엇이 먼저인지 가릴 수 없어,
 // 권한을 잃은 사람의 서명이 들어가거나 이미 들어간 승인이 거꾸로 무효가 된다 (설계 문서는 두 사슬이었다 · 구현하며 바꿨다).
 //
-// 1단계에서 줄기(main)는 지금처럼 프레젠테이션 폴더가 쥐고, 사슬이 줄기를 따라 봉한다. 내가 프레젠테이션의 유일한 승인자라 결과는 같다.
+// 1단계에서 줄기(main)는 지금처럼 덱 폴더가 쥐고, 사슬이 줄기를 따라 봉한다. 내가 덱의 유일한 승인자라 결과는 같다.
 // 승인자가 아닌 사람이 생기는 2단계(사본을 주고받기)부터 줄기를 사슬로만 옮긴다.
 
 use crate::{Res, err, vcs};
@@ -27,14 +27,15 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
 
-pub const CHAIN: &str = "refs/cppt/chain";
-/// 승인된 줄기 끝 (사슬 상태의 head): 사슬이 바뀔 때마다 맞춘다. 프레젠테이션 폴더의 main 은 「내 줄」이라
+pub const CHAIN: &str = "refs/decko/chain";
+/// 승인된 줄기 끝 (사슬 상태의 head): 사슬이 바뀔 때마다 맞춘다. 덱 폴더의 main 은 「내 줄」이라
 /// 승인자가 아닌 사람의 main 은 이것보다 앞서 있을 수 있다(아직 승인받지 않은 내 변경 = 내 제안)
-pub const TRUNK: &str = "refs/cppt/trunk";
+pub const TRUNK: &str = "refs/decko/trunk";
 /// 서명이 모자라 아직 서지 않은 명부 판 (칸 해시마다 하나) : 다른 승인자가 서명을 더해 과반이 되면 사슬에 붙는다.
 /// 묶음 · 앱끼리 주고받기에 실려 다니며, 서로 다른 PC 에서 더한 서명은 합쳐진다
-pub const PENDING: &str = "refs/cppt/pending/";
+pub const PENDING: &str = "refs/decko/pending/";
 /// 서명할 바이트의 머리: 같은 열쇠로 한 다른 서명(앞으로의 묶음 파일 · 수신 확인)과 섞이지 않게
+// 2026.12.03 : 이름을 Decko 로 바꿨어도 서명 머리는 그대로 둔다. 지난 서명 기록이 이 글을 섞어 서명했으므로 바꾸면 모두 깨진다
 const DOMAIN: &str = "claudeppt/chain/1\n";
 const FILE: &str = "entry.json";
 
@@ -131,7 +132,7 @@ pub enum Body {
 	/// 명부 판: 줄기는 그대로 두고 명부만 바꾼다. 창세 칸도 이것이다(head = 그때 줄기 끝)
 	/// 서명은 사슬 자리(앞 칸 · 번호 · head)가 아니라 「base(바꾸기 전 명부의 해시) · since(낸 때의 칸 번호) · roster」에 건다 (roster_bytes).
 	/// 2026.11.27 : 처음에는 칸 전체에 걸었다. 그러면 서명을 모으는 동안 누가 판을 하나만 남겨도(승인 칸이 붙어도) 대기 판이 낡아 버려,
-	///              승인자가 둘 이상인 프레젠테이션에서 명부를 사실상 바꿀 수 없었다. 이제 명부가 그대로인 동안은 대기 판이 살아 있다
+	///              승인자가 둘 이상인 덱에서 명부를 사실상 바꿀 수 없었다. 이제 명부가 그대로인 동안은 대기 판이 살아 있다
 	Roster {
 		roster: Roster,
 		head: String,
@@ -140,7 +141,7 @@ pub enum Body {
 		#[serde(default)]
 		base: String,
 	},
-	/// 줄기를 base 에서 head 로 옮기는 승인. rewind 는 승인자가 줄기를 뒤로 돌린 때만 (앱 밖 git 으로 줄기를 되감은 프레젠테이션)
+	/// 줄기를 base 에서 head 로 옮기는 승인. rewind 는 승인자가 줄기를 뒤로 돌린 때만 (앱 밖 git 으로 줄기를 되감은 덱)
 	Approve {
 		base: String,
 		head: String,
@@ -161,7 +162,7 @@ pub struct Sig {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Entry {
 	pub v: u32,
-	/// 프레젠테이션 id = 창세 칸의 해시. 창세 칸은 빈 글자: 다른 프레젠테이션의 기록을 이 프레젠테이션에 끼워 넣지 못하게
+	/// 덱 id = 창세 칸의 해시. 창세 칸은 빈 글자: 다른 덱의 기록을 이 덱에 끼워 넣지 못하게
 	pub deck: String,
 	pub n: u64,
 	pub prev: Option<String>,
@@ -231,7 +232,7 @@ pub fn signed_bytes(e: &Entry) -> Vec<u8> {
 
 const ROSTER_DOMAIN: &str = "claudeppt/roster/1\n";
 
-/// 명부 판의 서명 바이트 : 자리와 상관없이 「어느 프레젠테이션 · 어떤 명부에서 · 언제 낸 · 어떤 명부로」만
+/// 명부 판의 서명 바이트 : 자리와 상관없이 「어느 덱 · 어떤 명부에서 · 언제 낸 · 어떤 명부로」만
 fn roster_bytes(e: &Entry) -> Option<Vec<u8>> {
 	let Body::Roster { roster, since, base, .. } = &e.body else { return None };
 	let v = serde_json::json!({ "deck": e.deck, "since": since, "base": base, "roster": roster });
@@ -307,7 +308,7 @@ pub trait Repo {
 	fn changed(&self, a: &str, b: &str) -> Vec<String>;
 }
 
-/// 프레젠테이션 저장소: git 을 불러 답한다
+/// 덱 저장소: git 을 불러 답한다
 pub struct Git<'a>(pub &'a Path);
 
 impl Repo for Git<'_> {
@@ -341,7 +342,7 @@ fn sane(r: &Roster) -> Result<(), String> {
 	Ok(())
 }
 
-/// 맡은 쪽만 고치는 사람이 고칠 수 있는 파일: 맡은 쪽 HTML 과 그림 · 글꼴. 프레젠테이션 목차 · 테마 · 남의 쪽은 안 된다 (store.ts fenceOf 와 같은 범위)
+/// 맡은 쪽만 고치는 사람이 고칠 수 있는 파일: 맡은 쪽 HTML 과 그림 · 글꼴. 덱 목차 · 테마 · 남의 쪽은 안 된다 (store.ts fenceOf 와 같은 범위)
 fn in_scope(p: &Person, file: &str) -> bool {
 	file.starts_with("assets/") || p.slides.iter().any(|id| file == format!("slides/{id}.html"))
 }
@@ -353,7 +354,7 @@ pub fn apply(st: Option<&State>, e: &Entry, repo: &dyn Repo) -> Result<State, St
 	}
 	let signed = signers(e)?;
 	let Some(st) = st else {
-		// 창세: 프레젠테이션을 만든 사람 한 명의 서명. 그 사람은 명부의 승인자여야 한다
+		// 창세: 덱을 만든 사람 한 명의 서명. 그 사람은 명부의 승인자여야 한다
 		let Body::Roster { roster, head, since, base } = &e.body else { return Err("첫 칸이 명부가 아니다".into()) };
 		if e.n != 0 || e.prev.is_some() || !e.deck.is_empty() || *since != 0 || !base.is_empty() {
 			return Err("첫 칸의 꼴이 맞지 않다".into());
@@ -368,7 +369,7 @@ pub fn apply(st: Option<&State>, e: &Entry, repo: &dyn Repo) -> Result<State, St
 		return Ok(State { deck: hash(e), n: 0, tip: hash(e), head: head.clone(), roster: roster.clone(), roster_n: 0 });
 	};
 	if e.deck != st.deck {
-		return Err("다른 프레젠테이션의 기록이다".into());
+		return Err("다른 덱의 기록이다".into());
 	}
 	if e.n != st.n + 1 || e.prev.as_deref() != Some(st.tip.as_str()) {
 		return Err("앞 칸과 이어지지 않는다".into());
@@ -519,7 +520,7 @@ pub enum Relation {
 	Behind,
 	/// at 번째 칸에서 갈라졌다
 	Diverged { at: u64, winner: Side },
-	/// 다른 프레젠테이션이다
+	/// 다른 덱이다
 	Foreign,
 }
 
@@ -614,10 +615,10 @@ struct Cache {
 }
 
 fn cache_file(d: &Path) -> std::path::PathBuf {
-	vcs::git_dir(d).join("claudeppt-chain.json")
+	vcs::git_dir(d).join("decko-chain.json")
 }
 
-/// 이 프레젠테이션의 사슬 상태: 캐시가 사슬 끝과 같으면 그것을, 아니면 처음부터 검증한다. 사슬이 없으면 None
+/// 이 덱의 사슬 상태: 캐시가 사슬 끝과 같으면 그것을, 아니면 처음부터 검증한다. 사슬이 없으면 None
 pub fn load(d: &Path) -> Res<Option<State>> {
 	let Ok(commit) = vcs::run(d, &["rev-parse", "--verify", "-q", CHAIN]) else { return Ok(None) };
 	let cached = std::fs::read_to_string(cache_file(d)).ok().and_then(|t| serde_json::from_str::<Cache>(&t).ok());
@@ -625,11 +626,11 @@ pub fn load(d: &Path) -> Res<Option<State>> {
 		if c.commit == commit {
 			return Ok(Some(c.state));
 		}
-		// 그 사이 앱 밖 CLI 가 칸을 붙였다: 캐시 뒤의 칸만 검증한다. 처음부터 하면 칸마다 git 을 두 번 띄워 긴 프레젠테이션에서 수십 초가 걸린다
+		// 그 사이 앱 밖 CLI 가 칸을 붙였다: 캐시 뒤의 칸만 검증한다. 처음부터 하면 칸마다 git 을 두 번 띄워 긴 덱에서 수십 초가 걸린다
 		if Git(d).is_ancestor(&c.commit, &commit) {
 			let mut st = c.state;
 			for e in read_chain(d, &format!("{}..{CHAIN}", c.commit))? {
-				st = apply(Some(&st), &e, &Git(d)).map_err(|why| format!("이 프레젠테이션의 서명 기록 {}번 칸이 맞지 않는다: {why}", e.n))?;
+				st = apply(Some(&st), &e, &Git(d)).map_err(|why| format!("이 덱의 서명 기록 {}번 칸이 맞지 않는다: {why}", e.n))?;
 			}
 			remember(d, commit, &st);
 			return Ok(Some(st));
@@ -637,7 +638,7 @@ pub fn load(d: &Path) -> Res<Option<State>> {
 	}
 	let v = verify(&read_chain(d, CHAIN)?, &Git(d));
 	if let Some((n, why)) = v.bad {
-		return Err(format!("이 프레젠테이션의 서명 기록 {n}번 칸이 맞지 않는다: {why}"));
+		return Err(format!("이 덱의 서명 기록 {n}번 칸이 맞지 않는다: {why}"));
 	}
 	let st = v.state;
 	if let Some(s) = &st {
@@ -670,15 +671,15 @@ fn new_person_id() -> String {
 	uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
 }
 
-/// 가져온 사본(from 폴더)의 서명 기록을 이 프레젠테이션의 것과 견준다. 1단계에서는 알리기만 하고 줄기는 옮기지 않는다: 사본은 가지로 들어온다.
-/// 받은 사슬은 refs/cppt/peers/copy-<id>/chain 에 따로 둔다 (내 사슬을 덮지 않게)
+/// 가져온 사본(from 폴더)의 서명 기록을 이 덱의 것과 견준다. 1단계에서는 알리기만 하고 줄기는 옮기지 않는다: 사본은 가지로 들어온다.
+/// 받은 사슬은 refs/decko/peers/copy-<id>/chain 에 따로 둔다 (내 사슬을 덮지 않게)
 ///   none 사본에 기록이 없다(옛 앱) · same · ahead(내 것이 앞섰다) · behind(사본이 이어 갔다)
-///   diverged(따로 승인되어 갈라졌다) · foreign(다른 프레젠테이션) · invalid(사본의 기록이 맞지 않는다)
+///   diverged(따로 승인되어 갈라졌다) · foreign(다른 덱) · invalid(사본의 기록이 맞지 않는다)
 pub fn compare_copy(d: &Path, from: &Path, id: &str) -> &'static str {
-	let theirs_ref = format!("refs/cppt/peers/copy-{id}/chain");
+	let theirs_ref = format!("refs/decko/peers/copy-{id}/chain");
 	// 사슬 칸이 가리키는 줄기 커밋도 함께: 사슬 커밋에는 기록 파일만 있어, 줄기를 받지 않으면 승인한 내용을 검증하지 못한다
 	let pull = format!("+{CHAIN}:{theirs_ref}");
-	let head = format!("+HEAD:refs/cppt/peers/copy-{id}/head");
+	let head = format!("+HEAD:refs/decko/peers/copy-{id}/head");
 	if vcs::run(d, &["fetch", "-q", "--no-tags", &from.to_string_lossy(), &pull, &head]).is_err() {
 		return "none";
 	}
@@ -725,7 +726,7 @@ fn my_name() -> String {
 	std::env::var("USERNAME").ok().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "나".into())
 }
 
-/// 프레젠테이션의 본 작업 폴더인가: 가지 · 작업 사본(worktree)은 .git 이 파일이다. 그 폴더들의 판은 줄기가 아니라 봉하지 않는다
+/// 덱의 본 작업 폴더인가: 가지 · 작업 사본(worktree)은 .git 이 파일이다. 그 폴더들의 판은 줄기가 아니라 봉하지 않는다
 pub(crate) fn is_main_checkout(d: &Path) -> bool {
 	d.join(".git").is_dir()
 }
@@ -742,7 +743,7 @@ fn genesis(d: &Path, head: &str, k: &SecretKey) -> Res<State> {
 }
 
 /// 줄기가 앞으로 갔으면 승인 기록을 붙인다. 판 남기기 · 턴 얹기 · 가지 넣기 · 되돌리기 끝에 부른다 (잠근 채로).
-/// 사슬이 없는 프레젠테이션은 여기서 창세를 만든다: 지금 쓰는 프레젠테이션이 처음 판을 남길 때 저절로 옮겨진다.
+/// 사슬이 없는 덱은 여기서 창세를 만든다: 지금 쓰는 덱이 처음 판을 남길 때 저절로 옮겨진다.
 /// 실패해도 판 남기기는 그대로 둔다: 봉하지 못한 줄기는 다음 판에서 함께 봉한다
 pub fn seal(d: &Path) {
 	if let Err(e) = try_seal(d) {
@@ -750,7 +751,7 @@ pub fn seal(d: &Path) {
 	}
 }
 
-/// 앱 열쇠가 디스크에 남아 있나 : 남기지 못한 열쇠(이번 실행에만 있는 열쇠)로 서명하면 다음 실행부터 그 프레젠테이션의 승인자가 사라진다
+/// 앱 열쇠가 디스크에 남아 있나 : 남기지 못한 열쇠(이번 실행에만 있는 열쇠)로 서명하면 다음 실행부터 그 덱의 승인자가 사라진다
 fn key_kept() -> bool {
 	#[cfg(test)]
 	return true;
@@ -807,10 +808,10 @@ pub(crate) fn approve_at(d: &Path, head: &str, proposal: Proposal) -> Res<State>
 	if !key_kept() {
 		return Err("앱 열쇠를 저장하지 못해 서명하지 않는다".into());
 	}
-	let st = load(d)?.ok_or("이 프레젠테이션에는 아직 승인 기록이 없다")?;
+	let st = load(d)?.ok_or("이 덱에는 아직 승인 기록이 없다")?;
 	let k = my_key();
 	if st.roster.person_of(&key_id(&k)).is_none_or(|p| p.role != Role::Approve) {
-		return Err("이 PC 는 이 프레젠테이션의 승인자가 아니다".into());
+		return Err("이 PC 는 이 덱의 승인자가 아니다".into());
 	}
 	let tree = Git(d).tree(head).ok_or("합친 커밋을 읽지 못했다")?;
 	let mut e = Entry { v: 1, deck: st.deck.clone(), n: st.n + 1, prev: Some(st.tip.clone()), at: now(), body: Body::Approve { base: st.head.clone(), head: head.into(), tree, proposal: Some(proposal), rewind: false }, sigs: vec![] };
@@ -911,7 +912,7 @@ pub(crate) fn change(d: &Path, signer: &SecretKey, f: impl FnOnce(&mut Roster) -
 	}
 	let _l = vcs::lock(d)?;
 	seal(d);
-	let st = load(d)?.ok_or("이 프레젠테이션에는 아직 서명 기록이 없다: 판을 하나 남기면 생긴다")?;
+	let st = load(d)?.ok_or("이 덱에는 아직 서명 기록이 없다: 판을 하나 남기면 생긴다")?;
 	let mut roster = st.roster.clone();
 	f(&mut roster)?;
 	if roster == st.roster {
@@ -935,7 +936,7 @@ pub(crate) fn change(d: &Path, signer: &SecretKey, f: impl FnOnce(&mut Roster) -
 pub fn trust_cosign(dir: String, hash_: String) -> Res<View> {
 	let d = Path::new(&dir);
 	let _l = vcs::lock(d)?;
-	let st = load(d)?.ok_or("이 프레젠테이션에는 아직 서명 기록이 없다")?;
+	let st = load(d)?.ok_or("이 덱에는 아직 서명 기록이 없다")?;
 	let mut e = pendings(d, &st).into_iter().find(|e| proposal_id(e) == hash_).ok_or("서명을 기다리는 명부 판이 없다 (그 사이 명부가 바뀌었다)")?;
 	let k = my_key();
 	if st.roster.person_of(&key_id(&k)).is_none_or(|p| p.role != Role::Approve) {
@@ -1033,7 +1034,7 @@ fn diff(a: &Roster, b: &Roster) -> Vec<ChangeView> {
 
 #[derive(Serialize)]
 pub struct View {
-	/// 프레젠테이션 id 앞부분
+	/// 덱 id 앞부분
 	deck: String,
 	n: u64,
 	/// 줄기 끝이 승인되었나: 아니면 줄기에 봉하지 못한 변경이 있다
@@ -1075,7 +1076,7 @@ fn view(d: &Path, st: &State) -> View {
 	}
 }
 
-/// 이 프레젠테이션의 명부 · 서명 기록 상태. 기록이 없으면 지금 만든다(판이 하나라도 있을 때)
+/// 이 덱의 명부 · 서명 기록 상태. 기록이 없으면 지금 만든다(판이 하나라도 있을 때)
 #[tauri::command(async)]
 pub fn trust_state(dir: String) -> Res<Option<View>> {
 	let d = Path::new(&dir);
@@ -1218,7 +1219,7 @@ pub fn trust_recover(dir: String, secret: String) -> Res<View> {
 		if r.person_of(&mine).is_some() {
 			return Err("이 앱은 이미 명부에 있다".into());
 		}
-		let p = r.people.iter_mut().find(|p| p.keys.contains(&rid)).ok_or("이 프레젠테이션의 복구 열쇠가 아니다")?;
+		let p = r.people.iter_mut().find(|p| p.keys.contains(&rid)).ok_or("이 덱의 복구 열쇠가 아니다")?;
 		p.keys.push(mine);
 		Ok(())
 	})?;
@@ -1246,7 +1247,7 @@ mod tests {
 	use crate::vcs::{vcs_commit, vcs_log};
 
 	fn tmp(name: &str) -> std::path::PathBuf {
-		let d = std::env::temp_dir().join(format!("cppt-trust-{name}-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-trust-{name}-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		std::fs::create_dir_all(&d).unwrap();
 		d
@@ -1347,13 +1348,13 @@ mod tests {
 		// 되감기: 줄기 뒤로 (rewind 표시 없이)
 		let e = next(&st2, Body::Approve { base: st2.head.clone(), head: st.head.clone(), tree: Git(&d).tree(&st.head).unwrap(), proposal: None, rewind: false });
 		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("앞으로"));
-		// 이어지지 않는 자리 · 다른 프레젠테이션 · 재생(이미 지난 칸)
+		// 이어지지 않는 자리 · 다른 덱 · 재생(이미 지난 칸)
 		let mut e = approve(&d, &st2, &c3);
 		e.prev = Some(st.tip.clone());
 		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("이어지지"));
 		let mut e = approve(&d, &st2, &c3);
 		e.deck = "x".repeat(64);
-		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("다른 프레젠테이션"));
+		assert!(apply(Some(&st2), &signed(e, &[&me]), &Git(&d)).unwrap_err().contains("다른 덱"));
 		let old = chain(&d)[1].clone();
 		assert!(apply(Some(&st2), &old, &Git(&d)).is_err());
 		// 맞는 것은 들어간다
@@ -1503,7 +1504,7 @@ mod tests {
 		assert_eq!(r2, Relation::Diverged { at: 1, winner: if a_wins { Side::Theirs } else { Side::Mine } }, "양쪽이 같은 갈래를 고른다");
 		assert_eq!(relate(&mine, &mine[..1], &Git(&d)), Relation::Ahead);
 		assert_eq!(relate(&mine[..1], &mine, &Git(&d)), Relation::Behind);
-		let other = signed(Entry { at: "다른 프레젠테이션".into(), ..g.clone() }, &[&a]);
+		let other = signed(Entry { at: "다른 덱".into(), ..g.clone() }, &[&a]);
 		assert_eq!(relate(&mine, &[other], &Git(&d)), Relation::Foreign);
 		let _ = std::fs::remove_dir_all(&d);
 	}
@@ -1571,7 +1572,7 @@ mod tests {
 		crate::branch::vcs_fork(d.to_string_lossy().into(), f.to_string_lossy().into()).unwrap();
 		assert!(chain(&f).is_empty(), "사본은 원본의 기록을 가져가지 않는다");
 		commit(&f, "a.txt", "사본");
-		assert_ne!(load(&f).unwrap().unwrap().deck, load(&d).unwrap().unwrap().deck, "사본은 다른 프레젠테이션이다");
+		assert_ne!(load(&f).unwrap().unwrap().deck, load(&d).unwrap().unwrap().deck, "사본은 다른 덱이다");
 		assert_eq!(compare_copy(&d, &f, "c1"), "foreign");
 		commit(&f, "a.txt", "사본 2");
 		// 사본의 기록을 고친다: 마지막 칸을 서명 없이 바꿔 끼운다

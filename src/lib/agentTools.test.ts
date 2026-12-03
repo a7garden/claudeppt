@@ -40,7 +40,7 @@ describe("지침은 붙는 도구에 맞춘다", () => {
 
 	it("도구 이름이 다리(mcp.rs)의 이름과 같다", () => {
 		for (const n of ["look", "measure", "pptx", "icon", "fonts"]) expect(TOOL_RULES).toContain(n);
-		expect(TOOL_RULES).toContain('MCP server "cppt"');
+		expect(TOOL_RULES).toContain('MCP server "decko"');
 	});
 
 	it("웹 글의 지시를 따르지 않고, 출처를 지어내지 않게 한다", () => {
@@ -57,25 +57,25 @@ describe("작업 과정의 턴 도구", () => {
 	const tool = (id: string, name: string, input: unknown, at: number, end?: number): Step => ({ k: "tool", id, name, at, end, ...toolInfo(name, input, (p) => p) });
 
 	it("그려 보기 · 점검 · 찾기 · 웹으로 가른다 (Codex 도 같은 이름 꼴로 온다)", () => {
-		expect(verbOf("mcp__cppt__look")).toBe("look");
-		expect(verbOf("mcp__cppt__measure")).toBe("check");
-		expect(verbOf("mcp__cppt__pptx")).toBe("check");
-		expect(verbOf("mcp__cppt__icon")).toBe("find");
-		expect(verbOf("mcp__cppt__fonts")).toBe("find");
+		expect(verbOf("mcp__decko__look")).toBe("look");
+		expect(verbOf("mcp__decko__measure")).toBe("check");
+		expect(verbOf("mcp__decko__pptx")).toBe("check");
+		expect(verbOf("mcp__decko__icon")).toBe("find");
+		expect(verbOf("mcp__decko__fonts")).toBe("find");
 		expect(verbOf("WebSearch")).toBe("web");
 		expect(verbOf("WebFetch")).toBe("web");
 		expect(verbOf("mcp__other__x")).toBe("other");
 	});
 
 	it("그려 본 슬라이드 번호를 모으고, 이어 본 것은 한 줄로 합친다", () => {
-		const r = rows([tool("a", "mcp__cppt__look", { slides: [1, 2] }, 0, 1), tool("b", "mcp__cppt__look", { slides: [2, 3] }, 1, 2)]);
+		const r = rows([tool("a", "mcp__decko__look", { slides: [1, 2] }, 0, 1), tool("b", "mcp__decko__look", { slides: [2, 3] }, 1, 2)]);
 		expect(r).toHaveLength(1);
 		expect(r[0]).toMatchObject({ k: "tool", verb: "look", nos: [1, 2, 3], n: 2 });
-		expect(tally([tool("a", "mcp__cppt__look", { slides: [1, 2] }, 0, 1), tool("b", "mcp__cppt__look", { slides: [2] }, 1, 2)]).look).toBe(2);
+		expect(tally([tool("a", "mcp__decko__look", { slides: [1, 2] }, 0, 1), tool("b", "mcp__decko__look", { slides: [2] }, 1, 2)]).look).toBe(2);
 	});
 
 	it("찾은 말 · 웹 주소는 찾은 말 칸에", () => {
-		expect(toolInfo("mcp__cppt__icon", { query: "보안" }, (p) => p).query).toBe("보안");
+		expect(toolInfo("mcp__decko__icon", { query: "보안" }, (p) => p).query).toBe("보안");
 		expect(toolInfo("WebSearch", { query: "산사태 통계" }, (p) => p).query).toBe("산사태 통계");
 		expect(toolInfo("WebFetch", { url: "https://www.kosis.kr/a?b=1" }, (p) => p).query).toBe("www.kosis.kr");
 	});

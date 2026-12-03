@@ -1,10 +1,10 @@
-// 판 비교 · 쪽 되돌리기 · 판 멘션 — 고른 지난 판과 지금 프레젠테이션을 쪽마다 견준다.
+// 판 비교 · 쪽 되돌리기 · 판 멘션 — 고른 지난 판과 지금 덱을 쪽마다 견준다.
 //
 // 목차
 //   diffVersion       고른 판과 지금의 쪽 HTML · deck.json · theme.css 를 글로 견주어 바뀐 쪽 · 새 쪽 · 빠진 쪽을 가린다
 //   slideMask         한 쪽을 두 판에서 1:1 로 구워 달라진 픽셀을 빨갛게 칠한 그림 (비교 렌즈의 「바뀐 곳」)
 //   restoreSlide      한 쪽만 고른 판의 HTML 로 되돌린다 — 지금 없는 쪽이면 그 판의 자리에 되살린다
-//   versionContext    @v<n> 멘션 — 그 판의 파일을 .claudeppt/versions/v<n>/ 에 펼쳐 Claude 가 읽게 하고, 지금과 다른 쪽을 알린다
+//   versionContext    @v<n> 멘션 — 그 판의 파일을 .decko/versions/v<n>/ 에 펼쳐 Claude 가 읽게 하고, 지금과 다른 쪽을 알린다
 //
 // 지난 판 파일은 deck://<id>@<커밋>/<경로> 로 읽는다 (lib.rs serve → git show).
 // 그 주소로 받은 HTML 에는 런타임 스크립트가 붙어 온다 — 견주거나 되쓰기 전에 떼어 낸다(stripRt).
@@ -90,9 +90,9 @@ export async function slideMask(id: string, file: string, hash: string, w: numbe
 }
 
 /**
- * 한 쪽만 고른 판으로 되돌린다. 지금 프레젠테이션에 없는 쪽(그 뒤에 뺀 쪽)이면 그 판의 자리에 다시 끼운다.
+ * 한 쪽만 고른 판으로 되돌린다. 지금 덱에 없는 쪽(그 뒤에 뺀 쪽)이면 그 판의 자리에 다시 끼운다.
  * 그 쪽이 쓰던 그림이 지금 assets/ 에 없으면 그 판에서 꺼내 둔다 — 되돌린 쪽의 그림이 빈 칸으로 나오지 않게.
- * 고친 프레젠테이션(deck.json)을 돌려준다. 판으로 남기는 일은 부르는 쪽(store)이 한다.
+ * 고친 덱(deck.json)을 돌려준다. 판으로 남기는 일은 부르는 쪽(store)이 한다.
  */
 export async function restoreSlide(dir: string, id: string, deck: Deck, diff: VersionDiff, slideId: string): Promise<Deck> {
 	const ref = diff.past.slides.find((s) => s.id === slideId);
@@ -113,11 +113,11 @@ export async function restoreSlide(dir: string, id: string, deck: Deck, diff: Ve
 	return { ...deck, slides };
 }
 
-/** 판 하나를 Claude 가 읽을 자리 — .claudeppt/versions/v<n>/ (deck.json · theme.css · slides/) */
-export const versionDir = (n: number) => `.claudeppt/versions/v${n}`;
+/** 판 하나를 Claude 가 읽을 자리 — .decko/versions/v<n>/ (deck.json · theme.css · slides/) */
+export const versionDir = (n: number) => `.decko/versions/v${n}`;
 
 /**
- * @v<n> 멘션 하나를 Claude 에게 넘길 꼴로 — 그 판의 프레젠테이션 파일을 펼쳐 두고, 지금과 다른 쪽을 한 줄로 적는다.
+ * @v<n> 멘션 하나를 Claude 에게 넘길 꼴로 — 그 판의 덱 파일을 펼쳐 두고, 지금과 다른 쪽을 한 줄로 적는다.
  * 그림(assets/)은 펼치지 않는다 — 크고, 되살릴 때는 앱의 「이 쪽만 되돌리기」가 꺼내 온다.
  */
 export async function versionContext(dir: string, id: string, deck: Deck, c: Commit): Promise<string> {

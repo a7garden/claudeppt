@@ -22,7 +22,7 @@ import { Big, Caret, Col, type Ctx, Grp, Icon } from "./Ribbon";
 
 const st = () => useDeck.getState();
 const themeFile = () => st().deck?.theme || "theme.css";
-/** 지금 theme.css — 프레젠테이션 · CSS 가 바뀔 때만 다시 읽는다 */
+/** 지금 theme.css — 덱 · CSS 가 바뀔 때만 다시 읽는다 */
 function useThemeText() {
 	const id = useDeck((s) => s.id);
 	const rev = useDeck((s) => s.cssRev);

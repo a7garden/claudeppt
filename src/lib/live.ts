@@ -3,9 +3,9 @@
 //
 //   읽기   Read 가 쪽 파일을 읽는 동안 → 슬라이드를 훑는 띠
 //   고침   Edit · MultiEdit — 입력이 흘러오는 동안 old_string 이 다 오면 바꿀 요소를 찾아 테두리, new_string 은 말풍선에 타자 치듯
-//          도구가 끝나면 「고침 · 끝나면 반영」으로 남는다 (턴은 작업 사본에서 돌아 프레젠테이션 쪽은 턴이 끝나야 바뀐다)
+//          도구가 끝나면 「고침 · 끝나면 반영」으로 남는다 (턴은 작업 사본에서 돌아 덱 쪽은 턴이 끝나야 바뀐다)
 //   새로   Write — 쪽 전체
-//   반영   턴이 프레젠테이션에 얹히면 바뀐 요소를 잠깐 빛낸다 (Fresh)
+//   반영   턴이 덱에 얹히면 바뀐 요소를 잠깐 빛낸다 (Fresh)
 //
 // 2026.12.01 : 보내고 나면 대화 칸의 점 하나뿐이라, 슬라이드만 보고는 Claude 가 일하는지 · 어디를 고치는지 알 수 없었다.
 //              자리를 찾는 글 · 선택자는 여기서 뽑고(hintsOf), 그 글이 있는 요소의 자리는 슬라이드 런타임이 잰다(rt.js claudeFind).
@@ -14,7 +14,7 @@ import { create } from "zustand";
 export type Verb = "read" | "edit" | "write";
 /** 도구 하나. old · neu 는 도구 입력의 HTML 그대로 (neu 는 흘러오는 중이면 앞부분만) */
 export type Mark = { id: string; turn: string; verb: Verb; file?: string; old?: string; neu?: string; at: number; end?: number; err?: boolean };
-/** 프레젠테이션에 방금 얹힌 고침 — 그 쪽이 다시 그려지면 이 글이 있는 요소를 빛낸다. whole 은 쪽을 통째로 새로 쓴 것 */
+/** 덱에 방금 얹힌 고침 — 그 쪽이 다시 그려지면 이 글이 있는 요소를 빛낸다. whole 은 쪽을 통째로 새로 쓴 것 */
 export type Fresh = { file: string; neu: string[]; whole: boolean; at: number };
 
 export const useLive = create<{ marks: Mark[]; fresh: Fresh[] }>()(() => ({ marks: [], fresh: [] }));
@@ -95,7 +95,7 @@ export function liveEnd(id: string, err: boolean) {
 	patch(id, (x) => ({ ...x, end: now }));
 }
 
-/** 턴 끝 — 표시를 모두 걷는다. 프레젠테이션에 얹혔으면(landed) 고친 쪽마다 반영 빛을 세운다 */
+/** 턴 끝 — 표시를 모두 걷는다. 덱에 얹혔으면(landed) 고친 쪽마다 반영 빛을 세운다 */
 export function liveFinish(turn: string, landed: boolean) {
 	blocks.delete(turn);
 	const st = useLive.getState();
@@ -175,5 +175,5 @@ export function typing(html: string | undefined, n = 56) {
 	return s.length > n ? "…" + s.slice(-n) : s;
 }
 
-/** 쪽 파일이 아닌 프레젠테이션 전체 꾸밈(theme.css 등) — 모든 쪽에 걸친다 */
+/** 쪽 파일이 아닌 덱 전체 꾸밈(theme.css 등) — 모든 쪽에 걸친다 */
 export const isTheme = (file?: string) => !!file && /\.css$/i.test(file);

@@ -74,7 +74,7 @@ function pickColor(current: string | null, onPick: (c: string) => void) {
 	input.click();
 }
 
-/** 테마 변수의 실제 색 — 앱 화면에는 프레젠테이션 변수가 없어 var(--accent) 로는 칸을 칠할 수 없다.
+/** 테마 변수의 실제 색 — 앱 화면에는 덱 변수가 없어 var(--accent) 로는 칸을 칠할 수 없다.
  *  값 안의 var(--x) 를 모두 풀어 넣는다 — 「흐린 색」은 color-mix(in srgb, var(--ink) 60%, var(--paper)) 꼴이고,
  *  그대로 두면 앱 화면의 같은 이름 변수(--accent 등)로 칠해진다 */
 export function varColor(vars: Record<string, string>, v: string) {

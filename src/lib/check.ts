@@ -1,16 +1,16 @@
 // 웹 ↔ PPT 비교 검사 — 내보낸 PPTX 를 PowerPoint 가 그린 쪽 그림과, 웹이 그린 슬라이드를 1:1 픽셀로 견준다.
 // 내보내기 · 릴리즈 뒤에 저절로 돈다 (store.ts verifyPptx) · 바깥 CLI 의 check 도 같은 함수다.
 //
-//   1. 지금 프레젠테이션을 PPTX 로 만든다 — 방금 내보낸 것이 있으면 그것을 쓴다 (.claudeppt/check/check.pptx)
-//   2. PowerPoint 로 쪽마다 프레젠테이션 크기 그대로 그린다 (.claudeppt/check/ppt/<n>.png)
-//   3. 웹 슬라이드를 런타임이 1:1 로 굽는다 (.claudeppt/check/web/<id>.png)
-//   4. 픽셀마다 견주어 다른 곳을 빨갛게 칠한 그림과 차이 비율을 남긴다 (.claudeppt/check/diff/<id>.png · report.json)
+//   1. 지금 덱을 PPTX 로 만든다 — 방금 내보낸 것이 있으면 그것을 쓴다 (.decko/check/check.pptx)
+//   2. PowerPoint 로 쪽마다 덱 크기 그대로 그린다 (.decko/check/ppt/<n>.png)
+//   3. 웹 슬라이드를 런타임이 1:1 로 굽는다 (.decko/check/web/<id>.png)
+//   4. 픽셀마다 견주어 다른 곳을 빨갛게 칠한 그림과 차이 비율을 남긴다 (.decko/check/diff/<id>.png · report.json)
 //   5. 1 에서 자식까지 통째로 그림이 된 요소(locked)와 그 넓이(stiff)를 함께 남긴다 — 모양은 같아도 편집하지 못하는 곳
 //
 // 글자 가장자리의 흐림(안티에일리어싱)과 1px 어긋남은 차이로 세지 않는다 — 주변 3×3 안에 같은 색이 있으면 같다고 본다.
 // 그래도 남는 1px 너비의 선(글자 획 가장자리 — 두 엔진의 힌팅 차이)도 뺀다: 이웃 8칸 중 4칸 넘게 다른 점만 센다.
 // 그래야 남는 차이가 사람 눈에 보이는 차이(빠진 도형 · 다른 색 · 2px 넘게 어긋난 글자)다.
-// 2026.11.17 : Pretendard 프레젠테이션에서 위치 · 크기 · 줄바꿈이 다 맞은 뒤에도 획 가장자리만으로 0.2~0.3% 가 남아 이 거름을 더했다.
+// 2026.11.17 : Pretendard 덱에서 위치 · 크기 · 줄바꿈이 다 맞은 뒤에도 획 가장자리만으로 0.2~0.3% 가 남아 이 거름을 더했다.
 import { api, deckUrl, join } from "./api";
 import { compare } from "./pixdiff";
 import type { Deck } from "./deck";
@@ -28,7 +28,7 @@ export interface SlideCheck {
 }
 export interface Report { at: string; version: number; slides: SlideCheck[]; missingFonts: string[] }
 
-const BASE = ".claudeppt/check";
+const BASE = ".decko/check";
 
 async function load(src: string) {
 	const im = new Image();
@@ -75,7 +75,7 @@ export async function runCheck(dir: string, id: string, deck: Deck, version: num
 	step("PowerPoint");
 	// 2026.11.30 : PowerPoint 가 그리는 동안(가장 느린 단계) 웹 쪽 그림을 함께 뜬다 — 서로 기대지 않는다.
 	//              전에는 PowerPoint 가 끝나야 웹 쪽을 뜨기 시작했다. 웹 그림은 파일로 두고 견줄 때 다시 읽는다(쪽 수만큼 쥐고 있지 않게)
-	const pagesP = api.pptSnapshot(join(dir, ".claudeppt", "check", "check.pptx"), join(dir, ".claudeppt", "check", "ppt"), w, h);
+	const pagesP = api.pptSnapshot(join(dir, ".decko", "check", "check.pptx"), join(dir, ".decko", "check", "ppt"), w, h);
 	pagesP.catch(() => {});
 	for (let i = 0; i < deck.slides.length; i++) {
 		const ref = deck.slides[i];

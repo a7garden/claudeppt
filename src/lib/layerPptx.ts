@@ -1,7 +1,7 @@
 // 마스터 · 레이아웃 층 → PPTX 슬라이드 마스터 · 레이아웃 도형 (2026.12.02).
 //
 // 목차
-//   layoutTitles   프레젠테이션 파일인 레이아웃 → pptxgenjs defineSlideMaster 이름 (PowerPoint 레이아웃 이름이 된다). 겹치지 않게 번호를 붙인다
+//   layoutTitles   덱 파일인 레이아웃 → pptxgenjs defineSlideMaster 이름 (PowerPoint 레이아웃 이름이 된다). 겹치지 않게 번호를 붙인다
 //   putLayerShapes 층 PPTX(틀 파일을 쪽처럼 내보낸 것)의 쪽 도형을 slideMaster1 · slideLayoutN 의 spTree 로 옮긴다 — 그림 관계 · 미디어 파일도 함께
 //   hideMasterSp   「배경 그래픽 숨기기」 쪽 — <p:sld showMasterSp="0">
 //
@@ -12,7 +12,7 @@ import type JSZip from "jszip";
 import type { Deck } from "./deck";
 import { layoutLabel, layoutList } from "./layouts";
 
-/** 프레젠테이션 파일인 레이아웃 id → 레이아웃 이름 (pptxgenjs 는 이름을 XML 속성에 그대로 쓴다 — 꺾쇠 · 따옴표 · & 를 뺀다) */
+/** 덱 파일인 레이아웃 id → 레이아웃 이름 (pptxgenjs 는 이름을 XML 속성에 그대로 쓴다 — 꺾쇠 · 따옴표 · & 를 뺀다) */
 export function layoutTitles(deck: Deck, builtIn: (id: string) => string): Map<string, string> {
 	const out = new Map<string, string>(), used = new Set<string>();
 	for (const l of layoutList(deck)) {
@@ -65,7 +65,7 @@ export async function putLayerShapes(main: JSZip, layer: JSZip, n: number, part:
 		const attr = (a: string) => new RegExp(`\\b${a}="([^"]*)"`).exec(m[1])?.[1] ?? "";
 		const id = attr("Id"), type = attr("Type"), target = attr("Target"), mode = attr("TargetMode");
 		if (!new RegExp(`\\b(r:embed|r:link|r:id|r:pict)="${esc(id)}"`).test(shapes)) continue;
-		const nid = `rIdCppt${tag}${++k}`;
+		const nid = `rIdDecko${tag}${++k}`;
 		if (/\/image$/.test(type) && !mode) {
 			// 그림 — 파일을 main 으로 옮긴다 (이름 앞에 층 표시를 달아 쪽 그림과 겹치지 않게)
 			const from = new URL(target, "http://x/ppt/slides/").pathname.slice(1);

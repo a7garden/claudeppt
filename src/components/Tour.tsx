@@ -1,7 +1,7 @@
 // 따라 하기 — 제목 줄 「?」(도움말)를 누르면 지금 화면의 주요 자리를 차례로 비추고 말풍선으로 무엇을 하는 곳인지 알린다.
 // 2026.12.02 : 처음 만들었다. 처음 쓰는 사람이 어디서 무엇을 하는지 README 를 읽어야 알 수 있었다.
 //   저절로 뜨지 않는다 — 「?」를 누를 때만 돈다(지금 쓰는 사람의 화면을 바꾸지 않게).
-//   처음 화면과 프레젠테이션 화면의 차례를 따로 두고, 지금 화면에 없는 자리(접힌 대화칸 · 공유 브라우저에서 빠진 단추 등)는 건너뛴다.
+//   처음 화면과 덱 화면의 차례를 따로 두고, 지금 화면에 없는 자리(접힌 대화칸 · 공유 브라우저에서 빠진 단추 등)는 건너뛴다.
 //   자리는 화면의 고정된 이름(class · data 속성)으로 찾는다. 이름이 바뀌어 못 찾으면 그 걸음만 빠지고 나머지는 돈다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -40,7 +40,7 @@ const shown = (el: Element | null): el is HTMLElement => {
 	return r.width > 4 && r.height > 4 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
 };
 
-/** 지금 화면에서 찾은 걸음만 — 프레젠테이션이 열려 있으면 그 차례, 아니면 처음 화면 차례 */
+/** 지금 화면에서 찾은 걸음만 — 덱이 열려 있으면 그 차례, 아니면 처음 화면 차례 */
 function stepsNow(): Step[] {
 	const list = document.querySelector(".rail") ? DECK : HOME;
 	return list.filter((s) => shown(document.querySelector(s.sel)));
@@ -59,7 +59,7 @@ export function Tour() {
 	const bubble = useRef<HTMLDivElement>(null);
 	const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
 
-	// 켤 때마다 지금 화면에서 차례를 새로 잡는다 — 처음 화면에서 켠 것과 프레젠테이션에서 켠 것이 다르다
+	// 켤 때마다 지금 화면에서 차례를 새로 잡는다 — 처음 화면에서 켠 것과 덱에서 켠 것이 다르다
 	useEffect(() => {
 		if (!on) return;
 		const s = stepsNow();

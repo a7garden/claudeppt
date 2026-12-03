@@ -1,9 +1,9 @@
 // 처음 화면의 폴더 · 즐겨찾기 (2026.12.02).
-//   폴더는 앱 안의 분류다 — 디스크의 프레젠테이션 폴더는 옮기지 않는다. 프레젠테이션 폴더는 git 저장소이고 다른 창 · 공유 · 최근 목록이 그 경로를 쥐고 있어,
-//   끌 때마다 폴더를 옮기면 열린 창이 길을 잃는다. 저장 폴더 밖의 프레젠테이션(최근에 연 것)도 같은 폴더에 넣을 수 있다.
+//   폴더는 앱 안의 분류다 — 디스크의 덱 폴더는 옮기지 않는다. 덱 폴더는 git 저장소이고 다른 창 · 공유 · 최근 목록이 그 경로를 쥐고 있어,
+//   끌 때마다 폴더를 옮기면 열린 창이 길을 잃는다. 저장 폴더 밖의 덱(최근에 연 것)도 같은 폴더에 넣을 수 있다.
 //   설정(settings.json)에 담아 창끼리 맞춘다 (settings.ts 의 settings-changed). 경로는 대소문자를 가리지 않고 견준다 (Windows).
 //
-//   Catalog       폴더 목록 · 프레젠테이션 → 폴더 · 즐겨찾기 · 정렬
+//   Catalog       폴더 목록 · 덱 → 폴더 · 즐겨찾기 · 정렬
 //   normCatalog   옛 설정 · 틀린 값 걸러 내기 (settings merge)
 //   폴더 나무      childrenOf · pathOf · within · flatTree
 //   바꾸기         newFolder · renameFolder · setFolderIcon · removeFolder · moveFolder · place · star  — 모두 새 Catalog 를 돌려준다 (시험이 부른다)
@@ -13,9 +13,9 @@ export interface Folder { id: string; name: string; parent: string | null; icon?
 export type Sort = "opened" | "modified" | "name";
 export interface Catalog {
 	folders: Folder[];
-	/** 프레젠테이션 폴더 경로 → 폴더 id. 없으면 미분류 */
+	/** 덱 폴더 경로 → 폴더 id. 없으면 미분류 */
 	placed: Record<string, string>;
-	/** 즐겨찾기한 프레젠테이션 폴더 경로 */
+	/** 즐겨찾기한 덱 폴더 경로 */
 	starred: string[];
 	sort: Sort;
 }
@@ -76,7 +76,7 @@ export const folderOf = (c: Catalog, dir: string): string | null => {
 };
 export const isStarred = (c: Catalog, dir: string) => c.starred.some((d) => keyOf(d) === keyOf(dir));
 
-/** 폴더 · 즐겨찾기에 든 프레젠테이션 경로 — 저장 폴더 밖에 있어도 목록에 읽어 온다 */
+/** 폴더 · 즐겨찾기에 든 덱 경로 — 저장 폴더 밖에 있어도 목록에 읽어 온다 */
 export const knownDirs = (c: Catalog) => [...Object.keys(c.placed), ...c.starred];
 
 /** 같은 자리에 같은 이름이 있으면 「이름 2」 */
@@ -106,7 +106,7 @@ export function setFolderIcon(c: Catalog, id: string, icon: string | null): Cata
 	return { ...c, folders: c.folders.map((x) => { if (x.id !== id) return x; const { icon: _, ...rest } = x; return icon ? { ...rest, icon } : rest; }) };
 }
 
-/** 폴더를 지운다 — 안의 프레젠테이션 · 하위 폴더는 지우지 않고 한 칸 위로 올린다. 폴더는 분류일 뿐이라 프레젠테이션을 잃지 않게 */
+/** 폴더를 지운다 — 안의 덱 · 하위 폴더는 지우지 않고 한 칸 위로 올린다. 폴더는 분류일 뿐이라 덱을 잃지 않게 */
 export function removeFolder(c: Catalog, id: string): Catalog {
 	const f = c.folders.find((x) => x.id === id);
 	if (!f) return c;
@@ -126,7 +126,7 @@ export function moveFolder(c: Catalog, id: string, parent: string | null): Catal
 	return { ...c, folders: c.folders.map((x) => (x.id === id ? { ...x, parent, name: freeName(c, parent, x.name, id) } : x)) };
 }
 
-/** 프레젠테이션들을 폴더에 넣는다 (null 이면 미분류로) */
+/** 덱들을 폴더에 넣는다 (null 이면 미분류로) */
 export function place(c: Catalog, dirs: string[], folder: string | null): Catalog {
 	const ks = new Set(dirs.map(keyOf));
 	const placed = Object.fromEntries(Object.entries(c.placed).filter(([d]) => !ks.has(keyOf(d))));
@@ -140,5 +140,5 @@ export function star(c: Catalog, dirs: string[], on: boolean): Catalog {
 	return { ...c, starred: on ? [...dirs, ...rest] : rest };
 }
 
-/** 휴지통으로 보낸 프레젠테이션 — 폴더 · 즐겨찾기에서 뺀다. 남겨 두면 다음 실행에 없는 폴더를 읽으려 한다 */
+/** 휴지통으로 보낸 덱 — 폴더 · 즐겨찾기에서 뺀다. 남겨 두면 다음 실행에 없는 폴더를 읽으려 한다 */
 export const forgetDirs = (c: Catalog, dirs: string[]): Catalog => star(place(c, dirs, null), dirs, false);

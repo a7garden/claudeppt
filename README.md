@@ -1,18 +1,18 @@
 <div align="center">
 
-<img src="design/icon-1024.png" width="96" alt="ClaudePPT 아이콘">
+<img src="design/icon-1024.png" width="96" alt="Decko 아이콘">
 
-# ClaudePPT
+# Decko
 
 **Claude 와 대화하며 발표 자료를 만들고, PowerPoint 에서 그대로 편집할 수 있는 PPTX 로 내보내는 Windows 데스크톱 앱**
 
-A Windows desktop app for building presentations by talking to Claude, then exporting them as editable PowerPoint files.
+A Windows desktop app for building slide decks by talking to Claude, then exporting them as editable PowerPoint files.
 
-[![최신 릴리즈](https://img.shields.io/github/v/release/a7garden/claudeppt?style=flat-square&color=E54B2F&label=release)](https://github.com/a7garden/claudeppt/releases/latest)
-[![내려받기 수](https://img.shields.io/github/downloads/a7garden/claudeppt/total?style=flat-square&color=3A3936&label=downloads)](https://github.com/a7garden/claudeppt/releases)
+[![최신 릴리즈](https://img.shields.io/github/v/release/a7garden/decko?style=flat-square&color=E54B2F&label=release)](https://github.com/a7garden/decko/releases/latest)
+[![내려받기 수](https://img.shields.io/github/downloads/a7garden/decko/total?style=flat-square&color=3A3936&label=downloads)](https://github.com/a7garden/decko/releases)
 [![Windows](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4?style=flat-square&logo=windows&logoColor=white)](#-설치)
-[![MIT](https://img.shields.io/github/license/a7garden/claudeppt?style=flat-square&color=3A3936)](LICENSE)
-[![마지막 커밋](https://img.shields.io/github/last-commit/a7garden/claudeppt?style=flat-square&color=3A3936)](https://github.com/a7garden/claudeppt/commits/main)
+[![MIT](https://img.shields.io/github/license/a7garden/decko?style=flat-square&color=3A3936)](LICENSE)
+[![마지막 커밋](https://img.shields.io/github/last-commit/a7garden/decko?style=flat-square&color=3A3936)](https://github.com/a7garden/decko/commits/main)
 
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-D97757?style=flat-square&logo=claude&logoColor=white)](https://claude.com/claude-code)
 [![Tauri 2](https://img.shields.io/badge/Tauri%202-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
@@ -20,7 +20,7 @@ A Windows desktop app for building presentations by talking to Claude, then expo
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 
-**[⬇️ 내려받기](https://github.com/a7garden/claudeppt/releases/latest)** &nbsp;·&nbsp;
+**[⬇️ 내려받기](https://github.com/a7garden/decko/releases/latest)** &nbsp;·&nbsp;
 [📖 사용 설명서](docs/guide.md) &nbsp;·&nbsp;
 [📝 바뀐 것](CHANGELOG.md) &nbsp;·&nbsp;
 [🤝 기여 안내](CONTRIBUTING.md)
@@ -74,7 +74,7 @@ A Windows desktop app for building presentations by talking to Claude, then expo
 <td valign="top">
 
 ### 👥 함께 만든다
-초대 링크로 팀원을 불러 한 프레젠테이션을 함께 보고 고친다. 프레젠테이션째 떼어 간 사본의 변경도 브랜치로 받는다.
+초대 링크로 팀원을 불러 한 덱을 함께 보고 고친다. 덱째 떼어 간 사본의 변경도 브랜치로 받는다.
 
 </td>
 </tr>
@@ -127,11 +127,15 @@ flowchart LR
     class C,X dark
 ```
 
-슬라이드는 프레젠테이션 폴더 안의 HTML 파일이다. Claude 는 그 파일을 읽고 쓰고, 앱은 폴더를 지켜보다가 바뀐 슬라이드를 다시 그린다. 내보낼 때는 화면에 그려진 배치를 그대로 재어 PowerPoint 도형으로 옮긴다.
+슬라이드는 덱 폴더 안의 HTML 파일이다. Claude 는 그 파일을 읽고 쓰고, 앱은 폴더를 지켜보다가 바뀐 슬라이드를 다시 그린다. 내보낼 때는 화면에 그려진 배치를 그대로 재어 PowerPoint 도형으로 옮긴다.
 
 ## 📦 설치
 
-[최신 릴리즈](https://github.com/a7garden/claudeppt/releases/latest)에서 `ClaudePPT_<버전>_x64-setup.exe` 를 받아 실행한다. 깔린 앱은 새 버전이 나오면 쉬는 틈에 저절로 업데이트한다.
+[최신 릴리즈](https://github.com/a7garden/decko/releases/latest)에서 `Decko_<버전>_x64-setup.exe` 를 받아 실행한다. 깔린 앱은 새 버전이 나오면 쉬는 틈에 저절로 업데이트한다.
+
+> [!NOTE]
+> 옛 이름은 ClaudePPT 다. ClaudePPT 가 깔린 PC 는 다음 업데이트에서 Decko 로 바뀐다. 덱 · 설정 · 에이전트 스킬은 그대로 옮겨지고 ClaudePPT 는 지워진다. 덱 폴더는 지금 자리(문서\ClaudePPT)를 그대로 쓴다.
+> 팀원과 함께 쓰는 덱은 모두 Decko 로 올려야 서로 이어진다. 옛 `.cppt` · `.ctpl` · `.cppx` 파일도 그대로 가져온다.
 
 | 필요한 것 | |
 | - | - |
@@ -169,14 +173,14 @@ flowchart LR
 
 ## 🤖 Claude Code 에서 다루기
 
-앱 안 대화칸 말고, 따로 띄운 Claude Code 가 프레젠테이션을 고칠 수도 있다. 스킬을 깔면 Claude Code 가 슬라이드 파일을 직접 고치고, 그려야 하는 일은 CLI 로 앱에 시킨다.
+앱 안 대화칸 말고, 따로 띄운 Claude Code 가 덱을 고칠 수도 있다. 스킬을 깔면 Claude Code 가 슬라이드 파일을 직접 고치고, 그려야 하는 일은 CLI 로 앱에 시킨다.
 
 ```powershell
-claudeppt.exe skill    # ~/.claude/skills/claudeppt 에 스킬을 깐다
-claudeppt.exe help     # 명령 목록
+decko.exe skill    # ~/.claude/skills/decko 에 스킬을 깐다
+decko.exe help     # 명령 목록
 ```
 
-그 뒤 Claude Code 에 「ClaudePPT 로 발표 자료 만들어」 「핀대로 고쳐」처럼 말하면 된다. 명령 전체와 통로 · 겹침 방지는 [Claude Code 연동](docs/claude-code.md)에 있다.
+그 뒤 Claude Code 에 「Decko 로 발표 자료 만들어」 「핀대로 고쳐」처럼 말하면 된다. 명령 전체와 통로 · 겹침 방지는 [Claude Code 연동](docs/claude-code.md)에 있다.
 
 ## 📚 문서
 
@@ -186,9 +190,9 @@ claudeppt.exe help     # 명령 목록
 | [🕓 변경 · 버전 · 브랜치](docs/history.md) | 변경 기록 · 버전 · 브랜치와 사본 · 변경 비교 |
 | [📤 PPTX 내보내기 · 가져오기](docs/pptx.md) | 웹과 같은 모양으로 내보내는 방식 · 내보낸 결과 확인 · 가져오기가 옮기는 것 |
 | [🌐 라이브 요소 · HTML 내보내기](docs/web.md) | 스크립트가 도는 장면 · 앱이 실은 라이브러리 · 만들 방향 · HTML 보기 화면 |
-| [👥 공유 프레젠테이션](docs/sharing.md) | 팀원과 함께 보고 고치기 |
-| [🤖 Claude Code 연동](docs/claude-code.md) | CLI + 스킬 · 프레젠테이션 파일 꼴 · 앱 안 Claude 의 격리 |
-| [🧩 추가 기능 만들기](docs/extensions.md) | 꾸러미 꼴 · 권한 · `cppt` API · 예제 |
+| [👥 공유 덱](docs/sharing.md) | 팀원과 함께 보고 고치기 |
+| [🤖 Claude Code 연동](docs/claude-code.md) | CLI + 스킬 · 덱 파일 꼴 · 앱 안 Claude 의 격리 |
+| [🧩 추가 기능 만들기](docs/extensions.md) | 꾸러미 꼴 · 권한 · `decko` API · 예제 |
 | [🛠️ 개발](docs/development.md) | 개발 실행 · 자동 시험 · 릴리즈와 자동 업데이트 · 코드 구조 |
 
 <details>
@@ -206,7 +210,7 @@ claudeppt.exe help     # 명령 목록
 기본은 격리다. 앱 안 Claude 는 사용자의 다른 Claude 설정을 읽지 않고, 셸 · 웹 도구도 쓰지 않는다. 「설정 › 에이전트 › 격리」에서 「내 Claude 설정 사용」을 고르면 내 설정을 쓴다. 자세한 것은 [Claude 격리](docs/claude-code.md#claude-격리).
 
 **업데이트는 어떻게 받나요?**
-켤 때와 1시간마다 새 버전을 확인하고, 하던 일이 없을 때 저절로 설치하고 다시 켠다. 다시 켜면 열어 두었던 프레젠테이션을 다시 연다. 「설정 › 업데이트」에서 끌 수 있다.
+켤 때와 1시간마다 새 버전을 확인하고, 하던 일이 없을 때 저절로 설치하고 다시 켠다. 다시 켜면 열어 두었던 덱을 다시 연다. 「설정 › 업데이트」에서 끌 수 있다.
 
 </details>
 
@@ -233,6 +237,6 @@ cd src-tauri && cargo test --lib
 
 <div align="center">
 
-<sub>Built with <a href="https://claude.com/claude-code">Claude Code</a> · <a href="#claudeppt">맨 위로 ↑</a></sub>
+<sub>Built with <a href="https://claude.com/claude-code">Claude Code</a> · <a href="#decko">맨 위로 ↑</a></sub>
 
 </div>

@@ -1,13 +1,13 @@
-// 공유 프레젠테이션을 앱끼리 잇는다 (2026.11.26) — 설치 · 계정 없이, PC 전체가 아니라 이 앱만 망에 붙는다 (iroh).
+// 공유 덱을 앱끼리 잇는다 (2026.11.26) — 설치 · 계정 없이, PC 전체가 아니라 이 앱만 망에 붙는다 (iroh).
 //
 //   열쇠      앱마다 한 번 만든 열쇠(ed25519)가 곧 주소다. 앱 데이터 p2p.key 에 Windows 보호 저장(DPAPI)으로 싸 둔다 — IP 가 바뀌어도 같은 열쇠로 찾는다.
-//             초대 링크는 claudeppt://<소유자 앱 열쇠>/j/<링크 열쇠> 꼴이다 (collab.rs Info.app)
+//             초대 링크는 decko://<소유자 앱 열쇠>/j/<링크 열쇠> 꼴이다 (collab.rs Info.app)
 //   잇기      iroh 가 소유자 앱을 열쇠로 찾아(n0 주소록) 직접 잇고(구멍 뚫기), 안 되면 중계를 거친다. 늘 종단 간 암호화 — 중계는 내용을 못 본다.
 //             2026.11.26 : 중계는 iroh 를 만든 곳(n0)의 공용 중계를 쓴다. 문서상 시험용이라 속도 제한이 있다 — 사무실 안은 대개 직접 이어져 거의 거치지 않는다
 //   소유자   들어온 흐름(stream)마다 이 PC 의 협업 서버(127.0.0.1:<포트>)로 그대로 넘긴다. 협업이 꺼져 있으면 연결을 닫는다.
 //             누가 들어오는지는 지금처럼 협업 서버가 초대 링크 · 기기 쿠키로 가린다 — 열쇠를 안다고 들어오지 못한다
 //   팀원      소유자마다 이 PC 안에만 열리는 출입구(127.0.0.1)를 하나 두고, 거기로 온 TCP 연결을 iroh 흐름 하나로 잇는다.
-//             공유 프레젠테이션 창은 http://<열쇠 앞부분>.localhost:<포트> 를 연다 — 웹뷰(Chromium)는 *.localhost 를 이 PC 로 잇는다.
+//             공유 덱 창은 http://<열쇠 앞부분>.localhost:<포트> 를 연다 — 웹뷰(Chromium)는 *.localhost 를 이 PC 로 잇는다.
 //             소유자마다 이름이 달라 쿠키가 섞이지 않는다(쿠키는 포트를 가리지 않는다). 「내 Claude」(runner.rs)는 Windows 가 *.localhost 를
 //             못 찾으므로 127.0.0.1 로 바로 잇는다 (direct)
 
@@ -22,10 +22,10 @@ use tauri::{AppHandle, Manager};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-/// 앱끼리 잇는 링크의 머리 — claudeppt://<열쇠>/…
-pub const SCHEME: &str = "claudeppt";
+/// 앱끼리 잇는 링크의 머리 — decko://<열쇠>/…
+pub const SCHEME: &str = "decko";
 /// 이 앱끼리만 말이 통한다 — 다른 iroh 앱이 이 열쇠로 와도 손을 잡지 않는다
-const ALPN: &[u8] = b"claudeppt/collab/1";
+const ALPN: &[u8] = b"decko/collab/1";
 /// 소유자에게 닿기를 기다리는 가장 긴 시간 — 처음 찾기(주소록) · 구멍 뚫기를 합쳐
 const DIAL: Duration = Duration::from_secs(20);
 
@@ -56,10 +56,10 @@ fn key_file() -> std::path::PathBuf {
 }
 
 /// 이 앱의 열쇠: 처음 한 번 만들어 남긴다. 못 남기면(보호 저장이 안 되는 곳) 이번 실행에만 쓴다.
-/// 2026.11.27 : 프레젠테이션의 서명 기록(trust.rs)도 이 열쇠로 서명한다. 그래서
+/// 2026.11.27 : 덱의 서명 기록(trust.rs)도 이 열쇠로 서명한다. 그래서
 ///   한 실행 안에서는 늘 같은 열쇠다(처음 한 번 읽어 쥔다). 전에는 부를 때마다 읽어, 파일을 못 풀면 부를 때마다 새 열쇠가 나왔다
 ///   앱과 앱 밖 CLI 가 처음에 같은 때 만들면 둘이 다른 열쇠를 쥐게 되므로, 새 파일로만 쓰고(create_new) 이미 생겼으면 그것을 읽는다
-///   파일이 있는데 풀리지 않으면(윈도 프로필을 옮겼다 · 깨졌다) 옆에 치워 두고 새로 만든다. 그 프레젠테이션들의 승인자는 복구 열쇠로 되찾는다
+///   파일이 있는데 풀리지 않으면(윈도 프로필을 옮겼다 · 깨졌다) 옆에 치워 두고 새로 만든다. 그 덱들의 승인자는 복구 열쇠로 되찾는다
 ///   남기지 못한 열쇠면 key_saved() 가 false 라 서명 기록을 쓰지 않는다
 pub(crate) fn secret() -> SecretKey {
 	KEY.get_or_init(load_key).0.clone()
@@ -97,7 +97,7 @@ fn load_key() -> (SecretKey, bool) {
 	(k, false)
 }
 
-/// 이 앱의 iroh 끝점 — 처음 쓸 때 연다(소유자로 공유를 켤 때 · 팀원으로 공유 프레젠테이션에 들어갈 때). 앱이 꺼질 때까지 둔다
+/// 이 앱의 iroh 끝점 — 처음 쓸 때 연다(소유자로 공유를 켤 때 · 팀원으로 공유 덱에 들어갈 때). 앱이 꺼질 때까지 둔다
 pub(crate) async fn endpoint(app: &AppHandle) -> Res<Endpoint> {
 	let p = app.state::<P2p>();
 	let ep = p
@@ -125,7 +125,7 @@ async fn serve(app: AppHandle, ep: Endpoint) {
 		let app = app.clone();
 		tauri::async_runtime::spawn(async move {
 			let Ok(conn) = incoming.await else { return };
-			// 2026.11.27 : 프레젠테이션 사본 주고받기(peers.rs)도 같은 끝점으로 받는다. 공유를 켜지 않아도 받는다
+			// 2026.11.27 : 덱 사본 주고받기(peers.rs)도 같은 끝점으로 받는다. 공유를 켜지 않아도 받는다
 			if conn.alpn() == crate::peers::ALPN {
 				return crate::peers::serve(conn).await;
 			}
@@ -172,14 +172,14 @@ async fn pipe(tcp: TcpStream, mut send: SendStream, mut recv: RecvStream) {
 
 // ── 팀원 ──
 
-/// claudeppt://<열쇠>… 에서 열쇠를 꺼낸다 (소문자 z32)
+/// decko://<열쇠>… 에서 열쇠를 꺼낸다 (소문자 z32)
 pub fn id_of(url: &str) -> Option<String> {
 	let rest = url.trim().strip_prefix(SCHEME)?.strip_prefix("://")?;
 	let id = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
 	EndpointId::from_z32(&id).ok().map(|_| id)
 }
 
-/// 소유자를 가리키는 이름 — claudeppt://<열쇠> 는 그대로, http(s) 는 origin. 공유 프레젠테이션 목록 · 「내 Claude」 열쇠 · 창 이름이 이것으로 소유자를 가린다
+/// 소유자를 가리키는 이름 — decko://<열쇠> 는 그대로, http(s) 는 origin. 공유 덱 목록 · 「내 Claude」 열쇠 · 창 이름이 이것으로 소유자를 가린다
 /// (팀원 출입구의 포트는 실행마다 바뀔 수 있어 이름으로 쓰지 않는다)
 pub fn canon(url: &str) -> Res<String> {
 	if let Some(id) = id_of(url) {
@@ -187,7 +187,7 @@ pub fn canon(url: &str) -> Res<String> {
 	}
 	let u = tauri::Url::parse(url.trim()).map_err(|_| "링크가 올바르지 않다".to_string())?;
 	if !matches!(u.scheme(), "http" | "https") {
-		return Err("ClaudePPT 초대 링크(claudeppt://) 나 http · https 링크만 열 수 있다".into());
+		return Err("Decko 초대 링크(decko://) 나 http · https 링크만 열 수 있다".into());
 	}
 	Ok(u.origin().ascii_serialization())
 }
@@ -219,7 +219,7 @@ async fn gate(app: &AppHandle, id: &str) -> Res<Arc<Gate>> {
 	let host = EndpointId::from_z32(id).map_err(|_| "초대 링크의 소유자 열쇠가 올바르지 않다".to_string())?;
 	let ep = endpoint(app).await?;
 	if ep.id() == host {
-		return Err("내 앱의 링크다 — 이 프레젠테이션은 이미 이 앱에서 열려 있다".into());
+		return Err("내 앱의 링크다 — 이 덱은 이미 이 앱에서 열려 있다".into());
 	}
 	let mut listener = None;
 	for i in 0..20 {
@@ -275,10 +275,10 @@ async fn stream(g: &Gate, ep: &Endpoint, host: EndpointId) -> Res<(SendStream, R
 	Ok(s)
 }
 
-/// 닿지 못했으면 공유 프레젠테이션 창에 까닭을 보인다 — 빈 창 · 브라우저 오류 화면 대신
+/// 닿지 못했으면 공유 덱 창에 까닭을 보인다 — 빈 창 · 브라우저 오류 화면 대신
 async fn unreachable_page(mut tcp: TcpStream, why: &str) {
 	let body = format!(
-		"<!doctype html><meta charset=utf-8><title>ClaudePPT</title><body style=\"font:15px system-ui,sans-serif;padding:48px;max-width:460px;margin:auto;color:#222\"><h2 style=\"font-size:18px\">소유자의 앱에 닿지 못했습니다</h2><p>소유자의 ClaudePPT 가 켜져 있고 공유 중인지 확인해 주세요. 확인한 뒤 이 창을 새로 고치면(F5) 다시 잇습니다.</p><p style=\"color:#888;font-size:13px\">{}</p>",
+		"<!doctype html><meta charset=utf-8><title>Decko</title><body style=\"font:15px system-ui,sans-serif;padding:48px;max-width:460px;margin:auto;color:#222\"><h2 style=\"font-size:18px\">소유자의 앱에 닿지 못했습니다</h2><p>소유자의 Decko 가 켜져 있고 공유 중인지 확인해 주세요. 확인한 뒤 이 창을 새로 고치면(F5) 다시 잇습니다.</p><p style=\"color:#888;font-size:13px\">{}</p>",
 		why.replace('<', "&lt;")
 	);
 	let head = format!("HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
@@ -294,11 +294,11 @@ mod tests {
 	#[test]
 	fn reads_app_links() {
 		let id = SecretKey::generate().public().to_z32();
-		assert_eq!(id_of(&format!("claudeppt://{id}/j/abc")), Some(id.clone()));
-		assert_eq!(id_of(&format!("  CLAUDEPPT://{}/  ", id.to_uppercase())), None, "머리는 소문자만");
-		assert_eq!(id_of(&format!("claudeppt://{}/j/abc", id.to_uppercase())), Some(id.clone()), "열쇠 대소문자는 가리지 않는다");
-		assert_eq!(id_of("claudeppt://nothex/j/abc"), None);
-		assert_eq!(canon(&format!("claudeppt://{id}/j/abc")).unwrap(), format!("claudeppt://{id}"));
+		assert_eq!(id_of(&format!("decko://{id}/j/abc")), Some(id.clone()));
+		assert_eq!(id_of(&format!("  DECKO://{}/  ", id.to_uppercase())), None, "머리는 소문자만");
+		assert_eq!(id_of(&format!("decko://{}/j/abc", id.to_uppercase())), Some(id.clone()), "열쇠 대소문자는 가리지 않는다");
+		assert_eq!(id_of("decko://nothex/j/abc"), None);
+		assert_eq!(canon(&format!("decko://{id}/j/abc")).unwrap(), format!("decko://{id}"));
 		assert_eq!(canon("http://10.0.0.5:47815/j/abc").unwrap(), "http://10.0.0.5:47815");
 		assert!(canon("file:///c:/x").is_err());
 	}

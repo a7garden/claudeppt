@@ -12,7 +12,7 @@ export type AppCmd = "audit" | "history" | "pageSetup" | "headerFooter" | "print
 
 const bus = new EventTarget();
 
-/** 창을 연다 — 받는 쪽이 없으면(공유 프레젠테이션 창이라 설정이 없는 때 …) 아무 일도 없다 */
+/** 창을 연다 — 받는 쪽이 없으면(공유 덱 창이라 설정이 없는 때 …) 아무 일도 없다 */
 export const appCmd = (cmd: AppCmd) => bus.dispatchEvent(new Event(cmd));
 
 /** 받는 쪽 — useEffect 안에서 부르고 돌려준 함수로 끊는다 */

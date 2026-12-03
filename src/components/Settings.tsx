@@ -1,6 +1,6 @@
 // 설정 — 창 가운데 대화 상자(PowerPoint 「옵션」 꼴 · 2026.12.01 오른쪽 서랍에서 바꿨다). 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
-// 갈래: 일반 · 템플릿(프레젠테이션을 만드는 스타일 한 벌) · 에이전트(앱 안 요청을 처리할 CLI) · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
-// 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 프레젠테이션마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
+// 갈래: 일반 · 템플릿(덱을 만드는 스타일 한 벌) · 에이전트(앱 안 요청을 처리할 CLI) · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
+// 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 덱마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
 //              Claude 탭의 「프롬프트」 · 「추가 지침」 칸은 없앴다 (prompt.ts 머리말).
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
@@ -9,6 +9,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Detected, type EngineModel, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
+import { withOld } from "../lib/legacy";
 import { themeCss, themeVars } from "../lib/deck";
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, BASIC, templateId, useSettings } from "../lib/settings";
@@ -208,7 +209,7 @@ function Agent() {
 					<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("agentToolsNote")}</span></Row>
 				</>
 			)}
-			{/* 2026.12.03 : 웹 찾기. 기본 끔: 프레젠테이션 내용이 검색어로 나가고, 웹 글에 숨은 지시가 섞여 들 수 있다 (claude.rs 머리말) */}
+			{/* 2026.12.03 : 웹 찾기. 기본 끔: 덱 내용이 검색어로 나가고, 웹 글에 숨은 지시가 섞여 들 수 있다 (claude.rs 머리말) */}
 			<Row k={t("agentWeb")}>
 				<Seg value={c.web ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ web: !!v })} />
 			</Row>
@@ -273,13 +274,13 @@ const FONTS = ["Pretendard", "Malgun Gothic", "Noto Sans KR", "KoPubWorld돋움�
  *  2026.12.01 : 입력란 열다섯 줄을 위에서 아래로 늘어놓던 것을 다시 짰다. 삭제가 이름 칸 옆(내보내기와 나란히)에 있었고,
  *    목록 · 「복제」 · 「파일에서」 · 끌어 놓기 안내가 한 덩어리로 섞였으며, 바꾼 결과(견본)는 한참 아래에 있어 고치면서 볼 수 없었다.
  *    - 복제 · 내보내기 · 삭제는 목록 줄의 ⋯(오른쪽 클릭)로 — 그 템플릿 하나에 하는 일이다.
- *      새로 만들기(복제 · 파일 · 열린 프레젠테이션에서)는 목록 위 「새 템플릿」 한 곳에서 고른다.
- *    - 머리: 이름(바로 고친다) · 새 프레젠테이션에 쓰는지 · 열린 프레젠테이션에 적용.
+ *      새로 만들기(복제 · 파일 · 열린 덱에서)는 목록 위 「새 템플릿」 한 곳에서 고른다.
+ *    - 머리: 이름(바로 고친다) · 새 덱에 쓰는지 · 열린 덱에 적용.
  *  2026.12.02 : 위쪽 표지 갤러리(한 줄 가로 넘김)를 왼쪽 세로 목록으로 바꿨다. 템플릿이 늘면 표지 몇 개만 보였고,
  *    마우스 휠은 세로로만 굴러 옆 표지로 넘어가지 않았다. 목록은 편집 칸과 따로 세로로 굴리고, 많으면 이름으로 찾고, ↑↓ 로 옮긴다.
  *    편집 칸은 머리(이름 · 견본 · 적용)를 붙박고 아래 묶음만 굴린다 — 무엇을 고치든 견본이 보인다.
  *    묶음의 줄은 모두 같은 이름 칸 · 값 칸에 맞췄다. 글자 위계 · 지침 칸만 제 격자를 따로 써서 줄이 어긋나 보였다.
- *  프레젠테이션을 열어 두면 그 템플릿부터 보인다. 템플릿을 고쳐도 열린 프레젠테이션은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
+ *  덱을 열어 두면 그 템플릿부터 보인다. 템플릿을 고쳐도 열린 덱은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
 function Templates({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const { s, set } = useSettings();
@@ -321,7 +322,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 		} catch (e) { notify(String(e), "err"); }
 	};
 	const addFile = async () => {
-		const p = await open({ filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT, "pptx", "potx"] }] });
+		const p = await open({ filters: [{ name: t("templates"), extensions: withOld([TEMPLATE_EXT, "pptx", "potx"]) }] });
 		if (typeof p !== "string") return;
 		try { const n = await addTemplateFromPath(p); setEdit(n.id); notify(`${t("tplAdded")} · ${n.name}`); }
 		catch (e) { notify(String(e), "err"); }
@@ -354,7 +355,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 		]);
 	};
 	// 직접 만들기 — 기본 값(BASIC)에서 빈 템플릿 하나를 새로 짓고 이름 칸에 초점을 준다 (2026.12.03).
-	//   전에는 지금 고른 템플릿 복제 · 파일 · 열린 프레젠테이션뿐이라, 처음부터 만들려면 아무거나 복제해 하나하나 되돌려야 했다
+	//   전에는 지금 고른 템플릿 복제 · 파일 · 열린 덱뿐이라, 처음부터 만들려면 아무거나 복제해 하나하나 되돌려야 했다
 	const blank = () => {
 		const { layoutList: _l, layouts: _ls, master: _m, starter: _st, from: _f, ...base } = BASIC;
 		add({ ...base, scale: structuredClone(BASIC.scale), palette: [...BASIC.palette] }, t("tplBlankName"));
@@ -376,7 +377,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 	const samples = recs.filter(hit);
 	const order = [...mine, ...samples];
 	const focusPicked = () => requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
-	// 고른 줄이 목록 밖에 있으면 보이게 — 열린 프레젠테이션의 템플릿부터 보일 때 · ↑↓ 로 옮길 때
+	// 고른 줄이 목록 밖에 있으면 보이게 — 열린 덱의 템플릿부터 보일 때 · ↑↓ 로 옮길 때
 	useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [edit]);
 	const step = (ev: React.KeyboardEvent) => {
 		if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
@@ -428,7 +429,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 						<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
 						<div className="tpl-state">
 							{/* 샘플 안내 글은 뺐다(사용자 · 2026.12.03) — 샘플인 것은 목록의 「샘플」 묶음이 말해 준다 */}
-							{/* 샘플도 「새 프레젠테이션에 쓰기」 — 기본 템플릿은 내 템플릿 중 하나여야 하므로, 들인 것이 있으면 그것을 · 없으면 들여서 쓴다 (2026.12.03) */}
+							{/* 샘플도 「새 덱에 쓰기」 — 기본 템플릿은 내 템플릿 중 하나여야 하므로, 들인 것이 있으면 그것을 · 없으면 들여서 쓴다 (2026.12.03) */}
 							{peek ? (owned && owned.id === s.template
 								? <span className="on">{t("tplNewUses")}</span>
 								: <button onClick={() => useForNew(owned?.id ?? addPreset(peek).id)} title={owned ? t("tplRecUseOwned").replace("{name}", owned.name) : t("tplRecUseAdd")}>{t("useForNew")}</button>)
@@ -439,7 +440,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 							{peek ? (owned
 								? <button className="tpl-apply" onClick={() => void newDeck(owned.id)} title={t("tplRecOwned").replace("{name}", owned.name)}>{t("tplNewDeck")}</button>
 								: <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>)
-								// 내 템플릿도 고르면 바로 그 템플릿으로 새로 만든다 — 샘플에서 들인 것만 되던 것을 모든 내 템플릿으로 (2026.12.03). 열린 프레젠테이션이 있으면 「적용」이 곁에
+								// 내 템플릿도 고르면 바로 그 템플릿으로 새로 만든다 — 샘플에서 들인 것만 되던 것을 모든 내 템플릿으로 (2026.12.03). 열린 덱이 있으면 「적용」이 곁에
 								: <>
 									<button className="tpl-apply" onClick={() => void newDeck(sh.id)} title={t("tplNewDeckHint")}>{t("tplNewDeck")}</button>
 									{deck && <button className="tpl-reset" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
@@ -584,7 +585,7 @@ function Specimen({ sh }: { sh: Template }) {
 	);
 }
 
-/** 에이전트 스킬 — 앱 밖 에이전트(Claude Code · Codex CLI · Gemini CLI …)가 스킬 「claudeppt」와 CLI 로 이 앱을 부린다 (control.rs · cli.rs · remote.ts).
+/** 에이전트 스킬 — 앱 밖 에이전트(Claude Code · Codex CLI · Gemini CLI …)가 스킬 「decko」와 CLI 로 이 앱을 부린다 (control.rs · cli.rs · remote.ts).
  *  2026.12.02 : 「Claude Code 연결」을 바꿨다. 스킬이 Claude Code 자리에만 깔렸고, 사용법 글 · CLI 경로가 설정 줄에 붙어 있었다.
  *    에이전트마다 자기 스킬 폴더를 읽으므로 줄마다 설치 · 업데이트 · 삭제한다. 목록에 없는 에이전트는 그 스킬 폴더를 더한다.
  *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다 — 2026.12.02 부터 앱이 뜰 때 저절로 맞춘다 (control.rs refresh_skills).
@@ -620,7 +621,7 @@ function Connect() {
 		try { await f(); } catch (e) { notify(String(e), "err"); }
 		finally { setBusy(false); await loadSpots(); }
 	};
-	const nameOf = (x: SkillSpot) => (x.agent ? ENGINE_NAME[x.agent as Engine] ?? x.agent : x.dir.replace(/[\\/]claudeppt$/i, "").split(/[\\/]/).slice(-2).join("/"));
+	const nameOf = (x: SkillSpot) => (x.agent ? ENGINE_NAME[x.agent as Engine] ?? x.agent : x.dir.replace(/[\\/]decko$/i, "").split(/[\\/]/).slice(-2).join("/"));
 	// 집 폴더는 ~ 로 — 줄이 짧아지고 어느 에이전트 자리인지 끝이 읽힌다
 	const home = info?.control.match(/^([A-Za-z]:[\\/]Users[\\/][^\\/]+)/i)?.[1];
 	const short = (d: string) => (home && d.toLowerCase().startsWith(home.toLowerCase()) ? "~" + d.slice(home.length) : d).replace(/\\/g, "/");
@@ -629,8 +630,8 @@ function Connect() {
 	const addDir = async () => {
 		const p = await open({ directory: true, title: t("skillAddDir") });
 		if (typeof p !== "string") return;
-		// 고른 것이 스킬 모음 폴더면 그 안에 claudeppt 를 만든다. claudeppt 폴더 자신을 골랐으면 그대로
-		const dir = /[\\/]claudeppt$/i.test(p) ? p : p.replace(/[\\/]+$/, "") + "\\claudeppt";
+		// 고른 것이 스킬 모음 폴더면 그 안에 decko 를 만든다. decko 폴더 자신을 골랐으면 그대로
+		const dir = /[\\/]decko$/i.test(p) ? p : p.replace(/[\\/]+$/, "") + "\\decko";
 		if ((spots ?? []).some((x) => x.dir.toLowerCase() === dir.toLowerCase())) return;
 		set((x) => ({ ...x, remote: { ...x.remote, skillDirs: [...x.remote.skillDirs, dir] } }));
 		await run(() => api.skillInstall(dir));
@@ -702,7 +703,7 @@ function Collab() {
 			}} /><span className="note" style={{ whiteSpace: "normal" }}>{t("collabUseHint")}</span></Row>
 			<Row k={t("myName")}><input className="field" style={{ maxWidth: 200 }} placeholder={t("myNamePh")} value={s.me} onChange={(e) => set((x) => ({ ...x, me: e.target.value }))} /></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("myNameNote")}</span></Row>
-			{/* 공유 — 제목 줄 「공유」와 같은 것. 프레젠테이션이 없어도 켤 수 있다(켜 둔 뒤 연 프레젠테이션이 공유된다) */}
+			{/* 공유 — 제목 줄 「공유」와 같은 것. 덱이 없어도 켤 수 있다(켜 둔 뒤 연 덱이 공유된다) */}
 			<Row k={t("shareBtn")}><div className="share share-set"><SharePanel bare /></div></Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("shareWhere")}</span></Row>
 		</>

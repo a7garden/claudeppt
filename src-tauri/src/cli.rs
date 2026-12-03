@@ -1,19 +1,19 @@
-// CLI — 같은 실행 파일에 명령 인자를 주면 창 없이 명령으로 돈다 (main.rs). 앱 밖 Claude Code 가 스킬 「claudeppt」로 부른다.
+// CLI — 같은 실행 파일에 명령 인자를 주면 창 없이 명령으로 돈다 (main.rs). 앱 밖 Claude Code 가 스킬 「decko」로 부른다.
 //
 // 목차
 //   명령 표          COMMANDS · HELP
 //   인자 · 경로      Args · fix_path (Git Bash 의 /d/… 꼴도 받는다)
-//   프레젠테이션 찾기          deck_dir · deck_own — --deck · 지금 폴더에서 위로 · 앱에 열린 프레젠테이션 순서. 프레젠테이션을 바꾸는 명령은 앱에 열린 프레젠테이션으로 떨어지지 않는다
+//   덱 찾기          deck_dir · deck_own — --deck · 지금 폴더에서 위로 · 앱에 열린 덱 순서. 덱을 바꾸는 명령은 앱에 열린 덱으로 떨어지지 않는다
 //   앱 없이 하는 일   list · info · log · commit · restore · pack · unpack · paths · add · remove · move — 파일과 git 만 본다
-//   스킬 깔기        skill — 스킬 「claudeppt」(저장소 skill/SKILL.md 를 실행 파일에 담아 둔다)와 cppt 꾸러미를 에이전트마다의 스킬 폴더에 쓴다 (SKILL_AGENTS)
+//   스킬 깔기        skill — 스킬 「decko」(저장소 skill/SKILL.md 를 실행 파일에 담아 둔다)와 decko 꾸러미를 에이전트마다의 스킬 폴더에 쓴다 (SKILL_AGENTS)
 //   앱에 넘기는 일    status · open · new · import · export · shot · inspect · check · audit · release · style · pins · gen
 //                    웹뷰가 쪽을 그려야 하거나 앱 설정 · 앱이 쥔 상태(핀)를 써야 하는 일이라 실행 중인 앱에 넘긴다 (control.rs → src/lib/remote.ts)
 //   앱 부르기        call — control.json 으로 찾아 붙고, 꺼져 있으면 띄운 뒤 준비될 때까지 기다린다
 //   턴 도구 다리      mcp: 앱이 앱 안 턴에 붙이는 MCP 서버 (mcp.rs). 사람 · 바깥 에이전트가 부르는 명령이 아니라 도움말에 없다
-//   바깥 작업 알림    touch — 프레젠테이션을 쓴 명령마다 켜진 앱에 알린다. 앱은 몇 분 동안 그 프레젠테이션에서 앱 안 Claude 에게 보내기 전에 한 번 묻는다
+//   바깥 작업 알림    touch — 덱을 쓴 명령마다 켜진 앱에 알린다. 앱은 몇 분 동안 그 덱에서 앱 안 Claude 에게 보내기 전에 한 번 묻는다
 //
 // 출력은 늘 stdout 에 JSON 하나다 — 에이전트가 그대로 읽는다. 실패면 {"ok":false,"error":…} 와 종료 코드 1.
-// 프레젠테이션을 쓴 명령은 봉투에 "deck"(쓴 프레젠테이션 폴더)을 단다 — 엉뚱한 프레젠테이션을 다룬 것을 에이전트가 바로 알아채게.
+// 덱을 쓴 명령은 봉투에 "deck"(쓴 덱 폴더)을 단다 — 엉뚱한 덱을 다룬 것을 에이전트가 바로 알아채게.
 // 쪽 번호는 1부터 센다 (deck.json 의 slides 순서). 앱 안의 「@3」 과 같은 번호다.
 
 use crate::{control, project, vcs};
@@ -32,46 +32,46 @@ const COMMANDS: &[&str] = &[
 	"launch", "open", "new", "import", "export", "shot", "inspect", "check", "audit", "release", "style", "pins", "gen",
 ];
 
-const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부터.
+const HELP: &str = "Decko CLI — 출력은 JSON 하나. 쪽 번호는 1부터.
 
-프레젠테이션 고르기 (모든 명령 공통): --deck <폴더 | deck.json | 저장 폴더 안 폴더 이름 | 프레젠테이션 제목>
-  주지 않으면 지금 폴더에서 위로 deck.json 을 찾고, 없으면 앱에 열린 프레젠테이션을 쓴다.
-  프레젠테이션을 바꾸는 명령(commit · restore · add · remove · move · gen · release · pins --done)은 앱에 열린 프레젠테이션으로 넘겨짚지 않는다.
-  출력의 \"deck\" 이 실제로 쓴 프레젠테이션이다.
+덱 고르기 (모든 명령 공통): --deck <폴더 | deck.json | 저장 폴더 안 폴더 이름 | 덱 제목>
+  주지 않으면 지금 폴더에서 위로 deck.json 을 찾고, 없으면 앱에 열린 덱을 쓴다.
+  덱을 바꾸는 명령(commit · restore · add · remove · move · gen · release · pins --done)은 앱에 열린 덱으로 넘겨짚지 않는다.
+  출력의 \"deck\" 이 실제로 쓴 덱이다.
 
 앱 없이
   skill [--for claude|codex|gemini|all] [--to <폴더>]
-                                     에이전트 스킬 「claudeppt」를 설치한다 (기본 claude: ~/.claude/skills/claudeppt ·
+                                     에이전트 스킬 「decko」를 설치한다 (기본 claude: ~/.claude/skills/decko ·
                                      codex: ~/.agents/skills · gemini: ~/.gemini/skills · --to 는 그 밖의 폴더)
   paths                              저장 폴더 · 앱 데이터 · 실행 파일 위치
-  list                               저장 폴더의 프레젠테이션 목록 (최근 고친 순)
-  info                               프레젠테이션 목차 · 지금 판 · 릴리즈 · 남은 핀 수
+  list                               저장 폴더의 덱 목록 (최근 고친 순)
+  info                               덱 목차 · 지금 판 · 릴리즈 · 남은 핀 수
   log [-n 20]                        판 이력 (v<n> = 커밋 수)
   commit -m \"<메시지>\" [--force]      바뀐 파일을 한 판으로 남긴다
   restore <v3 | 3 | 커밋> [--force]    그 판의 파일로 되돌려 새 판으로 남긴다 (이력은 지우지 않는다)
-  pack <out.cppt>                    폴더째 한 파일로 묶는다 (판 이력 포함)
-  unpack <file.cppt> [--to <폴더>]   묶음을 저장 폴더에 푼다
+  pack <out.decko>                    폴더째 한 파일로 묶는다 (판 이력 포함)
+  unpack <file.decko> [--to <폴더>]   묶음을 저장 폴더에 푼다
   add [--at <n>] [--title <제목>] [--copy <k>]
                                      쪽을 더한다 — 빈 쪽(또는 k쪽 사본)을 n번째 자리에(기본 맨 끝). 새 파일 경로를 돌려준다
   remove <n>                         n쪽을 목차에서 뺀다 (파일은 남긴다 — 지난 판 보기가 읽는다)
   move <n> --to <m>                  n쪽을 m번째 자리로 옮긴다
 
 앱에 넘김 (꺼져 있으면 띄운다)
-  status [--wait] [--timeout 600]    앱이 켜져 있는지 · 열린 프레젠테이션 · 앱 안 Claude 가 일하는 중인지 (이것은 앱을 띄우지 않는다)
+  status [--wait] [--timeout 600]    앱이 켜져 있는지 · 열린 덱 · 앱 안 Claude 가 일하는 중인지 (이것은 앱을 띄우지 않는다)
                                      --wait 는 앱 안 Claude 가 끝날 때까지 기다린다
   launch                             앱만 띄운다
-  open [--slide 3]                   프레젠테이션을 앱 화면에 연다 · 그 쪽으로 간다
+  open [--slide 3]                   덱을 앱 화면에 연다 · 그 쪽으로 간다
   new <제목> [--template <이름>] [--no-open]
-                                     저장 폴더에 새 프레젠테이션 (표지 한 장) · 템플릿의 스타일 규칙(style)을 돌려준다
-  import <file.pptx> [--no-open]     PPTX 를 가져와 새 프레젠테이션으로
-  style                              이 프레젠테이션이 따를 스타일 규칙 (템플릿 · 가져온 프레젠테이션이면 원본 유지) · 그림 생성 방식
+                                     저장 폴더에 새 덱 (표지 한 장) · 템플릿의 스타일 규칙(style)을 돌려준다
+  import <file.pptx> [--no-open]     PPTX 를 가져와 새 덱으로
+  style                              이 덱이 따를 스타일 규칙 (템플릿 · 가져온 덱이면 원본 유지) · 그림 생성 방식
   pins [--slides 1,3] [--no-marks]   사용자가 앱에서 쪽에 꽂은 핀 의견 · 그어 놓은 표시 (표시는 쪽 그림 위에 그려 PNG 로)
   pins --done <1,3 | all>            다 고친 핀을 지운다 (번호는 pins 가 준 n)
   gen                                <img data-gen=\"…\"> 그림 자리를 설정의 그림 생성 방식으로 채운다
   export <out.pptx|.pdf|.html> [--exact]  확장자대로 내보낸다. .html 은 브라우저로 여는 한 파일(움직임 · 라이브 요소 그대로),
                                      .pptx · .pdf 는 라이브 요소 · CSS 움직임이 멈춘 그림이 된다(출력의 still). --exact 는 PPTX 모양 그대로
   shot [--slides 1,3-5] [--out <폴더>] [--scale 1] [--frames 1 --every 500]
-                                     쪽을 브라우저가 그린 그대로 PNG 로 굽는다 (기본 .claudeppt/shots/<n>.png).
+                                     쪽을 브라우저가 그린 그대로 PNG 로 굽는다 (기본 .decko/shots/<n>.png).
                                      --frames 는 움직임 확인: 같은 쪽을 --every ms 마다 여러 장(<n>-<k>.png)
   inspect [--slides 1,3-5]           PPTX 로 나갈 때 무엇이 편집 가능한 도형 · 글상자가 되고 무엇이 그림으로 굳는지(라이브 요소는 live), CSS 움직임(motion), 쪽 밖으로 넘친 것
   check                              PPTX 를 PowerPoint 로 그려 웹과 픽셀로 견준다 (PowerPoint 필요)
@@ -82,8 +82,8 @@ const HELP: &str = "ClaudePPT CLI — 출력은 JSON 하나. 쪽 번호는 1부�
 ";
 
 /// 창 앱은 인자를 받지 않는다 — 인자가 하나라도 있으면 CLI 다. 틀린 명령 이름에 창이 뜨지 않고 도움말로 답하게.
-/// 2026.12.02 : 초대 링크는 뺀다. 브라우저 · 메신저에서 claudeppt://… 를 누르면 Windows 가 `claudeppt.exe "claudeppt://…"` 로 켠다(설치 프로그램이 적은 길).
-///              이것까지 CLI 로 받아 모르는 명령으로 곧바로 끝나서, 브라우저의 「ClaudePPT 열기」를 눌러도 아무 일이 없었다.
+/// 2026.12.02 : 초대 링크는 뺀다. 브라우저 · 메신저에서 decko://… 를 누르면 Windows 가 `decko.exe "decko://…"` 로 켠다(설치 프로그램이 적은 길).
+///              이것까지 CLI 로 받아 모르는 명령으로 곧바로 끝나서, 브라우저의 「Decko 열기」를 눌러도 아무 일이 없었다.
 ///              창 앱으로 켜야 단일 실행이 떠 있는 앱에 링크를 넘기고(lib.rs), 떠 있지 않으면 deep-link 가 켜진 링크를 준다
 pub fn wants(args: &[String]) -> bool {
 	!args.is_empty() && !is_link(&args[0])
@@ -91,7 +91,7 @@ pub fn wants(args: &[String]) -> bool {
 
 /// 눌린 초대 링크인가 — 머리만 본다(대소문자 무관). 꼴 검사는 받는 쪽(collab.rs links_opened)이 한다
 fn is_link(arg: &str) -> bool {
-	arg.trim_start().get(..10).is_some_and(|h| h.eq_ignore_ascii_case("claudeppt:"))
+	arg.trim_start().get(..6).is_some_and(|h| h.eq_ignore_ascii_case("decko:"))
 }
 
 #[cfg(test)]
@@ -100,8 +100,8 @@ mod link_tests {
 	#[test]
 	fn invite_links_start_the_window_app() {
 		let v = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-		assert!(!wants(&v(&["claudeppt://abc/j/tok"])));
-		assert!(!wants(&v(&["CLAUDEPPT://abc/j/tok"])));
+		assert!(!wants(&v(&["decko://abc/j/tok"])));
+		assert!(!wants(&v(&["DECKO://abc/j/tok"])));
 		assert!(!wants(&v(&[])));
 		assert!(wants(&v(&["export", "a.pptx"])));
 		assert!(wants(&v(&["claude"])));
@@ -165,12 +165,12 @@ fn run(cmd: &str, a: &Args) -> R<Value> {
 		"restore" => restore(&deck_own(a)?, a),
 		"pack" => {
 			let dir = deck_dir(a)?;
-			let out = abs(a.pos(0).ok_or("묶을 파일 경로(<out.cppt>)가 필요하다")?);
+			let out = abs(a.pos(0).ok_or("묶을 파일 경로(<out.decko>)가 필요하다")?);
 			project::pack_deck(s(&dir), s(&out))?;
 			Ok(json!({ "out": out }))
 		}
 		"unpack" => {
-			let file = abs(a.pos(0).ok_or("풀 파일(<file.cppt>)이 필요하다")?);
+			let file = abs(a.pos(0).ok_or("풀 파일(<file.decko>)이 필요하다")?);
 			let name = file.file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or("deck".into());
 			let dest = a.get("to").map(abs).unwrap_or_else(|| library().join(name));
 			Ok(json!({ "dir": project::unpack_deck(s(&file), s(&dest))? }))
@@ -210,7 +210,7 @@ fn run(cmd: &str, a: &Args) -> R<Value> {
 		}
 		"shot" => {
 			let dir = deck_dir(a)?;
-			let out = a.get("out").map(abs).unwrap_or_else(|| dir.join(".claudeppt").join("shots"));
+			let out = a.get("out").map(abs).unwrap_or_else(|| dir.join(".decko").join("shots"));
 			let scale = a.get("scale").map(|x| x.parse::<f64>().map_err(|_| "--scale 은 숫자")).transpose()?.unwrap_or(1.0);
 			// 움직임 확인 (2026.12.02) — 같은 창에서 every ms 마다 frames 장. 라이브 요소 · CSS 움직임이 시간에 따라 바뀌는지 Claude 가 본다
 			let frames = a.get("frames").map(|x| x.parse::<u32>().map_err(|_| "--frames 는 1~12")).transpose()?.unwrap_or(1).clamp(1, 12);
@@ -344,7 +344,7 @@ fn slides(a: &Args) -> R<Value> {
 	a.get("slides").map_or(Ok(Value::Null), |x| nums(x, "--slides"))
 }
 
-// ── 프레젠테이션 찾기 ──
+// ── 덱 찾기 ──
 
 fn settings() -> Value {
 	std::fs::read_to_string(control::data_dir().join("settings.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
@@ -353,11 +353,11 @@ fn settings() -> Value {
 fn library() -> PathBuf {
 	match settings()["library"].as_str().filter(|x| !x.is_empty()) {
 		Some(l) => PathBuf::from(l),
-		None => dirs::document_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()).join("ClaudePPT"),
+		None => crate::legacy::library(&dirs::document_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default())),
 	}
 }
 
-/// 이 실행에서 쓴 프레젠테이션 — 출력 봉투의 "deck" 과 바깥 작업 알림(touch)에 쓴다
+/// 이 실행에서 쓴 덱 — 출력 봉투의 "deck" 과 바깥 작업 알림(touch)에 쓴다
 static USED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn used(d: Option<PathBuf>) {
@@ -366,7 +366,7 @@ fn used(d: Option<PathBuf>) {
 	}
 }
 
-/// 프레젠테이션을 어떻게 골랐는지 — 앱에 열린 프레젠테이션으로 떨어진 것은 프레젠테이션을 바꾸는 명령에 쓰지 않는다
+/// 덱을 어떻게 골랐는지 — 앱에 열린 덱으로 떨어진 것은 덱을 바꾸는 명령에 쓰지 않는다
 #[derive(PartialEq)]
 enum Via {
 	Given,
@@ -377,7 +377,7 @@ fn pick(a: &Args) -> R<(PathBuf, Via)> {
 	if let Some(d) = a.get("deck") {
 		return Ok((named(d)?, Via::Given));
 	}
-	// 지금 폴더에서 위로 — slides/ 안에서 불러도 그 프레젠테이션을 찾는다
+	// 지금 폴더에서 위로 — slides/ 안에서 불러도 그 덱을 찾는다
 	if let Ok(mut d) = std::env::current_dir() {
 		loop {
 			if d.join("deck.json").is_file() {
@@ -393,10 +393,10 @@ fn pick(a: &Args) -> R<(PathBuf, Via)> {
 			return Ok((PathBuf::from(d), Via::App));
 		}
 	}
-	Err("프레젠테이션을 고르지 않았다 — --deck <폴더 | 제목> 을 주거나 프레젠테이션 폴더 안에서 부른다 (list 로 찾는다)".into())
+	Err("덱을 고르지 않았다 — --deck <폴더 | 제목> 을 주거나 덱 폴더 안에서 부른다 (list 로 찾는다)".into())
 }
 
-/// --deck 값 → 프레젠테이션 폴더. 폴더 · deck.json → 저장 폴더 안 폴더 이름 → 프레젠테이션 제목 순서
+/// --deck 값 → 덱 폴더. 폴더 · deck.json → 저장 폴더 안 폴더 이름 → 덱 제목 순서
 fn named(d: &str) -> R<PathBuf> {
 	let p = abs(d);
 	let p = if p.file_name().is_some_and(|f| f.eq_ignore_ascii_case("deck.json")) { p.parent().unwrap().to_path_buf() } else { p };
@@ -417,26 +417,28 @@ fn named(d: &str) -> R<PathBuf> {
 		.collect();
 	match hits.len() {
 		1 => Ok(PathBuf::from(&hits[0])),
-		0 => Err(format!("프레젠테이션을 찾지 못했다: {d} (폴더 · deck.json · 저장 폴더 안 이름 · 제목 — list 로 찾는다)")),
-		_ => Err(format!("제목이 같은 프레젠테이션이 {}개다 — 폴더로 준다: {}", hits.len(), hits.join(" · "))),
+		0 => Err(format!("덱을 찾지 못했다: {d} (폴더 · deck.json · 저장 폴더 안 이름 · 제목 — list 로 찾는다)")),
+		_ => Err(format!("제목이 같은 덱이 {}개다 — 폴더로 준다: {}", hits.len(), hits.join(" · "))),
 	}
 }
 
-/// 읽기만 하는 명령의 프레젠테이션 — 앱에 열린 프레젠테이션으로 떨어져도 된다 (출력의 "deck" 으로 어느 프레젠테이션인지 보인다)
+/// 읽기만 하는 명령의 덱 — 앱에 열린 덱으로 떨어져도 된다 (출력의 "deck" 으로 어느 덱인지 보인다)
 fn deck_dir(a: &Args) -> R<PathBuf> {
 	let (d, _) = pick(a)?;
+	crate::legacy::deck(&d);
 	used(Some(d.clone()));
 	Ok(d)
 }
 
-/// 프레젠테이션을 바꾸는 명령의 프레젠테이션. 앱에 열린 프레젠테이션으로 떨어지면 거절한다.
-/// Claude Code 의 Bash 는 작업 폴더 밖으로 간 cd 를 다음 호출에서 되돌린다 — 「프레젠테이션 폴더에 cd 해 두었다」고 믿은 에이전트가
-/// 사용자가 앱에 띄워 둔 다른 프레젠테이션에 판을 남기던 길을 막는다
+/// 덱을 바꾸는 명령의 덱. 앱에 열린 덱으로 떨어지면 거절한다.
+/// Claude Code 의 Bash 는 작업 폴더 밖으로 간 cd 를 다음 호출에서 되돌린다 — 「덱 폴더에 cd 해 두었다」고 믿은 에이전트가
+/// 사용자가 앱에 띄워 둔 다른 덱에 판을 남기던 길을 막는다
 fn deck_own(a: &Args) -> R<PathBuf> {
 	let (d, via) = pick(a)?;
 	if via == Via::App {
-		return Err(format!("프레젠테이션을 바꾸는 명령은 --deck 으로 프레젠테이션을 정한다 — 앱에 열린 프레젠테이션으로 넘겨짚지 않는다 (지금 앱에 열린 프레젠테이션: {})", d.display()));
+		return Err(format!("덱을 바꾸는 명령은 --deck 으로 덱을 정한다 — 앱에 열린 덱으로 넘겨짚지 않는다 (지금 앱에 열린 덱: {})", d.display()));
 	}
+	crate::legacy::deck(&d);
 	used(Some(d.clone()));
 	Ok(d)
 }
@@ -459,12 +461,12 @@ fn list() -> R<Value> {
 const SKILL_MD: &str = include_str!("../../skill/SKILL.md");
 
 const WRAPPER: &str = r#"#!/usr/bin/env bash
-# ClaudePPT CLI 꾸러미 — claudeppt.exe skill 이 썼다. 실행 파일을 찾아 인자를 그대로 넘긴다.
-# 찾는 차례: $CLAUDEPPT_EXE → 이 꾸러미를 쓴 실행 파일 → 설치 자리(%LOCALAPPDATA%\ClaudePPT)
-for c in "$CLAUDEPPT_EXE" "{exe}" "$LOCALAPPDATA/ClaudePPT/claudeppt.exe"; do
+# Decko CLI 꾸러미 — decko.exe skill 이 썼다. 실행 파일을 찾아 인자를 그대로 넘긴다.
+# 찾는 차례: $DECKO_EXE → 이 꾸러미를 쓴 실행 파일 → 설치 자리(%LOCALAPPDATA%\Decko)
+for c in "$DECKO_EXE" "{exe}" "$LOCALAPPDATA/Decko/decko.exe"; do
 	[ -n "$c" ] && [ -f "$c" ] && exec "$c" "$@"
 done
-echo '{"ok":false,"error":"ClaudePPT 실행 파일을 찾지 못했다 — 앱을 설치하거나 CLAUDEPPT_EXE 를 준다"}'
+echo '{"ok":false,"error":"Decko 실행 파일을 찾지 못했다 — 앱을 설치하거나 DECKO_EXE 를 준다"}'
 exit 1
 "#;
 
@@ -498,7 +500,7 @@ pub fn agent_skill_dir(id: &str) -> Option<PathBuf> {
 	for r in *rel {
 		p = p.join(r);
 	}
-	Some(p.join("claudeppt"))
+	Some(p.join("decko"))
 }
 
 /// Claude Code 자리 — 옛 호출(--to 없는 skill)의 기본
@@ -510,12 +512,12 @@ pub fn skill_dir() -> PathBuf {
 /// 홈 아래면 ~/… 로 적는다 (Git Bash · PowerShell 이 모두 푼다)
 fn skill_md(to: &Path) -> String {
 	let home = dirs::home_dir().unwrap_or_default();
-	let cppt = to.join("cppt");
-	let at = match cppt.strip_prefix(&home) {
+	let decko = to.join("decko");
+	let at = match decko.strip_prefix(&home) {
 		Ok(rel) => format!("~/{}", s(rel).replace('\\', "/")),
-		Err(_) => s(&cppt).replace('\\', "/"),
+		Err(_) => s(&decko).replace('\\', "/"),
 	};
-	SKILL_MD.replace("~/.claude/skills/claudeppt/cppt", &at)
+	SKILL_MD.replace("~/.claude/skills/decko/decko", &at)
 }
 
 fn exe_slash() -> String {
@@ -527,17 +529,17 @@ fn wrapper() -> String {
 	WRAPPER.replace("{exe}", &exe_slash())
 }
 
-/// SKILL.md 와 cppt 꾸러미를 쓴다. 설정 화면 「에이전트 스킬」과 CLI skill 이 같이 쓴다
+/// SKILL.md 와 decko 꾸러미를 쓴다. 설정 화면 「에이전트 스킬」과 CLI skill 이 같이 쓴다
 pub fn install_skill(to: Option<PathBuf>) -> R<()> {
 	let to = to.unwrap_or_else(skill_dir);
 	std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
 	std::fs::write(to.join("SKILL.md"), skill_md(&to)).map_err(|e| e.to_string())?;
-	std::fs::write(to.join("cppt"), wrapper()).map_err(|e| e.to_string())
+	std::fs::write(to.join("decko"), wrapper()).map_err(|e| e.to_string())
 }
 
 /// 깐 두 파일만 지운다 — 폴더에 사용자가 둔 다른 파일이 있으면 폴더는 남긴다
 pub fn remove_skill(to: &Path) -> R<()> {
-	for f in ["SKILL.md", "cppt"] {
+	for f in ["SKILL.md", "decko"] {
 		let p = to.join(f);
 		if p.exists() {
 			std::fs::remove_file(&p).map_err(|e| e.to_string())?;
@@ -551,7 +553,7 @@ pub fn remove_skill(to: &Path) -> R<()> {
 pub fn skill_state(to: Option<PathBuf>) -> Value {
 	let to = to.unwrap_or_else(skill_dir);
 	let md = std::fs::read_to_string(to.join("SKILL.md")).ok();
-	let wr = std::fs::read_to_string(to.join("cppt")).ok();
+	let wr = std::fs::read_to_string(to.join("decko")).ok();
 	// 꾸러미에 적힌 실행 파일 — 다른 판의 앱이 깔았으면 그 경로가 보인다
 	let linked = wr.as_deref().and_then(|w| w.lines().find(|l| l.starts_with("for c in")).and_then(|l| l.split('"').nth(3)).map(String::from));
 	json!({
@@ -581,14 +583,14 @@ mod skill_refresh_tests {
 	use serde_json::json;
 	#[test]
 	fn refresh_only_skills_this_app_owns() {
-		let st = |installed, current, linked: Option<&str>| json!({ "installed": installed, "current": current, "exe": "C:/A/claudeppt.exe", "linked": linked });
+		let st = |installed, current, linked: Option<&str>| json!({ "installed": installed, "current": current, "exe": "C:/A/decko.exe", "linked": linked });
 		let gone = |_: &str| false;
 		let there = |_: &str| true;
-		assert!(skill_refresh_wanted(&st(true, false, Some("C:/A/claudeppt.exe")), there), "새 판으로 올린 같은 앱");
-		assert!(skill_refresh_wanted(&st(true, false, Some("c:/a/CLAUDEPPT.exe")), there));
-		assert!(skill_refresh_wanted(&st(true, false, Some("C:/Old/claudeppt.exe")), gone), "옮겨서 옛 실행 파일이 없다");
-		assert!(!skill_refresh_wanted(&st(true, false, Some("C:/B/claudeppt.exe")), there), "다른 자리의 앱이 깐 것");
-		assert!(!skill_refresh_wanted(&st(true, true, Some("C:/A/claudeppt.exe")), there), "이미 맞다");
+		assert!(skill_refresh_wanted(&st(true, false, Some("C:/A/decko.exe")), there), "새 판으로 올린 같은 앱");
+		assert!(skill_refresh_wanted(&st(true, false, Some("c:/a/DECKO.exe")), there));
+		assert!(skill_refresh_wanted(&st(true, false, Some("C:/Old/decko.exe")), gone), "옮겨서 옛 실행 파일이 없다");
+		assert!(!skill_refresh_wanted(&st(true, false, Some("C:/B/decko.exe")), there), "다른 자리의 앱이 깐 것");
+		assert!(!skill_refresh_wanted(&st(true, true, Some("C:/A/decko.exe")), there), "이미 맞다");
 		assert!(!skill_refresh_wanted(&st(false, false, None), there), "깔지 않은 자리는 깔지 않는다");
 	}
 }
@@ -606,7 +608,7 @@ fn info(dir: &Path) -> R<Value> {
 	let head = vcs::vcs_log(s(dir), Some(1)).ok().and_then(|v| v.into_iter().next());
 	let releases = std::fs::read_to_string(dir.join("releases").join("releases.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(json!([]));
 	// 남은 핀 — 사용자가 앱에서 쪽에 꽂아 둔 의견. 있으면 pins 로 읽는다
-	let pins = std::fs::read_to_string(dir.join(".claudeppt").join("pins.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
+	let pins = std::fs::read_to_string(dir.join(".decko").join("pins.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
 	Ok(json!({
 		"dir": dir,
 		"title": deck["title"],
@@ -638,7 +640,7 @@ fn restore(dir: &Path, a: &Args) -> R<Value> {
 }
 
 // ── 쪽 손보기 — 앱의 쪽 목록 · 우클릭 메뉴(store.ts addSlide · duplicateSlide · moveSlide · removeSlide)와 같은 일 ──
-// deck.json 만 고친다. 앱이 이 프레젠테이션을 열어 두었으면 폴더 감시가 목차를 다시 읽는다.
+// deck.json 만 고친다. 앱이 이 덱을 열어 두었으면 폴더 감시가 목차를 다시 읽는다.
 
 fn slide_list(deck: &mut Value) -> R<&mut Vec<Value>> {
 	deck["slides"].as_array_mut().ok_or("deck.json 에 slides 배열이 없다".into())
@@ -677,7 +679,7 @@ fn add(dir: &Path, a: &Args) -> R<Value> {
 	let mut entry = json!({ "id": id, "file": file });
 	let html = if a.has("copy") {
 		let k = a.num(Err("copy"), "--copy")?;
-		let src = slide_list(&mut deck)?.get(k - 1).cloned().ok_or(format!("없는 쪽: {k} (이 프레젠테이션은 {n}쪽)"))?;
+		let src = slide_list(&mut deck)?.get(k - 1).cloned().ok_or(format!("없는 쪽: {k} (이 덱은 {n}쪽)"))?;
 		if let Some(t) = src.get("title") {
 			entry["title"] = t.clone();
 		}
@@ -705,7 +707,7 @@ fn remove(dir: &Path, a: &Args) -> R<Value> {
 	let list = slide_list(&mut deck)?;
 	let n = list.len();
 	if k > n {
-		return Err(format!("없는 쪽: {k} (이 프레젠테이션은 {n}쪽)"));
+		return Err(format!("없는 쪽: {k} (이 덱은 {n}쪽)"));
 	}
 	if n < 2 {
 		return Err("마지막 한 쪽은 뺄 수 없다".into());
@@ -723,7 +725,7 @@ fn move_slide(dir: &Path, a: &Args) -> R<Value> {
 	let list = slide_list(&mut deck)?;
 	let n = list.len();
 	if from > n || to > n {
-		return Err(format!("없는 쪽: {} (이 프레젠테이션은 {n}쪽)", from.max(to)));
+		return Err(format!("없는 쪽: {} (이 덱은 {n}쪽)", from.max(to)));
 	}
 	let x = list.remove(from - 1);
 	list.insert(to - 1, x.clone());
@@ -731,7 +733,7 @@ fn move_slide(dir: &Path, a: &Args) -> R<Value> {
 	Ok(json!({ "moved": { "from": from, "to": to, "id": x["id"], "title": x["title"] } }))
 }
 
-/// 앱 안 Claude 가 이 프레젠테이션을 고치는 중이면 프레젠테이션을 바꾸지 않는다 — 반쯤 고친 파일이 판에 들어가거나 덮이고, 그 턴의 판에 바깥 변경이 섞인다
+/// 앱 안 Claude 가 이 덱을 고치는 중이면 덱을 바꾸지 않는다 — 반쯤 고친 파일이 판에 들어가거나 덮이고, 그 턴의 판에 바깥 변경이 섞인다
 fn guard(dir: &Path, a: &Args) -> R<()> {
 	if a.has("force") {
 		return Ok(());
@@ -739,7 +741,7 @@ fn guard(dir: &Path, a: &Args) -> R<()> {
 	let Some(c) = connect().filter(|c| c.enabled) else { return Ok(()) };
 	let st = c.call("status", json!({}))?;
 	if st["running"].as_bool() == Some(true) && st["dir"].as_str().is_some_and(|d| same(Path::new(d), dir)) {
-		return Err("앱 안 Claude 가 이 프레젠테이션을 고치는 중이다 — status --wait 로 기다린 뒤 다시 하거나 --force".into());
+		return Err("앱 안 Claude 가 이 덱을 고치는 중이다 — status --wait 로 기다린 뒤 다시 하거나 --force".into());
 	}
 	Ok(())
 }
@@ -748,14 +750,14 @@ fn same(a: &Path, b: &Path) -> bool {
 	s(a).trim_end_matches('\\').eq_ignore_ascii_case(s(b).trim_end_matches('\\'))
 }
 
-/// 앱이 이 프레젠테이션을 열어 두었으면 판 목록 · 릴리즈를 다시 읽게 한다. 파일 변경은 폴더 감시가 잡지만 .git 은 보지 않는다
+/// 앱이 이 덱을 열어 두었으면 판 목록 · 릴리즈를 다시 읽게 한다. 파일 변경은 폴더 감시가 잡지만 .git 은 보지 않는다
 fn refresh(dir: &Path, why: &str) {
 	if let Some(c) = connect().filter(|c| c.enabled) {
 		let _ = c.call("refresh", json!({ "dir": dir, "why": why }));
 	}
 }
 
-/// 바깥에서 이 프레젠테이션을 다루고 있다고 켜진 앱에 알린다 (앱을 띄우지는 않는다). 앱은 몇 분 동안 그 프레젠테이션에서 앱 안 Claude 에게 보내기 전에 한 번 묻는다 —
+/// 바깥에서 이 덱을 다루고 있다고 켜진 앱에 알린다 (앱을 띄우지는 않는다). 앱은 몇 분 동안 그 덱에서 앱 안 Claude 에게 보내기 전에 한 번 묻는다 —
 /// 바깥 Claude 가 고치는 파일과 앱 안 Claude 의 턴이 한 판에 섞이지 않게
 fn touch(dir: &Path, cmd: &str) {
 	if let Some(c) = connect().filter(|c| c.enabled) {
@@ -822,7 +824,7 @@ fn app() -> R<Conn> {
 	launch().map(|(c, _)| c)
 }
 
-/// 프레젠테이션 하나를 다루려고 앱에 붙는다. 꺼져 있던 앱을 띄웠으면 그 프레젠테이션을 화면에 연다 —
+/// 덱 하나를 다루려고 앱에 붙는다. 꺼져 있던 앱을 띄웠으면 그 덱을 화면에 연다 —
 /// 띄우기만 하면 홈 화면이 떠 있어 사용자는 바깥에서 무엇을 하는지 알 수 없다
 fn app_on(dir: &Path) -> R<Conn> {
 	let (c, fresh) = launch()?;

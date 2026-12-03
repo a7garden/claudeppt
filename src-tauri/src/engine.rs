@@ -21,7 +21,7 @@
 //
 // 세션 id 는 「codex:<id>」 · 「gemini:<id>」 로 엔진을 붙여 화면에 넘긴다. Claude 세션은 지금처럼 id 만이다.
 // 다른 엔진의 세션을 이으려 하면 띄우지 않고 「No conversation found」로 돌려준다. 화면이 그 세션의 지난 대화를 요약해 새 세션으로 다시 돌린다
-// (store.ts 「세션 기록을 claude 쪽에서도 프레젠테이션에서도 찾지 못했다」). 엔진을 바꾼 뒤에도 장표의 맥락이 끊기지 않는다.
+// (store.ts 「세션 기록을 claude 쪽에서도 덱에서도 찾지 못했다」). 엔진을 바꾼 뒤에도 장표의 맥락이 끊기지 않는다.
 
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -180,7 +180,7 @@ fn codex_models(text: &str) -> Vec<Value> {
 /// 다른 엔진에게 주는 지침 머리. 앱의 지침은 Claude Code 의 도구 이름으로 적혀 있다 (prompt.ts)
 fn tool_note(engine: Engine) -> &'static str {
 	match engine {
-		Engine::Codex => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean reading, listing and searching files (you may use the shell only for that, and only inside the current folder). Edit and Write mean changing and creating files: use apply_patch. Never install anything, never use the network from the shell, and never touch files outside the current folder. When these instructions name the app's slide tools (look, measure, pptx, icon, fonts), they are the tools of the MCP server cppt.",
+		Engine::Codex => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean reading, listing and searching files (you may use the shell only for that, and only inside the current folder). Edit and Write mean changing and creating files: use apply_patch. Never install anything, never use the network from the shell, and never touch files outside the current folder. When these instructions name the app's slide tools (look, measure, pptx, icon, fonts), they are the tools of the MCP server decko.",
 		_ => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean your tools for reading, listing and searching files; Edit and Write mean your tools for replacing text in a file and writing a whole file. Use them only inside the current folder.",
 	}
 }
@@ -190,7 +190,7 @@ pub fn system_text(engine: Engine, system: &str) -> String {
 	if engine == Engine::Claude { system.to_string() } else { format!("{system}\n\n{}", tool_note(engine)) }
 }
 
-/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 프레젠테이션의 .claudeppt/run 에 써 둔 지침 파일이다
+/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 덱의 .decko/run 에 써 둔 지침 파일이다
 pub struct Prepared {
 	pub args: Vec<String>,
 	pub envs: Vec<(String, String)>,
@@ -232,11 +232,11 @@ fn toml_str(s: &str) -> String {
 fn codex_agent(a: &AgentServer) -> Vec<String> {
 	let args = format!("[{}]", a.args.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", "));
 	[
-		format!("mcp_servers.cppt.command={}", toml_str(&a.command)),
-		format!("mcp_servers.cppt.args={args}"),
-		format!("mcp_servers.cppt.env.CPPT_AGENT_PORT={}", toml_str(&a.port.to_string())),
-		format!("mcp_servers.cppt.env.CPPT_AGENT_TOKEN={}", toml_str(&a.token)),
-		"mcp_servers.cppt.default_tools_approval_mode=\"approve\"".into(),
+		format!("mcp_servers.decko.command={}", toml_str(&a.command)),
+		format!("mcp_servers.decko.args={args}"),
+		format!("mcp_servers.decko.env.DECKO_AGENT_PORT={}", toml_str(&a.port.to_string())),
+		format!("mcp_servers.decko.env.DECKO_AGENT_TOKEN={}", toml_str(&a.token)),
+		"mcp_servers.decko.default_tools_approval_mode=\"approve\"".into(),
 	]
 	.into_iter()
 	.flat_map(|c| ["-c".to_string(), c])
@@ -767,14 +767,14 @@ mod tests {
 	fn codex_gets_the_agent_server_only_when_editing() {
 		use crate::claude::Mode;
 		let sys = Path::new("sys.md");
-		let server = || AgentServer { command: r"C:\Program Files\ClaudePPT\claudeppt.exe".into(), args: vec!["mcp".into(), "--deck".into(), r"C:\w\s1".into()], port: 4321, token: "tok".into() };
+		let server = || AgentServer { command: r"C:\Program Files\Decko\decko.exe".into(), args: vec!["mcp".into(), "--deck".into(), r"C:\w\s1".into()], port: 4321, token: "tok".into() };
 		let ask = |mode, web| Ask { engine: Engine::Codex, prompt: "p", system: "S", model: "", effort: "", resume: None, mode, open: false, agent: Some(server()), web };
 		let a = prepare(&ask(Mode::Edit, false), sys).args;
 		// 역슬래시는 TOML 기본 글로 두 번
-		assert!(a.contains(&r#"mcp_servers.cppt.command="C:\\Program Files\\ClaudePPT\\claudeppt.exe""#.to_string()));
-		assert!(a.contains(&r#"mcp_servers.cppt.args=["mcp", "--deck", "C:\\w\\s1"]"#.to_string()));
-		assert!(a.contains(&r#"mcp_servers.cppt.env.CPPT_AGENT_TOKEN="tok""#.to_string()));
-		assert!(a.contains(&r#"mcp_servers.cppt.default_tools_approval_mode="approve""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.command="C:\\Program Files\\Decko\\decko.exe""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.args=["mcp", "--deck", "C:\\w\\s1"]"#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.env.DECKO_AGENT_TOKEN="tok""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.default_tools_approval_mode="approve""#.to_string()));
 		assert!(!a.join(" ").contains("web_search"), "웹 찾기는 켤 때만");
 		assert!(prepare(&ask(Mode::Edit, true), sys).args.join(" ").contains("web_search=\"live\""));
 		// 점검 검토에는 붙지 않는다
@@ -784,18 +784,18 @@ mod tests {
 	#[test]
 	fn gemini_args_and_system_file() {
 		use crate::claude::Mode;
-		let sys = Path::new("C:/d/.claudeppt/run/system.md");
+		let sys = Path::new("C:/d/.decko/run/system.md");
 		let ask = |mode, resume| Ask { engine: Engine::Gemini, prompt: "do it", system: "S", model: "", effort: "high", resume, mode, open: false, agent: None, web: false };
 		let p = prepare(&ask(Mode::Edit, Some("0f8c2a6e-1b2c-4d5e-8f90-123456789abc")), sys);
 		assert_eq!(p.args.join(" "), "--output-format stream-json --approval-mode auto_edit -e none --resume 0f8c2a6e-1b2c-4d5e-8f90-123456789abc");
-		assert_eq!(p.envs, [("GEMINI_SYSTEM_MD".to_string(), "C:/d/.claudeppt/run/system.md".to_string())]);
+		assert_eq!(p.envs, [("GEMINI_SYSTEM_MD".to_string(), "C:/d/.decko/run/system.md".to_string())]);
 		assert_eq!(p.input, "do it", "지침은 파일로 가고 요청에 붙지 않는다");
 		assert!(prepare(&ask(Mode::Fonts, None), sys).args.join(" ").contains("--approval-mode default -e none --allowed-tools google_web_search,web_fetch"));
 	}
 
 	#[test]
 	fn npm_shim_runs_its_script_with_node() {
-		let d = std::env::temp_dir().join(format!("cppt-engine-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-engine-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		let js = d.join("node_modules").join("@google").join("gemini-cli").join("dist").join("index.js");
 		std::fs::create_dir_all(js.parent().unwrap()).unwrap();

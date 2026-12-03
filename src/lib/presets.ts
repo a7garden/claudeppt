@@ -57,7 +57,7 @@ const PRESETS: Preset[] = [
 ];
 
 /** 견본 글 — 표지 · 미리보기 쪽에 넣는다. 「발표 제목 · 핵심을 한 줄로」 같은 두루 쓰는 글로는 포트폴리오 샘플이 어떤 발표인지 보이지 않았다 (2026.12.03).
- *  Template 에 넣지 않고 id 로 찾는다 — 설정에 저장되는 템플릿 꼴(.ctpl 파일)을 바꾸지 않으려고. 샘플을 내 템플릿에 들여도 id 가 같아 그대로 보인다 */
+ *  Template 에 넣지 않고 id 로 찾는다 — 설정에 저장되는 템플릿 꼴(.deckot 파일)을 바꾸지 않으려고. 샘플을 내 템플릿에 들여도 id 가 같아 그대로 보인다 */
 export interface SampleText { title: string; lines: [string, string, string]; cap: string }
 const SAMPLES: Record<string, Record<Lang, SampleText>> = {
 	"rec-dev-portfolio": {

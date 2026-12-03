@@ -1,16 +1,17 @@
 // 템플릿 파일 — 템플릿 한 벌을 PC 사이 · 팀원 사이에 주고받는 꼴과, 파일에서 템플릿을 들이는 길.
 //
-//   claudeppt-template/1 (.ctpl)   JSON 한 파일. { format, template } — template 은 settings.Template 에서 id 를 뺀 것
-//   들이기                          .ctpl · .json 은 그대로 읽고, .pptx · .potx 는 슬라이드 마스터에서 뽑는다 (importPptx.pptxTemplate)
+//   decko-template/1 (.deckot)   JSON 한 파일. { format, template } — template 은 settings.Template 에서 id 를 뺀 것
+//   들이기                          .deckot · .json 은 그대로 읽고, .pptx · .potx 는 슬라이드 마스터에서 뽑는다 (importPptx.pptxTemplate)
 //
-// 들인 템플릿은 설정(settings.json)의 템플릿 목록에 더한다. 같은 이름이 있으면 뒤에 번호를 붙인다 — 덮어쓰면 그 템플릿으로 만든 프레젠테이션의 스타일이 바뀐다.
+// 들인 템플릿은 설정(settings.json)의 템플릿 목록에 더한다. 같은 이름이 있으면 뒤에 번호를 붙인다 — 덮어쓰면 그 템플릿으로 만든 덱의 스타일이 바뀐다.
 // 끌어 놓기(DropZone) · 「설정 › 템플릿」의 단추가 같이 쓴다.
 import { api, join } from "./api";
+import { asNew } from "./legacy";
 import { tNow } from "./i18n";
 import { normalizeTemplate, type Template, templateId, useSettings } from "./settings";
 
-export const TEMPLATE_FORMAT = "claudeppt-template/1";
-export const TEMPLATE_EXT = "ctpl";
+export const TEMPLATE_FORMAT = "decko-template/1";
+export const TEMPLATE_EXT = "deckot";
 
 export function templateJson(t: Template) {
 	// 원본 그대로(original)는 이 PC 의 앱 데이터 폴더를 가리킨다 — 다른 PC 에서는 없는 파일이라 템플릿 파일에는 넣지 않는다
@@ -40,7 +41,7 @@ export function freeName(name: string) {
  *  색 · 글꼴만 뽑던 때는 원본 배치가 남지 않아 템플릿으로 쓸 데가 없었다. 쪽이 하나도 없는 PPTX(마스터만 있는 것) · POTX 는 전처럼 색 · 글꼴만 */
 export async function addTemplateFromPath(path: string): Promise<Template> {
 	const file = path.split(/[\\/]/).pop() || path;
-	const name = file.replace(/\.(ctpl|json|potx|pptx)$/i, "");
+	const name = asNew(file).replace(/\.(deckot|json|potx|pptx)$/i, "");
 	let t: Template;
 	let slides = false;
 	if (/\.(pptx|potx)$/i.test(path)) {

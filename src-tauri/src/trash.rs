@@ -1,13 +1,13 @@
-// 앱 휴지통 (2026.12.03) : 처음 화면에서 지운 프레젠테이션을 앱 안에 모아 두고, 복원하거나 영구 삭제한다.
+// 앱 휴지통 (2026.12.03) : 처음 화면에서 지운 덱을 앱 안에 모아 두고, 복원하거나 영구 삭제한다.
 //   전에는 Windows 휴지통으로 보냈다. 앱에서는 무엇을 지웠는지 보이지 않았고, 되살리려면 탐색기 휴지통을 열어 폴더 이름으로 찾아야 했다.
 //   되살려도 앱의 폴더 · 즐겨찾기 자리는 잃었다.
 //
-//   자리      <앱 데이터>/trash/<id>/ 가 옮겨 온 프레젠테이션 폴더 그대로(.git 판 이력까지), <id>.json 이 원래 경로 · 지운 때 · 화면이 맡긴 값(keep)
+//   자리      <앱 데이터>/trash/<id>/ 가 옮겨 온 덱 폴더 그대로(.git 판 이력까지), <id>.json 이 원래 경로 · 지운 때 · 화면이 맡긴 값(keep)
 //            저장 폴더가 아니라 앱 데이터에 두는 것은 설정에서 저장 폴더를 바꿔도 휴지통이 따라 사라지지 않게
 //   keep     화면이 정해 맡기는 값 (폴더 · 즐겨찾기 · 최근 목록 자리). 여기서는 읽지 않고 복원할 때 돌려준다
 //   옮기기    같은 드라이브면 이름 바꾸기 한 번 · 다른 드라이브면 복사한 뒤 원본을 지운다 (move_dir)
 //
-//   deck_trash     프레젠테이션 → 휴지통
+//   deck_trash     덱 → 휴지통
 //   trash_list     휴지통 목록 (지운 때 최근 것부터)
 //   trash_restore  휴지통 → 원래 자리 (같은 이름이 있으면 「이름 2」 · 원래 드라이브가 없으면 저장 폴더)
 //   trash_purge    영구 삭제
@@ -53,7 +53,7 @@ fn checked(id: &str) -> Res<&str> {
 	Ok(id)
 }
 
-/// 그 폴더를 쥔 감시를 끈다. 감시가 폴더 핸들을 쥐고 있으면 옮기기 · 지우기가 「사용 중」으로 막힌다 (미리보기 카드가 잠깐 연 프레젠테이션도 id 는 남는다)
+/// 그 폴더를 쥔 감시를 끈다. 감시가 폴더 핸들을 쥐고 있으면 옮기기 · 지우기가 「사용 중」으로 막힌다 (미리보기 카드가 잠깐 연 덱도 id 는 남는다)
 fn unwatch(app: &AppHandle, root: &Path) {
 	let state = app.state::<AppState>();
 	let ids: Vec<String> = state.projects.lock().unwrap().iter().filter(|(_, p)| p.as_path() == root).map(|(id, _)| id.clone()).collect();
@@ -67,7 +67,7 @@ fn now_ms() -> i64 {
 	std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// 프레젠테이션 폴더를 앱 휴지통으로 옮긴다. deck.json 이 있는 폴더만 받는다. 화면이 다른 경로를 넘겨도 아무 폴더나 옮기지 못하게
+/// 덱 폴더를 앱 휴지통으로 옮긴다. deck.json 이 있는 폴더만 받는다. 화면이 다른 경로를 넘겨도 아무 폴더나 옮기지 못하게
 #[tauri::command(async)]
 pub fn deck_trash(app: AppHandle, dir: String, keep: Value) -> Res<TrashItem> {
 	let root = PathBuf::from(&dir);
@@ -223,7 +223,7 @@ mod tests {
 	use super::*;
 
 	fn tmp(name: &str) -> PathBuf {
-		let d = std::env::temp_dir().join(format!("cppt-trash-{name}-{}", uuid::Uuid::new_v4().simple()));
+		let d = std::env::temp_dir().join(format!("decko-trash-{name}-{}", uuid::Uuid::new_v4().simple()));
 		std::fs::create_dir_all(&d).unwrap();
 		d
 	}

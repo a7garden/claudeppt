@@ -6,7 +6,7 @@
 // 도형 효과(네온 · 부드러운 가장자리 · 반사 · 입체 효과 · 3차원 회전)는 다 쓴 뒤 도형의 spPr 에 PowerPoint 효과로 넣는다 (putEffects · put3d).
 // 머리글/바닥글은 rt.js 가 그린 자리에 글상자를 두고, 번호 · 자동 날짜는 PowerPoint 필드로 바꾼다 (putFields) — 쪽을 옮겨도 번호가 맞다.
 // 「메모 및 유인물」 머리글/바닥글은 메모 마스터 · 메모 쪽 · 유인물 마스터로, 슬라이드 시작 번호는 firstSlideNum 으로 낸다 (putNotesHf · 2026.12.02).
-// 슬라이드 마스터 · 프레젠테이션 레이아웃에 그려 넣은 것(층)은 slideMaster1 · slideLayoutN 의 도형으로, 「배경 그래픽 숨기기」는 showMasterSp="0" 으로 낸다 (putLayers · layerPptx.ts · 2026.12.02).
+// 슬라이드 마스터 · 덱 레이아웃에 그려 넣은 것(층)은 slideMaster1 · slideLayoutN 의 도형으로, 「배경 그래픽 숨기기」는 showMasterSp="0" 으로 낸다 (putLayers · layerPptx.ts · 2026.12.02).
 // 글상자의 텍스트 방향 · 안쪽 여백 · 단은 PowerPoint 글상자의 vert · lIns … · numCol 로 (textBox · putCols · 2026.12.02).
 // 차트의 추세선 · 오차 막대 · 차트 스타일 번호는 pptxgenjs 가 쓰지 못해 다 쓴 차트 XML 에 넣는다 (putCharts · chart.ts chartXml).
 import JSZip from "jszip";
@@ -166,7 +166,7 @@ export interface Locked { x: number; y: number; w: number; h: number; tag: strin
 const PICTURE_TAGS = new Set(["img", "svg", "canvas", "video", "picture"]);
 
 /**
- * data 는 날바이트 — base64 로 싸면 큰 프레젠테이션에서 메모리가 몇 벌로 불어난다 (가져오기와 같은 까닭).
+ * data 는 날바이트 — base64 로 싸면 큰 덱에서 메모리가 몇 벌로 불어난다 (가져오기와 같은 까닭).
  * locked 는 쪽마다 자식까지 통째로 그림이 된 요소(변형 · 필터 · 글자 그림자 · 목록 글머리 …).
  * 비교 검사가 이것을 따로 센다 — 그림이 되면 PowerPoint 그림과 웹이 똑같아 차이 0% 로 통과하지만, 글자 · 도형은 더 고치지 못한다.
  */
@@ -185,7 +185,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	pptx.defineLayout({ name: "DECK", width: IN(deck.size.w), height: IN(deck.size.h) });
 	pptx.layout = "DECK";
 	pptx.title = deck.title;
-	// 프레젠테이션 파일인 레이아웃마다 PowerPoint 레이아웃 하나 — 그 레이아웃 쪽이 거기 걸리고, 층 도형이 그 레이아웃에 들어간다 (putLayers)
+	// 덱 파일인 레이아웃마다 PowerPoint 레이아웃 하나 — 그 레이아웃 쪽이 거기 걸리고, 층 도형이 그 레이아웃에 들어간다 (putLayers)
 	const titles = layoutTitles(deck, (id) => tNow(`lay_${id}` as Key));
 	for (const name of titles.values()) pptx.defineSlideMaster({ title: name });
 	// 쪽마다 만든 도형의 묶음 사슬 · 묶음 이름 · 애니메이션 — exact 는 그림 한 장 위 투명 글이라 묶지도 움직이지도 않는다(null)
@@ -241,7 +241,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			for (const b of boxes) {
 				const fld: Fld | null = b.kind === "sn" ? { type: "slidenum", lang: v?.dateField?.lang ?? "ko-KR", text: b.text }
 					: b.kind === "dt" && v?.dateField ? { type: `datetime${v.dateField.fmt}`, lang: v.dateField.lang, text: b.text } : null;
-				const text = fld ? `__CPPT_FLD_${flds.push(fld) - 1}__` : b.text;
+				const text = fld ? `__DECKO_FLD_${flds.push(fld) - 1}__` : b.text;
 				// 번호는 자리 수가 늘어도(9 → 10) 오른쪽 끝이 그대로이게 넓게 잡고 오른쪽 맞춤, 날짜는 오른쪽으로 넉넉히
 				const w = b.kind === "sn" ? Math.max(b.w, 120) : b.kind === "dt" ? Math.max(b.w * 1.2, 220) : b.w;
 				const x = b.kind === "sn" ? b.x + b.w - w : b.x;
@@ -352,7 +352,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					rotate: it.rot || undefined,
 				} as any);
 			} else if (it.type === "media") {
-				// 파일은 프레젠테이션 주소로 읽어 통째로 담는다 (pptxgenjs 는 base64 만 받는다). 주소는 쪽 파일에서 본 상대 주소다
+				// 파일은 덱 주소로 읽어 통째로 담는다 (pptxgenjs 는 base64 만 받는다). 주소는 쪽 파일에서 본 상대 주소다
 				const at = (u: string) => decodeURIComponent(new URL(u, `http://deck/${ref.file}`).pathname.slice(1));
 				const file = at(it.src), ext = file.split(".").pop()!.toLowerCase();
 				const res = await fetch(deckUrl(projectId, file));
@@ -419,7 +419,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	return { data: out, missingFonts: [...fonts.missing], locked, partial, still };
 }
 
-/** 슬라이드 마스터 · 프레젠테이션 레이아웃의 층 → PPTX 마스터 · 레이아웃 도형, 「배경 그래픽 숨기기」 → showMasterSp="0" (layerPptx.ts).
+/** 슬라이드 마스터 · 덱 레이아웃의 층 → PPTX 마스터 · 레이아웃 도형, 「배경 그래픽 숨기기」 → showMasterSp="0" (layerPptx.ts).
  *  틀 파일들을 쪽처럼 한 번 더 내보내(같은 도형 만들기 길) 그 쪽 도형을 slideMaster1 · 그 이름의 slideLayout 으로 옮긴다 */
 async function putLayers(data: Uint8Array, deck: Deck, projectId: string, titles: Map<string, string>, exact = false): Promise<{ data: Uint8Array; missing: string[] }> {
 	const parts = [...(deck.master ? [{ key: "", file: deck.master }] : []), ...layoutList(deck).filter((l) => l.file && titles.has(l.id)).map((l) => ({ key: l.id, file: l.file! }))];
@@ -447,7 +447,7 @@ async function putLayers(data: Uint8Array, deck: Deck, projectId: string, titles
 }
 
 // ── 머리글/바닥글 필드 ────────────────────────────────────────────────────
-// pptxgenjs 는 필드를 쓰지 못한다(슬라이드 번호는 쓰지만 자리 · 글꼴을 우리 재기와 맞출 수 없다). 표지 글 __CPPT_FLD_n__ 을 넣은 글 조각을
+// pptxgenjs 는 필드를 쓰지 못한다(슬라이드 번호는 쓰지만 자리 · 글꼴을 우리 재기와 맞출 수 없다). 표지 글 __DECKO_FLD_n__ 을 넣은 글 조각을
 // <a:fld> 로 바꾼다. 서식(rPr)은 그대로 두고 언어만 필드 꼴의 언어로 — PowerPoint 는 datetimeN 을 그 언어의 꼴로 그린다(ko-KR 이면 2026년 12월 1일).
 // 2026.12.01 : 이 PC 의 PowerPoint 로 확인했다 — 열 때 오늘 날짜로 다시 채우고, 쪽을 옮기면 번호가 따라온다
 
@@ -460,7 +460,7 @@ export function putFields(xml: string, flds: Fld[], i: number) {
 	const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 	// rPr 안은 제 글 조각을 벗어나지 못하게 — <a:t> · </a:r> 를 넘지 않는다. 느슨하게 두면 앞 글 조각의 rPr 부터 다음 표지까지 한 덩이로 잡혀
 	// 사이의 보통 글(바닥글)이 필드가 되었다 (2026.12.01 시험에서 잡았다)
-	return xml.replace(/<a:r>(<a:rPr\b[^>]*?(?:\/>|>(?:(?!<\/a:rPr>|<a:t>|<\/a:r>)[\s\S])*<\/a:rPr>))<a:t>__CPPT_FLD_(\d+)__<\/a:t><\/a:r>/g, (all, rpr: string, n: string) => {
+	return xml.replace(/<a:r>(<a:rPr\b[^>]*?(?:\/>|>(?:(?!<\/a:rPr>|<a:t>|<\/a:r>)[\s\S])*<\/a:rPr>))<a:t>__DECKO_FLD_(\d+)__<\/a:t><\/a:r>/g, (all, rpr: string, n: string) => {
 		const f = flds[+n];
 		if (!f) return all;
 		const id = `{C1A0D5E0-${String(i % 10000).padStart(4, "0")}-4000-8000-${String(+n).padStart(12, "0")}}`;
@@ -877,7 +877,7 @@ export function picParts(p: PicFmt, w: number, h: number) {
 		// 세피아 — PowerPoint 「다시 칠하기 › 세피아」가 쓰는 두 색(검정 · 엷은 갈색)
 		(p.sepia ? `<a:duotone><a:prstClr val="black"/><a:srgbClr val="D9C3A5"><a:tint val="50000"/><a:satMod val="180000"/></a:srgbClr></a:duotone>` : "") +
 		// 강조색으로 다시 칠하기 — PowerPoint 「다시 칠하기 › 강조 n 어둡게 · 밝게」와 같은 두 색 (어둡게: 45% 음영 · 채도 135% → 흰색, 밝게: 검정 → 45% 밝게 · 채도 400%).
-		// 테마 색(schemeClr)이 아니라 색 값으로 쓴다 — 내보낸 PPTX 의 테마는 프레젠테이션의 테마가 아니다. PowerPoint 에서 다시 칠하기를 다른 것으로 고를 수 있다
+		// 테마 색(schemeClr)이 아니라 색 값으로 쓴다 — 내보낸 PPTX 의 테마는 덱의 테마가 아니다. PowerPoint 에서 다시 칠하기를 다른 것으로 고를 수 있다
 		(p.recolor ? (p.recolor.dark
 			? `<a:duotone><a:srgbClr val="${p.recolor.hex}"><a:shade val="45000"/><a:satMod val="135000"/></a:srgbClr><a:prstClr val="white"/></a:duotone>`
 			: `<a:duotone><a:prstClr val="black"/><a:srgbClr val="${p.recolor.hex}"><a:tint val="45000"/><a:satMod val="400000"/></a:srgbClr></a:duotone>`) : "");
@@ -1018,7 +1018,7 @@ async function tidyZip(data: Uint8Array, plan: (Plan | null)[], trans: (Transiti
 	}))).some(Boolean);
 	const merged = await dedupeMedia(zip);
 	// 화면 전환 — 묶기 뒤에 넣는다(묶기는 슬라이드 XML 을 통째로 다시 쓴다)
-	// 2026.12.01 : 쪽 XML 을 한 쪽씩 차례로 풀던 것을 한꺼번에 푼다 (「모든 슬라이드에 적용」 뒤 긴 프레젠테이션)
+	// 2026.12.01 : 쪽 XML 을 한 쪽씩 차례로 풀던 것을 한꺼번에 푼다 (「모든 슬라이드에 적용」 뒤 긴 덱)
 	const done = await Promise.all(trans.map(async (tr, i) => {
 		const f = tr && zip.file(`ppt/slides/slide${i + 1}.xml`);
 		if (!f) return false;

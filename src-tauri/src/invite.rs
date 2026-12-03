@@ -1,4 +1,4 @@
-// 협업 초대 장부 — 링크 · 들어온 기기 · 잠금. 앱 데이터 폴더의 collab.json 에 둔다 (프레젠테이션 폴더 · .cppt 에는 들지 않는다).
+// 협업 초대 장부 — 링크 · 들어온 기기 · 잠금. 앱 데이터 폴더의 collab.json 에 둔다 (덱 폴더 · .decko 에는 들지 않는다).
 //
 //   링크   공용: 들어올 때 이름을 한 번 적는다(여럿이 같이 쓴다) · 개인: 만들 때 정한 이름으로 바로 들어온다.
 //          만료를 둘 수 있다. 호스트가 다음 날에도 같은 링크를 다시 복사할 수 있게 링크 열쇠는 그대로 둔다 — 이 PC 앱 데이터에만 있다
@@ -39,7 +39,7 @@ pub struct Device {
 	pub link: String,
 	pub created: i64,
 	pub seen: i64,
-	/// 「내 Claude」 전용 열쇠의 해시 (runner.rs) — 공유 프레젠테이션 창 없이 앱을 켜자마자 붙는다. 기기를 내보내면 함께 사라진다
+	/// 「내 Claude」 전용 열쇠의 해시 (runner.rs) — 공유 덱 창 없이 앱을 켜자마자 붙는다. 기기를 내보내면 함께 사라진다
 	#[serde(default)]
 	pub runner: Option<String>,
 	/// 소유자가 정한 권한 (2026.11.27) — 없는 장부(옛 collab.json)는 「편집」이라 지금까지처럼 다 한다
@@ -50,7 +50,7 @@ pub struct Device {
 	#[serde(default)]
 	pub limit: bool,
 	/// 이 기기로 들어온 앱의 열쇠(z32) (2026.12.03) — iroh 가 확인한 상대 열쇠를 처음 본 때 묶는다(collab.rs auth · join).
-	/// 그 열쇠가 프레젠테이션 명부에 있으면 권한은 장부(role)가 아니라 명부가 정한다. 브라우저로 들어온 기기는 없다
+	/// 그 열쇠가 덱 명부에 있으면 권한은 장부(role)가 아니라 명부가 정한다. 브라우저로 들어온 기기는 없다
 	#[serde(default)]
 	pub key: Option<String>,
 }
@@ -73,11 +73,11 @@ pub enum Role {
 }
 
 impl Role {
-	/// 이 권한으로 부를 수 있는 의도인가 — 쪽을 가리는 것은 소유자 화면이 한다(담당은 프레젠테이션마다 다르고 서버는 모른다)
+	/// 이 권한으로 부를 수 있는 의도인가 — 쪽을 가리는 것은 소유자 화면이 한다(담당은 덱마다 다르고 서버는 모른다)
 	pub fn allows(self, intent: &str) -> bool {
 		match self {
 			Role::Edit | Role::Assigned => true,
-			// 2026.12.03 : 투표(vote)는 보기만인 사람도 — 발표를 보는 청중이 표를 넣는 것이 투표 상자의 쓰임이다. 프레젠테이션 파일은 바뀌지 않는다
+			// 2026.12.03 : 투표(vote)는 보기만인 사람도 — 발표를 보는 청중이 표를 넣는 것이 투표 상자의 쓰임이다. 덱 파일은 바뀌지 않는다
 			Role::Comment => matches!(intent, "pinAdd" | "pinUpdate" | "pinRemove" | "pinResolve" | "vote"),
 			Role::View => intent == "vote",
 		}
@@ -336,7 +336,7 @@ mod tests {
 
 	#[test]
 	fn saves_and_loads() {
-		let p = std::env::temp_dir().join(format!("cppt-invite-{}.json", std::process::id()));
+		let p = std::env::temp_dir().join(format!("decko-invite-{}.json", std::process::id()));
 		let mut b = Book::default();
 		b.ensure_public(0);
 		let l = b.links[0].clone();

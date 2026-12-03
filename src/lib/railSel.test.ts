@@ -37,7 +37,7 @@ describe("pickSlides", () => {
 	});
 });
 
-const deckOf = (ids: string[]) => ({ format: "claudeppt/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "", slides: ids.map((id) => ({ id, file: `slides/${id}.html` })) });
+const deckOf = (ids: string[]) => ({ format: "decko/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "", slides: ids.map((id) => ({ id, file: `slides/${id}.html` })) });
 const now = () => useDeck.getState().deck!.slides.map((s) => s.id);
 const onDisk = () => (JSON.parse(files.get("deck.json")!) as { slides: { id: string }[] }).slides.map((s) => s.id);
 const settle = () => new Promise((r) => setTimeout(r, 0));
