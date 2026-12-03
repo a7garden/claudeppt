@@ -194,9 +194,9 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	// 공유: 지금 공유하는 덱(앱에 하나) · 이 PC 에서 공유한 적 있는 덱 수. 목록을 읽기 전에는 기록 수로 (왼쪽 항목이 깜빡이지 않게)
 	const live = useLiveShare();
 	const isLive = (dir: string) => !!live && keyOf(live.dir) === keyOf(dir);
-	// 지금 공유 중인 것은 기록이 아직 없어도(이 기능 전에 켠 공유) 내가 공유한 덱이다
-	const isHosted = (dir: string) => !!hostedOf(c, dir) || isLive(dir);
-	const hostedN = items ? items.filter((it) => isHosted(it.dir)).length : Object.keys(c.hosted).length;
+	// 「공유 덱 › 내가 공유함」은 지금 공유 중인 덱만 (2026.12.03 · 사용자: 공유를 닫은 덱이 공유 덱에 남아 있었다).
+	//   공유한 기록(hosted)은 지우지 않는다 — 모든 덱 카드의 함께 쓴 사람 표시 · 「공유 표시 지우기」가 그대로 쓴다
+	const hostedN = items ? items.filter((it) => isLive(it.dir)).length : live ? 1 : 0;
 	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 덱으로
 	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared && !hostedN ? { k: "all" } : view;
 	const toggleOpen = (id: string, on?: boolean) => setOpen((o) => {
@@ -244,14 +244,14 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		if (v.k === "starred") return isStarred(c, it.dir);
 		if (v.k === "unfiled") return !f;
 		if (v.k === "folder") return f === v.id;
-		if (v.k === "shared") return isHosted(it.dir);
+		if (v.k === "shared") return isLive(it.dir);
 		return true;
 	};
 	const needle = q.trim().toLowerCase();
 	const filtered = items ? items.filter((it) => inView(it) && (!needle || titleOf(it).toLowerCase().includes(needle))) : null;
-	// 내가 공유함은 지금 공유 중인 것이 먼저, 그다음 최근에 공유한 차례: 정렬 고르기는 이 보기에 없다
+	// 내가 공유함은 지금 공유 중인 덱뿐이라 정렬 고르기는 이 보기에 없다
 	const shown = !filtered ? null
-		: v.k === "shared" ? [...filtered].sort((a, b) => +isLive(b.dir) - +isLive(a.dir) || (hostedOf(c, b.dir)?.at ?? 0) - (hostedOf(c, a.dir)?.at ?? 0))
+		: v.k === "shared" ? filtered
 		: sorted(filtered, c.sort, recent);
 	const subfolders = v.k === "folder" ? childrenOf(c, v.id) : [];
 	const picked = (shown ?? []).filter((it) => sel.has(keyOf(it.dir)));
