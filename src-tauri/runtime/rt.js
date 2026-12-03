@@ -604,7 +604,7 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("data-deck-ebox"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("data-deck-ebox"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.removeAttribute("data-deck-mine"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		// 점 지우개가 긋는 동안 씌운 가림 — 화면에서만 쓴다 (eraseMask)
@@ -726,6 +726,8 @@
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			// 컴포넌트 — 고른 것이 든 인스턴스의 id (components.ts · 2026.12.03). 우클릭 메뉴가 반영 · 되돌리기 · 분리를, 아니면 「컴포넌트 만들기」를 단다
 			comp: !more.length && root.contains(el.closest?.("[data-comp]")) ? el.closest("[data-comp]").getAttribute("data-comp") : null,
+			// 투표 상자 — 고른 것이 든 투표의 id (우클릭 「투표 결과 지우기」 · 2026.12.03)
+			poll: !more.length && root.contains(el.closest?.("[data-poll]")) ? el.closest("[data-poll]").getAttribute("data-poll") : null,
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
 			size: parseFloat(ts.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +ts.fontWeight >= 600, italic: ts.fontStyle === "italic", underline: ts.textDecorationLine.includes("underline"),
@@ -6397,9 +6399,14 @@
 			// 선택 영역 색 — 고른 것(없으면 쪽 전체)에 쓰인 색 목록 (리본 「홈 › 편집 › 선택 영역 색」)
 			post({ t: "paints", req: m.req, ...(mode === "edit" ? paintList() : { scope: "slide", list: [] }) });
 		} else if (m.t === "liveRects") {
-			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes)
+			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes). 투표 상자도 — 쇼에서 보기를 눌러 표를 넣는다 (2026.12.03)
 			const S = root.getBoundingClientRect();
-			post({ t: "liveRects", req: m.req, rects: liveFrames().map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height })) });
+			post({ t: "liveRects", req: m.req, rects: [...liveFrames(), ...root.querySelectorAll("[data-poll]")].map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height })) });
+		} else if (m.t === "polls") {
+			// 투표 수 — 앱이 보낸다 (polls.ts). mine 은 이 화면 사람이 고른 보기
+			pollData = m.data && typeof m.data === "object" ? m.data : {};
+			myVotes = m.mine && typeof m.mine === "object" ? m.mine : {};
+			drawPolls();
 		}
 	});
 
@@ -6604,6 +6611,51 @@
 	// 숨은 iframe 에서는 글꼴 · 그림 준비가 끝없이 미뤄질 때가 있다 — 기다림마다 한도를 둔다
 	const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 	const hasInlineOnly = (el) => [...el.children].every((c) => isMark(c) || INLINE.has(c.tagName) && !css(c).display.includes("block"));
+
+	// ── 투표 ── (2026.12.03 · Figma Slides 「라이브 상호작용」)
+	// 쪽 안의 투표 상자: <div data-poll="v…"><p>질문</p><ol><li>보기</li>…</ol></div>. 질문 · 보기는 보통 글이라 고치고 PPTX 로 그대로 나간다.
+	// 막대 · 표 수는 여기서 그린다(data-deck-gen · 원본에 되쓰지 않는다). 수는 앱이 보낸다(polls) — 소유자 앱이 사람마다 한 표로 센다 (polls.ts)
+	//   누름   보기 모드(공유 참여자의 무대 · 슬라이드 쇼)에서 보기를 누르면 vote {poll, opt} 를 앱에 올린다. 쇼는 덮개에 이 자리 구멍을 낸다 (liveRects)
+	let pollData = {}, myVotes = {}, pollTick = 0;
+	const pollStyle = document.createElement("style");
+	pollStyle.textContent = `[data-poll] li{position:relative;isolation:isolate}
+[data-poll] li>.deck-poll-bar{position:absolute;left:0;top:0;bottom:0;z-index:-1;border-radius:inherit;background:color-mix(in srgb,var(--accent,#e5482d) 22%,transparent);transition:width .4s ease}
+[data-poll] li>.deck-poll-n{float:right;margin-left:.6em;font-variant-numeric:tabular-nums;opacity:.75}
+[data-poll] li[data-deck-mine]>.deck-poll-n::before{content:"✓ "}
+[contenteditable] .deck-poll-n,[contenteditable] .deck-poll-bar{display:none}
+:root:not([data-deck-edit]) [data-poll] li{cursor:pointer}`;
+	document.head.appendChild(pollStyle);
+	/** 투표 상자의 보기들 — 그 상자 바로 안의 목록 항목만 (안에 든 다른 투표 상자의 것은 빼고) */
+	const pollOpts = (el) => [...el.querySelectorAll("li")].filter((li) => li.closest("[data-poll]") === el);
+	const drawPolls = () => {
+		for (const el of root.querySelectorAll("[data-poll]")) {
+			const id = el.getAttribute("data-poll"), counts = Array.isArray(pollData[id]) ? pollData[id] : [];
+			const total = counts.reduce((a, b) => a + (+b || 0), 0);
+			pollOpts(el).forEach((li, i) => {
+				let bar = li.querySelector(":scope > .deck-poll-bar"), n = li.querySelector(":scope > .deck-poll-n");
+				if (!bar) { bar = document.createElement("span"); bar.className = "deck-poll-bar"; bar.setAttribute("data-deck-gen", ""); li.prepend(bar); }
+				if (!n) { n = document.createElement("span"); n.className = "deck-poll-n"; n.setAttribute("data-deck-gen", ""); li.appendChild(n); }
+				const c = +counts[i] || 0, p = total ? Math.round((c / total) * 100) : 0;
+				bar.style.width = p + "%";
+				n.textContent = total ? `${c} · ${p}%` : "0";
+				li.toggleAttribute("data-deck-mine", myVotes[id] === i);
+			});
+		}
+	};
+	const pollSoon = () => { if (!pollTick) pollTick = requestAnimationFrame(() => { pollTick = 0; drawPolls(); }); };
+	// 보기를 더하거나 Claude 가 쪽을 고쳐 새 항목이 생기면 다시 그린다. 내가 넣은 표시는 이미 있어 다시 넣지 않으니 돌지 않는다
+	new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && !n.hasAttribute("data-deck-gen") && (n.closest?.("[data-poll]") || n.querySelector?.("[data-poll]"))))) pollSoon(); })
+		.observe(root, { childList: true, subtree: true });
+	addEventListener("click", (e) => {
+		if (mode !== "view") return;
+		const li = e.target.closest?.("[data-poll] li"), el = li?.closest("[data-poll]");
+		if (!li || !el || !root.contains(el)) return;
+		const opt = pollOpts(el).indexOf(li);
+		if (opt < 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		post({ t: "vote", poll: el.getAttribute("data-poll"), opt });
+	}, true);
 
 	// ── 라이브 요소 ── (2026.12.02)
 	// 슬라이드 안 <iframe src="../live/<이름>.html">. 그 문서는 스크립트 · 캔버스 · WebGL 이 도는 웹 페이지이고 live.js 가 함께 돈다 (lib.rs is_live).
@@ -7408,6 +7460,8 @@
 	window.__rt = { bake, extract, styledClone };
 	// 차트는 준비를 알리기 전에 그린다 — 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다. 여기서야 color() 등이 다 섰다
 	drawCharts();
+	// 투표 막대 자리도 — 수는 ready 를 받은 앱이 보낸다 (polls.ts)
+	drawPolls();
 	// 이 런타임보다 먼저 뜬 라이브 창은 인사(hello)를 놓쳤다 — 다시 묻는다
 	for (const f of liveFrames()) f.contentWindow?.postMessage({ __live: 1, t: "ask" }, "*");
 	// 한 번 도는 CSS 움직임(등장)은 끝난 모습으로 연다 — 편집 화면 · 쪽 목록 · 쪽 그림 · PPTX · PDF 가 그 모습을 본다. 슬라이드 쇼는 들어올 때 다시 튼다(anim enter)

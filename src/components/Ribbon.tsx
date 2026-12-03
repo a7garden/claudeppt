@@ -70,6 +70,7 @@ import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
 import { CompInsert } from "./CompMenu";
+import { pollHtml } from "../lib/polls";
 import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
@@ -81,6 +82,8 @@ export interface SelInfo {
 	tag: string;
 	/** 고른 것이 든 컴포넌트 인스턴스의 id (rt.js · components.ts). 여러 개를 골랐으면 null */
 	comp?: string | null;
+	/** 고른 것이 든 투표 상자의 id (rt.js 투표 · polls.ts) */
+	poll?: string | null;
 	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
 	inside?: boolean;
 	inner?: boolean;
@@ -1480,6 +1483,9 @@ function InsertTab(c: Ctx) {
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
+				{/* 투표 — 발표를 보는 사람들이 보기를 눌러 고르는 상자 (polls.ts · Figma Slides 「라이브 상호작용」 · 2026.12.03) */}
+				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4.5 6h4.5M4.5 9h7M4.5 12h2.5" /></Icon>} label={t("rbPoll")} title={t("rbPollHint")}
+					onClick={() => { toSelect(); send("paste", pollHtml(t, useDeck.getState().deck?.size)); }} />
 				<IconPop t={t} win={win} onDone={onDone} />
 				{/* 컴포넌트 — 이 프레젠테이션에서 만든 부품을 넣는다. 넣은 것은 원본을 따라간다 (CompMenu.tsx · 2026.12.03) */}
 				{!remote && <CompInsert win={win} onDone={onDone} />}

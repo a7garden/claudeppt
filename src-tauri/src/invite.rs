@@ -73,8 +73,9 @@ impl Role {
 	pub fn allows(self, intent: &str) -> bool {
 		match self {
 			Role::Edit | Role::Assigned => true,
-			Role::Comment => matches!(intent, "pinAdd" | "pinUpdate" | "pinRemove" | "pinResolve"),
-			Role::View => false,
+			// 2026.12.03 : 투표(vote)는 보기만인 사람도 — 발표를 보는 청중이 표를 넣는 것이 투표 상자의 쓰임이다. 프레젠테이션 파일은 바뀌지 않는다
+			Role::Comment => matches!(intent, "pinAdd" | "pinUpdate" | "pinRemove" | "pinResolve" | "vote"),
+			Role::View => intent == "vote",
 		}
 	}
 }
@@ -359,6 +360,7 @@ mod tests {
 		assert_eq!(b.role_of(&phone.id), Role::View, "권한은 이름 단위로 바뀐다");
 		assert!(Role::Comment.allows("pinAdd") && !Role::Comment.allows("send") && !Role::Comment.allows("direct"));
 		assert!(!Role::View.allows("pinAdd") && !Role::View.allows("upload"));
+		assert!(Role::View.allows("vote") && Role::Comment.allows("vote"), "보기만인 사람도 투표는 한다");
 		assert!(Role::Assigned.allows("direct"));
 		// 옛 장부(role 없음)는 편집, 모르는 값은 보기만 — 어느 쪽이든 장부는 읽힌다
 		let old: Device = serde_json::from_str(r#"{"id":"a","hash":"h","name":"n","link":"l","created":0,"seen":0}"#).unwrap();

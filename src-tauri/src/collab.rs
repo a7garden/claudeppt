@@ -60,7 +60,8 @@ const BEAT: Duration = Duration::from_secs(20);
 /// 브라우저가 받는 「살아 있다」 — 브라우저는 이것도 못 받으면 스스로 끊고 다시 붙는다 (collab.ts)
 const PING: &str = r#"{"t":"ping"}"#;
 /// 브라우저가 부를 수 있는 의도. 호스트 화면(collab.ts)도 같은 목록만 받는다 — 둘 다 지켜야 넘어간다
-const INTENTS: &[&str] = &["send", "stop", "newTalk", "direct", "undo", "redo", "pinAdd", "pinUpdate", "pinRemove", "pinResolve", "pinSend", "upload", "release"];
+/// 2026.12.03 : vote — 쪽 안 투표 상자에 표 하나 (polls.ts). 앱 상태 폴더에만 쓰고 프레젠테이션 파일은 바꾸지 않는다
+const INTENTS: &[&str] = &["send", "stop", "newTalk", "direct", "undo", "redo", "pinAdd", "pinUpdate", "pinRemove", "pinResolve", "pinSend", "upload", "release", "vote"];
 
 #[derive(Default)]
 pub struct Collab {

@@ -18,6 +18,7 @@ import { useSettings } from "./lib/settings";
 import { useDeck } from "./lib/store";
 import { resumeAfterUpdate, useAutoUpdate } from "./lib/updater";
 import { openAny } from "./lib/flows";
+import { wirePolls } from "./lib/polls";
 import { firstDeck, isMain, openWindow } from "./lib/windows";
 
 function useTheme() {
@@ -61,6 +62,8 @@ export default function App() {
 	useEffect(() => { if (loaded && !isMain && firstDeck) openAny(firstDeck); }, [loaded]);
 	// 협업 브라우저 — 호스트 서버에 붙어 프레젠테이션 · 대화를 받는다 (collab.ts)
 	useEffect(() => { if (loaded && remote) connect(); }, [loaded]);
+	// 투표 — 슬라이드 창의 표를 받고 수를 창들에 보낸다 (polls.ts · 2026.12.03)
+	useEffect(() => wirePolls(), []);
 	useEffect(() => { if (host) resumeHost().catch(() => {}); }, [host]);
 	// 누른 초대 링크(claudeppt://…)로 공유 프레젠테이션에 들어간다 (lib/join.ts)
 	useEffect(() => { if (host) import("./lib/join").then((j) => j.watchJoinLinks()).catch(() => {}); }, [host]);

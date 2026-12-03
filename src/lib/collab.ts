@@ -102,7 +102,8 @@ function wireFollow() {
 }
 
 /** 호스트와 브라우저가 함께 쓰는 칸 — 나머지(보는 쪽 · 도구 · 비교 · 알림 · 되돌리기 쌓임)는 보는 사람 몫 */
-const SHARED = ["dir", "id", "deck", "rev", "sessions", "bind", "talkKey", "versions", "releases", "holds", "running", "runs", "pins", "assign", "editing", "histBy"] as const;
+// 2026.12.03 : polls — 투표 수만 (누가 무엇을 골랐는지는 올리지 않는다 · polls.ts)
+const SHARED = ["dir", "id", "deck", "rev", "sessions", "bind", "talkKey", "versions", "releases", "holds", "running", "runs", "pins", "assign", "editing", "histBy", "polls"] as const;
 type Key = (typeof SHARED)[number];
 
 // ── 호스트 ──

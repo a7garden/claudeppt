@@ -146,6 +146,11 @@ interface S {
 	/** 요청칸에 넣어 달라는 글 — 커서 자리에 끼우거나(whole 아님) 칸 전체를 바꾼다. k 는 같은 글을 거듭 보내도 다시 넣게 하는 표식 */
 	insertReq: { text: string; whole?: boolean; k: number } | null;
 	pins: Pin[];
+	/** 투표 수 — 투표 id → 보기마다 표 수 (polls.ts · 2026.12.03). 누가 무엇을 골랐는지는 소유자 앱만 들고(pollVoters) 공유에는 수만 간다 */
+	polls: Record<string, number[]>;
+	/** 표 하나 — 그 사람(voter)이 전에 넣은 표는 바뀐다. opt 가 null 이면 거둔다 · pollReset 결과를 지운다 */
+	vote: (poll: string, opt: number | null, voter: string) => void;
+	pollReset: (poll: string) => void;
 	/** 쪽 담당 — 쪽 id → 맡은 팀원 이름들 (2026.11.27). 판에 넣지 않는다(.claudeppt) — 담당을 바꿨다고 판이 생기면 판 목록이 흐려진다 */
 	assign: Record<string, string[]>;
 	turns: Turn[];
@@ -871,6 +876,19 @@ export const sameDir = (a: string, b: string) => {
 };
 
 const persistPins = (dir: string, pins: Pin[]) => api.writeText(dir, ".claudeppt/pins.json", JSON.stringify(pins, null, 1)).catch(() => {});
+
+/** 투표 (2026.12.03) — 누가 어느 보기를 골랐는지. 앱 상태 폴더에 둔다(판에 넣지 않는다): 회의마다 바뀌는 값이라 변경 기록을 어지럽히지 않게.
+ *  공유에는 수만 올린다(polls) — 누가 무엇을 골랐는지는 소유자 PC 밖으로 나가지 않는다 */
+type Voters = Record<string, Record<string, number>>;
+const POLLS_FILE = ".claudeppt/polls.json";
+let pollVoters: Voters = {};
+const POLL_ID = /^v[a-z0-9]{4,16}$/;
+const pollCounts = (v: Voters) => Object.fromEntries(Object.entries(v).map(([id, by]) => {
+	const n: number[] = [];
+	for (const opt of Object.values(by)) if (Number.isInteger(opt) && opt >= 0 && opt < 20) n[opt] = (n[opt] ?? 0) + 1;
+	return [id, Array.from(n, (x) => x ?? 0)];
+}));
+const persistPolls = (dir: string) => api.writeText(dir, POLLS_FILE, JSON.stringify(pollVoters, null, 1)).catch(() => {});
 /** .claudeppt/talk.json — sessionId 는 세션이 하나뿐이던 때(2026.11.25 전)의 칸. 옛 앱도 읽게 지금 대화의 세션을 적어 둔다 */
 type TalkFile = { turns: Turn[]; sessions?: Session[]; bind?: Record<string, string>; talkKey?: string | null; sessionId?: string | null };
 export const persistTalk = (dir: string, st: Pick<S, "turns" | "sessions" | "bind" | "talkKey">) => {
@@ -1400,6 +1418,24 @@ export const useDeck = create<S>()((set, get) => ({
 	tool: "select",
 	insertReq: null,
 	pins: [],
+	polls: {},
+	vote: (poll, opt, voter) => {
+		const { dir } = get();
+		if (!dir || !POLL_ID.test(poll) || !voter || (opt != null && !(Number.isInteger(opt) && opt >= 0 && opt < 20))) return;
+		const by = { ...(pollVoters[poll] ?? {}) };
+		if (opt == null) delete by[voter]; else by[voter] = opt;
+		pollVoters = { ...pollVoters, [poll]: by };
+		set({ polls: pollCounts(pollVoters) });
+		void persistPolls(dir);
+	},
+	pollReset: (poll) => {
+		const { dir } = get();
+		if (!dir || !(poll in pollVoters)) return;
+		const { [poll]: _, ...rest } = pollVoters;
+		pollVoters = rest;
+		set({ polls: pollCounts(pollVoters) });
+		void persistPolls(dir);
+	},
 	assign: {},
 	turns: [],
 	sessions: [],
@@ -1435,6 +1471,8 @@ export const useDeck = create<S>()((set, get) => ({
 		await api.vcsInit(dir);
 		const pins = await readJson<Pin[]>(dir, ".claudeppt/pins.json", []);
 		const assign = await readJson<Record<string, string[]>>(dir, ".claudeppt/assign.json", {});
+		pollVoters = await readJson<Voters>(dir, POLLS_FILE, {});
+		const polls = pollCounts(pollVoters);
 		const talk = await readJson<TalkFile>(dir, ".claudeppt/talk.json", { turns: [] });
 		// 2026.11.25 전 talk.json 은 세션 하나(sessionId)뿐이었다 — 그 세션을 세션 1 로 옮기고 지난 턴을 그 세션에 단다.
 		// 쪽 확정(bind)은 비워 둔다 — 그 쪽들은 다음에 고칠 때 지금 대화(= 세션 1)로 가서 확정된다
@@ -1446,7 +1484,7 @@ export const useDeck = create<S>()((set, get) => ({
 		// 가지 폴더인가 — 가지는 본 프레젠테이션의 한 줄이라 최근 프레젠테이션 목록에 따로 올리지 않는다 (본 프레젠테이션의 「변경 기록」에서 연다)
 		const line = await api.where(dir).catch(() => null);
 		findCache.clear();
-		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
+		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, polls, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
 		if (!line?.sian) useSettings.getState().remember(dir);
 		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
 		const log = await api.log(dir, 1);
@@ -1570,7 +1608,8 @@ export const useDeck = create<S>()((set, get) => ({
 		const { id } = get();
 		if (id) await api.close(id).catch(() => {});
 		if (id && !remote) await api.windowClaim(null).catch(() => {});
-		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
+		pollVoters = {};
+		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], polls: {}, assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
 		// 닫은 프레젠테이션의 슬라이드 창은 더 말을 받지 않는다 — 남은 것을 비운다
 		get().frames.clear();
 	},
