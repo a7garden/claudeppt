@@ -23,7 +23,7 @@ import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
 import { layerFor, useLayer } from "../lib/layer";
 import { layoutList } from "../lib/layouts";
-import { type Deck } from "../lib/deck";
+import { type Deck, SLIDE_STATUSES, type SlideStatus } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
@@ -426,6 +426,29 @@ function dragSlide(e: React.DragEvent, id: string) {
 	e.dataTransfer.effectAllowed = "copyMove";
 }
 
+/** 쪽 상태 하위 메뉴 — 고른 쪽들의 상태를 한 걸음으로 바꾼다. 모두 같은 상태면 그 줄에 표 (2026.12.03 · Figma 「Ready for dev」) */
+function statusItems(ids: string[], t: ReturnType<typeof useT>): MenuItem {
+	const st = useDeck.getState();
+	const slides = (st.deck?.slides ?? []).filter((s) => ids.includes(s.id));
+	const now = slides.every((s) => s.status === slides[0]?.status) ? slides[0]?.status ?? null : undefined;
+	const put = (v: SlideStatus | null) => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, status: v ?? undefined } : s)) }));
+	return {
+		label: t("statusMenu"),
+		sub: [
+			{ label: t("statusNone"), checked: now === null, run: () => put(null) },
+			"-",
+			...SLIDE_STATUSES.map((v): MenuItem => ({ label: t(`status_${v}`), checked: now === v, run: () => put(v) })),
+		],
+	};
+}
+
+/** 쪽 상태 표 — 쪽 목록 번호 칸. 상태가 없으면 아무것도 그리지 않는다 */
+function StatusTag({ status }: { status?: SlideStatus }) {
+	const t = useT();
+	if (!status) return null;
+	return <span className={"status " + status} title={`${t("statusMenu")} · ${t(`status_${status}`)}`}>{t(`statusShort_${status}`)}</span>;
+}
+
 /** 쪽 하나의 우클릭 항목 — 쪽 목록 · 이어 보기가 같이 쓴다. 빼기는 Delete 키와 같다.
  *  more 는 삭제 바로 앞에 끼울 하위 메뉴(구역 · 담당). 2026.12.03 : 구역 메뉴 9줄 · 담당 사람 수만큼이 그대로 이어 붙어 20줄을 넘었다 —
  *  하위 메뉴로 접어 삭제 앞에 둔다. 삭제는 늘 맨 끝 */
@@ -438,6 +461,7 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>, more: Menu
 		{ label: t("insertBelow"), run: () => st.addSlide(i + 1) },
 		{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
 		{ label: t("skipSlide"), checked: !!st.deck?.slides[i]?.skip, run: () => st.toggleSkip(i) },
+		...(st.deck?.slides[i] ? [statusItems([st.deck.slides[i].id], t)] : []),
 		"-",
 		{ label: t("moveUp"), run: () => st.moveSlide(i, i - 1), disabled: i === 0 },
 		{ label: t("moveDown"), run: () => st.moveSlide(i, i + 2), disabled: i >= n - 1 },
@@ -461,6 +485,7 @@ function multiItems(ids: string[], t: ReturnType<typeof useT>): MenuItem[] {
 		// 뒤 쪽부터 — 복제는 바로 뒤에 끼워 넣으니 앞 쪽의 자리가 밀리지 않는다
 		{ label: t("duplicateN").replace("{n}", n), run: () => { for (const k of [...at].reverse()) void st.duplicateSlide(k); } },
 		{ label: t("skipSlide"), checked: hidden, run: () => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: hidden ? undefined : true } : s)) })) },
+		statusItems(ids, t),
 		"-",
 		{ label: t("removeSlidesN").replace("{n}", n), kbd: "Delete", danger: true, run: () => st.removeSlides(ids), disabled: at.length >= slides.length },
 	];
@@ -837,6 +862,7 @@ function Rail() {
 							{vs && <span className="drift">{vs === "added" ? t("vsAdded") : t("vsChangedOne")}</span>}
 							{/* Claude 가 이 쪽을 만지는 중 — 핀 점 · 「바뀜」 과 같은 번호 칸에. 글 띠를 미리보기 위에 얹으면 작은 쪽 그림을 가린다 */}
 							{claudeAt.has(sl.file) && !preview && <span className={"claude-at " + claudeAt.get(sl.file)} role="img" title={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`} aria-label={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`}>✻</span>}
+							<StatusTag status={sl.status} />
 							<AssignTag slideId={sl.id} />
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}

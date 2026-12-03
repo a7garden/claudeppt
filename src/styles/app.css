@@ -352,6 +352,11 @@ input, textarea, select { font: inherit; color: inherit; }
 .rail-item.on .no { color: var(--text); }
 .rail-item.on .no > span:first-child { color: var(--accent); font-weight: 700; }
 .rail-item .no .drift { font: 600 9px var(--mono); color: var(--accent); letter-spacing: -0.04em; }
+/* 쪽 상태 (Workspace.tsx StatusTag · 2026.12.03) — 작성 중은 흐리게, 검토 요청은 눈에 띄게, 확정은 초록 */
+.rail-item .no .status { font: 600 9px var(--font, inherit); padding: 1px 3px; border-radius: 3px; white-space: nowrap; letter-spacing: -0.02em; }
+.rail-item .no .status.draft { color: var(--faint); outline: 1px solid var(--hair); }
+.rail-item .no .status.review { color: #1a1206; background: #e8b339; }
+.rail-item .no .status.done { color: var(--ok); outline: 1px solid color-mix(in srgb, var(--ok) 50%, transparent); }
 .rail-item.drift .thumb { outline: 1.5px dashed var(--accent); }
 .thumb .fresh { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1.5px var(--bg); }
 /* 쪽 사이 + — 틈(14px)에 손을 대면 가는 줄과 + 가 뜬다 */

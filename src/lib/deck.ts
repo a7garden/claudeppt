@@ -31,7 +31,10 @@ export const FORMAT = "claudeppt/1";
 /** hf — 이 쪽만 다른 머리글/바닥글 (「머리글/바닥글 › 적용」). 없으면 프레젠테이션의 hf 를 따른다 (headerFooter.ts) */
 /** layout — 이 쪽을 만든 슬라이드 레이아웃 (layouts.ts). 제목 슬라이드(머리글/바닥글의 「제목 슬라이드에는 표시 안 함」) · 새 슬라이드의 틀을 정한다 */
 /** hideBg — 「배경 그래픽 숨기기」: 마스터 · 레이아웃 그림을 이 쪽 뒤에 깔지 않는다 (layer.ts · PPTX showMasterSp="0") · 2026.12.02 */
-export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean }
+/** status — 이 쪽의 검토 상태 (Figma 「Ready for dev」 · 2026.12.03). 작성 중 · 검토 요청 · 확정. 쪽 목록에 표가 서고, 확정한 쪽은 Claude 가 짚어 말하지 않으면 고치지 않는다 (prompt.ts) */
+export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean; status?: SlideStatus }
+export type SlideStatus = "draft" | "review" | "done";
+export const SLIDE_STATUSES: SlideStatus[] = ["draft", "review", "done"];
 
 /** 화면 전환 — 이름은 대개 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 다른 것: uncover → <p:pull/> · morph → <p159:morph/>.
  *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다.
