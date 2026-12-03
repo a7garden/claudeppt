@@ -423,8 +423,10 @@ function dragSlide(e: React.DragEvent, id: string) {
 	e.dataTransfer.effectAllowed = "copyMove";
 }
 
-/** 쪽 하나의 우클릭 항목 — 쪽 목록 · 이어 보기가 같이 쓴다. 빼기는 Delete 키와 같다 */
-function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[] {
+/** 쪽 하나의 우클릭 항목 — 쪽 목록 · 이어 보기가 같이 쓴다. 빼기는 Delete 키와 같다.
+ *  more 는 삭제 바로 앞에 끼울 하위 메뉴(구역 · 담당). 2026.12.03 : 구역 메뉴 9줄 · 담당 사람 수만큼이 그대로 이어 붙어 20줄을 넘었다 —
+ *  하위 메뉴로 접어 삭제 앞에 둔다. 삭제는 늘 맨 끝 */
+function slideItems(i: number, n: number, t: ReturnType<typeof useT>, more: MenuItem[] = []): MenuItem[] {
 	const st = useDeck.getState();
 	return [
 		{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
@@ -436,6 +438,8 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[
 		"-",
 		{ label: t("moveUp"), run: () => st.moveSlide(i, i - 1), disabled: i === 0 },
 		{ label: t("moveDown"), run: () => st.moveSlide(i, i + 2), disabled: i >= n - 1 },
+		"-",
+		...more,
 		"-",
 		{ label: t("removeSlide"), kbd: "Delete", danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
 	];
@@ -764,7 +768,7 @@ function Rail() {
 				return <Fragment key={sl.id}>{head}
 					<div data-i={i} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (drag === i ? " dragging" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
 						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다
-						onContextMenu={(e) => { setCurrent(i); openMenu(e, preview ? previewItems(t) : [...slideItems(i, live.slides.length, t), "-", ...sectionItems(t, i), ...assignItems(sl.id, t)]); }}>
+						onContextMenu={(e) => { setCurrent(i); openMenu(e, preview ? previewItems(t) : slideItems(i, live.slides.length, t, [{ label: t("rbSection"), sub: sectionItems(t, i) }, ...assignItems(sl.id, t)])); }}>
 						<div className="no">
 							{/* 숨긴 슬라이드는 PowerPoint 처럼 번호에 빗금 */}
 							<span title={sl.skip ? t("skipSlide") : undefined}>{i + 1}</span>
@@ -890,9 +894,7 @@ function Stage() {
 	const setPreview = useDeck((s) => s.setPreview);
 	const compare = useDeck((s) => !!s.vdiff && !s.preview);
 	const flowOn = useDeck((s) => s.flow);
-	const setFlow = useDeck((s) => s.setFlow);
 	const tool = useDeck((s) => s.tool);
-	const setTool = useDeck((s) => s.setTool);
 	// 비교 렌즈는 한 쪽 무대에만 있다 — 비교 중에는 이어 보기를 잠시 접는다
 	const flow = flowOn && !compare;
 	const wheel = useWheelNav();
@@ -1213,38 +1215,48 @@ function Stage() {
 			label: t("selectAt"),
 			sub: stack.map((o) => ({ label: "\u2003".repeat(Math.min(o.depth, 6)) + objLabel(o.name, t), checked: o.on, run: () => tell(win.current, { t: "panePick", path: o.path }), hover: (on: boolean) => hoverObj(win.current, on ? o.path : null) })),
 		}] : [];
+		// 2026.12.03 : 개체를 누른 메뉴가 22줄이라 어지러웠다 — 누른 것에 대한 일만 남긴다.
+		//   도구(선택 · 핀 · 펜 · 화살표) · 이어 보기 · 비교는 도구 띠 · 단축키에 있어 뺐고, 앞뒤 순서 · 그룹은 「정렬」 하나로 모았다.
+		//   슬라이드 복제 · 삭제는 빈 자리를 누른 메뉴에만 둔다 — 개체 메뉴 끝의 「슬라이드 삭제」는 개체 삭제와 헷갈린다
+		const editing = mode === "edit" && !flow && !compare;
+		const el = !flow && !compare && hit?.path?.length ? { ...hit, path: hit.path } : null;
+		const sel = selNow.current;
+		const order: MenuItem[] = sel?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : [];
+		const group: MenuItem[] = [
+			...(sel?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
+			...(sel?.grouped ? [{ label: t(sel.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+		];
+		const arrange: MenuItem[] = order.length && group.length ? [...order, "-", ...group] : [...order, ...group];
+		const pasteItem: MenuItem = { label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) };
+		const objEdit: MenuItem[] = editing && el ? [
+			{ label: t("rbCopy"), kbd: "Ctrl+C", run: () => cmd("copy") },
+			pasteItem,
+			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
+			"-",
+			...(arrange.length ? [{ label: t("rbArrange"), sub: arrange }] : []),
+			// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
+			...layoutItems(t, sel, cmd),
+			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
+			...(sel ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
+		] : editing ? [pasteItem] : [];
 		openMenu(e, [
 			...pickItems,
-			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} · ${tagWord(hit.tag)}`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
-			{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
+			"-",
+			...objEdit,
+			"-",
+			el ? { label: `${t("askEl")} · ${tagWord(el.tag)}`, run: () => askAbout(el.x, el.y, { tag: el.tag, text: el.text, path: el.path }) } : { label: t("mention"), run: () => st.mentionSlide(i + 1) },
 			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),
-			...(mode === "edit" && hit?.path?.length && !flow && !compare ? [
-				{ label: t("rbCopy"), kbd: "Ctrl+C", run: () => cmd("copy") },
-				{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
-				...(selNow.current?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : []),
-				...(selNow.current?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
-				...(selNow.current?.grouped ? [{ label: t(selNow.current.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
-				// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
-				...layoutItems(t, selNow.current, cmd),
-				// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
-				...(selNow.current ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
+			"-",
+			...(editing && el ? [
 				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다). 하나를 골랐어도 Delete 와 같은 범위로 — 상자 안 글을 눌렀으면 상자째
 				// (2026.12.02 · 전에는 누른 자리의 요소만 지워 상자 안 글만 빠지고 빈 상자가 남았다). 고른 것이 없을 때만 누른 요소를 지운다
-				(selNow.current?.count ?? 0) > 1
+				(sel?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
-					: { label: `${t("removeEl")} · ${tagWord(hit.tag)}`, kbd: "Delete", danger: true, run: () => selNow.current ? cmd("remove") : applyDirect(slide.id, hit.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
-			] : []),
-			...(mode === "edit" && !flow && !compare ? [{ label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) }] : []),
-			"-",
-			{ label: t("toolSelect"), kbd: "V", checked: tool === "select", run: () => setTool("select") },
-			{ label: t("toolPin"), kbd: "1", checked: tool === "pin", run: () => setTool("pin") },
-			{ label: t("toolPen"), kbd: "2", checked: tool === "pen", run: () => setTool("pen") },
-			{ label: t("toolArrow"), kbd: "3", checked: tool === "arrow", run: () => setTool("arrow") },
-			{ label: t("flow"), kbd: "S", checked: flowOn, run: () => setFlow(!flowOn) },
-			{ label: t("compare"), kbd: "C", checked: !!st.vdiff, run: () => (st.vdiff ? st.closeCompare() : st.startCompare()), disabled: st.versions.length < 2 },
-			"-",
-			{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
-			{ label: t("removeSlide"), danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
+					: { label: `${t("removeEl")} · ${tagWord(el.tag)}`, kbd: "Delete", danger: true, run: () => sel ? cmd("remove") : applyDirect(slide.id, el.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
+			] : el ? [] : [
+				{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
+				{ label: t("removeSlide"), danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
+			]),
 		]);
 	};
 

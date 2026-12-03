@@ -2623,7 +2623,19 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .tpl-state span.peek { max-width: none; white-space: normal; overflow: visible; }
 .tpl-apply { flex: none; height: 30px; margin-top: 4px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
 .tpl-apply:hover { opacity: 0.9; }
+.tpl-acts { display: flex; align-items: center; gap: 8px; }
+.tpl-acts:empty { display: none; }
+.tpl-reset { height: 30px; margin-top: 4px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--dim); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.tpl-reset:hover { color: var(--text); background: var(--raise); }
 .tpl-side { flex: none; }
+/* 템플릿 시작 쪽 미리보기 (Settings.tsx StarterStrip · 2026.12.03) */
+.tpl-starter { flex: none; padding: 12px 0 14px; border-bottom: 1px solid var(--hair); }
+.tpl-starter .hd { font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+.tpl-starter .row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.tpl-starter figure { margin: 0; flex: none; width: 160px; }
+.tpl-starter .frame { display: block; position: relative; width: 160px; height: 90px; overflow: hidden; border-radius: 5px; outline: 1px solid var(--hair); }
+.tpl-starter iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; border: 0; transform: scale(0.125); transform-origin: 0 0; pointer-events: none; }
+.tpl-starter figcaption { margin-top: 4px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 몸 — 묶음마다 작은 머리. 줄은 모두 같은 이름 칸(84) · 값 칸 */
 .tpl-form { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 18px; padding: 14px 4px 48px 0; }
 .tpl-form section { display: grid; }

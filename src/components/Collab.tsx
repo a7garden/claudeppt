@@ -59,7 +59,8 @@ export function AssignTag({ slideId }: { slideId: string }) {
 	);
 }
 
-/** 쪽 우클릭 「담당」 — 소유자가 공유 중일 때, 들어온 적 있는 사람마다 한 줄(누르면 맡기기 · 풀기). 같은 이름의 기기는 한 사람이다 */
+/** 쪽 우클릭 「담당 ▸」 — 소유자가 공유 중일 때, 들어온 적 있는 사람마다 한 줄(누르면 맡기기 · 풀기). 같은 이름의 기기는 한 사람이다.
+ *  2026.12.03 : 사람 수만큼 쪽 메뉴에 줄이 늘어 하위 메뉴 하나로 접었다 */
 export function assignItems(slideId: string, t: ReturnType<typeof useT>): MenuItem[] {
 	const info = useCollab.getState().info;
 	if (remote || !info) return [];
@@ -67,11 +68,13 @@ export function assignItems(slideId: string, t: ReturnType<typeof useT>): MenuIt
 	const cur = st.assign[slideId] ?? [];
 	const names = [...new Set(info.devices.map((d) => d.name))];
 	if (!names.length) return [];
-	return [
-		"-",
-		...names.map((n): MenuItem => ({ label: `${t("assignBy")} · ${n}`, checked: cur.includes(n), run: () => st.setAssign(slideId, cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]) })),
-		...(cur.length ? [{ label: t("assignClear"), run: () => st.setAssign(slideId, []) }] : []),
-	];
+	return [{
+		label: t("assignBy"),
+		sub: [
+			...names.map((n): MenuItem => ({ label: n, checked: cur.includes(n), run: () => st.setAssign(slideId, cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]) })),
+			...(cur.length ? ["-" as const, { label: t("assignClear"), run: () => st.setAssign(slideId, []) }] : []),
+		],
+	}];
 }
 
 /** 담당표 (2026.11.27) — 쪽마다 맡은 사람을 한 표로. 소유자 앱(공유 중)은 칸을 눌러 맡기고 풀고, 팀원 화면은 보기만.
