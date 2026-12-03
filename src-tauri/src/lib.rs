@@ -238,9 +238,10 @@ pub fn run() {
 		])
 		.build(tauri::generate_context!())
 		.expect("앱을 띄우지 못했다")
-		.run(|_, e| {
+		.run(|app, e| {
 			if let tauri::RunEvent::Exit = e {
 				control::forget();
+				collab::farewell(app);
 			}
 		});
 }

@@ -874,6 +874,17 @@ pub async fn collab_tools() -> crate::tunnel::Tools {
 const CLOSE: &str = "\u{0}close";
 
 /// 끈다 — 붙어 있던 브라우저는 모두 끊긴다
+/// 앱이 꺼진다 (2026.12.03) — 공유 중이면 참여자에게 「공유를 껐다」를 보내고 잠깐 기다린다. 소유자 화면이 끄지 못하고 꺼지는 길
+/// (업데이트 뒤 다시 켜기 · 창 없이 끄기)에서도 참여자가 「다시 연결하는 중」만 보지 않게. 프로세스가 바로 끝나 보낼 틈을 준다
+pub fn farewell(app: &AppHandle) {
+	let state = app.state::<Collab>();
+	if state.hub.lock().unwrap().is_none() {
+		return;
+	}
+	collab_stop(state);
+	std::thread::sleep(Duration::from_millis(500));
+}
+
 #[tauri::command]
 pub fn collab_stop(state: State<Collab>) {
 	if let Some(tx) = state.stop.lock().unwrap().take() {

@@ -69,10 +69,11 @@ export default function TitleBar() {
 		if (!win || remote) return;
 		const un = win.onCloseRequested(async (e) => {
 			if (!(await leaveOk("quit")) || !(await unsentOk())) return e.preventDefault();
+			// 이 창이 프레젠테이션을 공유하고 있었으면 끈다 — 창이 사라지면 서버는 켜진 채 프레젠테이션 소식을 올릴 화면이 없다.
+			// 2026.12.03 : 마지막 창(앱이 꺼진다)보다 먼저 끈다. 전에는 마지막 창이면 끄지 않고 닫혀, 참여자는 「공유를 껐다」를 받지 못하고 「다시 연결하는 중」만 보았다
+			if (useCollab.getState().info) await stopHost().catch(() => {});
 			if (isMain && !(await api.windowOthers().catch(() => 0))) return;
 			e.preventDefault();
-			// 이 창이 프레젠테이션을 공유하고 있었으면 끈다 — 창이 사라지면 서버는 켜진 채 프레젠테이션 소식을 올릴 화면이 없다
-			if (useCollab.getState().info) await stopHost().catch(() => {});
 			await useDeck.getState().closeProject().catch(() => {});
 			if (isMain) await win.hide(); else await win.destroy();
 		});

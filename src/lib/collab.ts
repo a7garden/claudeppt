@@ -42,6 +42,8 @@ interface C {
 	/** 브라우저: 호스트가 협업을 껐다 · 나를 내보냈다 */
 	ended: boolean;
 	kicked: boolean;
+	/** 오래(GONE_MS) 다시 붙지 못했다 — 소유자가 앱을 껐거나 PC 가 잠들었을 수 있다. 슬라이드를 걷고 그 까닭을 보인다 */
+	gone?: boolean;
 	/** 따라가는 사람의 연결 번호 — 그 사람이 쪽을 넘기면 내 화면도 넘어간다. 내가 쪽을 옮기면 풀린다 (보는 사람 몫) */
 	follow: number | null;
 	/** 브라우저: 소유자가 자기 Claude · 세션을 함께 쓰게 했나 (settings collab.shareClaude 를 받는다) */
@@ -522,6 +524,11 @@ const waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }
 const turnMap = new Map<string, Turn>();
 let retry = 0;
 let kicked = false;
+/** 이만큼 다시 붙지 못하면 끊긴 것으로 본다 (2026.12.03) — 와이파이가 잠깐 바뀐 정도는 지나가고, 소유자가 앱을 끈 것은 알린다 */
+const GONE_MS = 30_000;
+let goneTimer: ReturnType<typeof setTimeout> | undefined;
+/** 보던 프레젠테이션을 걷는다 — 다시 붙으면 서버가 지금 상태를 통째로 다시 보낸다(hello → SNAP) */
+const clearView = () => useDeck.setState({ deck: null, turns: [], pins: [] });
 
 function send(m: unknown) {
 	if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
@@ -589,6 +596,9 @@ export function connect() {
 	const lost = () => {
 		ws = null;
 		useCollab.setState({ connected: false });
+		// 2026.12.03 : 전에는 끊겨도 옛 슬라이드가 그대로 남아 고칠 수 있는 것처럼 보였고, 제목 줄에만 「다시 연결하는 중」이 떴다.
+		//              소유자가 앱을 껐는지 잠깐 끊겼는지 알 수 없었다. 오래 못 붙으면 걷고 화면 가운데 까닭을 보인다
+		if (!kicked && !goneTimer) goneTimer = setTimeout(() => { goneTimer = undefined; if (!useCollab.getState().connected) { useCollab.setState({ gone: true }); clearView(); } }, GONE_MS);
 		for (const w of waiting.values()) w.no(new Error(tNow("collabOffline")));
 		waiting.clear();
 		// 다시 붙기 — 0.5 · 1 · 2 · 4 … 최대 10초
@@ -607,7 +617,7 @@ export function connect() {
 		// 한 화면에 연결은 하나 — 개발 중 모듈이 다시 읽히면(HMR) 옛 연결이 남아 같은 사람이 둘로 보였다
 		(window as any).__cpptWs?.close();
 		ws = (window as any).__cpptWs = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/_/ws`);
-		ws.onopen = () => { retry = 0; heard = Date.now(); useCollab.setState({ connected: true, ended: false }); hello(true); };
+		ws.onopen = () => { retry = 0; heard = Date.now(); clearTimeout(goneTimer); goneTimer = undefined; useCollab.setState({ connected: true, ended: false, gone: false }); hello(true); };
 		ws.onmessage = (e) => {
 			heard = Date.now();
 			const m = JSON.parse(e.data);
@@ -625,7 +635,8 @@ export function connect() {
 				waiting.delete(m.id);
 				// denied — 서버가 권한으로 막았다 (collab.rs on_message)
 				if (w) m.ok ? w.ok(m.value) : w.no(new Error(m.error === "denied" ? tNow("roleDenied") : m.error || "error"));
-			} else if (m.t === "bye") useCollab.setState({ ended: true });
+			// 소유자가 공유를 껐다(앱을 끌 때도 보낸다) — 슬라이드를 걷고 화면 가운데 알린다. 다시 켜면 다시 붙어 이어진다
+			} else if (m.t === "bye") { useCollab.setState({ ended: true }); clearView(); }
 			// 내보내졌다 — 보던 프레젠테이션을 걷고 다시 붙지 않는다 (기기 열쇠가 지워져 붙어도 401 이다)
 			else if (m.t === "kicked") { kicked = true; useCollab.setState({ ended: true, kicked: true }); useDeck.setState({ deck: null, turns: [], pins: [] }); }
 		};
