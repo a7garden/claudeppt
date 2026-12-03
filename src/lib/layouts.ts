@@ -121,7 +121,8 @@ export function relayout(src: string, id: string, prompt: (n: PhName) => string,
 // 고친 틀 · 새 틀은 layouts/<id>.html 에 쪽 파일과 같은 꼴(<link ../theme.css> · <section class="slide" data-layout>)로 둔다.
 
 /** 프레젠테이션의 레이아웃 하나 — id 는 기본 틀이면 LayoutId, 새로 만든 것이면 "L" 로 시작한다. name 이 없으면 기본 틀 이름 */
-export interface DeckLayout { id: string; name?: string; file?: string }
+/** whole — 원본 그대로 들인 PPTX 의 쪽에서 만든 틀 (2026.12.03): 새 쪽이 틀 전체(도형 · 그림 · 글)를 그대로 복사하고, 틀 그림을 층으로 깔지 않는다 */
+export interface DeckLayout { id: string; name?: string; file?: string; whole?: boolean }
 
 export const isBuiltIn = (id: string | undefined): id is LayoutId => !!layoutOf(id);
 /** 프레젠테이션이 쓰는 레이아웃 목록 (차례대로) */
@@ -131,7 +132,7 @@ export const layoutLabel = (l: DeckLayout, builtIn: (id: LayoutId) => string) =>
 
 /** 쪽 · 틀 파일에서 <section class="slide"> 를 꺼낸다 */
 /** 가져온 쪽 → 레이아웃 틀 (원본 그대로 들인 PPTX 템플릿 · 2026.12.03). 글이 든 맨 위 요소를 개체 틀로 — 제목 글은 title, 나머지는 text · text2 ….
- *  새 쪽은 개체 틀만 복사하므로(layer placeholdersOnly) 글은 원본 글을 담은 채 고칠 수 있고, 도형 · 그림은 틀 층으로 뒤에 깔린다 */
+ *  이 틀은 whole 이라 새 쪽이 통째로 복사한다. 개체 틀 표시는 다른 틀로 바꿀 때(relayout) 글을 옮길 자리를 알려 준다 */
 export function markTextPlaceholders(section: string, title: string): string {
 	const sec = new DOMParser().parseFromString(section, "text/html").querySelector("section");
 	if (!sec) return section;
@@ -206,7 +207,7 @@ export async function duplicateLayout(list: DeckLayout[], id: string, label: str
 	let k = 1;
 	while (names.has(`${k}_${label}`)) k++;
 	const at = list.indexOf(src) + 1;
-	return { id: nid, layouts: [...list.slice(0, at), { id: nid, name: `${k}_${label}`, file: layoutFile(nid) }, ...list.slice(at)], files: [{ file: layoutFile(nid), text: page(section) }] };
+	return { id: nid, layouts: [...list.slice(0, at), { id: nid, name: `${k}_${label}`, file: layoutFile(nid), ...(src.whole ? { whole: true } : {}) }, ...list.slice(at)], files: [{ file: layoutFile(nid), text: page(section) }] };
 }
 
 export const renameLayout = (list: DeckLayout[], id: string, name: string): DeckLayout[] => list.map((l) => (l.id === id ? { ...l, name: name.trim() || undefined } : l));

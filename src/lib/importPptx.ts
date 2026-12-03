@@ -15,7 +15,6 @@ import { type Deck, FORMAT, embedFont, escapeHtml, newId, slideHtml, themeCss, w
 import { readGuides } from "./grid";
 import { normalize, readSections } from "./sections";
 import { tNow } from "./i18n";
-import { placeholdersOnly } from "./layer";
 import { type DeckLayout, layoutFile, markTextPlaceholders, withLayoutId } from "./layouts";
 import { faceResolver } from "./fonts";
 import { normalizeTemplate, type Settings, type Template, templateId, templateOf } from "./settings";
@@ -1141,12 +1140,13 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 		const sid = newId();
 		const body = `<section class="slide" style="background:${bgCss}">\n${parts.filter(Boolean).join("\n")}\n</section>`;
 		if (opts?.asLayouts) {
+			// 첫 쪽은 표지 틀 그대로. 틀은 whole — 새 쪽이 원본 쪽 전체를 복사한다
 			const lid = "L" + sid;
 			const lay = withLayoutId(markTextPlaceholders(body, stitle), lid);
 			await api.writeText(dir, layoutFile(lid), slideHtml(lay, s.lang));
-			layouts.push({ id: lid, name: tNow("layoutN").replace("{n}", String(layouts.length + 1)), file: layoutFile(lid) });
+			layouts.push({ id: lid, name: tNow("layoutN").replace("{n}", String(layouts.length + 1)), file: layoutFile(lid), whole: true });
 			if (i === 0) {
-				await api.writeText(dir, `slides/${sid}.html`, slideHtml(placeholdersOnly(lay), s.lang));
+				await api.writeText(dir, `slides/${sid}.html`, slideHtml(lay, s.lang));
 				deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, layout: lid });
 			}
 			continue;

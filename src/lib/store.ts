@@ -1490,9 +1490,10 @@ export const useDeck = create<S>()((set, get) => ({
 		const id = newId();
 		const settings = useSettings.getState().s;
 		// 프레젠테이션 파일인 틀의 그림(개체 틀이 아닌 요소)은 복사하지 않는다 — 쪽 뒤에 층으로 깔린다 (layer.ts)
-		const own = layoutList(deck).find((l) => l.id === lay)?.file;
+		// 원본 그대로 들인 틀(whole)은 통째로 — 원본 쪽 모양 그대로 새 쪽이 된다 (2026.12.03)
+		const entry = layoutList(deck).find((l) => l.id === lay);
 		const raw = (await layoutSection(dir, deck, lay)) ?? layoutHtml("titleContent", phPrompt, templateOf(settings, deck.template).layouts);
-		const section = own ? placeholdersOnly(raw) : raw;
+		const section = entry?.file && !entry.whole ? placeholdersOnly(raw) : raw;
 		await api.writeText(dir, `slides/${id}.html`, slideHtml(section, settings.lang));
 		const s = [...deck.slides];
 		s.splice(at, 0, { id, file: `slides/${id}.html`, layout: lay });
