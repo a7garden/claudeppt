@@ -65,3 +65,16 @@ describe("샘플 줄 (2026.12.03)", () => {
 		expect(sampleIdOf("t9x8y7")).toBeNull();
 	});
 });
+
+describe("샘플에 고친 값 (2026.12.03)", () => {
+	it("샘플 줄은 고친 값을 얹어 보이고, 설정을 다시 읽어도 남는다", async () => {
+		const { freshPresets } = await import("./presets");
+		const { merge } = await import("./settings");
+		const s = merge({ lang: "ko", sampleEdits: { "rec-dev-portfolio": { accent: "#123456" }, "bad id": { accent: "#000000" } } });
+		expect(Object.keys(s.sampleEdits)).toEqual(["rec-dev-portfolio"]);
+		const dev = freshPresets(s).find((p) => p.id === "rec-dev-portfolio")!;
+		expect(dev.accent).toBe("#123456");
+		expect(dev.starter?.length).toBeGreaterThan(0);
+		expect(merge({}).sampleEdits).toEqual({});
+	});
+});

@@ -90,6 +90,9 @@ export interface Settings {
 	shared: SharedDeck[];
 	/** 처음 화면의 폴더 · 즐겨찾기 · 정렬 (2026.12.02 · catalog.ts) */
 	catalog: Catalog;
+	/** 샘플 템플릿에 고친 값 — 샘플 id → 바꾼 칸 (presets.ts freshPresets · 2026.12.03).
+	 *  샘플을 고쳐도 내 템플릿에 복사하지 않고 샘플 자리에 그대로 남긴다(저절로 저장). 「원래대로」면 그 샘플의 항목을 지운다 */
+	sampleEdits: Record<string, Partial<Template>>;
 }
 export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
@@ -159,6 +162,7 @@ export const DEFAULTS: Settings = {
 	me: "",
 	shared: [],
 	catalog: EMPTY_CATALOG,
+	sampleEdits: {},
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -196,6 +200,9 @@ export const merge = (v: any): Settings => {
 		me: typeof v?.me === "string" ? v.me : "",
 		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|claudeppt):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],
 		catalog: normCatalog(v?.catalog),
+		sampleEdits: v?.sampleEdits && typeof v.sampleEdits === "object" && !Array.isArray(v.sampleEdits)
+			? Object.fromEntries(Object.entries(v.sampleEdits).filter(([k, e]) => /^rec-[\w-]+$/.test(k) && e && typeof e === "object")) as Record<string, Partial<Template>>
+			: {},
 	};
 };
 

@@ -12,7 +12,8 @@ import { type Key, useT } from "../lib/i18n";
 import { themeCss, themeVars } from "../lib/deck";
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, templateId, useSettings } from "../lib/settings";
-import { freshPresets, sampleText } from "../lib/presets";
+import { freshPresets, sampleIdOf, sampleText } from "../lib/presets";
+import { startNew } from "../lib/flows";
 import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
@@ -76,7 +77,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 			<div className={"pane" + (tab === "templates" ? " fill" : "")}>
 				<h3>{t(names[tab])}</h3>
 				{tab === "general" && <General />}
-				{tab === "templates" && <Templates />}
+				{tab === "templates" && <Templates onClose={onClose} />}
 				{tab === "agent" && <Agent />}
 				{tab === "image" && <Images />}
 				{tab === "addins" && <ExtSettings />}
@@ -260,7 +261,7 @@ const FONTS = ["Pretendard", "Malgun Gothic", "Noto Sans KR", "KoPubWorld돋움�
  *    편집 칸은 머리(이름 · 견본 · 적용)를 붙박고 아래 묶음만 굴린다 — 무엇을 고치든 견본이 보인다.
  *    묶음의 줄은 모두 같은 이름 칸 · 값 칸에 맞췄다. 글자 위계 · 지침 칸만 제 격자를 따로 써서 줄이 어긋나 보였다.
  *  프레젠테이션을 열어 두면 그 템플릿부터 보인다. 템플릿을 고쳐도 열린 프레젠테이션은 「적용」을 눌러야 바뀐다 (theme.css 를 다시 쓴다) */
-function Templates() {
+function Templates({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const { s, set } = useSettings();
 	const deck = useDeck((x) => x.deck);
@@ -273,8 +274,14 @@ function Templates() {
 	const peek = recs.find((x) => x.id === edit);
 	const sh = peek || s.templates.find((x) => x.id === edit) || s.templates[0];
 	const nameRef = useRef<HTMLInputElement>(null);
-	// 샘플을 고치면 복사본이 내 템플릿에 들어가고, 이어서 그 복사본을 고친다 (샘플은 그대로 · 2026.12.03)
-	const put = (p: Partial<Template>) => peek ? setEdit(addPreset({ ...peek, ...p }).id) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
+	// 샘플을 고치면 샘플 자리에 그대로 저장한다 — 내 템플릿에 복사하지 않는다(사용자 · 2026.12.03). 원본은 「원래대로」
+	const put = (p: Partial<Template>) => peek ? set((x) => ({ ...x, sampleEdits: { ...x.sampleEdits, [peek.id]: { ...(x.sampleEdits?.[peek.id] || {}), ...p } } })) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
+	// 이 샘플에서 들인 내 템플릿 — 있으면 「내 템플릿에 추가」 대신 그 템플릿으로 「새로 만들기」
+	const owned = peek ? s.templates.find((x) => sampleIdOf(x.id) === peek.id) : undefined;
+	const newDeck = async (id: string) => {
+		onClose();
+		try { await startNew("", id); } catch (e) { notify(String(e), "err"); }
+	};
 	const add = (from: Template, name: string) => {
 		const n: Template = { ...from, id: templateId(), name };
 		set((x) => ({ ...x, templates: [...x.templates, n] }));
@@ -397,7 +404,10 @@ function Templates() {
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
 							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
 						</div>
-						{peek ? <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>
+						{peek && s.sampleEdits?.[peek.id] && <button className="ghost" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
+						{peek ? (owned
+							? <button className="tpl-apply" onClick={() => void newDeck(owned.id)} title={t("tplRecOwned").replace("{name}", owned.name)}>{t("tplNewDeck")}</button>
+							: <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>)
 							: deck && <button className="tpl-apply" onClick={applyToDeck} title={deck.title}>{onDeck ? t("tplReapply") : t("applyToDeck")}</button>}
 					</div>
 					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}><Specimen sh={sh} /></div>
