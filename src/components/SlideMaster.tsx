@@ -15,7 +15,8 @@
 // 레이아웃은 새 슬라이드 · 레이아웃 바꾸기의 틀이다. 틀을 고쳐도 이미 만든 쪽은 그대로다 — 「레이아웃 › 다시 설정」으로 개체 틀 자리를 새 틀에 맞춘다.
 // 마스터 · 레이아웃에 그린 것은 쪽 HTML 에 복사하지 않는다 — 쪽 창이 층으로 깔고(rt.js #deck-layer) PPTX 에는 slideMaster · slideLayout 도형으로 나간다 (exportPptx layerParts)
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, deckUrl } from "../lib/api";
+import { api, deckUrl, join } from "../lib/api";
+import { digest, takeSlot } from "../lib/thumbs";
 import { onAppCmd } from "../lib/appCmd";
 import { rethemeCss, slideHtml, themeVars } from "../lib/deck";
 import { applyOpText, type FrameEdit, type Op, opOf } from "../lib/edits";
@@ -60,23 +61,25 @@ export function useDeckLayouts(): LayoutView[] {
 }
 
 /** 개체 틀 자리 그림 — 레이아웃 갤러리와 같은 칠 (리본 .rb-layouts 의 .lt) */
-export function LayoutThumb({ phs, file, whole }: { phs: LayoutView["phs"]; file?: string; whole?: boolean }) {
-	if (whole && file) return <WholeThumb file={file} />;
+export function LayoutThumb({ phs, file, whole, section }: { phs: LayoutView["phs"]; file?: string; whole?: boolean; section?: string }) {
+	if (whole && file) return <WholeThumb file={file} section={section ?? ""} />;
 	return <span className="lt">{phs.map((p, k) => <i key={k} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}</span>;
 }
 
-/** 원본 틀 미리보기 그림 — 한 번 구워 두고 메뉴를 다시 열 때 그대로 쓴다 (사용자 · 2026.12.03). 열쇠 = 프레젠테이션 | 틀 파일 | 층 rev(틀을 고치면 바뀐다) */
+/** 원본 틀 미리보기 그림 (사용자 · 2026.12.03) — 처음 한 번만 굽고 다시 쓴다.
+ *  보관   메모리(이 창) · 프레젠테이션의 .claudeppt/layout-thumbs/<틀>-<틀 HTML 지문>.png (판에 들지 않는다 · 앱을 다시 켜도 남는다)
+ *  굽기   보관 그림이 없을 때만 슬라이드 창을 띄워 rt.js settle · snapshot. 동시에 굽는 창은 쪽 목록과 같은 자리 수(thumbs.ts takeSlot) —
+ *         22개 틀을 한꺼번에 띄우면 원본 그림(수 MB)을 한 번에 읽어 메뉴가 오래 멈췄다 */
 const wholeShots = new Map<string, string>();
 
-/** 원본 그대로 들인 틀(whole)은 점선 자리 대신 틀 파일의 그림을 보인다 — 원본 쪽 모양이 보여야 고를 수 있다 (사용자 · 2026.12.03).
- *  처음 한 번만 슬라이드 창을 띄워 다 그린 뒤 그림으로 굽고(rt.js settle · snapshot, 쪽 목록 thumbs.ts 와 같은 길) 창을 내린다 */
-function WholeThumb({ file }: { file: string }) {
+function WholeThumb({ file, section }: { file: string; section: string }) {
 	const id = useDeck((s) => s.id);
+	const dir = useDeck((s) => s.dir);
 	const size = useDeck((s) => s.deck?.size) ?? { w: 1280, h: 720 };
-	const rev = useLayer((s) => s.rev);
-	const key = `${id}|${file}|${rev}`;
+	const rel = `.claudeppt/layout-thumbs/${file.replace(/^layouts\//, "").replace(/\.html$/, "")}-${digest(section)}.png`;
+	const key = `${dir}|${rel}`;
 	const [url, setUrl] = useState(() => wholeShots.get(key));
-	useEffect(() => setUrl(wholeShots.get(key)), [key]);
+	const [baking, setBaking] = useState(false);
 	const ref = useRef<HTMLSpanElement>(null);
 	const [w, setW] = useState(0);
 	useEffect(() => {
@@ -85,23 +88,47 @@ function WholeThumb({ file }: { file: string }) {
 		ro.observe(el);
 		return () => ro.disconnect();
 	}, []);
-	const bake = (win: Window | null) => {
-		if (!win || !w) return;
-		const want = key;
-		void (async () => {
-			await ask(win, { t: "settle" }, 3000).catch(() => {});
-			const r: any = await ask(win, { t: "snapshot", scale: (w * 2) / size.w }, 20000).catch(() => null);
-			if (!r?.data) return;
-			const u = URL.createObjectURL(await (await fetch(r.data)).blob());
-			wholeShots.set(want, u);
+	// 메모리에 없으면 파일에서, 파일도 없으면 굽기 자리를 받아 굽는다
+	const release = useRef<() => void>(() => {});
+	useEffect(() => {
+		const have = wholeShots.get(key);
+		setUrl(have);
+		if (have || !dir || !section) return;
+		let gone = false, cancel = () => {};
+		void api.absReadBytes(join(dir, rel)).then((buf) => {
+			if (gone) return;
+			const u = URL.createObjectURL(new Blob([buf], { type: "image/png" }));
+			wholeShots.set(key, u);
 			setUrl(u);
+		}, () => {
+			if (gone) return;
+			cancel = takeSlot((done) => { release.current = done; setBaking(true); });
+		});
+		return () => { gone = true; cancel(); release.current(); release.current = () => {}; setBaking(false); };
+	}, [key]);
+	const finish = () => { setBaking(false); release.current(); release.current = () => {}; };
+	const bake = (win: Window | null) => {
+		if (!win || !w) return finish();
+		const want = key, path = rel, at = dir;
+		void (async () => {
+			try {
+				await ask(win, { t: "settle" }, 3000).catch(() => {});
+				const r: any = await ask(win, { t: "snapshot", scale: (w * 2) / size.w }, 20000);
+				if (!r?.data) return;
+				const blob = await (await fetch(r.data)).blob();
+				const u = URL.createObjectURL(blob);
+				wholeShots.set(want, u);
+				setUrl(u);
+				await api.writeBytes(at, path, new Uint8Array(await blob.arrayBuffer())).catch(() => {});
+			} catch { /* 굽지 못하면 다음에 다시 */ }
+			finally { finish(); }
 		})();
 	};
 	const k = w / size.w;
 	return (
 		<span className="lt whole" ref={ref}>
 			{url ? <img src={url} alt="" draggable={false} />
-				: id && w > 0 && <iframe src={deckUrl(id, file)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} style={{ transform: `scale(${k})` }} onLoad={(e) => bake(e.currentTarget.contentWindow)} />}
+				: baking && id && w > 0 && <iframe src={deckUrl(id, file)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} style={{ transform: `scale(${k})` }} onLoad={(e) => bake(e.currentTarget.contentWindow)} />}
 		</span>
 	);
 }
@@ -346,7 +373,7 @@ function Master({ onClose }: { onClose: () => void }) {
 						{views.map((v) => (
 							<li key={v.id} role="option" aria-selected={!isMaster && v.id === sel?.id} onClick={() => setSelId(v.id)} onDoubleClick={() => setNaming(v.id)}
 								onContextMenu={(e) => { setSelId(v.id); openMenu(e, [{ label: t("msDupLayout"), run: () => void dup() }, { label: t("rename"), run: () => setNaming(v.id) }, { label: t("delete"), disabled: used.has(v.id) || list.length <= 1, run: () => void remove() }]); }}>
-								<LayoutThumb phs={v.phs} file={v.file} whole={v.whole} />
+								<LayoutThumb phs={v.phs} file={v.file} whole={v.whole} section={v.section} />
 								{naming === v.id
 									? <input className="field" autoFocus defaultValue={v.label} aria-label={t("rename")}
 										onBlur={(e) => void rename(v.id, e.target.value)}
