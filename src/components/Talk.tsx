@@ -490,7 +490,7 @@ const slashList = (q: string) => {
 /** @쪽 고르기 목록의 작은 미리보기 — 그 쪽의 rev 만 구독한다. 요청칸(Composer)이 rev 표를 받으면 요소를 옮길 때마다 요청칸이 다시 그려졌다 (2026.12.02) */
 function PickThumb({ id, file, w, h }: { id: string; file: string; w: number; h: number }) {
 	const rev = useDeck((s) => s.rev[id] || 0);
-	return <SlideFrame file={file} rev={rev} w={w} h={h} width={64} />;
+	return <SlideFrame quiet file={file} rev={rev} w={w} h={h} width={64} />;
 }
 
 function Composer() {

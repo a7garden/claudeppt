@@ -142,7 +142,7 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 /** onPlay — 슬라이드 쇼의 쪽: 애니메이션 요소를 처음부터 숨겨 열고(anim=start) 읽히면 창을 넘긴다. 모드는 보기 그대로 */
 /** onView — 창이 뜨면 알린다(모드 · 주소는 그대로). 전환 미리 보기의 형태 변환이 두 쪽의 창을 쓴다 */
 /** bleed — 무대만: 쪽 둘레 작업 영역(쪽 픽셀). 창을 그만큼 키워 쪽 밖에 둔 개체도 보이고 잡히게 한다 (rt.js setBleed · bleedOf) */
-export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView, bleed }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void; bleed?: Bleed }) {
+export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView, bleed, quiet }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void; bleed?: Bleed; quiet?: boolean }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
 	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 소유자 앱은 그대로
@@ -190,6 +190,8 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	const bl = bleed ?? NO_BLEED;
 	const bleedMsg = () => ({ __deck: 1, t: "bleed", left: bl.l, top: bl.t });
 	useEffect(() => { winRef.current?.postMessage(bleedMsg(), "*"); }, [bl.l, bl.t]);
+	// quiet — 이 창이 화면에 안 보이면 끝없이 도는 움직임을 멈춘다 (rt.js pace). 보이는 무대 · 쇼는 보내지 않는다
+	useEffect(() => { winRef.current?.postMessage({ __deck: 1, t: "pace", on: !quiet }, "*"); }, [quiet]);
 	useEffect(() => {
 		const f = ref.current;
 		return () => {
@@ -230,6 +232,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 				if (layer) win.postMessage(layerMsg(), "*");
 				win.postMessage(scaleMsg(), "*");
 				if (bleed) win.postMessage(bleedMsg(), "*");
+				if (quiet) win.postMessage({ __deck: 1, t: "pace", on: false }, "*");
 				onWin?.(win);
 				onPlay?.(win);
 				onView?.(win);
@@ -249,7 +252,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
  *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다) */
 type Layer = { k: string; file: string; rev: number; revHash?: string; at?: number };
 export type Warm = { file: string; rev: number; at: number };
-export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void }) {
+export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, asleep, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void; asleep?: boolean }) {
 	const keyOf = (f: string, r: number) => `${f}|${r}|${revHash || ""}`;
 	const cur: Layer = { k: keyOf(file, rev), file, rev, revHash, at };
 	const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -287,7 +290,7 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size
 				const on = l.k === v.k && !blank;
 				return (
 					<div key={l.k} style={{ position: "absolute", left: 0, top: 0, opacity: on ? undefined : 0, pointerEvents: on ? undefined : "none" }}>
-						<SlideFrame file={l.file} rev={l.rev} revHash={l.revHash} {...size}
+						<SlideFrame file={l.file} rev={l.rev} revHash={l.revHash} {...size} quiet={!!asleep || !(l.k === v.k && !blank)}
 							// 걷히는 옛 창이 null 을 알려도 지금 창을 지우지 않는다 (통째로 내려갈 때는 onGone)
 							onWin={l.k !== cur.k || !onWin ? undefined : (win) => { if (win) onWin(win, l.file, l.rev); }}
 							onView={(win) => {
@@ -761,6 +764,7 @@ function Rail() {
 			}
 			return el.closest(".rail-end") ? deck.slides.length : null;
 		};
+		let raf = 0, want: number | null = null;
 		const move_ = (ev: PointerEvent) => {
 			const p = press.current;
 			if (!p) return;
@@ -779,13 +783,16 @@ function Rail() {
 			// 손을 따라 — 목록이 굴러간 만큼 더한다
 			if (p.el) p.el.style.transform = `translate(${ev.clientX - p.x}px, ${ev.clientY - p.y + (listRef.current?.scrollTop ?? 0) - p.top}px) scale(1.04)`;
 			const at = target(ev.clientX, ev.clientY);
-			setDropAt(typeof at === "number" ? at : null);
+			// 놓을 자리는 한 프레임에 한 번만 — 움직일 때마다 쪽 목록 전체를 다시 그리면 긴 덱에서 끊긴다
+			want = typeof at === "number" ? at : null;
+			if (!raf) raf = requestAnimationFrame(() => { raf = 0; setDropAt(want); });
 			box()?.classList.toggle("dropping", at === "talk");
 		};
 		const up = (ev: PointerEvent) => {
 			removeEventListener("pointermove", move_);
 			removeEventListener("pointerup", up);
 			removeEventListener("pointercancel", up);
+			if (raf) cancelAnimationFrame(raf);
 			const p = press.current;
 			press.current = null;
 			if (!p?.on) return;
@@ -993,7 +1000,7 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 			{/* 굽는 창 — 쪽 목록 자리가 아니라 창 왼쪽 위의 굽는 자리(bakeHost)에 보이지 않게 띄운다.
 			    목록에서 화면 밖에 있는 쪽 자리에 두면 브라우저가 그 창의 그리기(rAF)를 멈춰 「다 그렸다」(settle) 답이 시한(3초)까지 오지 않았다 (2026.12.02 실측: 보이는 쪽 0.1초 · 화면 밖 쪽 3초) */}
 			{baking && width > 0 && createPortal(
-				<SlideFrame file={p.file} rev={rev} revHash={p.revHash} w={p.w} h={p.h} width={width} onView={bake} />,
+				<SlideFrame quiet file={p.file} rev={rev} revHash={p.revHash} w={p.w} h={p.h} width={width} onView={bake} />,
 				bakeHost(),
 			)}
 		</div>
@@ -1128,6 +1135,8 @@ function Stage() {
 	// 직접 편집 — 무대 iframe 이 보낸 것만 받는다
 	// 잉크 도구가 바뀌면 모든 슬라이드 창에 알린다 — 편집 창만 받아 쓴다 (rt.js setInk)
 	useEffect(() => useInk.subscribe(() => { for (const w of useDeck.getState().frames) w.postMessage({ __deck: 1, t: "ink", ink: inkState() }, "*"); }), []);
+	// 선택 창 · 애니메이션 창이 닫혀 있으면 쪽 창이 목록을 걷지 않는다 (rt.js watch)
+	useEffect(() => { win.current?.postMessage({ __deck: 1, t: "watch", pane: selPane, anim: animPane }, "*"); }, [selPane, animPane, winN]);
 	useEffect(() => onFrame((m, src) => {
 		const seen = owner.current.get(src as Window);
 		if (!seen) return;
@@ -1161,6 +1170,13 @@ function Stage() {
 			if (k === selKey.current) return;
 			selKey.current = k;
 			return setSelInfo(m.info);
+		}
+		// 같은 것 수는 쪽 전체를 잰 뒤에 온다 (rt.js sameCount). 서식 전체를 다시 넣지 않는다
+		if (now && m.t === "selPatch" && selNow.current && typeof m.same === "number" && selNow.current.same !== m.same) {
+			const info = { ...selNow.current, same: m.same };
+			selNow.current = info;
+			selKey.current = JSON.stringify(info);
+			return setSelInfo(info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
 		if (now && m.t === "grab") return relay(src as Window, !!m.on);
@@ -1826,7 +1842,9 @@ function FlowFrame({ id, ...p }: { id: string; file: string; w: number; h: numbe
 	}, []);
 	// 쪽 위의 덮개 — 누름 · 두 번 누름을 iframe 이 삼키지 않게 한다. 휠은 덮개를 지나 스크롤 상자로 간다
 	const { onWin, ...rest } = p;
-	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} rev={rev} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
+	// 이어 보기에서 지금 쪽이 아닌 창은 끝없이 도는 움직임을 멈춘다 — 근처에 뜬 쪽마다 돌면 굴릴 때 끊긴다
+	const here = useDeck((s) => s.deck?.slides[s.current]?.id === id);
+	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} rev={rev} asleep={!here} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.

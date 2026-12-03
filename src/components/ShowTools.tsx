@@ -9,7 +9,7 @@
 //   ShowScreen     검은 화면 · 흰 화면 (B · W). 누르면 돌아온다
 //   ShowGrid       모든 슬라이드 보기 (G) — 누르면 그 쪽으로
 //   InkKeep        쇼를 마친 뒤 「잉크 주석을 유지하시겠습니까?」 — 유지면 쪽마다 그림 하나로 넣는다 (되돌리기 한 칸씩)
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { addPoint, eraseAt, HL, inkHtml, PEN, PEN_COLORS, type ShowTool, type Stroke, strokePath } from "../lib/ink";
 import { useT } from "../lib/i18n";
@@ -197,6 +197,25 @@ export function ShowScreen() {
 	return <div className={"show-screen " + screen} onClick={(e) => { e.stopPropagation(); set({ screen: null }); }} />;
 }
 
+/** 모든 슬라이드 보기의 칸 — 화면 근처에 들어온 쪽만 창을 띄운다. 쪽마다 창을 한꺼번에 띄우면 큰 덱에서 쇼가 멈춘다 */
+function GridThumb({ file, rev, w, h, width }: { file: string; rev: number; w: number; h: number; width: number }) {
+	const ref = useRef<HTMLSpanElement>(null);
+	const [on, setOn] = useState(false);
+	useEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const io = new IntersectionObserver(([e]) => setOn(e.isIntersecting), { root: el.closest(".show-grid"), rootMargin: "240px" });
+		io.observe(el);
+		return () => io.disconnect();
+	}, []);
+	return (
+		<span ref={ref} className="sg-thumb" style={{ width, height: (width * h) / w }}>
+			{on && <SlideFrame quiet file={file} rev={rev} w={w} h={h} width={width} />}
+			<i className="sg-cover" />
+		</span>
+	);
+}
+
 /** 모든 슬라이드 보기 — 숨긴 슬라이드는 흐리게. 누르면 그 쪽으로 가고 닫힌다 */
 export function ShowGrid({ onPick }: { onPick: (i: number) => void }) {
 	const t = useT();
@@ -212,10 +231,7 @@ export function ShowGrid({ onPick }: { onPick: (i: number) => void }) {
 			<div className="sg-list">
 				{deck.slides.map((s, i) => (
 					<button key={s.id} className={"sg-item" + (i === current ? " on" : "") + (s.skip ? " skip" : "")} onClick={(e) => { e.stopPropagation(); set({ grid: false }); onPick(i); }}>
-						<span className="sg-thumb" style={{ width: tw, height: (tw * deck.size.h) / deck.size.w }}>
-							<SlideFrame file={s.file} rev={rev[s.id] || 0} w={deck.size.w} h={deck.size.h} width={tw} />
-							<i className="sg-cover" />
-						</span>
+						<GridThumb file={s.file} rev={rev[s.id] || 0} w={deck.size.w} h={deck.size.h} width={tw} />
 						<span className="sg-no mono">{i + 1}{s.title ? ` · ${s.title}` : ""}</span>
 					</button>
 				))}

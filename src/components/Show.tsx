@@ -720,7 +720,7 @@ export function SlideShow() {
 					<div className="pv-next" style={{ width: nw, height: (nw * deck.size.h) / deck.size.w }}>
 						{!next || ended
 							? <div className="pv-none">{t("showEnd")}</div>
-							: <SlideFrame key={next.id} file={next.file} rev={rev[next.id] || 0} w={deck.size.w} h={deck.size.h} width={nw} />}
+							: <SlideFrame quiet key={next.id} file={next.file} rev={rev[next.id] || 0} w={deck.size.w} h={deck.size.h} width={nw} />}
 					</div>
 					<div className="pv-lbl">{t("notes")}</div>
 					<div className="pv-notes" style={{ fontSize: noteSize }}>{slide.notes?.trim() || <span className="dim">{t("pvNoNotes")}</span>}</div>

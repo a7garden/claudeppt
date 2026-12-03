@@ -53,7 +53,7 @@ export function VersionLens({ slideId, w, h, scale }: { slideId: string; w: numb
 			}}>
 			{/* 지금은 무대가 이미 그리고 있다 — 그 위 가름선 왼쪽에만 지난 판을 덮는다 */}
 			<div className="lens-past" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }}>
-				<SlideFrame file={past.file} rev={0} revHash={vdiff.base.hash} w={w} h={h} width={w * scale} />
+				<SlideFrame quiet file={past.file} rev={0} revHash={vdiff.base.hash} w={w} h={h} width={w * scale} />
 			</div>
 			{showMask && mask?.k === key && <img className="lens-mask" src={mask.src} alt="" draggable={false} />}
 			<div className="lens-line" style={{ left: `${split * 100}%` }} />

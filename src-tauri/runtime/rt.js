@@ -113,6 +113,22 @@
 		return new Proxy(s, { get: (t, k) => { const v = bare(el, () => t[k]); return typeof v === "function" ? (...a) => bare(el, () => v.apply(t, a)) : v; } });
 	};
 	document.documentElement.style.overflow = "hidden";
+	// 보이지 않는 쪽 창(미리 읽기 · 쪽 그림 굽기 · 모든 슬라이드 보기)은 끝없이 도는 CSS 움직임을 멈춘다.
+	// 보이는 무대 · 슬라이드 쇼는 그대로 돈다. 한 번 도는 등장은 restMotion 이 이미 끝 모습으로 두었다 (2026.12.03)
+	const quietCss = document.createElement("style");
+	quietCss.textContent = "html[data-deck-quiet] :not(#deck-ui):not(#deck-ui *){animation-play-state:paused !important}";
+	document.documentElement.append(quietCss);
+	let paceOn = true;
+	const pausedVid = new Set();
+	const setPace = (on) => {
+		if (paceOn === on) return;
+		paceOn = on;
+		document.documentElement.toggleAttribute("data-deck-quiet", !on);
+		for (const v of document.querySelectorAll("video")) {
+			if (!on && !v.paused) { pausedVid.add(v); v.pause(); }
+			else if (on && pausedVid.has(v)) { pausedVid.delete(v); void v.play().catch(() => {}); }
+		}
+	};
 
 	// 요소 → 슬라이드 뿌리부터의 자식 번호 길. 부모가 원본 HTML 을 DOMParser 로 읽어 같은 길로 찾아간다.
 	// 마스터 · 레이아웃 층(#deck-layer)은 원본에 없는 뿌리 자식이라 빼고 센다 (2026.12.02)
@@ -466,10 +482,49 @@
 	const sameOf = (base) => {
 		if (sameMemo && sameMemo.at > performance.now() - 400 && sameMemo.base.length === base.length && sameMemo.base.every((x, i) => x === base[i])) return sameMemo.v;
 		const sigs = new Set(base.map(sigOf));
-		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
+		// 클래스가 있으면 그 클래스만 찾는다. 쪽의 모든 요소 서식을 재면 고를 때마다 끊긴다 (2026.12.03)
+		const classed = base.every((el) => typeof el.className === "string" && el.className.trim());
+		let nodes;
+		if (classed) {
+			try {
+				const q = [...new Set(base.flatMap((el) => String(el.className).trim().split(/\s+/).filter(Boolean).map((c) => "." + CSS.escape(c))))].join(",");
+				nodes = q ? root.querySelectorAll(q) : [];
+			} catch { nodes = root.querySelectorAll("*"); }
+		} else nodes = root.querySelectorAll("*");
+		const hits = [...nodes].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
 		const v = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
 		sameMemo = { at: performance.now(), base: [...base], v };
 		return v;
+	};
+	// 클래스가 없는 쪽(가져온 PPTX)의 전체 측정은 한가할 때로 미룬다. 칩 수는 selPatch 로 나중에 맞춘다
+	let sameShown = 0, sameHold = null, sameIdle = 0, sameIdleRic = false;
+	const sameIdleCancel = () => {
+		if (!sameIdle) return;
+		if (sameIdleRic) cancelIdleCallback(sameIdle); else clearTimeout(sameIdle);
+		sameIdle = 0;
+	};
+	const sameCount = (base) => {
+		if (!base.length) { sameIdleCancel(); sameShown = 0; sameHold = null; return 0; }
+		if (sameMemo && sameMemo.at > performance.now() - 400 && sameMemo.base.length === base.length && sameMemo.base.every((x, i) => x === base[i])) return sameMemo.v.length;
+		if (base.every((el) => typeof el.className === "string" && el.className.trim())) { sameIdleCancel(); sameShown = sameOf(base).length; sameHold = base; return sameShown; }
+		const held = sameHold && sameHold.length === base.length && sameHold.every((x, i) => x === base[i]);
+		if (!held) { sameShown = 0; sameHold = base; }
+		if (!sameIdle) {
+			const run = () => {
+				sameIdle = 0;
+				const b = sameHold;
+				if (!b || edit) return;
+				const now = picks();
+				if (now.length !== b.length || now.some((x, i) => x !== b[i])) return;
+				const n = sameOf(b).length;
+				if (n === sameShown) return;
+				sameShown = n;
+				post({ t: "selPatch", same: n });
+			};
+			if (window.requestIdleCallback) { sameIdleRic = true; sameIdle = requestIdleCallback(run, { timeout: 320 }); }
+			else { sameIdleRic = false; sameIdle = setTimeout(run, 48); }
+		}
+		return sameShown;
 	};
 	/** 같은 것 모두 선택 — 더 고를 것이 없으면 앱이 「같은 것이 없습니다」를 알린다 (칩은 있을 때만 서니 키로 부른 때다) */
 	const selectSame = () => {
@@ -766,7 +821,7 @@
 			framable: !edit && canFrame(), layout: !edit && !more.length ? layoutOf(sel) : null, frame: !edit && !more.length && sel?.getAttribute?.("data-group") === "frame",
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
 			// 같은 것 — 이 쪽에서 더 고를 수 있는 같은 부품 수 (미니 도구 모음 「같은 것 n」 칩 · 2026.12.03). 글을 고치는 동안은 재지 않는다
-			same: edit ? 0 : sameOf(picks()).length,
+			same: edit ? 0 : sameCount(picks()),
 			// 컴포넌트 — 고른 것이 든 인스턴스의 id (components.ts · 2026.12.03). 우클릭 메뉴가 반영 · 되돌리기 · 분리를, 아니면 「컴포넌트 만들기」를 단다
 			comp: !more.length && root.contains(el.closest?.("[data-comp]")) ? el.closest("[data-comp]").getAttribute("data-comp") : null,
 			// 투표 상자 — 고른 것이 든 투표의 id (우클릭 「투표 결과 지우기」 · 2026.12.03)
@@ -4989,6 +5044,8 @@
 	};
 	const HIDE = "data-deck-anim-hide";
 	let badges = false, animRun = [], animHeld = [], animToken = 0, previewRun = 0, animSlot = 0, animSlotFor = null, animPosted = "";
+	// 선택 창 · 애니메이션 창이 열려 있을 때만 목록을 걷는다. 닫혀 있으면 고를 때마다 쪽 전체를 재지 않는다 (2026.12.03)
+	let paneOn = false, animOn = false;
 	const animOne = (get) => {
 		const kind = get("kind");
 		if (!kind || !(kind in ANIM_DUR)) return null;
@@ -5268,7 +5325,7 @@
 	};
 	/** 애니메이션 창 — 쪽의 효과를 차례대로 앱에 알린다 (바뀐 때만) */
 	const postAnimList = () => {
-		if (mode !== "edit") return;
+		if (mode !== "edit" || !animOn) return;
 		// 번호는 같은 효과 목록(effs)에서 — animList 를 다시 부르면 다른 물건이라 번호를 못 찾는다
 		const effs = animList(), { auto, steps } = animSteps(animItems(effs)), no = new Map();
 		steps.forEach((st, i) => { for (const { item } of st) if (!no.has(item.eff)) no.set(item.eff, stepNo(auto, i)); });
@@ -5352,7 +5409,7 @@
 	};
 	/** 선택 창 목록을 앱에 알린다 (바뀐 때만) */
 	const postObjs = () => {
-		if (mode !== "edit") return;
+		if (mode !== "edit" || !paneOn) return;
 		const list = objTree(), j = JSON.stringify(list);
 		if (j === objsPosted) return;
 		objsPosted = j;
@@ -6261,6 +6318,13 @@
 			setZoomK(m.k);
 		} else if (m.t === "bleed") {
 			setBleed(m.left, m.top);
+		} else if (m.t === "pace") {
+			setPace(!!m.on);
+		} else if (m.t === "watch") {
+			paneOn = !!m.pane;
+			animOn = !!m.anim;
+			if (paneOn) postObjs();
+			if (animOn) postAnimList();
 		} else if (m.t === "mode") {
 			mode = m.mode;
 			// 숨긴 투표는 편집 화면에서만 수가 보인다 — 모드가 바뀌면 다시 그린다
