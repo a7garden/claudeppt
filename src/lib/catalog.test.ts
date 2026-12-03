@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { childrenOf, EMPTY_CATALOG, flatTree, folderOf, forgetDirs, isStarred, moveFolder, newFolder, normCatalog, pathOf, place, removeFolder, renameFolder, star, within } from "./catalog";
+import { childrenOf, EMPTY_CATALOG, flatTree, folderOf, forgetDirs, hideHosted, hostedOf, isStarred, moveFolder, newFolder, normCatalog, noteHosted, pathOf, place, removeFolder, renameFolder, star, within } from "./catalog";
 import { merge } from "./settings";
 
 /** 보고 ─ 2026 ─ 상반기 · 강의 */
@@ -83,5 +83,36 @@ describe("catalog", () => {
 		expect(c.placed).toEqual({ D1: "a" });
 		expect(c.starred).toEqual(["s"]);
 		expect(c.sort).toBe("opened");
+		expect(c.hosted).toEqual({});
+	});
+
+	it("공유 기록: 사람은 먼저 온 차례로 겹치지 않게 모으고, 바뀐 것이 없으면 그대로 둔다", () => {
+		let c = noteHosted(EMPTY_CATALOG, "C:\\Decks\\A", [], { on: 100 });
+		expect(hostedOf(c, "c:\\decks\\a")).toEqual({ at: 100, people: [] });
+		c = noteHosted(c, "c:\\decks\\a", ["김민수", " 이서연 ", "김민수"]);
+		expect(Object.keys(c.hosted)).toEqual(["C:\\Decks\\A"]);
+		expect(hostedOf(c, "C:\\Decks\\A")).toEqual({ at: 100, people: ["김민수", "이서연"] });
+		expect(noteHosted(c, "C:\\Decks\\A", ["이서연", ""])).toBe(c);
+		// 장부에서 채울 때의 때(at)는 기록이 없을 때만 쓴다
+		expect(noteHosted(c, "C:\\Decks\\A", ["박지훈"], { at: 50 }).hosted["C:\\Decks\\A"].at).toBe(100);
+		expect(hostedOf(noteHosted(c, "D:\\B", ["x"], { at: 50 }), "D:\\B")).toEqual({ at: 50, people: ["x"] });
+		c = noteHosted(c, "C:\\Decks\\A", [], { on: 200 });
+		expect(hostedOf(c, "C:\\Decks\\A")!.at).toBe(200);
+		expect(forgetDirs(c, ["C:\\DECKS\\A"]).hosted).toEqual({});
+	});
+
+	it("공유 표시를 지우면 숨겨 두고, 장부에서 다시 채워도 숨긴 채다. 다시 공유를 켜면 보인다", () => {
+		let c = hideHosted(noteHosted(EMPTY_CATALOG, "A", ["x"], { on: 1 }), ["a"]);
+		expect(hostedOf(c, "A")).toBeUndefined();
+		c = noteHosted(c, "A", ["y"], { at: 5 });
+		expect(hostedOf(c, "A")).toBeUndefined();
+		expect(c.hosted.A.people).toEqual(["x", "y"]);
+		c = noteHosted(c, "A", [], { on: 9 });
+		expect(hostedOf(c, "A")).toEqual({ at: 9, people: ["x", "y"] });
+	});
+
+	it("옛 설정 · 틀린 공유 기록을 걸러 낸다", () => {
+		expect(normCatalog({ hosted: { A: { at: 1, people: ["x", "x", 3, " "] }, B: { people: [] }, C: 5, D: { at: 2, people: [], off: true } } }).hosted)
+			.toEqual({ A: { at: 1, people: ["x"] }, D: { at: 2, people: [], off: true } });
 	});
 });

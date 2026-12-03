@@ -899,6 +899,38 @@ pub fn collab_info(app: AppHandle) -> Option<Info> {
 	hub(&app).map(|h| h.info())
 }
 
+/// 장부에서 읽은 공유 흔적. people: 들어온 기기 이름(먼저 온 차례, 같은 이름은 한 사람) · at: 링크를 만들었거나 기기가 마지막으로 붙은 때
+#[derive(Serialize)]
+pub struct BookSeen {
+	people: Vec<String>,
+	at: i64,
+}
+
+/// 처음 화면 「내가 공유함」 (2026.12.03): 프레젠테이션마다 장부(collab/<지문>.json)가 있으면 그 공유 흔적. 없으면 null.
+/// 처음 화면이 따로 남기는 기록(catalog hosted)보다 먼저 공유한 프레젠테이션도 표시하려고 읽는다. 읽기만 하고 링크 · 기기 열쇠는 내주지 않는다
+#[tauri::command]
+pub fn collab_books(dirs: Vec<String>) -> Vec<Option<BookSeen>> {
+	dirs.iter()
+		.map(|d| {
+			let p = book_file(Path::new(d));
+			if !p.is_file() {
+				return None;
+			}
+			let b = Book::load(&p);
+			let mut devs: Vec<&invite::Device> = b.devices.iter().collect();
+			devs.sort_by_key(|x| x.created);
+			let mut people: Vec<String> = Vec::new();
+			for x in devs {
+				if !people.contains(&x.name) {
+					people.push(x.name.clone());
+				}
+			}
+			let at = b.devices.iter().map(|x| x.seen).chain(b.links.iter().map(|l| l.created)).max().unwrap_or(0);
+			Some(BookSeen { people, at })
+		})
+		.collect()
+}
+
 /// 호스트 화면이 바뀐 상태를 올린다 — { set?: {키: 값}, turns?: { order?, put? }, reset? }
 #[tauri::command]
 pub fn collab_publish(app: AppHandle, patch: Value) {

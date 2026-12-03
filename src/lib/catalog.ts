@@ -7,9 +7,16 @@
 //   normCatalog   옛 설정 · 틀린 값 걸러 내기 (settings merge)
 //   폴더 나무      childrenOf · pathOf · within · flatTree
 //   바꾸기         newFolder · renameFolder · removeFolder · moveFolder · place · star  — 모두 새 Catalog 를 돌려준다 (시험이 부른다)
+//   공유 기록      hostedOf · noteHosted · hideHosted (2026.12.03)
+// 2026.12.03 : 이 PC 에서 공유한 프레젠테이션 · 함께 쓴 사람을 남긴다 (hosted): 처음 화면 카드의 사람 표시 · 「내가 공유함」.
+//   채우는 곳은 둘이다. 공유를 켜고 사람이 들어올 때(collab.ts noteShared), 처음 화면을 열 때 프레젠테이션마다 둔 초대 장부(collab.rs collab_books).
+//   장부만 읽지 않는 까닭: 장부는 내보낸 기기를 지우고, 아무도 안 들어온 공유는 파일로 남지 않을 수 있다.
+//   「공유 표시 지우기」는 지우지 않고 숨긴다(off): 지우면 다음에 처음 화면을 열 때 장부에서 다시 채워진다. 다시 공유를 켜면 다시 보인다
 
 export interface Folder { id: string; name: string; parent: string | null }
 export type Sort = "opened" | "modified" | "name";
+/** 공유한 기록. at: 마지막으로 공유한 때 · people: 함께 쓴 사람 이름(먼저 온 차례) · off: 카드 메뉴로 표시를 지웠다 */
+export interface Hosted { at: number; people: string[]; off?: boolean }
 export interface Catalog {
 	folders: Folder[];
 	/** 프레젠테이션 폴더 경로 → 폴더 id. 없으면 미분류 */
@@ -17,9 +24,13 @@ export interface Catalog {
 	/** 즐겨찾기한 프레젠테이션 폴더 경로 */
 	starred: string[];
 	sort: Sort;
+	/** 프레젠테이션 폴더 경로 → 이 PC 에서 공유한 기록 */
+	hosted: Record<string, Hosted>;
 }
 
-export const EMPTY_CATALOG: Catalog = { folders: [], placed: {}, starred: [], sort: "opened" };
+export const EMPTY_CATALOG: Catalog = { folders: [], placed: {}, starred: [], sort: "opened", hosted: {} };
+/** 사람 이름은 이만큼만 남긴다: 회의실 링크로 수십 명이 들어와도 설정 파일이 불지 않게. 카드에는 셋까지만 보인다 */
+const PEOPLE_MAX = 12;
 const SORTS: Sort[] = ["opened", "modified", "name"];
 
 export const keyOf = (dir: string) => dir.toLowerCase();
@@ -34,7 +45,15 @@ export function normCatalog(v: any): Catalog {
 	const placed: Record<string, string> = {};
 	if (v?.placed && typeof v.placed === "object") for (const [d, id] of Object.entries(v.placed)) if (typeof id === "string" && ids.has(id)) placed[d] = id;
 	const starred = Array.isArray(v?.starred) ? [...new Map(v.starred.filter((d: any) => typeof d === "string" && d).map((d: string) => [keyOf(d), d])).values()] as string[] : [];
-	return { folders, placed, starred, sort: SORTS.includes(v?.sort) ? v.sort : "opened" };
+	const hosted: Record<string, Hosted> = {};
+	if (v?.hosted && typeof v.hosted === "object") {
+		for (const [d, h] of Object.entries<any>(v.hosted)) {
+			if (!d || typeof h?.at !== "number") continue;
+			const people = Array.isArray(h.people) ? [...new Set<string>(h.people.filter((p: any) => typeof p === "string" && p.trim()).map((p: string) => p.trim().slice(0, 40)))].slice(0, PEOPLE_MAX) : [];
+			hosted[d] = h.off === true ? { at: h.at, people, off: true } : { at: h.at, people };
+		}
+	}
+	return { folders, placed, starred, sort: SORTS.includes(v?.sort) ? v.sort : "opened", hosted };
 }
 
 function loops(all: Folder[], f: Folder) {
@@ -129,5 +148,42 @@ export function star(c: Catalog, dirs: string[], on: boolean): Catalog {
 	return { ...c, starred: on ? [...dirs, ...rest] : rest };
 }
 
-/** 휴지통으로 보낸 프레젠테이션 — 폴더 · 즐겨찾기에서 뺀다. 남겨 두면 다음 실행에 없는 폴더를 읽으려 한다 */
-export const forgetDirs = (c: Catalog, dirs: string[]): Catalog => star(place(c, dirs, null), dirs, false);
+const hostedKey = (c: Catalog, dir: string) => Object.keys(c.hosted).find((d) => keyOf(d) === keyOf(dir));
+
+/** 이 PC 에서 공유한 기록: 없거나 표시를 지웠으면 undefined */
+export const hostedOf = (c: Catalog, dir: string): Hosted | undefined => {
+	const k = hostedKey(c, dir);
+	const h = k ? c.hosted[k] : undefined;
+	return h && !h.off ? h : undefined;
+};
+
+/** 함께 쓴 사람을 더한다(people) · 공유를 새로 켰으면 그때(on). on 이 있으면 지운 표시도 되살린다.
+ *  기록이 없으면 at 으로 새로 만든다(장부에서 채울 때는 장부의 때 · 접속 소식이면 지금).
+ *  바뀐 것이 없으면 같은 Catalog 를 돌려준다: 접속 소식 · 처음 화면 열기마다 설정 파일을 다시 쓰지 않게 */
+export function noteHosted(c: Catalog, dir: string, people: string[], opt: { on?: number; at?: number } = {}): Catalog {
+	const key = hostedKey(c, dir) ?? dir;
+	const cur = c.hosted[key];
+	const add = [...new Set(people.map((p) => p.trim().slice(0, 40)))].filter((p) => p && !cur?.people.includes(p));
+	const all = [...(cur?.people ?? []), ...add].slice(0, PEOPLE_MAX);
+	if (cur && opt.on === undefined && (!add.length || all.length === cur.people.length)) return c;
+	const next: Hosted = { at: opt.on ?? cur?.at ?? opt.at ?? Date.now(), people: all };
+	if (cur?.off && opt.on === undefined) next.off = true;
+	return { ...c, hosted: { ...c.hosted, [key]: next } };
+}
+
+/** 카드 메뉴 「공유 표시 지우기」: 기록은 숨겨 두어 장부에서 다시 채워지지 않게 한다 */
+export function hideHosted(c: Catalog, dirs: string[]): Catalog {
+	const hosted = { ...c.hosted };
+	for (const d of dirs) { const k = hostedKey(c, d); if (k && !hosted[k].off) hosted[k] = { ...hosted[k], off: true }; }
+	return { ...c, hosted };
+}
+
+/** 공유 기록을 지운다 (휴지통) */
+function unhost(c: Catalog, dirs: string[]): Catalog {
+	const ks = new Set(dirs.map(keyOf));
+	if (!Object.keys(c.hosted).some((d) => ks.has(keyOf(d)))) return c;
+	return { ...c, hosted: Object.fromEntries(Object.entries(c.hosted).filter(([d]) => !ks.has(keyOf(d)))) };
+}
+
+/** 휴지통으로 보낸 프레젠테이션: 폴더 · 즐겨찾기 · 공유 기록에서 뺀다. 남겨 두면 다음 실행에 없는 폴더를 읽으려 한다 */
+export const forgetDirs = (c: Catalog, dirs: string[]): Catalog => unhost(star(place(c, dirs, null), dirs, false), dirs);

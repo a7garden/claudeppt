@@ -204,6 +204,7 @@ pub fn run() {
 			collab::collab_start,
 			collab::collab_stop,
 			collab::collab_info,
+			collab::collab_books,
 			collab::collab_publish,
 			collab::collab_reply,
 			collab::collab_view,

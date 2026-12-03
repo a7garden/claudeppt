@@ -9,6 +9,10 @@
 //   카드를 정렬이 이미 나눈 차례대로 묶어 머리를 단다 — 최근 사용은 「최근에 연 것 · 그 밖」, 수정한 날짜는 오늘 · 지난 7일 · 지난 30일 · 달.
 //   「어제」는 따로 두지 않는다 — 한두 장짜리 묶음이 줄 하나를 통째로 차지해 아래로 길어졌다.
 //   폴더 수는 하위 폴더 안의 것까지 센다 · 폴더 타일에 든 수와 마지막으로 고친 때 · 카드의 폴더 표시는 경로 전체.
+// 2026.12.03 : 협업 표식 · 분류: 공유는 「누구와」가 궁금한 일이라 「공유」 딱지 대신 사람을 보인다.
+//   카드: 이 PC 에서 공유한 프레젠테이션은 아래 줄 끝에 함께 쓴 사람 머리글자(catalog.ts hosted), 지금 공유 중이면 미리보기 위에 「공유 중 · n명」.
+//   왼쪽 「공유 프레젠테이션」은 「내가 공유함」(내 카드 그대로 · 공유 중인 것이 먼저)과 「나와 공유됨」(참여한 곳 · SharedDecks) 두 묶음이다.
+//   전에는 참여한 곳만 모여 내가 공유한 프레젠테이션은 다른 카드와 구별되지 않았다.
 //
 //   useLibItems   저장 폴더의 프레젠테이션 + 최근 · 폴더 · 즐겨찾기에 든 바깥 프레젠테이션 읽기
 //   groups        카드 묶음 머리 — 정렬이 나눈 차례에 붙이는 이름
@@ -20,8 +24,8 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, deckUrl, type LibItem } from "../lib/api";
 import {
-	type Catalog, childrenOf, flatTree, folderOf, forgetDirs, isStarred, keyOf, knownDirs, moveFolder, newFolder,
-	pathOf, place, removeFolder, renameFolder, type Sort, star, within,
+	type Catalog, childrenOf, flatTree, folderOf, forgetDirs, hideHosted, type Hosted, hostedOf, isStarred, keyOf, knownDirs, moveFolder, newFolder,
+	noteHosted, pathOf, place, removeFolder, renameFolder, type Sort, star, within,
 } from "../lib/catalog";
 import { readDeck, writeDeck } from "../lib/deck";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
@@ -30,7 +34,9 @@ import { SLIDE_SANDBOX } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
+import { call, remote } from "../lib/transport";
 import { openWindow } from "../lib/windows";
+import { NameFaces, useLiveShare } from "./Collab";
 import { below, type MenuItem, openMenu } from "./ContextMenu";
 import SharedDecks from "./SharedDecks";
 
@@ -69,6 +75,20 @@ export function useLibItems() {
 		return () => { on = false; };
 	}, [s.library, s.recent, tick]);
 	const reload = useCallback(() => setTick((n) => n + 1), []);
+	// 공유 흔적 채우기 (2026.12.03): 프레젠테이션마다 둔 초대 장부에서 함께 쓴 사람을 읽어 공유 기록(catalog hosted)에 더한다.
+	// 이 기능 전에 공유한 프레젠테이션도 표시되게. 새로 알게 된 것이 없으면 설정을 쓰지 않는다
+	useEffect(() => {
+		if (!items?.length || remote) return;
+		let on = true;
+		call<({ people: string[]; at: number } | null)[]>("collab_books", { dirs: items.map((it) => it.dir) }).then((rs) => {
+			if (!on) return;
+			const mine = useSettings.getState().s.me.trim();
+			const fill = (c: Catalog) => rs.reduce((x, r, i) => (r && items[i] ? noteHosted(x, items[i].dir, r.people.filter((p) => p !== mine), { at: r.at || undefined }) : x), c);
+			const c = useSettings.getState().s.catalog;
+			if (fill(c) !== c) useSettings.getState().set((s) => ({ ...s, catalog: fill(s.catalog) }));
+		}, () => {});
+		return () => { on = false; };
+	}, [items]);
 	return { items, inLib, reload };
 }
 
@@ -136,8 +156,14 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
 	const search = useRef<HTMLInputElement>(null);
 
+	// 공유: 지금 공유하는 프레젠테이션(앱에 하나) · 이 PC 에서 공유한 적 있는 프레젠테이션 수. 목록을 읽기 전에는 기록 수로 (왼쪽 항목이 깜빡이지 않게)
+	const live = useLiveShare();
+	const isLive = (dir: string) => !!live && keyOf(live.dir) === keyOf(dir);
+	// 지금 공유 중인 것은 기록이 아직 없어도(이 기능 전에 켠 공유) 내가 공유한 프레젠테이션이다
+	const isHosted = (dir: string) => !!hostedOf(c, dir) || isLive(dir);
+	const hostedN = items ? items.filter((it) => isHosted(it.dir)).length : Object.keys(c.hosted).length;
 	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 프레젠테이션으로
-	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared ? { k: "all" } : view;
+	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared && !hostedN ? { k: "all" } : view;
 	const toggleOpen = (id: string, on?: boolean) => setOpen((o) => {
 		const n = new Set(o);
 		if (on ?? !n.has(id)) n.add(id); else n.delete(id);
@@ -180,13 +206,21 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		if (v.k === "starred") return isStarred(c, it.dir);
 		if (v.k === "unfiled") return !f;
 		if (v.k === "folder") return f === v.id;
+		if (v.k === "shared") return isHosted(it.dir);
 		return true;
 	};
 	const needle = q.trim().toLowerCase();
-	const shown = items ? sorted(items.filter((it) => inView(it) && (!needle || titleOf(it).toLowerCase().includes(needle))), c.sort, recent) : null;
+	const filtered = items ? items.filter((it) => inView(it) && (!needle || titleOf(it).toLowerCase().includes(needle))) : null;
+	// 내가 공유함은 지금 공유 중인 것이 먼저, 그다음 최근에 공유한 차례: 정렬 고르기는 이 보기에 없다
+	const shown = !filtered ? null
+		: v.k === "shared" ? [...filtered].sort((a, b) => +isLive(b.dir) - +isLive(a.dir) || (hostedOf(c, b.dir)?.at ?? 0) - (hostedOf(c, a.dir)?.at ?? 0))
+		: sorted(filtered, c.sort, recent);
 	const subfolders = v.k === "folder" ? childrenOf(c, v.id) : [];
 	const picked = (shown ?? []).filter((it) => sel.has(keyOf(it.dir)));
-	const heads = shown ? groups(shown, c.sort, recent, lang, t) : null;
+	// 공유 보기는 묶음 머리가 곧 「내가 공유함」: 나와 공유됨(아래)과 나란히 읽히게 하나뿐이어도 단다
+	const heads = !shown ? null
+		: v.k === "shared" ? shown.map((_, i) => (i ? null : ([t("sharedMine"), shown.length] as [string, number])))
+		: groups(shown, c.sort, recent, lang, t);
 
 	// ── 옮기기 · 즐겨찾기 — 알림에 「실행 취소」를 단다. 끌어 놓기는 손이 미끄러지기 쉽다
 	const withUndo = (before: Catalog, msg: string) => useDeck.getState().notify(msg, "ok", { action: { label: t("undo"), run: () => setCatalog(() => before) }, sticky: false });
@@ -312,6 +346,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 			{ label: t("export"), sub: exportItems([it]) },
 			{ label: t("deckReveal"), run: () => api.reveal(it.dir) },
 			"-",
+			// 공유한 기록만 지운다: 지금 공유 중이면 끄는 곳은 프레젠테이션 안 「공유」다
+			...(hostedOf(c, it.dir) && !isLive(it.dir) ? [{ label: t("hostedForget"), run: () => setCatalog((x) => hideHosted(x, [it.dir])) }] : []),
 			...(inLib.has(keyOf(it.dir)) ? [] : [{ label: t("deckForget"), run: () => forget([it.dir]) }]),
 			{ label: t("deckTrash"), danger: true, run: () => void trash([it]) },
 		]);
@@ -378,19 +414,19 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		return () => removeEventListener("keydown", k);
 	});
 
-	const nav = (x: View, label: string, icon: ReactNode, n: number | string, drop?: string) => {
+	const nav = (x: View, label: string, icon: ReactNode, n: number | string, drop?: string, extra?: ReactNode) => {
 		const on = v.k === x.k && (x.k !== "folder" || (v.k === "folder" && v.id === x.id));
 		return (
 			<button className={"nav-item" + (on ? " on" : "") + (drop && drag?.over === drop ? " over" : "")} data-drop={drop} aria-current={on ? "page" : undefined}
 				onClick={() => { if (!moved.current) setView(x); }}>
-				{icon}<span className="nm">{label}</span><span className="c">{n || ""}</span>
+				{icon}<span className="nm">{label}</span>{extra}<span className="c">{n || ""}</span>
 			</button>
 		);
 	};
 	const crumbs = v.k === "folder" ? pathOf(c, v.id) : [];
 	const title = v.k === "all" ? t("libAll") : v.k === "starred" ? t("libStarred") : v.k === "unfiled" ? t("libUnfiled") : v.k === "shared" ? t("sharedDecks") : "";
 	const empty = needle ? t("searchEmpty").replace("{q}", q.trim())
-		: v.k === "starred" ? t("starredEmpty") : v.k === "unfiled" ? t("unfiledEmpty") : v.k === "folder" ? (subfolders.length ? "" : t("folderEmpty")) : t("decksEmpty");
+		: v.k === "starred" ? t("starredEmpty") : v.k === "unfiled" ? t("unfiledEmpty") : v.k === "folder" ? (subfolders.length ? "" : t("folderEmpty")) : v.k === "shared" ? "" : t("decksEmpty");
 
 	return (
 		<div className={"lib" + (drag ? " dragging" : "")}>
@@ -399,7 +435,9 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 				<div className="side-nav">
 					{nav({ k: "all" }, t("libAll"), <Ico d={ICON.all} />, items?.length ?? "")}
 					{nav({ k: "starred" }, t("libStarred"), <Ico d={ICON.star} />, starredN, "starred")}
-					{shared > 0 && nav({ k: "shared" }, t("sharedDecks"), <Ico d={ICON.shared} />, shared)}
+					{/* 지금 공유 중이면 점: 처음 화면에 있는 동안에도 공유는 켜져 있고 팀원은 기다린다 */}
+					{(shared > 0 || hostedN > 0) && nav({ k: "shared" }, t("sharedDecks"), <Ico d={ICON.shared} />, shared + hostedN, undefined,
+						live && <span className="live-dot" role="img" aria-label={t("shareLive")} title={t("shareLive")} />)}
 				</div>
 				<div className={"side-sec" + (drag?.over === "top" ? " over" : "")} data-drop="top">
 					<span>{t("libFolders")}</span>
@@ -448,7 +486,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 										))}
 									</>
 								) : title}
-								<span className="c">{v.k === "shared" ? shared : shown?.length ?? ""}</span>
+								<span className="c">{v.k === "shared" ? shared + hostedN : shown?.length ?? ""}</span>
 							</h2>
 						)}
 						<div className="lib-tools">
@@ -469,8 +507,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 							)}
 						</div>
 					</div>
-					{v.k === "shared" ? <SharedDecks /> : (
-						<>
+					<>
 							{subfolders.length > 0 && !needle && (
 								<div className="folder-tiles">
 									{subfolders.map((f) => (
@@ -508,6 +545,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 												{g && <h3 className="deck-group">{g[0]}<span className="c">{g[1]}</span></h3>}
 												<DeckCard it={it} t={t} lang={lang} selected={sel.has(k)} selecting={sel.size > 0} starred={isStarred(c, it.dir)}
 													folder={v.k !== "folder" && f ? pathName(f) : ""} lifting={!!lifting?.has(k)} renaming={renaming === it.dir}
+													hosted={hostedOf(c, it.dir)} live={live && isLive(it.dir) ? live.people : null}
 													onOpen={(e) => { if (moved.current) return; if (e.ctrlKey || e.metaKey || e.shiftKey || sel.size) pick(e, it); else openAny(it.dir); }}
 													onPick={(e) => pick(e, it)} onStar={() => starDecks([it.dir], !isStarred(c, it.dir))} onMenu={(e) => deckMenu(e, it)}
 													onRename={() => setRenaming(it.dir)} onRenamed={(title) => void rename(it.dir, title)}
@@ -517,8 +555,14 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 									})}
 								</div>
 							)}
-						</>
-					)}
+							{/* 나와 공유됨: 팀원이 공유한 프레젠테이션에 참여했던 곳. 내 PC 에 파일이 없어 첫 쪽 미리보기 없이 소유자 · 들어간 때로 보인다 */}
+							{v.k === "shared" && shared > 0 && (
+								<>
+									<h3 className="deck-group share-sec">{t("sharedWithMe")}<span className="c">{shared}</span></h3>
+									<SharedDecks />
+								</>
+							)}
+					</>
 				</section>
 			</div>
 			{drag && (
@@ -633,6 +677,8 @@ function FolderRow(p: {
 
 function DeckCard(p: {
 	it: LibItem; t: ReturnType<typeof useT>; lang: string; selected: boolean; selecting: boolean; starred: boolean; folder: string; lifting: boolean; renaming: boolean;
+	/** hosted: 이 PC 에서 공유한 기록 · live: 지금 공유 중이면 들어와 있는 사람(없으면 빈 배열), 아니면 null */
+	hosted?: Hosted; live: string[] | null;
 	onOpen: (e: React.MouseEvent) => void; onPick: (e: React.MouseEvent) => void; onStar: () => void; onMenu: (e: React.MouseEvent | MouseEvent) => void;
 	onRename: () => void; onRenamed: (title: string) => void; onDrag: (e: React.PointerEvent) => void;
 }) {
@@ -640,19 +686,35 @@ function DeckCard(p: {
 	const title = titleOf(it);
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
-	const sub = (when || p.folder) && (
+	// 함께 쓴 사람: 아래 줄 끝. 아직 아무도 들어오지 않았으면 사람 대신 공유 그림 하나
+	const people = p.hosted?.people ?? [];
+	const with_ = p.hosted && (
+		<span className="with" title={people.length ? t("sharedWith").replace("{names}", people.join(", ")) : t("sharedNoOne")}>
+			{people.length ? <NameFaces names={people} /> : <Ico d={ICON.shared} />}
+		</span>
+	);
+	const sub = (when || p.folder || with_) && (
 		<span className="sub">
 			{when}
 			{p.folder && <span className="in"><Ico d={ICON.folder} />{p.folder}</span>}
+			{with_}
+		</span>
+	);
+	// 지금 공유 중: 첫 쪽 미리보기 위 왼쪽 아래. 열면 들어와 있는 사람과 함께 본다
+	const livePill = p.live && (
+		<span className="live-pill" title={p.live.length ? t("shareLiveWho").replace("{names}", p.live.join(", ")) : t("shareLiveNoOne")}>
+			<span className="live-dot" aria-hidden />
+			{p.live.length ? t("shareLiveN").replace("{n}", String(p.live.length)) : t("shareLive")}
 		</span>
 	);
 	return (
-		<div className={"deck-item" + (p.selected ? " sel" : "") + (p.selecting ? " selecting" : "") + (p.lifting ? " lifting" : "") + (p.starred ? " starred" : "")}
+		<div className={"deck-item" + (p.selected ? " sel" : "") + (p.selecting ? " selecting" : "") + (p.lifting ? " lifting" : "") + (p.starred ? " starred" : "") + (p.live ? " live" : "")}
 			onContextMenu={p.onMenu} onPointerDown={p.onDrag}>
 			{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 프레젠테이션을 연다 */}
 			{p.renaming ? (
 				<div className="deck-card">
 					<DeckThumb item={it} />
+					{livePill}
 					<input className="t field" autoFocus defaultValue={title} aria-label={t("deckRename")} onFocus={(e) => e.target.select()}
 						onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = title; e.currentTarget.blur(); } }}
 						onBlur={(e) => p.onRenamed(e.target.value.trim())} />
@@ -663,6 +725,7 @@ function DeckCard(p: {
 					aria-pressed={p.selecting ? p.selected : undefined}
 					onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); p.onRename(); } }}>
 					<DeckThumb item={it} />
+					{livePill}
 					<span className="t">{title}</span>
 					{n}{sub}
 				</button>

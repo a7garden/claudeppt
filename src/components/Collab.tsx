@@ -3,11 +3,11 @@
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { assignedTo, collabKick, collabLimit, collabLinkNew, collabLinkRemove, collabLock, collabRole, collabTools, follow, ROLES, type Role, setShareClaude, setVia, type InviteLink, type TunnelTools, type Member, startHost, stopHost, useCollab, useRole } from "../lib/collab";
+import { assignedTo, collabKick, collabLimit, collabLinkNew, collabLinkRemove, collabLock, collabRole, collabTools, type CollabInfo, follow, ROLES, type Role, setShareClaude, setVia, type InviteLink, type TunnelTools, type Member, startHost, stopHost, useCollab, useRole } from "../lib/collab";
 import { useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { remote } from "../lib/transport";
+import { call, remote } from "../lib/transport";
 import { below, copyText, openMenu, type MenuItem } from "./ContextMenu";
 
 /** 사람 머리글자 — 한글 이름은 앞 글자, 영어는 첫 글자 대문자 */
@@ -16,6 +16,39 @@ const initial = (name: string) => (name.trim()[0] || "?").toUpperCase();
 /** 같은 이름이 같은 색이 되게 — 주홍(핀 색)은 쓰지 않는다 */
 const HUES = [210, 150, 265, 45, 185, 320, 95];
 const hue = (name: string) => HUES[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length];
+
+/** 이름만 아는 사람들의 머리글자: 처음 화면 카드의 「함께 쓴 사람」(catalog.ts hosted). 셋이 넘으면 +n. 이름은 감싼 쪽 툴팁에 */
+export function NameFaces({ names, max = 3 }: { names: string[]; max?: number }) {
+	return (
+		<span className="faces">
+			{names.slice(0, max).map((n) => <i key={n} className="face sm" style={{ "--h": hue(n) } as React.CSSProperties}>{initial(n)}</i>)}
+			{names.length > max && <i className="face sm more">+{names.length - max}</i>}
+		</span>
+	);
+}
+
+/** 처음 화면: 지금 이 앱이 공유하는 프레젠테이션과 들어와 있는 사람 (2026.12.03). null 이면 공유하지 않는다.
+ *  협업 서버는 앱에 하나라 다른 창이 켰을 수 있다(windows.ts): 이 창 store 만 보지 않고 서버에 묻는다.
+ *  접속 소식 · 이 창의 켜고 끄기 · 창 초점마다 다시 묻는다. 끄기는 소식이 없어(collab_stop) 다른 창이 끈 것은 초점이 돌아올 때 안다 */
+export function useLiveShare(): { dir: string; people: string[] } | null {
+	const [live, setLive] = useState<{ dir: string; people: string[] } | null>(null);
+	const info = useCollab((c) => c.info);
+	useEffect(() => {
+		if (remote) return;
+		let on = true;
+		const pick = (i: { deck: { dir: string }; members: Member[] } | null) => on && setLive(i ? { dir: i.deck.dir, people: i.members.filter((m) => !m.host).map((m) => m.name || "?") } : null);
+		const ask = () => call<CollabInfo | null>("collab_info").then(pick, () => pick(null));
+		ask();
+		const uns = [
+			listen<CollabInfo>("collab-info", (e) => pick(e.payload)),
+			// 사람만 바뀌었으면 공유하는 프레젠테이션은 그대로다: 서버에 다시 묻는다(그 사이 꺼졌을 수 있다)
+			listen("collab-members", ask),
+		];
+		addEventListener("focus", ask);
+		return () => { on = false; uns.forEach((u) => u.then((f) => f())); removeEventListener("focus", ask); };
+	}, [info]);
+	return live;
+}
 
 /** 나를 뺀 다른 사람들. 호스트 앱은 호스트(conn 0)가 나, 브라우저는 서버가 준 번호가 나 */
 export function useOthers(): Member[] {
