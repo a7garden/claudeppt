@@ -4,7 +4,7 @@
 //   compAct      고른 요소로 컴포넌트 만들기 · 반영 · 되돌리기 · 분리 (store compMake …). 고른 것의 길은 슬라이드 창에 묻는다 (rt.js selHit)
 //   SelChips     미니 도구 모음 앞머리 — 고른 것이 무엇과 이어져 있는지와 그 자리에서 할 일.
 //                ◇ 컴포넌트 이름(원본과 다르면 「모두에 반영」 · 「되돌리기」) · 같은 부품이 더 있으면 「같은 것 n」(올리면 쪽에 점선 테)
-//   compItems    우클릭 메뉴 — 인스턴스면 반영 · 되돌리기 · 분리, 아니면 「컴포넌트 만들기」
+//   compItems    우클릭 메뉴 — 인스턴스면 반영 · 되돌리기 · 분리, 아니면 「컴포넌트 만들기」(여러 개면 그룹으로 묶어서)
 //   CompInsert   리본 판 — 컴포넌트마다 실제 모양 미리 보기 · 이름 · 쓰는 곳 수. 누르면 넣고, 우클릭으로 이름 바꾸기 · 삭제
 //   2026.12.03 : 리본 판이 줄마다 이름 입력칸 · 넣기 · × 라 고르는 판이 아니라 편집 판처럼 보였다. 부품은 눈으로 고르니 모양을 앞에 둔다
 import { useEffect, useRef, useState } from "react";
@@ -20,8 +20,9 @@ import { cmdTo, Icon, Pop, type SelInfo } from "./Ribbon";
 type T = ReturnType<typeof useT>;
 export type CompAct = "make" | "push" | "reset" | "detach";
 
-/** 고른 요소에 컴포넌트 일을 한다. 고른 것이 없거나 슬라이드 창이 답하지 않으면 하지 않는다 */
-export async function compAct(win: Window | null, slideId: string | undefined, what: CompAct, t: T) {
+/** 고른 요소에 컴포넌트 일을 한다. 고른 것이 없거나 슬라이드 창이 답하지 않으면 하지 않는다.
+ *  grouped: 여러 개를 골라 창이 방금 그룹으로 묶었다 (rt.js compSel). 묶기와 만들기를 되돌리기 한 걸음으로 잇는다 */
+export async function compAct(win: Window | null, slideId: string | undefined, what: CompAct, t: T, grouped = false) {
 	if (!win || !slideId) return;
 	let h: { none?: boolean; path?: number[]; text?: string; name?: string; w?: number; h?: number };
 	try { h = await ask(win, { t: "selHit" }, 1500); } catch { return; }
@@ -29,7 +30,7 @@ export async function compAct(win: Window | null, slideId: string | undefined, w
 	const st = useDeck.getState();
 	try {
 		if (what === "make") {
-			const id = await st.compMake(slideId, h.path, { name: h.name || (h.text || "").slice(0, 24), w: h.w, h: h.h });
+			const id = await st.compMake(slideId, h.path, { name: h.name || (h.text || "").slice(0, 24), w: h.w, h: h.h, join: grouped });
 			// 만든 뒤의 목차에서 — st 는 부르기 전 상태다
 			const name = useDeck.getState().deck?.components?.find((c) => c.id === id)?.name;
 			st.notify(id ? t("compMade").replace("{name}", name ?? "") : t("compAlready"), id ? "ok" : "err");
@@ -96,9 +97,10 @@ export function SelChips({ win, info }: { win: React.MutableRefObject<Window | n
 	);
 }
 
-/** 우클릭 메뉴의 컴포넌트 항목 — 하나만 골랐을 때만 */
+/** 우클릭 메뉴의 컴포넌트 항목 — 여러 개를 골랐으면 그룹으로 묶을 수 있을 때 「컴포넌트 만들기」만 (묶은 그룹이 원본이 된다 · 2026.12.03) */
 export function compItems(t: T, sel: SelInfo | null, run: (what: CompAct) => void): MenuItem[] {
-	if (!sel || (sel.count ?? 1) > 1) return [];
+	if (!sel) return [];
+	if ((sel.count ?? 1) > 1) return sel.groupable ? [{ label: t("compMake"), kbd: "Ctrl+Alt+K", run: () => run("make") }] : [];
 	if (sel.comp) {
 		const name = useDeck.getState().deck?.components?.find((c) => c.id === sel.comp)?.name;
 		return [{

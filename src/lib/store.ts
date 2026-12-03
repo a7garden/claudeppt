@@ -241,10 +241,10 @@ interface S {
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 여러 쪽을 바꿔도 되돌리기 한 걸음 (2026.12.02 · 전에는 쪽마다 한 걸음이라 「모두 바꾸기」를 쪽 수만큼 눌러 되돌렸다) */
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
 	/** 컴포넌트 (components.ts · Figma 「Components」 · 2026.12.03). 쪽 안의 요소는 그 쪽 id 와 자식 번호 길로 가리킨다.
-	 *  compMake 고른 요소를 원본으로 — 새 id (이미 인스턴스면 null) · compSync 원본에 맞추기 — 맞춘 인스턴스 수 (ids 가 없으면 모두)
+	 *  compMake 고른 요소를 원본으로 — 새 id (이미 인스턴스면 null). join 이면 바로 앞의 그 쪽 편집(여러 개를 묶은 것)과 되돌리기 한 걸음이다 · compSync 원본에 맞추기 — 맞춘 인스턴스 수 (ids 가 없으면 모두)
 	 *  compPush 이 인스턴스를 원본으로 삼고 다른 인스턴스를 맞춘다 · compReset 원본대로 되돌리기 · compDetach 인스턴스 분리
 	 *  compMain 원본 HTML · compRename 이름 바꾸기 · compRemove 목록에서 지우고 모든 인스턴스를 분리한다 */
-	compMake: (slideId: string, path: number[], info: { name?: string; w?: number; h?: number }) => Promise<string | null>;
+	compMake: (slideId: string, path: number[], info: { name?: string; w?: number; h?: number; join?: boolean }) => Promise<string | null>;
 	compSync: (ids?: string[]) => Promise<number>;
 	compPush: (slideId: string, path: number[]) => Promise<number>;
 	compReset: (slideId: string, path: number[]) => Promise<void>;
@@ -1901,10 +1901,15 @@ export const useDeck = create<S>()((set, get) => ({
 		const list = deck.components ?? [];
 		const name = (info.name?.trim() || `${tNow("compDefault")} ${list.length + 1}`).slice(0, 40);
 		const deckBefore = await api.readText(dir, "deck.json");
+		const group = ++groupSeq;
+		// 여러 개를 골라 만들면 창이 먼저 그룹으로 묶어 쓴다 (rt.js compSel). 그 묶기가 이 쪽의 마지막 걸음이면 같은 걸음으로 이어
+		// 되돌리기 한 번에 묶기 전으로 돌아간다. 아니면 되돌렸을 때 원본만 빠지고 그룹이 남는다
+		const top = info.join ? undoStack[undoStack.length - 1] : undefined;
+		if (top && "file" in top && top.file === s.file && top.by === me() && top.after === before && top.group == null) top.group = group;
 		const next: Deck = { ...deck, components: [...list, { id, name, ...(info.w ? { w: Math.round(info.w) } : {}), ...(info.h ? { h: Math.round(info.h) } : {}) }] };
 		// 원본 파일 → 쪽 → 목차 차례로 쓴다. 되돌리면 쪽 표시와 목차 항목이 함께 빠진다 (원본 파일은 목차에 없으면 쓰이지 않는다)
 		await api.writeText(dir, compFile(id), r.main + "\n");
-		await writeGroup(get, [{ file: s.file, before, after: r.html }]);
+		await writeGroup(get, [{ file: s.file, before, after: r.html }], group);
 		await get().saveDeck(next);
 		const deckAfter = await api.readText(dir, "deck.json").catch(() => null);
 		if (deckAfter != null) { undoStack.push({ file: "deck.json", text: deckBefore, after: deckAfter, by: me(), group: lastGroup() }); syncHist(); }
