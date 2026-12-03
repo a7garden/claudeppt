@@ -302,7 +302,7 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 // 고치기 전 판과 견주는 까닭: 가져온 PPTX 처럼 원래 걸리는 쪽에서 낱말 하나 고친 턴이 쪽 전체 정리로 번지지 않게
 
 /** 돌려주지 않는 규칙: 대체 텍스트(앱에 바로 고치기가 있다) · 템플릿 회색(Claude 가 고칠 수 없는 템플릿 구획) · 제목 자리(프레젠테이션 전체로 정한다) */
-const SELF_SKIP = new Set(["alt", "contrastTpl", "titlePos"]);
+export const SELF_SKIP = new Set(["alt", "contrastTpl", "titlePos"]);
 export interface SelfFinding { id: string; no: number; file: string; findings: Finding[] }
 
 /** 고친 뒤에 새로 생긴 것: 고치기 전에 없던 규칙이거나, 같은 규칙에 걸린 곳이 늘었다. 줄지 않은 옛 문제는 이 턴 탓이 아니라 돌려주지 않는다 */

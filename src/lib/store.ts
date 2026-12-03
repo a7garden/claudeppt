@@ -1119,9 +1119,12 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			// 새 세션은 앱이 id 를 정한다 — 턴이 멈춰도 그 세션의 기록을 찾아 프레젠테이션에 남긴다 (claude.rs)
 			// 팀원 PC 의 Claude 로 보낸 턴이면 claude 만 그 PC 에서 돈다 — 줄 · 파일은 이 PC 로 와서 이 PC 에서 돈 턴과 똑같이 그려지고 판에 남는다.
 			// 모델 · 생각 깊이 · claude 경로는 그 PC 의 설정을 쓴다 (runner.rs)
+			// 턴 도구 · 웹 찾기 (2026.12.03 claude.rs): 이 PC 에서 도는 턴만. 팀원 PC 에는 다리가 닿는 앱이 없고, Gemini 는 앱의 MCP 서버를 받는 길을 확인하지 못했다.
+			// 시스템 프롬프트도 실제로 붙는 도구에 맞춘다: 없는 도구를 쓰라고 하면 Claude 가 찾다 헛돈다
+			const can = { tools: !turn.runner && s.claude.tools && s.claude.engine !== "gemini", web: !turn.runner && s.claude.web };
 			const run = (p: string, resume: string | null) => turn.runner
 				? api.claudeRunRemote({ turn: turn.id, dir, work, device: turn.runner.device, prompt: p, system: systemPrompt(s, seen), resume, sessionId: resume ? null : uuid() })
-				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, resume, sessionId: resume ? null : uuid() });
+				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen, can), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, ...can, resume, sessionId: resume ? null : uuid() });
 			let r = await run(prompt, session.claude);
 			flushText(get, set);
 			// 세션 기록을 claude 쪽에서도 프레젠테이션에서도 찾지 못했다 (기록 없이 옮겨 온 프레젠테이션 · 지운 기록 · UUID 가 아닌 옛 id). 그대로 두면 이 세션을 이을 때마다 실패하고

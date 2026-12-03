@@ -9,6 +9,7 @@
 //   앱에 넘기는 일    status · open · new · import · export · shot · inspect · check · audit · release · style · pins · gen
 //                    웹뷰가 쪽을 그려야 하거나 앱 설정 · 앱이 쥔 상태(핀)를 써야 하는 일이라 실행 중인 앱에 넘긴다 (control.rs → src/lib/remote.ts)
 //   앱 부르기        call — control.json 으로 찾아 붙고, 꺼져 있으면 띄운 뒤 준비될 때까지 기다린다
+//   턴 도구 다리      mcp: 앱이 앱 안 턴에 붙이는 MCP 서버 (mcp.rs). 사람 · 바깥 에이전트가 부르는 명령이 아니라 도움말에 없다
 //   바깥 작업 알림    touch — 프레젠테이션을 쓴 명령마다 켜진 앱에 알린다. 앱은 몇 분 동안 그 프레젠테이션에서 앱 안 Claude 에게 보내기 전에 한 번 묻는다
 //
 // 출력은 늘 stdout 에 JSON 하나다 — 에이전트가 그대로 읽는다. 실패면 {"ok":false,"error":…} 와 종료 코드 1.
@@ -112,6 +113,10 @@ pub fn main(args: Vec<String>) -> i32 {
 	// git 이 부르는 deck.json 합치기 드라이버 (deckmerge.rs): JSON 을 찍지 않고 종료 코드로만 답한다
 	if cmd == "merge-deck" {
 		return crate::deckmerge::driver(&args[1..]);
+	}
+	// 앱 안 턴의 도구 다리 (mcp.rs): 표준 입출력으로 MCP 를 말한다. JSON 봉투를 찍지 않는다
+	if cmd == "mcp" {
+		return crate::mcp::serve(&args[1..]);
 	}
 	if matches!(cmd, "help" | "--help" | "-h") {
 		print!("{HELP}");

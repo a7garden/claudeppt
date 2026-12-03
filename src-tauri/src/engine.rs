@@ -180,7 +180,7 @@ fn codex_models(text: &str) -> Vec<Value> {
 /// 다른 엔진에게 주는 지침 머리. 앱의 지침은 Claude Code 의 도구 이름으로 적혀 있다 (prompt.ts)
 fn tool_note(engine: Engine) -> &'static str {
 	match engine {
-		Engine::Codex => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean reading, listing and searching files (you may use the shell only for that, and only inside the current folder). Edit and Write mean changing and creating files: use apply_patch. Never install anything, never use the network, and never touch files outside the current folder.",
+		Engine::Codex => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean reading, listing and searching files (you may use the shell only for that, and only inside the current folder). Edit and Write mean changing and creating files: use apply_patch. Never install anything, never use the network from the shell, and never touch files outside the current folder. When these instructions name the app's slide tools (look, measure, pptx, icon, fonts), they are the tools of the MCP server cppt.",
 		_ => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean your tools for reading, listing and searching files; Edit and Write mean your tools for replacing text in a file and writing a whole file. Use them only inside the current folder.",
 	}
 }
@@ -208,6 +208,39 @@ pub struct Ask<'a> {
 	pub mode: crate::claude::Mode,
 	/// 사용자 설정을 쓰는 쪽 고치기 (claude.rs execute 의 open)
 	pub open: bool,
+	/// 턴 도구 다리 (mcp.rs): 쪽 고치기에서 Codex 만 붙인다
+	pub agent: Option<AgentServer>,
+	/// 쪽 고치기의 웹 찾기
+	pub web: bool,
+}
+
+/// 턴 도구 다리를 띄울 명령과 열쇠 (claude.rs agent_command · control.rs agent_open)
+pub struct AgentServer {
+	pub command: String,
+	pub args: Vec<String>,
+	pub port: u16,
+	pub token: String,
+}
+
+/// TOML 글: JSON 의 따옴표 글(\\ · \" · \uXXXX)은 TOML 기본 글로도 맞다
+fn toml_str(s: &str) -> String {
+	serde_json::to_string(s).unwrap_or_default()
+}
+
+/// Codex 에 턴 도구 서버를 붙이는 -c 덮어쓰기. 2026.12.03 codex-cli 0.164 실측: 서버 단위로 승인해 두지 않으면
+/// 「approval policy is never」로 호출이 막힌다. --ignore-user-config 여도 -c 는 받는다 (조사 보고서)
+fn codex_agent(a: &AgentServer) -> Vec<String> {
+	let args = format!("[{}]", a.args.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", "));
+	[
+		format!("mcp_servers.cppt.command={}", toml_str(&a.command)),
+		format!("mcp_servers.cppt.args={args}"),
+		format!("mcp_servers.cppt.env.CPPT_AGENT_PORT={}", toml_str(&a.port.to_string())),
+		format!("mcp_servers.cppt.env.CPPT_AGENT_TOKEN={}", toml_str(&a.token)),
+		"mcp_servers.cppt.default_tools_approval_mode=\"approve\"".into(),
+	]
+	.into_iter()
+	.flat_map(|c| ["-c".to_string(), c])
+	.collect()
 }
 
 pub fn prepare(a: &Ask, sys_file: &Path) -> Prepared {
@@ -225,8 +258,11 @@ pub fn prepare(a: &Ask, sys_file: &Path) -> Prepared {
 				Mode::Edit => args.extend(["--sandbox", "workspace-write"].map(s)),
 				Mode::Review | Mode::Fonts => args.extend(["--sandbox", "read-only"].map(s)),
 			}
-			if a.mode == Mode::Fonts {
+			if a.mode == Mode::Fonts || (a.web && a.mode == Mode::Edit) {
 				args.extend(["-c".into(), "web_search=\"live\"".into()]);
+			}
+			if let Some(t) = a.agent.as_ref().filter(|_| a.mode == Mode::Edit) {
+				args.extend(codex_agent(t));
 			}
 			if !model.is_empty() {
 				args.extend(["-m".into(), model.into()]);
@@ -252,7 +288,7 @@ pub fn prepare(a: &Ask, sys_file: &Path) -> Prepared {
 			if !a.open {
 				args.extend(["-e", "none"].map(s));
 			}
-			if a.mode == Mode::Fonts {
+			if a.mode == Mode::Fonts || (a.web && a.mode == Mode::Edit) {
 				args.extend(["--allowed-tools", "google_web_search,web_fetch"].map(s));
 			}
 			if !model.is_empty() {
@@ -498,7 +534,8 @@ impl Tr {
 				}
 			}
 			"mcp_tool_call" => {
-				let name = format!("{}.{}", it["server"].as_str().unwrap_or("mcp"), it["tool"].as_str().unwrap_or("tool"));
+				// Claude Code 와 같은 이름 꼴(mcp__<서버>__<도구>)로: 화면이 턴 도구를 「봄 · 잼」으로 그린다 (trail.ts)
+				let name = format!("mcp__{}__{}", it["server"].as_str().unwrap_or("mcp"), it["tool"].as_str().unwrap_or("tool"));
 				self.tool(id, &name, it["arguments"].clone(), out);
 				if completed {
 					self.tool_done(id, failed, out);
@@ -706,7 +743,7 @@ mod tests {
 	fn codex_args_follow_mode_and_isolation() {
 		use crate::claude::Mode;
 		let sys = Path::new("sys.md");
-		let ask = |mode, open, resume| Ask { engine: Engine::Codex, prompt: "do it", system: "SYSTEM", model: "gpt-x", effort: "max", resume, mode, open };
+		let ask = |mode, open, resume| Ask { engine: Engine::Codex, prompt: "do it", system: "SYSTEM", model: "gpt-x", effort: "max", resume, mode, open, agent: None, web: false };
 		let p = prepare(&ask(Mode::Edit, false, None), sys);
 		let a = p.args.join(" ");
 		assert!(a.starts_with("exec --json"));
@@ -727,10 +764,28 @@ mod tests {
 	}
 
 	#[test]
+	fn codex_gets_the_agent_server_only_when_editing() {
+		use crate::claude::Mode;
+		let sys = Path::new("sys.md");
+		let server = || AgentServer { command: r"C:\Program Files\ClaudePPT\claudeppt.exe".into(), args: vec!["mcp".into(), "--deck".into(), r"C:\w\s1".into()], port: 4321, token: "tok".into() };
+		let ask = |mode, web| Ask { engine: Engine::Codex, prompt: "p", system: "S", model: "", effort: "", resume: None, mode, open: false, agent: Some(server()), web };
+		let a = prepare(&ask(Mode::Edit, false), sys).args;
+		// 역슬래시는 TOML 기본 글로 두 번
+		assert!(a.contains(&r#"mcp_servers.cppt.command="C:\\Program Files\\ClaudePPT\\claudeppt.exe""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.cppt.args=["mcp", "--deck", "C:\\w\\s1"]"#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.cppt.env.CPPT_AGENT_TOKEN="tok""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.cppt.default_tools_approval_mode="approve""#.to_string()));
+		assert!(!a.join(" ").contains("web_search"), "웹 찾기는 켤 때만");
+		assert!(prepare(&ask(Mode::Edit, true), sys).args.join(" ").contains("web_search=\"live\""));
+		// 점검 검토에는 붙지 않는다
+		assert!(!prepare(&ask(Mode::Review, false), sys).args.join(" ").contains("mcp_servers"));
+	}
+
+	#[test]
 	fn gemini_args_and_system_file() {
 		use crate::claude::Mode;
 		let sys = Path::new("C:/d/.claudeppt/run/system.md");
-		let ask = |mode, resume| Ask { engine: Engine::Gemini, prompt: "do it", system: "S", model: "", effort: "high", resume, mode, open: false };
+		let ask = |mode, resume| Ask { engine: Engine::Gemini, prompt: "do it", system: "S", model: "", effort: "high", resume, mode, open: false, agent: None, web: false };
 		let p = prepare(&ask(Mode::Edit, Some("0f8c2a6e-1b2c-4d5e-8f90-123456789abc")), sys);
 		assert_eq!(p.args.join(" "), "--output-format stream-json --approval-mode auto_edit -e none --resume 0f8c2a6e-1b2c-4d5e-8f90-123456789abc");
 		assert_eq!(p.envs, [("GEMINI_SYSTEM_MD".to_string(), "C:/d/.claudeppt/run/system.md".to_string())]);
