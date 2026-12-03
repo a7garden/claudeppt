@@ -1,0 +1,55 @@
+{
+ "format": "decko/1",
+ "title": "Decko 둘러보기",
+ "size": {
+  "w": 1280,
+  "h": 720
+ },
+ "slides": [
+  {
+   "id": "st0cvr1",
+   "file": "slides/st0cvr1.html",
+   "title": "표지"
+  },
+  {
+   "id": "st1bgn2",
+   "file": "slides/st1bgn2.html",
+   "title": "시작"
+  },
+  {
+   "id": "st2pin3",
+   "file": "slides/st2pin3.html",
+   "title": "짚어서 고치기"
+  },
+  {
+   "id": "st3edt4",
+   "file": "slides/st3edt4.html",
+   "title": "직접 편집"
+  },
+  {
+   "id": "st4liv5",
+   "file": "slides/st4liv5.html",
+   "title": "움직이는 슬라이드"
+  },
+  {
+   "id": "st5exp6",
+   "file": "slides/st5exp6.html",
+   "title": "내보내기"
+  },
+  {
+   "id": "st6tem7",
+   "file": "slides/st6tem7.html",
+   "title": "함께 만들어요"
+  },
+  {
+   "id": "st7end8",
+   "file": "slides/st7end8.html",
+   "title": "다음 단계"
+  }
+ ],
+ "theme": "theme.css",
+ "source": {
+  "kind": "new"
+ },
+ "template": "basic"
+}

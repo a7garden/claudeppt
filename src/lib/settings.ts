@@ -99,6 +99,8 @@ export interface Settings {
 	/** 샘플 템플릿에 고친 값 — 샘플 id → 바꾼 칸 (presets.ts freshPresets · 2026.12.03).
 	 *  샘플을 고쳐도 내 템플릿에 복사하지 않고 샘플 자리에 그대로 남긴다(저절로 저장). 「원래대로」면 그 샘플의 항목을 지운다 */
 	sampleEdits: Record<string, Partial<Template>>;
+	/** 처음 설치 샘플 덱을 이미 다뤘는지 (samples.ts · 2026.12.03). 켜진 뒤로는 저장 폴더가 비어도 다시 깔지 않는다 */
+	samples: boolean;
 }
 export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
@@ -170,6 +172,7 @@ export const DEFAULTS: Settings = {
 	shared: [],
 	catalog: EMPTY_CATALOG,
 	sampleEdits: {},
+	samples: false,
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -210,6 +213,7 @@ export const merge = (v: any): Settings => {
 		sampleEdits: v?.sampleEdits && typeof v.sampleEdits === "object" && !Array.isArray(v.sampleEdits)
 			? Object.fromEntries(Object.entries(v.sampleEdits).filter(([k, e]) => /^rec-[\w-]+$/.test(k) && e && typeof e === "object")) as Record<string, Partial<Template>>
 			: {},
+		samples: v?.samples === true,
 	};
 };
 

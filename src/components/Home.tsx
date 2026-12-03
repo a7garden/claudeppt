@@ -22,6 +22,7 @@
 //   Composer     새로 만들기(주제 · 자료 · 템플릿)
 //   OpenActs     왼쪽 맨 위 — 가져오기 · 초대 링크로 참여
 //   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
+//   Snow         12월 한 달 은은하게 내리는 눈 (Snow.tsx · 2026.12.03)
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -36,6 +37,7 @@ import Library, { Ico, ICON, useLibItems } from "./Library";
 import type { SettingsTab } from "./Settings";
 import { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { TplChip } from "./TplPick";
+import Snow from "./Snow";
 
 export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
@@ -81,6 +83,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	return (
 		<main className="home">
 			{busy && <div className="progress-line" />}
+			<Snow />
 			<Library items={items} inLib={inLib} reload={reload}
 				side={<OpenActs engine={ENGINE_NAME[engine].split(" ")[0]} onImport={pickImport} onJoin={() => setJoin("")} />}
 				top={(into) => (

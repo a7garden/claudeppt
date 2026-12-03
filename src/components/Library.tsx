@@ -35,6 +35,7 @@ import {
 	noteHosted, pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
 } from "../lib/catalog";
 import { readDeck, writeDeck } from "../lib/deck";
+import { maybeSeed } from "../lib/samples";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
 import { homeFolder, openAny } from "../lib/flows";
 import { ask as askFrame, onFrame, SLIDE_SANDBOX } from "../lib/frames";
@@ -69,7 +70,9 @@ export function useLibItems() {
 	useEffect(() => {
 		let on = true;
 		(async () => {
-			const lib = await api.library(s.library).catch(() => []);
+			let lib = await api.library(s.library).catch(() => []);
+			// 처음 설치면 샘플 덱을 깔고 다시 읽는다 (samples.ts)
+			if (!remote && await maybeSeed(lib.length)) lib = await api.library(s.library).catch(() => []);
 			const seen = new Set(lib.map((l) => keyOf(l.dir)));
 			const extra: LibItem[] = [];
 			for (const d of [...s.recent, ...knownDirs(useSettings.getState().s.catalog)]) {

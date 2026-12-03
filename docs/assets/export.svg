@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-label="덱 하나를 PowerPoint, PDF, HTML 로 낸다">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#5C5A55"/>
+    </marker>
+    <filter id="sh" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <radialGradient id="g1" cx="0.1" cy="0.05" r="0.6"><stop offset="0" stop-color="#5C2218"/><stop offset="1" stop-color="#5C2218" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g2" cx="0.95" cy="1" r="0.55"><stop offset="0" stop-color="#2A1E36"/><stop offset="1" stop-color="#2A1E36" stop-opacity="0"/></radialGradient>
+  <rect width="1280" height="560" rx="24" fill="#121114"/>
+  <rect width="1280" height="560" rx="24" fill="url(#g1)"/>
+  <rect width="1280" height="560" rx="24" fill="url(#g2)"/>
+
+  <g font-family="Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif">
+
+    <!-- 왼쪽: 덱 -->
+    <text x="72" y="156" fill="#9A978F" font-size="15" font-weight="600" letter-spacing="1">덱 하나</text>
+    <g filter="url(#sh)">
+      <rect x="72" y="176" width="384" height="216" rx="6" fill="#FFFFFF"/>
+      <rect x="331" y="176" width="125" height="216" fill="#E8F0EB"/>
+      <rect x="72" y="176" width="384" height="216" rx="6" fill="none" stroke="#2E2E33"/>
+    </g>
+    <text x="100" y="246" fill="#2F7D52" font-size="10" font-weight="700">계획 보고</text>
+    <text x="100" y="276" fill="#1B1B1B" font-size="25" font-weight="800">도시 숲 <tspan fill="#E5483A">1000곳</tspan></text>
+    <text x="100" y="306" fill="#1B1B1B" font-size="25" font-weight="800">조성 계획</text>
+    <rect x="100" y="326" width="206" height="30" rx="4" fill="#F1F1EF"/>
+    <text x="110" y="346" fill="#333" font-size="10" font-weight="700">2027~2030년</text>
+    <text x="194" y="346" fill="#333" font-size="10" font-weight="700">5개 구</text>
+    <text x="250" y="346" fill="#333" font-size="10" font-weight="700">1000곳</text>
+    <g fill="none" stroke="#2F7D52" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="360" cy="270" r="13"/><path d="M360 283 V305"/>
+      <path d="M393 244 L408 282 H378 Z"/><path d="M393 282 V305"/>
+      <circle cx="426" cy="276" r="10"/><path d="M426 286 V305"/>
+      <path d="M346 305 H442"/>
+    </g>
+
+    <!-- 화살표 -->
+    <g stroke="#5C5A55" stroke-width="2" fill="none" marker-end="url(#arr)">
+      <path d="M484 284 C 560 284, 560 132, 640 132"/>
+      <path d="M484 284 L 640 284"/>
+      <path d="M484 284 C 560 284, 560 436, 640 436"/>
+    </g>
+
+    <!-- PowerPoint -->
+    <g>
+      <rect x="652" y="72" width="556" height="120" rx="14" fill="#212125" stroke="#2E2E33"/>
+      <rect x="676" y="94" width="136" height="76" rx="4" fill="#FFFFFF"/>
+      <rect x="688" y="110" width="78" height="20" fill="none" stroke="#C4472D" stroke-width="1.2" stroke-dasharray="3 2"/>
+      <g fill="#FFFFFF" stroke="#C4472D" stroke-width="1.2">
+        <rect x="685" y="107" width="6" height="6"/><rect x="763" y="107" width="6" height="6"/>
+        <rect x="685" y="127" width="6" height="6"/><rect x="763" y="127" width="6" height="6"/>
+      </g>
+      <text x="692" y="124" fill="#1B1B1B" font-size="11" font-weight="800">도시 숲 1000곳</text>
+      <rect x="690" y="142" width="44" height="14" rx="2" fill="#F1F1EF"/>
+      <rect x="738" y="142" width="44" height="14" rx="2" fill="#F1F1EF"/>
+      <text x="836" y="118" fill="#ECEAE5" font-size="21" font-weight="700">PowerPoint<tspan dx="10" fill="#F9543B" font-size="14">.pptx</tspan></text>
+      <text x="836" y="150" fill="#9A978F" font-size="15">편집할 수 있는 글상자 · 도형 · 표</text>
+    </g>
+
+    <!-- PDF -->
+    <g>
+      <rect x="652" y="224" width="556" height="120" rx="14" fill="#212125" stroke="#2E2E33"/>
+      <rect x="696" y="246" width="116" height="66" rx="3" fill="#BDBBB5"/>
+      <rect x="686" y="254" width="116" height="66" rx="3" fill="#DAD8D2"/>
+      <rect x="676" y="262" width="116" height="66" rx="3" fill="#FFFFFF"/>
+      <rect x="688" y="276" width="56" height="7" rx="1" fill="#1B1B1B"/>
+      <rect x="688" y="290" width="80" height="4" rx="1" fill="#C9C7C1"/>
+      <rect x="688" y="299" width="68" height="4" rx="1" fill="#C9C7C1"/>
+      <text x="836" y="270" fill="#ECEAE5" font-size="21" font-weight="700">PDF<tspan dx="10" fill="#F9543B" font-size="14">.pdf</tspan></text>
+      <text x="836" y="302" fill="#9A978F" font-size="15">인쇄 · 배포용</text>
+    </g>
+
+    <!-- HTML -->
+    <g>
+      <rect x="652" y="376" width="556" height="120" rx="14" fill="#212125" stroke="#2E2E33"/>
+      <rect x="676" y="396" width="136" height="80" rx="5" fill="#FFFFFF"/>
+      <rect x="676" y="396" width="136" height="14" rx="5" fill="#E4E2DD"/>
+      <rect x="676" y="404" width="136" height="6" fill="#E4E2DD"/>
+      <circle cx="685" cy="403" r="2.4" fill="#F9543B"/><circle cx="693" cy="403" r="2.4" fill="#E6B43C"/><circle cx="701" cy="403" r="2.4" fill="#3FA35B"/>
+      <!-- 자라는 막대: 브라우저에서는 움직임이 그대로 돈다 -->
+      <g fill="#2F7D52">
+        <rect x="692" y="464" width="16" height="0">
+          <animate attributeName="height" values="0;30;30;0" keyTimes="0;0.35;0.85;1" dur="4s" repeatCount="indefinite"/>
+          <animate attributeName="y" values="466;436;436;466" keyTimes="0;0.35;0.85;1" dur="4s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="716" y="464" width="16" height="0" fill="#9CC9AE">
+          <animate attributeName="height" values="0;0;20;20;0" keyTimes="0;0.1;0.45;0.85;1" dur="4s" repeatCount="indefinite"/>
+          <animate attributeName="y" values="466;466;446;446;466" keyTimes="0;0.1;0.45;0.85;1" dur="4s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="740" y="464" width="16" height="0">
+          <animate attributeName="height" values="0;0;44;44;0" keyTimes="0;0.2;0.55;0.85;1" dur="4s" repeatCount="indefinite"/>
+          <animate attributeName="y" values="466;466;422;422;466" keyTimes="0;0.2;0.55;0.85;1" dur="4s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="764" y="464" width="16" height="0" fill="#9CC9AE">
+          <animate attributeName="height" values="0;0;14;14;0" keyTimes="0;0.3;0.62;0.85;1" dur="4s" repeatCount="indefinite"/>
+          <animate attributeName="y" values="466;466;452;452;466" keyTimes="0;0.3;0.62;0.85;1" dur="4s" repeatCount="indefinite"/>
+        </rect>
+      </g>
+      <rect x="688" y="466" width="104" height="1" fill="#C9C7C1"/>
+      <text x="836" y="422" fill="#ECEAE5" font-size="21" font-weight="700">HTML<tspan dx="10" fill="#F9543B" font-size="14">.html</tspan></text>
+      <text x="836" y="454" fill="#9A978F" font-size="15">애니메이션 포함 · 휴대폰에서 세로로 읽기</text>
+    </g>
+  </g>
+</svg>

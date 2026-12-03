@@ -101,7 +101,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: stretch; height: 38px; padding-left: 6px; border-bottom: 1px solid var(--hair); }
 .titlebar .left, .titlebar .right { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .titlebar .right { justify-content: flex-end; }
-.titlebar .app-name { font-weight: 600; white-space: nowrap; }
 /* 빠른 실행 — PowerPoint 제목 줄 왼쪽의 저장 · 실행 취소 · 다시 실행 자리 */
 .qat { display: inline-flex; align-items: center; gap: 2px; }
 /* 2026.11.24 : baseline → center. 글자(처음 · 이름)는 기준선, 아이콘 단추(되돌리기)는 상자 가운데에 서서 3px 어긋났다 */
@@ -110,7 +109,28 @@ input, textarea, select { font: inherit; color: inherit; }
 .crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
 .crumb .title:focus { background: var(--raise-2); outline: none; }
 .stamp { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
-.titlebar .center { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 0 12px; }
+.titlebar .center { display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; }
+/* 마스코트 (Mascot.tsx · 2026.12.03): 앱 아이콘의 도마뱀. 눈 · 몸 기울기는 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다 */
+.mascot { flex: none; display: grid; place-items: center; width: 42px; height: 32px; border-radius: var(--r-ctl); color: #f9543b; }
+.mascot:hover { background: var(--raise-2); }
+.mascot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mascot svg { overflow: visible; }
+.mascot .m-lean, .mascot .m-squash { transform-box: fill-box; transform-origin: 50% 100%; }
+.mascot .m-lean { transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.mascot .m-look { transition: transform 0.12s ease-out; }
+.mascot .m-eyes rect { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.06s; }
+.mascot.blink .m-eyes rect { transform: scaleY(0.12); }
+.mascot .m-tail { transform-box: view-box; transform-origin: 84px 74px; }
+.mascot:hover .m-tail { animation: m-wag 0.32s ease-in-out infinite alternate; }
+.mascot:hover .m-svg { animation: m-hop 0.4s ease-out; }
+/* Claude 가 작업 중이면 들썩이며 두리번거린다 */
+.mascot.busy .m-svg { animation: m-bob 0.9s ease-in-out infinite; }
+.mascot.busy .m-scan { animation: m-scan 2.2s ease-in-out infinite; }
+.mascot.busy .m-tail { animation: m-wag 0.45s ease-in-out infinite alternate; }
+@keyframes m-wag { from { transform: rotate(-14deg); } to { transform: rotate(16deg); } }
+@keyframes m-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-3px); } 70% { transform: translateY(0.5px); } }
+@keyframes m-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes m-scan { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .titlebar .center .crumb { gap: 4px; }
 .titlebar .center .crumb .title { flex: 0 1 auto; }
 .stamp b { color: var(--text); font-weight: 600; }
@@ -139,7 +159,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .app:has(.settings) [data-settings-toggle] { color: var(--text); background: var(--raise-2); }
 .undoredo { display: inline-flex; gap: 2px; }
 .qat .undoredo { margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--hair); }
-.titlebar .app-name { padding-left: 6px; }
 
 .stamp { height: 26px; padding: 0 7px; border-radius: var(--r-ctl); display: inline-flex; gap: 4px; align-items: center; }
 .stamp:hover, .stamp.on { background: var(--raise-2); }
@@ -1257,6 +1276,8 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 
 /* ── 처음 화면 ── */
 .home { position: relative; display: grid; min-height: 0; }
+/* 12월 눈 (Snow.tsx) — 화면 위에 깔되 마우스는 받지 않는다 */
+.home > .snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 /* 2026.12.02 : 왼쪽 탐색(가져오기 · 보기 · 폴더) + 오른쪽(주제 줄 · 카드). Library.tsx */
 /* 2026.12.03 : 좁은 창에서 카드 자리를 내주게 왼쪽 칸이 200px 까지 준다 */
 .lib { display: grid; grid-template-columns: clamp(200px, 21vw, 236px) minmax(0, 1fr); min-height: 0; }

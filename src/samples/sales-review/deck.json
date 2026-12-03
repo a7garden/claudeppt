@@ -1,0 +1,45 @@
+{
+ "format": "decko/1",
+ "title": "2027 상반기 온라인 매출 리뷰",
+ "size": {
+  "w": 1280,
+  "h": 720
+ },
+ "slides": [
+  {
+   "id": "s0wlbn9",
+   "file": "slides/s0wlbn9.html",
+   "title": "표지"
+  },
+  {
+   "id": "s3k9qa2",
+   "file": "slides/s3k9qa2.html",
+   "title": "상반기 요약"
+  },
+  {
+   "id": "s7m2xc4",
+   "file": "slides/s7m2xc4.html",
+   "title": "채널별 매출 추이"
+  },
+  {
+   "id": "sp4t8zd",
+   "file": "slides/sp4t8zd.html",
+   "title": "채널별 성과 비교"
+  },
+  {
+   "id": "sh6v1ne",
+   "file": "slides/sh6v1ne.html",
+   "title": "시사점"
+  },
+  {
+   "id": "sq9b5ry",
+   "file": "slides/sq9b5ry.html",
+   "title": "3분기 실행 과제"
+  }
+ ],
+ "theme": "theme.css",
+ "source": {
+  "kind": "new"
+ },
+ "template": "basic"
+}
