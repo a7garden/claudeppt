@@ -24,7 +24,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, writeDeck } from "./deck";
-import { changeKinds, templateDiff, updateKey } from "./tplUpdate";
+import { type Change, templateChanges, updateKey } from "./tplUpdate";
 import { COMP_ID, compFile, detachAll, detachIn, mainFrom, makeIn, newCompId, resetIn, syncSlide } from "./components";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
@@ -149,6 +149,8 @@ interface S {
 	/** 요청칸에 넣어 달라는 글 — 커서 자리에 끼우거나(whole 아님) 칸 전체를 바꾼다. k 는 같은 글을 거듭 보내도 다시 넣게 하는 표식 */
 	insertReq: { text: string; whole?: boolean; k: number } | null;
 	pins: Pin[];
+	/** 템플릿 업데이트 검토 — 바뀐 값 전후와 적용 · 건너뛰기 (TplReview.tsx · tplUpdate.ts). open 이면 판이 보인다 */
+	tplReview: TplReview | null;
 	/** 투표 수 — 투표 id → 보기마다 표 수 (polls.ts · 2026.12.03). 누가 무엇을 골랐는지는 소유자 앱만 들고(pollVoters) 공유에는 수만 간다 */
 	polls: Record<string, number[]>;
 	/** 표 하나 — 그 사람(voter)이 전에 넣은 표는 바뀐다. opt 가 null 이면 거둔다 · pollReset 결과를 지운다 */
@@ -779,6 +781,7 @@ function putDeck(get: () => S, set: Setter, deck: Deck, current: number) {
 /** 템플릿 업데이트 검토 (tplUpdate.ts · Figma 「라이브러리 업데이트」 · 2026.12.03) — 이 프레젠테이션의 템플릿이 theme.css 에 베낀 뒤로 바뀌었으면
  *  무엇이 바뀌었는지 알리고 「업데이트 적용」을 건넨다. 한 업데이트는 이번 실행에서 한 번만 묻고, 「건너뛰기」는 이 PC 가 기억한다 */
 const tplAsked = new Set<string>();
+export interface TplReview { name: string; changes: Change[]; open: boolean; apply: () => void; skip: () => void }
 let tplToast: S["toast"] = null;
 let tplWatch: (() => void) | null = null;
 let tplTimer = 0;
@@ -790,14 +793,19 @@ async function checkTemplate(get: () => S, set: Setter) {
 	const key = updateKey(id, tpl);
 	if (tplAsked.has(key) || localStorage.getItem(key)) return;
 	const css = await api.readText(dir, deck.theme || "theme.css").catch(() => null);
-	const diff = css == null ? null : templateDiff(css, tpl);
-	if (!diff?.length || get().dir !== dir) return;
+	const changes = css == null ? null : templateChanges(css, tpl);
+	if (!changes?.length || get().dir !== dir) return;
 	tplAsked.add(key);
-	const what = changeKinds(diff).map((k) => tNow(`tplKind_${k}` as Key)).join(" · ");
-	get().notify(tNow("tplUpdated").replace("{name}", tpl.name).replace("{what}", what), "ok", {
+	// 2026.12.03 : 알림 한 줄에 「강조 색 · 제목 글꼴」만 적던 것을 검토 판으로 — 무엇이 어떻게 바뀌는지 보여야 적용을 정한다 (TplReview.tsx)
+	const review: TplReview = {
+		name: tpl.name, changes, open: false,
+		apply: () => void get().applyTheme(tpl).then(() => { set({ tplReview: null }); get().notify(tNow("tplUpdateDone"), "ok"); }, (e) => get().notify(String(e), "err")),
+		skip: () => { try { localStorage.setItem(key, "1"); } catch {} set({ tplReview: null }); },
+	};
+	set({ tplReview: review });
+	get().notify(tNow("tplUpdated").replace("{name}", tpl.name).replace("{n}", String(changes.length)), "ok", {
 		sticky: true,
-		action: { label: tNow("tplApplyUpdate"), run: () => void get().applyTheme(tpl).then(() => get().notify(tNow("tplUpdateDone"), "ok"), (e) => get().notify(String(e), "err")) },
-		more: [{ label: tNow("tplSkip"), run: () => { try { localStorage.setItem(key, "1"); } catch {} set({ toast: null }); } }],
+		action: { label: tNow("tplReview"), run: () => { const r = get().tplReview; if (r) set({ tplReview: { ...r, open: true }, toast: null }); } },
 	});
 	tplToast = get().toast;
 }
@@ -805,6 +813,7 @@ async function checkTemplate(get: () => S, set: Setter) {
 function tplToastDone(get: () => S, set: Setter) {
 	if (tplToast && get().toast === tplToast) set({ toast: null });
 	tplToast = null;
+	set({ tplReview: null });
 }
 
 /** 여러 파일을 되돌리기 한 걸음으로 쓴다 (컴포넌트 만들기 · 맞추기 · 반영). group 을 주면 그 걸음에 잇는다.
@@ -1449,6 +1458,7 @@ export const useDeck = create<S>()((set, get) => ({
 	tool: "select",
 	insertReq: null,
 	pins: [],
+	tplReview: null,
 	polls: {},
 	vote: (poll, opt, voter) => {
 		const { dir } = get();
@@ -1640,7 +1650,7 @@ export const useDeck = create<S>()((set, get) => ({
 		if (id) await api.close(id).catch(() => {});
 		if (id && !remote) await api.windowClaim(null).catch(() => {});
 		pollVoters = {};
-		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], polls: {}, assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
+		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], polls: {}, tplReview: null, assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
 		// 닫은 프레젠테이션의 슬라이드 창은 더 말을 받지 않는다 — 남은 것을 비운다
 		get().frames.clear();
 	},

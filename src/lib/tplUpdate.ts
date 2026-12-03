@@ -2,7 +2,7 @@
 //
 // 프레젠테이션은 템플릿 id 만 적어 두고(deck.json template), 색 · 글꼴 · 글자 크기는 theme.css 의 템플릿 구획에 「적용」할 때 베껴 넣는다.
 // 그래서 설정에서 템플릿을 고치면 Claude 가 받는 규칙(prompt.ts templateRules)은 새 값인데 쪽은 옛 값으로 그려져 둘이 어긋난다.
-// 열 때 · 템플릿을 고칠 때 두 값을 견주어, 다르면 무엇이 바뀌었는지 알리고 「업데이트 적용」을 건넨다. 건너뛴 업데이트는 이 PC 가 기억한다
+// 열 때 · 템플릿을 고칠 때 두 값을 견주어, 다르면 알리고 검토 판(TplReview.tsx)에 바뀐 값 전후를 보인다. 건너뛴 업데이트는 이 PC 가 기억한다
 import { templateBlock } from "./deck";
 import type { Template } from "./settings";
 
@@ -19,24 +19,24 @@ export function tplBlockOf(css: string) {
 	return a >= 0 && b > a ? css.slice(a, b) : null;
 }
 
-/** 바뀐 변수 이름 — 템플릿과 프레젠테이션이 같으면 빈 배열, 견줄 수 없으면 null.
- *  변수만 본다: 구획 첫 줄(템플릿 이름)과 줄 바꿈 · 띄어쓰기는 다르기만 해서는 업데이트가 아니다 */
-export function templateDiff(css: string, tpl: Template): string[] | null {
+/** 바뀐 값 한 줄 — 검토 판(TplReview.tsx)이 전후를 견줘 보인다. kind 로 그리는 꼴이 갈린다(색 칸 · 글꼴 견본 · 수).
+ *  --muted · --line · --soft 는 글자 · 바탕 색에서 지어지므로 따로 보이지 않는다 */
+export interface Change { v: string; kind: "color" | "font" | "num"; before: string | null; after: string | null }
+const DERIVED = new Set(["--muted", "--line", "--soft"]);
+export function templateChanges(css: string, tpl: Template): Change[] | null {
 	const cur = tplBlockOf(css);
 	if (cur == null) return null;
 	const a = varsOf(cur), b = varsOf(templateBlock(tpl));
-	return [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k));
+	const kind = (v: string): Change["kind"] => (/^--(ink|paper|accent|c\d+)$/.test(v) ? "color" : /^--font(-head)?$/.test(v) ? "font" : "num");
+	// 차례 — 색 · 글꼴 · 글자 위계 · 모양. 사람이 먼저 알아보는 것부터
+	const rank = (v: string) => ["--ink", "--paper", "--accent"].includes(v) ? 0 : /^--c\d/.test(v) ? 1 : /^--font/.test(v) ? 2 : /^--f[sw]-/.test(v) ? 3 : 4;
+	return [...new Set([...a.keys(), ...b.keys()])]
+		.filter((v) => !DERIVED.has(v) && a.get(v) !== b.get(v))
+		.sort((x, y) => rank(x) - rank(y))
+		.map((v) => ({ v, kind: kind(v), before: a.get(v) ?? null, after: b.get(v) ?? null }));
 }
-
-/** 바뀐 변수 → 사람이 읽는 묶음 이름 (글자색 · 강조색 · 보조 색 · 글꼴 · 글자 크기 …). 같은 묶음은 한 번만 */
-export type ChangeKind = "ink" | "paper" | "accent" | "palette" | "font" | "headFont" | "scale" | "radius" | "stroke" | "margin" | "other";
-export function changeKinds(names: string[]): ChangeKind[] {
-	const kind = (n: string): ChangeKind =>
-		n === "--ink" ? "ink" : n === "--paper" ? "paper" : n === "--accent" ? "accent" : /^--c\d+$/.test(n) ? "palette"
-			: n === "--font" ? "font" : n === "--font-head" ? "headFont" : /^--f[sw]-/.test(n) ? "scale"
-				: n === "--radius" ? "radius" : n === "--stroke" ? "stroke" : n === "--margin" ? "margin" : "other";
-	return [...new Set(names.map(kind))];
-}
+/** 글꼴 변수 값 → 첫 글꼴 이름. 제목 글꼴이 본문 글꼴을 따르면(var(--font)) null */
+export const fontName = (v: string | null) => (!v || v.startsWith("var(") ? null : (/^\s*["']?([^"',]+)/.exec(v)?.[1] ?? v).trim());
 
 /** 업데이트 하나를 가리키는 글 — 건너뛴 것을 이 PC 에 적어 둘 열쇠. 템플릿이 또 바뀌면 다른 열쇠라 다시 알린다 */
 export function updateKey(deckId: string, tpl: Template) {

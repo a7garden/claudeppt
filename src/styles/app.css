@@ -438,6 +438,27 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .findbar.linkbox { width: 380px; }
 .findbar.linkbox .head b { font-size: 12.5px; color: var(--text); }
 .findbar .grow { flex: 1; }
+/* 템플릿 업데이트 검토 (TplReview.tsx · 2026.12.03) — 바뀐 값 전후 표. 색은 칸, 글꼴은 견본, 크기는 수 */
+.findbar.tplbox { z-index: 8; width: 400px; gap: 10px; padding: 12px; }
+.findbar.tplbox .head b { font-size: 13px; color: var(--text); }
+.tplbox .lead { margin: 0; font-size: 12px; line-height: 1.55; color: var(--dim); }
+.tplbox .diff { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tplbox .diff th { padding: 6px 8px 6px 0; text-align: left; font-weight: 500; color: var(--dim); white-space: nowrap; vertical-align: middle; }
+.tplbox .diff td { padding: 6px 0; vertical-align: middle; color: var(--text); }
+.tplbox .diff tr + tr th, .tplbox .diff tr + tr td { border-top: 1px solid var(--hair); }
+.tplbox .diff td.arrow { padding: 0 8px; color: var(--faint); }
+.tplbox .v { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.tplbox .v .sw { width: 16px; height: 16px; border-radius: 4px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.tplbox .v.font { flex-direction: column; align-items: flex-start; gap: 0; font-size: 15px; line-height: 1.2; }
+.tplbox .v.font small { font-family: var(--ui, inherit); font-size: 10.5px; color: var(--faint); }
+.tplbox .v.none { color: var(--faint); }
+.tplbox .note { margin: 0; font-size: 11.5px; color: var(--faint); }
+.tplbox .foot { gap: 6px; padding-top: 4px; }
+.findbar.tplbox .foot button.wide { height: 28px; padding: 0 14px; }
+/* 건너뛰기는 지우기가 아니다 — 빨간 링크 글로 두면 위험한 일처럼 보였다 */
+.findbar.tplbox .foot button.link { color: var(--dim); }
+.findbar.tplbox .foot button.primary { color: #fff; background: var(--accent); outline: none; }
+.findbar.tplbox .foot button.primary:hover:not(:disabled) { color: #fff; background: var(--accent); filter: brightness(1.08); }
 /* 선택 영역 색 (Paints.tsx) — 쓰인 색 한 줄에 칸 · 코드 · 테마 이름 · 쓰인 자리 · 수. 줄을 누르면 그 아래에 색 판이 펼쳐진다 */
 .findbar.paintbox { z-index: 7; width: 320px; max-height: min(520px, calc(100% - 24px)); }
 .findbar.paintbox .head b { font-size: 12.5px; color: var(--text); }

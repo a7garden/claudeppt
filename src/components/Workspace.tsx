@@ -62,6 +62,7 @@ import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { compAct, compItems } from "./CompMenu";
 import { PaintBox } from "./Paints";
+import { TplReview } from "./TplReview";
 import { useZoomThumbs } from "./Zoom";
 import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
@@ -1431,6 +1432,8 @@ function Stage() {
 			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={canUndoMark} recede={flow || scrollY} />}
 			{!preview && !flow && <FindBar win={win} info={selInfo} />}
 			{!preview && !flow && findOpen === "paints" && <PaintBox win={win} />}
+			{/* 템플릿 업데이트 검토 — 알림의 「검토」로 연다 (store checkTemplate · 2026.12.03) */}
+			{!preview && <TplReview />}
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
