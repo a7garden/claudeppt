@@ -611,7 +611,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 								<div className="decks" onPointerDown={(e) => { if (e.target === e.currentTarget && sel.size) setSel(new Set()); }}>
 									{binShown.map((it) => (
 										<TrashCard key={it.id} it={it} thumb={binThumb.get(it.id)!} t={t} lang={lang} from={fromOf(it)} selected={sel.has(it.id)} selecting={sel.size > 0}
-											onPick={(e) => pick(e, it.id)} onRestore={() => void restore([it])} onMenu={(e) => binMenu(e, it)} />
+											onPick={(e) => pick(e, it.id)} onMenu={(e) => binMenu(e, it)} />
 									))}
 								</div>
 							)}
@@ -841,10 +841,11 @@ function DeckCard(p: {
 	);
 }
 
-/** 휴지통 카드: 휴지통 안에서는 열지 않는다(열면 휴지통 폴더에 고친 판이 쌓인다). 누르면 고르고, 오른쪽 위 단추로 복원한다 */
+/** 휴지통 카드: 휴지통 안에서는 열지 않는다(열면 휴지통 폴더에 고친 판이 쌓인다). 누르면 고르고, 오른쪽 위 「⋯」에서 복원 · 영구 삭제한다.
+ *  2026.12.03 : 복원 단추를 따로 두지 않고 「⋯」 하나만 늘 띄운다 (사용자: 손을 올려야 보여 찾기 어렵고, 단추가 둘이라 헷갈린다) */
 function TrashCard(p: {
 	it: TrashItem; thumb: LibItem; t: ReturnType<typeof useT>; lang: string; from: string; selected: boolean; selecting: boolean;
-	onPick: (e: React.MouseEvent) => void; onRestore: () => void; onMenu: (e: React.MouseEvent | MouseEvent) => void;
+	onPick: (e: React.MouseEvent) => void; onMenu: (e: React.MouseEvent | MouseEvent) => void;
 }) {
 	const { it, t } = p;
 	return (
@@ -863,7 +864,6 @@ function TrashCard(p: {
 			</button>
 			<div className="corner">
 				<button className="more" aria-label={t("deckMenu")} title={t("deckMenu")} onClick={(e) => p.onMenu(below(e.currentTarget))}>⋯</button>
-				<button className="restore" aria-label={t("trashRestore")} title={t("trashRestore")} onClick={p.onRestore}><Ico d={ICON.restore} /></button>
 			</div>
 		</div>
 	);
