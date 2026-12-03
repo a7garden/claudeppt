@@ -193,6 +193,9 @@ body.read #stage,body.read #notes,body.read #note{display:none}
 body.read #read{display:block}
 body.read #bar{opacity:1}
 .page{max-width:1100px;margin:0 auto 32px}
+#read header{max-width:1100px;margin:8px auto 20px;padding:0 2px;color:#eee}
+#read header h1{margin:0;font-size:20px;font-weight:700;line-height:1.35}
+#read header p{margin:4px 0 0;font-size:13px;color:#999}
 .page .frame{position:relative;width:100%;overflow:hidden;border-radius:6px;background:#fff}
 .page .frame iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
 .page h2{margin:10px 2px 0;font-size:15px;font-weight:600;color:#eee}
@@ -268,7 +271,9 @@ function rfit(pg){var fr=pg.firstChild,f=fr.firstChild,s=fr.clientWidth/W;fr.sty
 function load(pg,on){var fr=pg.firstChild,i=+pg.getAttribute("data-i");
 if(on&&!fr.firstChild){var f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.setAttribute("allow","autoplay; fullscreen");f.title=S[i].title||String(i+1);f.srcdoc=fill(S[i].html);fr.appendChild(f);rfit(pg)}
 else if(!on&&fr.firstChild)fr.removeChild(fr.firstChild)}
+// 머리 — 무엇을 받았는지(제목 · 쪽 수). 휴대폰으로 링크를 연 사람은 첫 쪽보다 이것을 먼저 찾는다 (2026.12.03)
 function build(){if(pages.length)return;
+var hd=document.createElement("header"),h1=document.createElement("h1"),hp=document.createElement("p");h1.textContent=${JSON.stringify(title).replace(/</g, "\\u003c")};hp.textContent=${JSON.stringify(ko ? "슬라이드 {n}장" : "{n} slides").replace(/</g, "\\u003c")}.replace("{n}",S.length);hd.appendChild(h1);hd.appendChild(hp);read.appendChild(hd);
 S.forEach(function(s,i){var pg=document.createElement("section");pg.className="page";pg.setAttribute("data-i",i);var fr=document.createElement("div");fr.className="frame";pg.appendChild(fr);
 var h=document.createElement("h2");var n=document.createElement("i");n.textContent=String(i+1);h.appendChild(n);h.appendChild(document.createTextNode(s.title||"${ko ? "제목 없음" : "Untitled"}"));pg.appendChild(h);
 if(s.notes){var p=document.createElement("p");p.textContent=s.notes;pg.appendChild(p)}read.appendChild(pg);pages.push(pg)});
@@ -285,7 +290,7 @@ if(i!==rcur){rcur=i;mark(i)}})},{passive:true});
 function goRead(i){i=Math.max(0,Math.min(S.length-1,i));var pg=pages[i];held=Date.now();if(pg)pg.scrollIntoView({block:"start",behavior:calm?"auto":"smooth"});rcur=i;mark(i)}
 function setMode(r){if(r===isRead())return;var at=Math.max(0,r?cur:rcur);body.classList.toggle("read",r);document.getElementById("mode").setAttribute("aria-pressed",String(r));
 // 넘겨 보기의 쪽 창은 걷는다 — 뒤에서 움직임 · 라이브 요소가 돌지 않게. 돌아오면 지금 쪽부터 다시 띄운다
-if(r){clearTimeout(timer);for(var k in slots){slots[k].remove();delete slots[k]}build();pages.forEach(rfit);var pg=pages[at];held=Date.now();if(pg)read.scrollTop=pg.offsetTop-12;rcur=at;mark(at)}
+if(r){clearTimeout(timer);for(var k in slots){slots[k].remove();delete slots[k]}build();pages.forEach(rfit);var pg=pages[at];held=Date.now();if(pg)read.scrollTop=at?pg.offsetTop-12:0;rcur=at;mark(at)}
 else{cur=-1;go(at,true)}}
 function toggle(c,id){var on=body.classList.toggle(c);document.getElementById(id).setAttribute("aria-pressed",String(on));return on}
 function key(k,shift){

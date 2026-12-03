@@ -49,8 +49,9 @@
 //   settle {req}        다 그려지면 답         settled {req}             글꼴 · 자동 맞춤까지 끝났다 (앱이 옛 쪽 창을 걷는다)
 //   html {req}          그려진 문서 (HTML 내보내기)  htmled {req, data: {html, base}}
 //   liveRects {req}     라이브 요소 자리 (쇼)     liveRects {req, rects: [{x,y,w,h}]}
-//   paints {req}        선택 영역 색 목록         paints {req?, scope, list: [{hex,alpha,n,kinds}]}   바꾼 뒤에는 req 없이 다시 보낸다
-//   cmd selectSame · paintSwap {from, to}      sameFound {n}             같은 것을 몇 개 더 골랐는지
+//   paints {req, whole} 선택 영역 색 목록         paints {req?, scope, picked, list: [{hex,alpha,n,kinds}], theme}   바꾼 뒤에는 req 없이 다시 보낸다
+//   paintHover {key, whole}  그 색을 쓴 곳에 점선 테 (key 가 없으면 걷는다)
+//   cmd selectSame · paintSwap {pairs: [{from, to}], whole}      sameFound {n}             같은 것을 몇 개 더 골랐는지
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
@@ -172,6 +173,8 @@
 		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		/* 컴포넌트 인스턴스는 보라 테로 — 고친 것이 원본과 이어진 부품이라는 것이 보이게 (Figma 와 같은 색 · 2026.12.03) */
 		[data-deck-edit] [data-comp][data-deck-sel] { outline-color: #9747ff !important }
+		/* 선택 영역 색 판의 줄에 올린 동안 — 그 색을 쓴 곳 (paintMark) */
+		[data-deck-edit] [data-deck-paint] { outline: calc(1.5px / var(--deck-z, 1)) dashed #2b6cb0 !important; outline-offset: calc(2px / var(--deck-z, 1)) }
 		/* 같은 것 n 칩에 올린 동안 — 함께 고를 것들 (sameShow) */
 		[data-deck-edit] [data-deck-same] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
@@ -512,10 +515,22 @@
 		}
 		return out;
 	};
-	/** 색 범위 — 고른 것, 없으면 쪽 전체 */
-	const paintScope = () => (sel ? picks() : [root]);
+	/** 색 범위 — 고른 것, 없거나 whole 이면 쪽 전체 (판의 「고른 것 · 이 슬라이드」 · 2026.12.03) */
+	let paintWhole = false;
+	const paintScope = () => (sel && !paintWhole ? picks() : [root]);
 	const ckey = (c) => c.hex + (c.alpha < 1 ? "/" + c.alpha : "");
-	/** 범위에 쓰인 색 목록 — 많이 쓴 것부터. kinds 는 어디에 쓰였는지 (글자 · 바탕 · 테두리 · 그림) */
+	/** 테마 색 — 변수 이름 → 그려지는 색(hex). color-mix 로 지은 --muted · --line · --soft 도 그려진 값으로 견준다 */
+	const THEME_VARS = ["--ink", "--paper", "--accent", "--muted", "--line", "--soft", "--c1", "--c2", "--c3", "--c4", "--c5", "--c6"];
+	const themeHex = () => {
+		const out = {}, rs = getComputedStyle(document.documentElement);
+		for (const v of THEME_VARS) {
+			if (!rs.getPropertyValue(v).trim()) continue;
+			const c = color(rgbOf(`var(${v})`));
+			if (c && c.alpha === 1) out[v] = c.hex;
+		}
+		return out;
+	};
+	/** 범위에 쓰인 색 목록 — 많이 쓴 것부터. kinds 는 어디에 쓰였는지 (글자 · 바탕 · 테두리 · 그림). theme 은 테마 색 (판이 테마 밖 색을 가린다) */
 	const paintList = () => {
 		const m = new Map();
 		for (const u of paintUses(paintScope())) {
@@ -525,7 +540,13 @@
 			if (!it.kinds.includes(kind)) it.kinds.push(kind);
 			m.set(key, it);
 		}
-		return { scope: sel ? "sel" : "slide", list: [...m.values()].sort((a, b) => b.n - a.n) };
+		return { scope: sel && !paintWhole ? "sel" : "slide", picked: sel ? picks().length : 0, list: [...m.values()].sort((a, b) => b.n - a.n), theme: themeHex() };
+	};
+	/** 판의 줄에 올린 색을 쓰는 곳에 점선 테 — key 가 없으면 걷는다 */
+	const paintMark = (key) => {
+		for (const x of root.querySelectorAll("[data-deck-paint]")) x.removeAttribute("data-deck-paint");
+		if (!key) return;
+		for (const u of paintUses(paintScope())) if (ckey(u.c) === key) (u.el.namespaceURI === "http://www.w3.org/2000/svg" ? u.el.ownerSVGElement || u.el : u.el).setAttribute("data-deck-paint", "");
 	};
 	/** SVG 채우기 · 윤곽선이 currentColor 에서 오는가 — 그러면 그 SVG 의 글자 색을 바꾼다 (아이콘마다 길 수십 개에 fill 을 박지 않게) */
 	const fromCurrent = (el, k) => {
@@ -535,26 +556,29 @@
 		}
 		return null;
 	};
-	/** 범위 안에서 from 색을 모두 to 로 — 한 걸음으로 쓴다. 반투명 색은 그 투명도를 지킨다 */
-	const swapPaint = (from, to) => {
-		if (!from || !to) return;
+	/** 범위 안에서 색을 바꾼다 — pairs 는 [{from, to}]. 여럿이어도 한 걸음으로 쓴다(판의 「테마 밖 색 모두 바꾸기」). 반투명 색은 그 투명도를 지킨다 */
+	const swapPaint = (pairs) => {
+		pairs = (Array.isArray(pairs) ? pairs : []).filter((p) => p && p.from && typeof p.to === "string" && p.to);
+		if (!pairs.length) return;
 		if (edit) edit.el.blur();
-		const scope = paintScope(), key = ckey(from);
-		const val = from.alpha < 1 ? `color-mix(in srgb, ${to} ${Math.round(from.alpha * 100)}%, transparent)` : to;
+		paintMark(null);
+		const scope = paintScope(), want = new Map(pairs.map((p) => [ckey(p.from), p]));
 		const put = new Map();
-		const set = (el, k) => put.set(el, { ...(put.get(el) || {}), [k]: val });
+		const set = (el, k, val) => put.set(el, { ...(put.get(el) || {}), [k]: val });
 		const inScope = (x) => scope.some((s) => s === x || s.contains(x));
 		for (const u of paintUses(scope)) {
-			if (ckey(u.c) !== key) continue;
+			const key = ckey(u.c), p = want.get(key);
+			if (!p) continue;
+			const val = p.from.alpha < 1 ? `color-mix(in srgb, ${p.to} ${Math.round(p.from.alpha * 100)}%, transparent)` : p.to;
 			if (u.k === "color") {
 				// 같은 색을 물려준 윗 요소까지 오른다 — 목록 항목마다가 아니라 목록 하나에 쓴다. 쪽 뿌리와 범위 밖은 넘지 않는다
 				let o = u.el;
 				while (o.parentElement && o.parentElement !== root && inScope(o.parentElement) && ckey(color(css(o.parentElement).color) || { hex: "", alpha: 1 }) === key) o = o.parentElement;
-				set(o, "color");
+				set(o, "color", val);
 			} else if (u.k === "fill" || u.k === "stroke") {
 				const svg = fromCurrent(u.el, u.k);
-				if (svg) set(svg, "color"); else set(u.el, u.k);
-			} else set(u.el, u.k);
+				if (svg) set(svg, "color", val); else set(u.el, u.k, val);
+			} else set(u.el, u.k, val);
 		}
 		if (!put.size) return;
 		together(() => { for (const [el, st] of put) setStyle(el, st); });
@@ -2720,7 +2744,8 @@
 		if (cmd === "selectAll") return selectAll();
 		if (cmd === "selectSame") return selectSame();
 		if (cmd === "pollHide") return pollHideCmd(!!v);
-		if (cmd === "paintSwap") return swapPaint(v?.from, v?.to);
+		// 판이 고른 범위(whole: 이 슬라이드)로 바꾼다 · v 는 {pairs, whole} (2026.12.03 · 전에는 {from, to} 하나)
+		if (cmd === "paintSwap") { paintWhole = !!v?.whole; return swapPaint(v?.pairs); }
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
 		if (cmd === "frame") return frameSel(v);
@@ -6433,7 +6458,11 @@
 			catch (err) { post({ t: "htmled", req: m.req, error: String(err) }); }
 		} else if (m.t === "paints") {
 			// 선택 영역 색 — 고른 것(없으면 쪽 전체)에 쓰인 색 목록 (리본 「홈 › 편집 › 선택 영역 색」)
-			post({ t: "paints", req: m.req, ...(mode === "edit" ? paintList() : { scope: "slide", list: [] }) });
+			paintWhole = !!m.whole;
+			post({ t: "paints", req: m.req, ...(mode === "edit" ? paintList() : { scope: "slide", picked: 0, list: [], theme: {} }) });
+		} else if (m.t === "paintHover") {
+			// 판의 줄에 올린 색 · 내렸다 — 그 색을 쓴 곳에 점선 테 (2026.12.03)
+			if (mode === "edit") { paintWhole = !!m.whole; paintMark(typeof m.key === "string" ? m.key : null); }
 		} else if (m.t === "liveRects") {
 			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes). 투표 상자도 — 쇼에서 보기를 눌러 표를 넣는다 (2026.12.03)
 			const S = root.getBoundingClientRect();

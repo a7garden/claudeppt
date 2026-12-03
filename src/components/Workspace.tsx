@@ -430,7 +430,7 @@ function dragSlide(e: React.DragEvent, id: string) {
 }
 
 /** 쪽 상태 하위 메뉴 — 고른 쪽들의 상태를 한 걸음으로 바꾼다. 모두 같은 상태면 그 줄에 표 (2026.12.03 · Figma 「Ready for dev」) */
-function statusItems(ids: string[], t: ReturnType<typeof useT>): MenuItem {
+function statusItems(ids: string[], t: ReturnType<typeof useT>): MenuItem & { sub: MenuItem[] } {
 	const st = useDeck.getState();
 	const slides = (st.deck?.slides ?? []).filter((s) => ids.includes(s.id));
 	const now = slides.every((s) => s.status === slides[0]?.status) ? slides[0]?.status ?? null : undefined;
@@ -445,11 +445,47 @@ function statusItems(ids: string[], t: ReturnType<typeof useT>): MenuItem {
 	};
 }
 
-/** 쪽 상태 표 — 쪽 목록 번호 칸. 상태가 없으면 아무것도 그리지 않는다 */
-function StatusTag({ status }: { status?: SlideStatus }) {
+/** 쪽 상태 표 — 쪽 목록 번호 칸. 상태가 없으면 아무것도 그리지 않는다. 누르면 그 자리에서 상태를 바꾼다 (2026.12.03 · 전에는 우클릭 하위 메뉴뿐이었다) */
+function StatusTag({ id, status, readOnly }: { id: string; status?: SlideStatus; readOnly: boolean }) {
 	const t = useT();
 	if (!status) return null;
-	return <span className={"status " + status} title={`${t("statusMenu")} · ${t(`status_${status}`)}`}>{t(`statusShort_${status}`)}</span>;
+	const title = `${t("statusMenu")} · ${t(`status_${status}`)}`;
+	if (readOnly) return <span className={"status " + status} title={title}>{t(`statusShort_${status}`)}</span>;
+	return <button className={"status " + status} title={title} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); openMenu(e, statusItems([id], t).sub); }}>{t(`statusShort_${status}`)}</button>;
+}
+
+/** 검토 진행 띠 — 쪽 목록 머리. 쪽마다 한 칸을 차례대로 상태 색으로 칠하고 「확정 n / 전체」를 붙인다 (2026.12.03 · Figma 「Ready for dev」).
+ *  칸을 누르면 그 쪽으로, 「다음 검토」는 지금 쪽 뒤의 검토 요청 쪽으로(끝이면 처음부터). 상태를 단 쪽이 하나도 없으면 그리지 않는다 */
+function ReviewStrip() {
+	const t = useT();
+	const slides = useDeck((s) => s.deck?.slides);
+	const current = useDeck((s) => s.current);
+	if (!slides?.some((s) => s.status)) return null;
+	const done = slides.filter((s) => s.status === "done").length, review = slides.filter((s) => s.status === "review").length;
+	const next = () => {
+		const n = slides.length;
+		// 누른 때의 지금 쪽 — 그린 때의 값은 잇달아 누르면 한 박자 늦다
+		const at = useDeck.getState().current;
+		for (let k = 1; k <= n; k++) { const i = (at + k) % n; if (slides[i].status === "review") return useDeck.getState().setCurrent(i); }
+	};
+	return (
+		<div className="review-strip">
+			<div className="cells" role="list" aria-label={t("reviewStrip")}>
+				{slides.map((s, i) => (
+					<button key={s.id} role="listitem" className={"cell " + (s.status ?? "none") + (i === current ? " on" : "")}
+						onClick={() => useDeck.getState().setCurrent(i)} title={`${i + 1} · ${s.status ? t(`status_${s.status}`) : t("statusNone")}${s.title ? ` · ${s.title}` : ""}`} aria-label={`${i + 1}`} />
+				))}
+			</div>
+			{/* 목록 폭이 좁아 한 줄에 다 넣으면 가운뎃점이 줄 끝에 매달렸다 — 확정 수와 남은 검토를 두 줄로 */}
+			<div className="sum"><b>{t("reviewDone").replace("{n}", String(done)).replace("{all}", String(slides.length))}</b></div>
+			{review > 0 && (
+				<div className="sum">
+					<span>{t("reviewLeft").replace("{n}", String(review))}</span>
+					<button className="next" onClick={next} title={t("reviewNextHint")}>{t("reviewNext")} ›</button>
+				</div>
+			)}
+		</div>
+	);
 }
 
 /** 쪽 하나의 우클릭 항목 — 쪽 목록 · 이어 보기가 같이 쓴다. 빼기는 Delete 키와 같다.
@@ -837,6 +873,7 @@ function Rail() {
 				</div>
 			)}
 			{board && <AssignBoard onClose={() => setBoard(false)} />}
+			{!preview && <ReviewStrip />}
 			{deck.slides.map((sl, i) => {
 				const isMine = !!assign[sl.id]?.includes(me);
 				const sec = secs.find((r) => i >= r.from && i < r.to);
@@ -865,7 +902,7 @@ function Rail() {
 							{vs && <span className="drift">{vs === "added" ? t("vsAdded") : t("vsChangedOne")}</span>}
 							{/* Claude 가 이 쪽을 만지는 중 — 핀 점 · 「바뀜」 과 같은 번호 칸에. 글 띠를 미리보기 위에 얹으면 작은 쪽 그림을 가린다 */}
 							{claudeAt.has(sl.file) && !preview && <span className={"claude-at " + claudeAt.get(sl.file)} role="img" title={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`} aria-label={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`}>✻</span>}
-							<StatusTag status={sl.status} />
+							<StatusTag id={sl.id} status={sl.status} readOnly={!!preview} />
 							<AssignTag slideId={sl.id} />
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
