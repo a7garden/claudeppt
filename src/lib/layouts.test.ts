@@ -117,3 +117,13 @@ describe("덱 레이아웃 (마스터 보기)", () => {
 		expect(withLayoutId(`<section class="slide" data-layout="a">`, "b")).toBe(`<section data-layout="b" class="slide">`);
 	});
 });
+
+// 원본 그대로 템플릿 — 가져온 쪽을 틀로 (2026.12.03)
+describe("markTextPlaceholders", () => {
+	it("제목 글은 title, 나머지 글은 text · text2, 글 없는 도형 · 그림은 그대로 둔다", async () => {
+		const { markTextPlaceholders } = await import("./layouts");
+		const out = markTextPlaceholders(`<section class="slide"><div>회사 소개서 표지</div><div><svg></svg></div><div>부제 글</div><div><img src="a.png"></div><p>셋째 글</p></section>`, "회사 소개서 표지");
+		const sec = new DOMParser().parseFromString(out, "text/html").querySelector("section")!;
+		expect([...sec.children].map((c) => c.getAttribute("data-ph"))).toEqual(["title", null, "text", null, "text2"]);
+	});
+});

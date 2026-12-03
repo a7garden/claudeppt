@@ -3,12 +3,14 @@
 
 fn main() {
     // 명령 인자가 있으면 창 없이 CLI 로 돈다 (cli.rs) — 앱 밖 Claude Code 가 이 길로 앱을 부린다
+    // 옛 이름(ClaudePPT)의 앱 데이터 · 화면 저장소 · 스킬을 옮긴다. CLI 가 먼저 불려도 새 자리를 보게 맨 먼저 부른다 (legacy.rs)
+    decko_lib::legacy::app();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if claudeppt_lib::cli::wants(&args) {
+    if decko_lib::cli::wants(&args) {
         attach_console();
-        std::process::exit(claudeppt_lib::cli::main(args));
+        std::process::exit(decko_lib::cli::main(args));
     }
-    claudeppt_lib::run()
+    decko_lib::run()
 }
 
 /// 배포 빌드는 창 프로그램이라 콘솔이 없다. 터미널에서 직접 부르면 부른 쪽 콘솔에 붙어 글을 찍는다.

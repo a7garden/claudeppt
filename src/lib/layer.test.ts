@@ -27,7 +27,7 @@ describe("틀 파일의 그림", () => {
 		expect(p).toContain(`data-layout="Lx"`);
 	});
 	const deck = (over: Partial<Deck> = {}): Deck => ({
-		format: "claudeppt/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
+		format: "decko/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
 		slides: [{ id: "a", file: "slides/a.html", layout: "Lx" }, { id: "b", file: "slides/b.html", layout: "title" }, { id: "c", file: "slides/c.html", layout: "Lx", hideBg: true }],
 		layouts: [{ id: "title" }, { id: "Lx", name: "회사 본문", file: "layouts/Lx.html" }], master: "layouts/master.html", ...over,
 	});
@@ -58,10 +58,10 @@ describe("마스터 · 레이아웃 도형으로 옮기기", () => {
 	});
 	it("받는 쪽 번호 다음부터 다시 매기고 관계 id 를 바꾼다", () => {
 		const target = `<p:sldLayout><p:cSld><p:spTree><p:cNvPr id="1"/><p:sp><p:cNvPr id="7" name="x"/></p:sp></p:spTree></p:cSld></p:sldLayout>`;
-		const out = putShapes(target, shapesOf(slideXml), new Map([["rId4", "rIdCppt11"]]));
+		const out = putShapes(target, shapesOf(slideXml), new Map([["rId4", "rIdDecko11"]]));
 		expect(out).toContain(`<p:cNvPr id="8" name="a"/>`);
 		expect(out).toContain(`<p:cNvPr id="9" name="p"/>`);
-		expect(out).toContain(`r:embed="rIdCppt11"`);
+		expect(out).toContain(`r:embed="rIdDecko11"`);
 		expect(out.indexOf(`name="a"`)).toBeGreaterThan(out.indexOf(`name="x"`));
 	});
 	it("배경 그래픽 숨기기 — showMasterSp=\"0\" 한 번", () => {
@@ -97,6 +97,6 @@ describe("마스터 · 레이아웃 도형으로 옮기기", () => {
 		const media = /Target="\.\.\/media\/(layer2-[^"]+)"/.exec(lrels)![1];
 		expect(main.file(`ppt/media/${media}`)).toBeTruthy();
 		main.file("ppt/slides/slide2.xml", hideMasterSp(await main.file("ppt/slides/slide2.xml")!.async("string")));
-		if (process.env.CPPT_LAYER_OUT) (await import("node:fs")).writeFileSync(process.env.CPPT_LAYER_OUT, await main.generateAsync({ type: "uint8array" }));
+		if (process.env.DECKO_LAYER_OUT) (await import("node:fs")).writeFileSync(process.env.DECKO_LAYER_OUT, await main.generateAsync({ type: "uint8array" }));
 	});
 });

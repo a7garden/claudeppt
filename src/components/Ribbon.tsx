@@ -47,13 +47,14 @@ import { IMAGE_EXT } from "../lib/attach";
 import type { ChartSpec } from "../lib/chart";
 import type { Anim } from "../lib/deck";
 import { fontIndex } from "../lib/fonts";
+import { parseLen } from "../lib/units";
 import type { TblDir, TblInfo } from "../lib/tableStyle";
 import { appCmd } from "../lib/appCmd";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { openMenu } from "./ContextMenu";
+import { type MenuItem, openMenu, under } from "./ContextMenu";
 import { LINE_HEIGHTS, MARKS, nextSize, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
@@ -68,14 +69,32 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
-import { useSelPane } from "./SelPane";
+import { CompInsert, SelChips } from "./CompMenu";
+import { pollHtml } from "../lib/polls";
+import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
 import { useGlide } from "../lib/glide";
+import { pickedIds } from "../lib/railSel";
 
 export interface SelInfo {
 	tag: string;
+	/** 고른 것이 든 컴포넌트 인스턴스의 id (rt.js · components.ts). 여러 개를 골랐으면 null */
+	comp?: string | null;
+	/** 이 쪽에서 더 고를 수 있는 같은 부품 수 (rt.js sameOf · 미니 도구 모음 「같은 것 n」) */
+	same?: number;
+	/** 고른 것이 든 투표 상자의 id (rt.js 투표 · polls.ts) */
+	poll?: string | null;
+	/** 그 투표의 결과를 숨겨 두었나 (data-poll-hide) */
+	pollHide?: boolean;
+	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
+	inside?: boolean;
+	inner?: boolean;
+	/** 계층 경로 — 쪽의 첫 개체부터 고른 개체까지 (상태 표시줄 경로 막대 · rt.js trailOf). 여러 개를 골랐으면 null */
+	trail?: { path: number[]; name: ObjRow["name"] }[] | null;
+	/** 고른 것의 자리(자식 번호 길) — 값 칸이 열릴 때 잡아 두는 대상 */
+	target?: number[] | null;
 	editing: boolean;
 	/** 옮기기 · 크기 · 맞춤을 할 수 있다 (절대 위치 상자, 흐름 배치의 덩이 요소) */
 	box: boolean;
@@ -145,6 +164,10 @@ export interface SelInfo {
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
 	groupable: boolean;
 	grouped: boolean;
+	/** 자동 레이아웃 — 틀로 묶을 수 있다 · 고른 상자의 틀 값(flex · grid 면) · 자동 레이아웃으로 만든 틀이다 (rt.js frameSel · layoutOf) */
+	framable?: boolean;
+	layout?: Layout | null;
+	frame?: boolean;
 	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기. turn 은 돌리고 뒤집을 수 있는가 (흐름 배치 요소도 · rt.js turnOf) */
 	x: number;
 	y: number;
@@ -192,7 +215,7 @@ type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" 
  *  2026.12.02 : 탭 줄 맨 왼쪽의 「파일」 단추(강조 색으로 칠한 메뉴)를 걷었다. 메뉴 8개 가운데 7개(처음 화면 · 내보내기 · PDF · 변경 기록 ·
  *  페이지 설정 · 폴더 · 옵션)가 바로 위 제목 줄에 이미 있었고, 저장이 없는 앱이라 PowerPoint 「파일」의 몫(저장 · 다른 이름으로 저장)도 없다.
  *  남은 하나인 인쇄는 내보내기 상자로 옮겼다. 덱 단위 일은 제목 줄, 리본은 슬라이드 안의 내용만 다룬다 */
-/** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 덱 주인 PC 에 깔린다 (Extensions.tsx) */
+/** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 소유자 PC 에 깔린다 (Extensions.tsx) */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
 const EDIT_TABS = new Set<Tab>(["home", "insert", "animations", "shape", "picture", "zoom", "table", "tableLayout", "chart", "playback"]);
@@ -232,8 +255,8 @@ const SHAPE_SETS: [Key, [string, Key, string][]][] = [
 /** 쪽 1px → cm (96px = 1in = 2.54cm) */
 const CM = 2.54 / 96;
 /** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
-const MINI_KEY = "claudeppt.ribbonMini";
-const TAB_KEY = "claudeppt.ribbonTab";
+const MINI_KEY = "decko.ribbonMini";
+const TAB_KEY = "decko.ribbonTab";
 export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
 	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || v === "zoom" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
@@ -319,6 +342,8 @@ export interface Anchor { left: number; top: number; scale: number; w: number; h
 /** 미니 도구 모음 — PowerPoint 처럼 고른 요소 곁에 자주 쓰는 것만 한 줄. 전체 도구는 무대 맨 위 리본에 있다.
  *  2026.11.30 : 「더 보기」로 리본 전체를 요소 곁에 덧붙이던 것을 걷었다 — 리본을 무대 맨 위에 고정해 두므로 같은 도구가 두 자리에 설 까닭이 없다 */
 export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObject<Window | null>; info: SelInfo; onAsk?: () => void; at: Anchor }) {
+	// 그리는 동안 적는다 — 값 칸의 효과(자식)가 부모의 효과보다 먼저 돌아, 효과에서 적으면 칸이 옛 대상을 본다
+	selTarget = info.target ?? null;
 	const t = useT();
 	const vars = useThemeVars();
 	const [mark, setMark] = useState("#FFFF00");
@@ -344,6 +369,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbMini")}
 			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
 			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
+				{/* 고른 것이 무엇과 이어져 있는지 · 그 자리에서 할 일 — 컴포넌트 · 같은 것 (CompMenu.tsx · 2026.12.03) */}
+				<SelChips win={win} info={info} />
 				<Quick {...c} />
 				{onAsk && (
 					<button className="rb-ask" onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>
@@ -362,6 +389,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
  *  off: 지난 판 보기 · 이어 보기 · 비교 중 — 고칠 슬라이드 창이 하나로 정해지지 않아 도구를 흐리게 둔다 */
 // 2026.12.01 : memo — 리본은 무대 맨 위에 늘 붙어 있어, 창 · 칸 크기를 끄는 동안(틀마다) · 쪽 파일이 바뀔 때마다 무대와 함께 열린 탭 전체(단추 60여 개)가 다시 그려졌다. 받는 것은 그대로다
 export const Ribbon = memo(function Ribbon({ win, info, placing, off }: { win: React.MutableRefObject<Window | null>; info: SelInfo | null; placing: string | null; off: boolean }) {
+	selTarget = info?.target ?? null;
 	const t = useT();
 	const tool = useDeck((s) => s.tool);
 	const setTool = useDeck((s) => s.setTool);
@@ -480,6 +508,8 @@ function Quick({ t, info, send, vars }: Ctx) {
 		<>
 			{text && (
 				<Grp label={t("rbFont")}>
+					{/* 2026.12.02 : 글꼴을 바꾸려면 무대 맨 위 리본 「홈」까지 가야 했다. PowerPoint 미니 도구 모음처럼 맨 앞에 둔다 (#177) */}
+					<FontField t={t} font={info?.font ?? ""} send={send} disabled={false} />
 					<SizeField t={t} pt={pt} send={send} disabled={false} />
 					<button aria-pressed={!!info?.bold} onMouseDown={hold} onClick={() => send("toggle", "bold")} title={`${t("rbBold")} (Ctrl+B)`} aria-label={t("rbBold")}><b className="glyph">가</b></button>
 					<button aria-pressed={!!info?.italic} onMouseDown={hold} onClick={() => send("toggle", "italic")} title={`${t("rbItalic")} (Ctrl+I)`} aria-label={t("rbItalic")}><i className="glyph">가</i></button>
@@ -507,6 +537,21 @@ function Quick({ t, info, send, vars }: Ctx) {
 	);
 }
 
+/** 글꼴 이름 칸 + 글꼴 목록 — 간단히 · 홈이 함께 쓴다. 비면 테마 글꼴(직접 준 글꼴을 걷는다).
+ *  칸을 누르면 슬라이드 창의 글 고치기가 끝나지만, 슬라이드 창이 고른 글자를 기억해 두었다가 font 명령에서 되살려 그 글자에만 넣는다 (rt.js revive) */
+function FontField({ t, font, send, disabled }: { t: Ctx["t"]; font: string; send: Ctx["send"]; disabled: boolean }) {
+	const commit = (text: string) => {
+		const v = text.trim().replace(/["';{}]/g, "");
+		send("font", v ? `'${v}', sans-serif` : "");
+	};
+	return (
+		<>
+			<Field className="font" value={font} commit={commit} label={t("rbFont")} disabled={disabled} placeholder={t("rbFontTheme")} />
+			<FontList t={t} disabled={disabled} current={font} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
+		</>
+	);
+}
+
 /** 글자 크기 칸 + 크기 목록 — 간단히 · 홈이 함께 쓴다 */
 function SizeField({ t, pt, send, disabled }: { t: Ctx["t"]; pt: number | null; send: Ctx["send"]; disabled: boolean }) {
 	const commit = (text: string) => {
@@ -517,7 +562,7 @@ function SizeField({ t, pt, send, disabled }: { t: Ctx["t"]; pt: number | null; 
 		<>
 			<Field className="size" value={pt == null ? "" : String(pt)} commit={commit} label={t("rbFontSize")} disabled={disabled} mono step={nextSize} />
 			<button className="rb-sizes" disabled={disabled} title={t("rbFontSize")} aria-label={t("rbFontSize")}
-				onClick={(e) => openMenu(e, SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
+				onClick={(e) => openMenu(under(e.currentTarget.previousElementSibling ?? e.currentTarget), SIZES.map((s) => ({ label: String(s), checked: s === pt, run: () => send("size", s) })))}><Caret /></button>
 		</>
 	);
 }
@@ -557,7 +602,7 @@ export function Big({ icon, label, title, onClick, menu, pressed, disabled }: {
  *  메뉴 · 값 칸 · 포커스를 가져가는 단추를 쓴 뒤 포커스가 앱에 남으면 그다음 키가 앱으로 가서 방향키는 고른 요소 대신 쪽을 넘기고,
  *  S · C · 1~3 은 이어 보기 · 비교 · 도구를 켜고, Ctrl+C · V · D 는 아무 일도 하지 않았다. 값 칸 · 열린 판 · 메뉴 · 대화 상자 안이면 그대로 둔다 */
 export function cmdTo(win: React.MutableRefObject<Window | null>, cmd: string, v?: unknown) {
-	tell(win.current, { t: "cmd", cmd, v });
+	tell(win.current, { t: "cmd", cmd, v, ...(fieldTarget ? { path: fieldTarget } : {}) });
 	// 메뉴 항목은 누른 뒤 메뉴가 닫혀야 포커스가 풀린다 — 한 박자 뒤에 본다
 	setTimeout(() => {
 		const a = document.activeElement as HTMLElement | null;
@@ -566,6 +611,10 @@ export function cmdTo(win: React.MutableRefObject<Window | null>, cmd: string, v
 	});
 }
 
+/** 지금 고른 것의 자리 — 리본 · 미니 도구 모음이 그릴 때 적는다. 값 칸이 포커스를 받을 때 잡아 둔다 */
+let selTarget: number[] | null = null;
+/** 값 칸이 입히는 동안만 선다 — cmdTo 가 명령에 대상(path)으로 싣는다 */
+let fieldTarget: number[] | null = null;
 const decOf = (s: string) => (/[.,](\d+)/.exec(s)?.[1].length ?? 0);
 
 /** 값 칸: Enter · 칸을 떠나면 입히고, Esc 는 되돌리고 칸을 떠난다 (떠날 때 입히지 않는다).
@@ -579,11 +628,26 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 	useEffect(() => setText(value), [value]);
 	const cancel = useRef(false);
 	const ref = useRef<HTMLInputElement>(null);
+	// 칸을 연(포커스를 받은) 때 고른 것 — 칸에서 입히는 값은 그 요소에 간다
+	const pinned = useRef<number[] | null>(null);
+	const fire = (x: string) => { fieldTarget = pinned.current; try { commit(x); } finally { fieldTarget = null; } };
+	// 고른 것이 바뀌어 칸 값이 새로 오는데 칸에 치다 만 글이 있으면, 그 글을 칸을 연 때의 요소에 먼저 입힌다 (Enter 없이 다른 요소를 누른 경우)
+	const fired = useRef<string | null>(null);
+	const shown = useRef(value);
+	useEffect(() => {
+		const el = ref.current;
+		if (el && document.activeElement === el && text !== shown.current && pinned.current && JSON.stringify(pinned.current) !== JSON.stringify(selTarget)) {
+			fire(text);
+			fired.current = text;
+		}
+		shown.current = value;
+	}, [value]);
 	// 마지막으로 ↑ · ↓ 로 입힌 값 — 빨리 거듭 누르면 앞 값이 서식 띠에 돌아오기 전이라, 칸의 글이 아니라 이 값에서 센다
 	const sent = useRef<{ text: string; v: number; at: number } | null>(null);
 	const bump = (d: 1 | -1, big: boolean) => {
 		if (step == null || disabled) return;
-		const typed = parseFloat(text.replace(",", "."));
+		// 단위를 붙여 친 글(「50mm」)은 칸의 단위가 아니다 — 그때는 칸에 보이던 값에서 센다
+		const typed = /^\s*-?[\d.,]+\s*$/.test(text) ? parseFloat(text.replace(",", ".")) : NaN;
 		const s0 = sent.current && Date.now() - sent.current.at < 800 ? sent.current.v : Number.isFinite(typed) ? typed : parseFloat(value.replace(",", "."));
 		if (!Number.isFinite(s0)) return;
 		const raw = Math.max(min ?? -Infinity, typeof step === "function" ? step(s0, d) : s0 + d * step * (big ? 10 : 1));
@@ -592,7 +656,7 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 		const out = typeof step === "function" ? String(v) : v.toFixed(dec);
 		sent.current = { text: out, v, at: Date.now() };
 		setText(out);
-		commit(out);
+		fire(out);
 	};
 	const bumpRef = useRef(bump);
 	bumpRef.current = bump;
@@ -612,8 +676,11 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 	return (
 		<input ref={ref} className={className} value={text} disabled={disabled} placeholder={placeholder} aria-label={label} title={label} spellCheck={false} inputMode={mono ? "decimal" : undefined}
 			onChange={(e) => setText(e.target.value)}
+			onFocus={() => { pinned.current = selTarget; fired.current = null; }}
 			onBlur={(e) => {
 				if (cancel.current) { cancel.current = false; setText(value); return; }
+				// 고른 것이 바뀔 때 이미 입혔다
+				if (fired.current != null && text === fired.current) { fired.current = null; return; }
 				// ↑ · ↓ 로 고른 글자에 입히면 슬라이드 창이 그 글자를 다시 고치느라 포커스를 가져간다 — 칸으로 되돌려 이어서 누를 수 있게
 				//   blur 때는 아직 포커스가 어디로 갈지 모른다(activeElement 가 body) — 한 박자 뒤 슬라이드 창이 가져갔으면 되돌린다
 				if (sent.current && Date.now() - sent.current.at < 400 && !e.relatedTarget) {
@@ -622,7 +689,11 @@ export function Field({ value, commit, className, label, disabled, placeholder, 
 					return;
 				}
 				// 방금 ↑ · ↓ 로 입힌 값이 아직 서식 띠에 돌아오지 않았으면 다시 입히지 않는다
-				if (text !== value && !(sent.current && text === sent.current.text && Date.now() - sent.current.at < 800)) commit(text);
+				if (text !== value && !(sent.current && text === sent.current.text && Date.now() - sent.current.at < 800)) {
+					fire(text);
+					// 칸을 연 때의 요소에 입혔고 지금은 다른 것을 골랐다 — 칸은 지금 고른 것의 값을 보인다
+					if (JSON.stringify(pinned.current) !== JSON.stringify(selTarget)) setText(value);
+				}
 			}}
 			onKeyDown={(e) => {
 				if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -647,10 +718,6 @@ function HomeTab(c: Ctx) {
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const step = (d: 1 | -1) => { if (pt != null) send("size", nextSize(pt, d)); };
 	// 글꼴 이름: 비우면 직접 준 글꼴을 걷어 덱(테마) 글꼴로 돌아간다
-	const fontCommit = (text: string) => {
-		const v = text.trim().replace(/["';{}]/g, "");
-		send("font", v ? `'${v}', sans-serif` : "");
-	};
 	const none = !info;
 	// 그림을 골랐으면 글꼴 · 단락은 닿을 글이 없다
 	const noText = none || !!info?.image;
@@ -683,8 +750,7 @@ function HomeTab(c: Ctx) {
 
 			<Grp label={t("rbFont")} stack>
 				<Line>
-					<Field className="font" value={info?.font ?? ""} commit={fontCommit} label={t("rbFont")} disabled={noText} placeholder={t("rbFontTheme")} />
-					<FontList t={t} disabled={noText} current={info?.font ?? ""} pick={(f) => send("font", f ? `'${f}', sans-serif` : "")} />
+					<FontField t={t} font={info?.font ?? ""} send={send} disabled={noText} />
 					<SizeField t={t} pt={pt} send={send} disabled={noText} />
 					<button disabled={noText} onMouseDown={hold} onClick={() => step(1)} title={`${t("rbGrow")} (Ctrl+])`} aria-label={t("rbGrow")}><span className="glyph">가<sup>+</sup></span></button>
 					<button disabled={noText} onMouseDown={hold} onClick={() => step(-1)} title={`${t("rbShrink")} (Ctrl+[)`} aria-label={t("rbShrink")}><span className="glyph">가<sup>−</sup></span></button>
@@ -793,7 +859,13 @@ function HomeTab(c: Ctx) {
 						])}>
 						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}<Caret />
 					</button>
-					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }, { label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) }])}>
+					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [
+							{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") },
+							// 같은 것 모두 선택 · 선택 영역 색 (Figma · 2026.12.03) — 고른 것과 같은 부품을 모두 고르고, 쓰인 색을 한꺼번에 바꾼다
+							{ label: t("selectSame"), kbd: "Ctrl+Alt+A", disabled: none, run: () => send("selectSame") },
+							{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
+							{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
+						])}>
 						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />
 					</button>
 				</Col>
@@ -812,7 +884,8 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 	const add = (lay?: string) => { void st().addSlide(st().current + 1, lay); onDone(); };
 	const dup = () => { void st().duplicateSlide(st().current); onDone(); };
 	const hide = () => { st().toggleSkip(st().current); onDone(); };
-	const del = () => { st().removeSlide(st().current); onDone(); };
+	// 쪽 목록에서 여러 개 골랐으면 고른 쪽 모두 (PowerPoint 와 같다)
+	const del = () => { st().removeSlides(pickedIds()); onDone(); };
 	const icon = <Icon><rect x="1.5" y="3" width="11" height="8" rx="1" /><path d="M12.5 11.5v3M11 13h3" /></Icon>;
 	return (
 		<Grp label={t("rbSlides")}>
@@ -867,7 +940,7 @@ function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (i
 		<div className="rb-layouts">
 			{views.map((l) => (
 				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={l.label}>
-					<LayoutThumb phs={l.phs} />
+					<LayoutThumb phs={l.phs} file={l.file} whole={l.whole} section={l.section} />
 					<span className="ln">{l.label}</span>
 				</button>
 			))}
@@ -1273,7 +1346,7 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	useEffect(() => { families().then(setFams, () => {}); }, []);
 	const shown = useMemo(() => fams.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase())).slice(0, 300), [fams, q]);
 	return (
-		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes">
+		<Pop label={t("rbFontList")} icon={null} disabled={disabled} className="rb-fonts" chip="rb-sizes" alignPrev>
 			{(close) => (
 				<>
 					<input className="rb-find" autoFocus value={q} placeholder={t("rbFontFind")} aria-label={t("rbFontFind")} spellCheck={false}
@@ -1291,6 +1364,46 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	);
 }
 
+/** 자동 레이아웃 틀의 값 — 방향 · 간격(px) · 맞춤 · 격자 열 수 (rt.js layoutOf) */
+export interface Layout { dir: "row" | "col" | "grid"; gap: number; align: "start" | "center" | "end" | "stretch"; cols: number }
+const GAPS = [0, 8, 16, 24, 32, 48];
+
+/** 자동 레이아웃 메뉴 — 「자동 레이아웃 추가」(고른 것을 가로 줄 · 세로 줄 · 격자 틀로)와 「자동 레이아웃」(고른 틀의 방향 · 맞춤 · 간격 · 열 수).
+ *  정렬 메뉴와 쪽 우클릭이 함께 쓴다. all 이면 못 쓰는 것도 흐리게 두고(정렬 메뉴), 아니면 쓸 수 있는 것만 (우클릭) · 2026.12.03 #186 */
+export function layoutItems(t: ReturnType<typeof useT>, info: SelInfo | null, send: (cmd: string, v?: unknown) => void, all = false): MenuItem[] {
+	const out: MenuItem[] = [];
+	if (all || info?.framable) out.push({
+		label: t("rbFrameWrap"), disabled: !info?.framable,
+		sub: [
+			{ label: t("rbLayAuto"), kbd: "Shift+A", run: () => send("frame", "auto") },
+			{ label: t("rbLayRow"), run: () => send("frame", "row") },
+			{ label: t("rbLayCol"), run: () => send("frame", "col") },
+			{ label: t("rbLayGrid"), run: () => send("frame", "grid") },
+		],
+	});
+	const L = info?.layout;
+	if (all || L) {
+		const set = (v: Partial<Layout>) => () => send("frameSet", v);
+		const ends: [Layout["align"], string][] = L?.dir === "col" ? [["start", t("rbLayLeft")], ["center", t("rbLayMiddle")], ["end", t("rbLayRight")]] : [["start", t("rbLayTop")], ["center", t("rbLayMiddle")], ["end", t("rbLayBottom")]];
+		const gaps = L && !GAPS.includes(L.gap) ? [...GAPS, L.gap].sort((a, b) => a - b) : GAPS;
+		out.push({
+			label: t("rbAutoLayout"), disabled: !L,
+			sub: !L ? [] : [
+				{ label: t("rbLayRow"), checked: L.dir === "row", run: set({ dir: "row" }) },
+				{ label: t("rbLayCol"), checked: L.dir === "col", run: set({ dir: "col" }) },
+				{ label: t("rbLayGrid"), checked: L.dir === "grid", run: set({ dir: "grid" }) },
+				"-",
+				...ends.map(([a, label]) => ({ label, checked: L.align === a, run: set({ align: a }) })),
+				{ label: t("rbLayStretch"), checked: L.align === "stretch", run: set({ align: "stretch" }) },
+				"-",
+				...gaps.map((g) => ({ label: t("rbLayGap").replace("{n}", String(g)), checked: L.gap === g, run: set({ gap: g }) })),
+				...(L.dir === "grid" ? ["-" as const, ...[1, 2, 3, 4, 5, 6].map((c) => ({ label: t("rbLayCols").replace("{n}", String(c)), checked: L.cols === c, run: set({ cols: c }) }))] : []),
+			],
+		});
+	}
+	return out;
+}
+
 /** 정렬(앞뒤 순서 · 그룹) · 맞춤(하나면 쪽에, 여럿이면 서로에게 · 간격 같게) · 회전: 홈의 그리기와 도형 서식이 함께 쓴다 (PowerPoint 「정렬」) */
 function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const many = (info?.count ?? 0) > 1;
@@ -1304,7 +1417,8 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 					{ label: t("rbBack"), run: () => send("arrange", "back"), disabled: !info?.abs },
 					"-",
 					{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => send("group"), disabled: !info?.groupable },
-					{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => send("ungroup"), disabled: !info?.grouped },
+					{ label: t(info?.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => send("ungroup"), disabled: !info?.grouped },
+					...layoutItems(t, info, send, true),
 					"-",
 					{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
 				])}>
@@ -1375,7 +1489,12 @@ function InsertTab(c: Ctx) {
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
+				{/* 투표 — 발표를 보는 사람들이 보기를 눌러 고르는 상자 (polls.ts · Figma Slides 「라이브 상호작용」 · 2026.12.03) */}
+				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4.5 6h4.5M4.5 9h7M4.5 12h2.5" /></Icon>} label={t("rbPoll")} title={t("rbPollHint")}
+					onClick={() => { toSelect(); send("paste", pollHtml(t, useDeck.getState().deck?.size)); }} />
 				<IconPop t={t} win={win} onDone={onDone} />
+				{/* 컴포넌트 — 이 덱에서 만든 부품을 넣는다. 넣은 것은 원본을 따라간다 (CompMenu.tsx · 2026.12.03) */}
+				{!remote && <CompInsert win={win} onDone={onDone} />}
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
@@ -1498,7 +1617,7 @@ function dateFormats(lang: string, now = new Date()) {
 function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const dim = (k: "width" | "height", text: string) => {
-		const v = parseFloat(text.replace(",", "."));
+		const v = parseLen(text) ?? NaN;
 		const cur = k === "width" ? info?.w : info?.h;
 		if (!(v > 0 && v <= 200 && cur != null && Math.abs(v / CM - cur) >= 0.5)) return;
 		// 그림은 가로 세로 비율을 지킨다 — 손잡이 끌기 · Shift+방향키와 같다 (PowerPoint 그림의 「가로 세로 비율 고정」 기본값). 2026.12.02 : 전에는 칸으로 바꾸면 그림이 찌그러졌다
@@ -1541,7 +1660,7 @@ function ColumnsPop({ t, info, send, wide }: Ctx & { wide?: boolean }) {
 	const [v, setV] = useState<{ n: string; gap: string } | null>(null);
 	const form = v ?? { n: String(cur?.n ?? 1), gap: ((cur?.gap ?? 0) * CM).toFixed(2) };
 	const ok = () => {
-		const n = Math.round(+form.n), g = parseFloat(form.gap.replace(",", "."));
+		const n = Math.round(+form.n), g = parseLen(form.gap) ?? NaN;
 		if (n >= 1 && n <= 16 && g >= 0 && g < 100) send("cols", { n, gap: g / CM });
 	};
 	return (
@@ -1576,7 +1695,7 @@ function InsetPop({ t, info, send }: Ctx) {
 	const ORDER: [number, Key][] = [[3, "padLeft"], [1, "padRight"], [0, "padTop"], [2, "padBottom"]];
 	const cur = v ?? pad.map((x) => (x * CM).toFixed(2));
 	const ok = () => {
-		const px = cur.map((x) => parseFloat(x.replace(",", ".")) / CM);
+		const px = cur.map((x) => (parseLen(x) ?? NaN) / CM);
 		if (px.every((x) => x >= 0 && x < 100 / CM)) send("inset", px);
 	};
 	return (
@@ -1598,7 +1717,7 @@ function ShapeTab(c: Ctx) {
 	const none = !info;
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const pos = (k: "x" | "y", text: string) => {
-		const v = parseFloat(text.replace(",", "."));
+		const v = parseLen(text) ?? NaN;
 		const cur = info?.[k];
 		if (Number.isFinite(v) && v > -100 && v < 200 && cur != null && Math.abs(v / CM - cur) >= 0.5) send("pos", { [k]: v / CM });
 	};
@@ -1842,9 +1961,11 @@ function ZoomTab(c: Ctx) {
 
 /** 단추 아래로 여는 작은 판. 밖을 누르거나 Esc 면 닫는다. wide 를 주면 단추에 글자도 쓴다 */
 /** split — 큰 단추를 위 · 아래로 나눈다: 위(그림)는 split 을 바로 하고 아래(이름 ▾)가 판을 연다 (PowerPoint 「새 슬라이드」) */
-export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, onOpen, children }: {
+export function Pop({ label, icon, wide, big, disabled, current, className, chip, split, onOpen, alignPrev, children }: {
 	label: string; icon: React.ReactNode; wide?: React.ReactNode; big?: string; disabled?: boolean; current?: string | null; className?: string; chip?: string;
 	split?: () => void;
+	/** 판을 바로 앞 칸의 왼쪽 끝에 맞춰 연다 — 글꼴 이름 칸 + ▾ 처럼 칸 곁에 붙은 ▾ 가 칸 밑으로 목록을 열게 (2026.12.02) */
+	alignPrev?: boolean;
 	/** 판을 열 때 — 판 안 입력 칸의 치다 만 값을 비운다 (앞서 고른 요소에 치던 값이 다음 요소의 판에 남지 않게) */
 	onOpen?: () => void;
 	children: (close: () => void) => React.ReactNode;
@@ -1858,7 +1979,8 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 	const toggle = () => {
 		if (open) return setOpen(false);
 		const r = ref.current!.getBoundingClientRect();
-		setAt(ref.current!.closest(".ribbon.dock") ? { left: r.left, top: r.bottom + 4 } : null);
+		const left = alignPrev ? (ref.current!.previousElementSibling ?? ref.current!).getBoundingClientRect().left : r.left;
+		setAt(ref.current!.closest(".ribbon.dock") ? { left, top: r.bottom + 4 } : null);
 		setOpen(true);
 	};
 	// 창 오른쪽 끝을 넘으면 안으로 당긴다
@@ -1916,9 +2038,7 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; children: React.ReactNode;
 }) {
 	const t = useT();
-	// 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다
-	const theme: [string, string][] = noTheme ? [] : [...THEME.filter(([v]) => vars[v]).map(([v, k]): [string, string] => [v, t(k)]),
-		...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort().map((v): [string, string] => [v, `${t("paletteMore")} ${v.slice(3)}`])];
+	const theme = noTheme ? [] : themeSwatches(vars, t);
 	return (
 		<Pop label={label} icon={children} disabled={disabled} current={current ?? null}>
 			{(close) => <ColorPanel {...{ current, vars, std, theme, onPick, onNone, extra, close }} />}
@@ -1926,7 +2046,13 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 	);
 }
 
-function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
+/** 테마 색 칸 — [변수, 이름]. 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다 (선택 영역 색 Paints.tsx 도 쓴다) */
+export const themeSwatches = (vars: Record<string, string>, t: ReturnType<typeof useT>): [string, string][] => [
+	...THEME.filter(([v]) => vars[v]).map(([v, k]): [string, string] => [v, t(k)]),
+	...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort().map((v): [string, string] => [v, `${t("paletteMore")} ${v.slice(3)}`]),
+];
+
+export function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
 	current?: string | null; vars: Record<string, string>; std: string[]; theme: [string, string][];
 	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; close: () => void;
 }) {

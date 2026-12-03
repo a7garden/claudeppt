@@ -15,11 +15,12 @@ import { appCmd } from "../lib/appCmd";
 import { activeExts, type AuthorRun, createWithClaude, EXT_FILE, type Ext, finishAuthoring, type FormField, hasCode, installFile, loadExtensions, type Manifest, missingGrants, removeExtension, reviseWithClaude, setEnabled, useExt, useExtDialog, useExtMaker } from "../lib/extensions";
 import { runCommand } from "../lib/extHost";
 import { type Key, tNow, useT } from "../lib/i18n";
+import { withOld } from "../lib/legacy";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { Big, type Ctx, Grp, Icon } from "./Ribbon";
 
-const DOCS = "https://github.com/a7garden/claudeppt/blob/main/docs/extensions.md";
+const DOCS = "https://github.com/a7garden/decko/blob/main/docs/extensions.md";
 /** 명령에 그림을 주지 않았을 때: 퍼즐 조각 */
 const PIECE = "M3 4.5h3a1.5 1.5 0 1 1 3 0h3v3a1.5 1.5 0 1 1 0 3v3H9a1.5 1.5 0 1 0-3 0H3v-3a1.5 1.5 0 1 0 0-3z";
 
@@ -27,7 +28,7 @@ const notify = (text: string, kind: "ok" | "err" = "ok") => useDeck.getState().n
 
 /** 파일을 골라 설치한다: 리본 · 설정이 함께 쓴다. 끌어 놓기는 DropZone 이 installFile 을 바로 부른다 */
 export async function pickAndInstall() {
-	const p = await open({ multiple: false, filters: [{ name: tNow("extFile"), extensions: [EXT_FILE] }] });
+	const p = await open({ multiple: false, filters: [{ name: tNow("extFile"), extensions: withOld([EXT_FILE]) }] });
 	if (typeof p === "string") await installPath(p);
 }
 export async function installPath(p: string) {

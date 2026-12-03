@@ -17,6 +17,9 @@ import { remote } from "./lib/transport";
 import { useSettings } from "./lib/settings";
 import { useDeck } from "./lib/store";
 import { resumeAfterUpdate, useAutoUpdate } from "./lib/updater";
+import { openAny } from "./lib/flows";
+import { wirePolls } from "./lib/polls";
+import { firstDeck, isMain, openWindow } from "./lib/windows";
 
 function useTheme() {
 	const theme = useSettings((s) => s.s.theme);
@@ -48,18 +51,24 @@ export default function App() {
 	useTheme();
 	// 띄운 메뉴 · 팝업이 창 · 좁은 칸 밖으로 나가 잘리면 안으로 당긴다 (keepInView.ts)
 	useEffect(() => watchKeepInView(), []);
-	useAutoUpdate(loaded);
+	// 2026.12.02 : 덱 창이 여럿이다 (windows.ts) — 앱 전체에 하나뿐인 일(업데이트 · CLI 통로 · 협업 서버 · 초대 링크 · 내 Claude)은 main 창만 맡는다
+	const host = loaded && !remote && isMain;
+	useAutoUpdate(loaded && isMain);
 	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 덱을 만든다
-	useEffect(() => { if (loaded && !remote) startRemote().catch((e) => console.error("제어 통로", e)); }, [loaded]);
+	useEffect(() => { if (host) startRemote().catch((e) => console.error("제어 통로", e)); }, [host]);
 	// 업데이트를 설치하며 다시 켰으면 그때 열려 있던 덱을 다시 연다
-	useEffect(() => { if (loaded && !remote) resumeAfterUpdate(); }, [loaded]);
+	useEffect(() => { if (host) resumeAfterUpdate(); }, [host]);
+	// 「새 창」으로 연 창 — 받은 덱을 연다. 덱이 없으면 처음 화면
+	useEffect(() => { if (loaded && !isMain && firstDeck) openAny(firstDeck); }, [loaded]);
 	// 협업 브라우저 — 호스트 서버에 붙어 덱 · 대화를 받는다 (collab.ts)
 	useEffect(() => { if (loaded && remote) connect(); }, [loaded]);
-	useEffect(() => { if (loaded && !remote) resumeHost().catch(() => {}); }, [loaded]);
-	// 누른 초대 링크(claudeppt://…)로 공유 덱에 들어간다 (lib/join.ts)
-	useEffect(() => { if (loaded && !remote) import("./lib/join").then((j) => j.watchJoinLinks()).catch(() => {}); }, [loaded]);
+	// 투표 — 슬라이드 창의 표를 받고 수를 창들에 보낸다 (polls.ts · 2026.12.03)
+	useEffect(() => wirePolls(), []);
+	useEffect(() => { if (host) resumeHost().catch(() => {}); }, [host]);
+	// 누른 초대 링크(decko://…)로 공유 덱에 들어간다 (lib/join.ts)
+	useEffect(() => { if (host) import("./lib/join").then((j) => j.watchJoinLinks()).catch(() => {}); }, [host]);
 	// 내 PC 의 Claude 를 켜 둔 공유 덱에 다시 붙는다 (runner.ts)
-	useEffect(() => { if (loaded && !remote) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [loaded]);
+	useEffect(() => { if (host) import("./lib/runner").then((r) => r.initRunners()).catch(() => {}); }, [host]);
 	// 제목 줄 설정 단추 — 다시 누르면 닫는다
 	useEffect(() => onAppCmd("settingsToggle", () => { if (!remote) setSettings((v) => !v); }), []);
 	// 리본 「추가 기능 › 관리」
@@ -67,6 +76,8 @@ export default function App() {
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			if (e.ctrlKey && e.key === "," && !remote) { e.preventDefault(); setSettings((v) => !v); }
+			// 새 창 — 처음 화면을 새 창에. 이 창의 덱 · Claude 작업은 그대로 둔다 (PowerPoint 의 Ctrl+N 은 새 덱이라 Shift 를 더했다)
+			if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyN" && !remote) { e.preventDefault(); openWindow(); }
 			if (e.key === "Escape" && settings) setSettings(false);
 			// 되돌리기 · 다시 하기 — 글 칸 안에서는 그 칸의 되돌리기를 쓴다
 			const z = e.key.toLowerCase();
@@ -143,10 +154,10 @@ function Toasts() {
 /** 협업 브라우저 — 호스트가 덱을 열기 전 · 연결이 끊긴 동안 */
 function RemoteWaiting() {
 	const t = useT();
-	const { connected, ended, kicked, away } = useCollab();
+	const { connected, ended, kicked, away, gone } = useCollab();
 	return (
 		<main className="remote-wait">
-			<p>{kicked ? t("collabKicked") : ended ? t("collabEnded") : !connected ? t("collabOffline") : away ? t("collabAway") : t("collabWaiting")}</p>
+			<p>{kicked ? t("collabKicked") : ended ? t("collabEnded") : gone ? t("collabGone") : !connected ? t("collabOffline") : away ? t("collabAway") : t("collabWaiting")}</p>
 		</main>
 	);
 }

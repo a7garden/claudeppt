@@ -1,27 +1,29 @@
-// 프로젝트 파일 꼴 (claudeppt/1)
+// 프로젝트 파일 꼴 (decko/1)
 //
 //   <프로젝트 폴더>/
 //     deck.json            목차 — 제목 · 크기 · 쪽 순서. 쪽 순서는 이 배열 하나만 정본이다
 //     theme.css            모든 쪽이 함께 쓰는 서식 (글꼴 · 색 변수 · .slide 틀 · 공통 부품)
 //     slides/<id>.html     한 쪽에 한 파일. <section class="slide"> 하나가 1280×720 한 장이다
 //     assets/              그림 · 글꼴. gen-*.png 는 그림 생성 도구가 만든 것
+//     components/<id>.html 컴포넌트 원본 (deck.json components · 쪽 안의 인스턴스는 data-comp · components.ts)
 //     source/              가져온 원본 — original.pptx · pages/<n>.png (PowerPoint 가 그린 원본 쪽 그림)
 //     releases/            릴리즈 — r<k>-v<n>.pptx · releases.json
-//     .claudeppt/          앱 상태(판에 넣지 않는다) — pins.json · talk.json · run/
+//     .decko/          앱 상태(판에 넣지 않는다) — pins.json · talk.json · run/
 //     .git/                판 이력. v<n> = 커밋 수 · 릴리즈 = 태그 r<k>
 //
-// 한 파일로 주고받을 때는 폴더째 zip 으로 묶은 .cppt 를 쓴다 (판 이력 포함).
+// 한 파일로 주고받을 때는 폴더째 zip 으로 묶은 .decko 를 쓴다 (판 이력 포함).
 // 쪽 id 는 파일 이름과 같다 — 순서를 바꿔도 파일 이름이 바뀌지 않아 판 사이 비교가 쉽다.
 
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
-import { api } from "./api";
+import { api, join } from "./api";
 import type { Section } from "./sections";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
 import { MASTER_FILE } from "./layer";
+import type { CompRef } from "./components";
 import { type Settings, type Template, templateOf } from "./settings";
 
-export const FORMAT = "claudeppt/1";
+export const FORMAT = "decko/1";
 
 /** hidden — 공유 덱 창에서 담당이 아니라 내용 없이 자리만 받은 쪽 (collab.rs limit_view). file 이 빈 글이다 */
 /** skip — 숨긴 슬라이드 (PowerPoint 「슬라이드 숨기기」): 쇼에서 건너뛰고 PPTX 에서도 숨긴다 */
@@ -29,7 +31,10 @@ export const FORMAT = "claudeppt/1";
 /** hf — 이 쪽만 다른 머리글/바닥글 (「머리글/바닥글 › 적용」). 없으면 덱의 hf 를 따른다 (headerFooter.ts) */
 /** layout — 이 쪽을 만든 슬라이드 레이아웃 (layouts.ts). 제목 슬라이드(머리글/바닥글의 「제목 슬라이드에는 표시 안 함」) · 새 슬라이드의 틀을 정한다 */
 /** hideBg — 「배경 그래픽 숨기기」: 마스터 · 레이아웃 그림을 이 쪽 뒤에 깔지 않는다 (layer.ts · PPTX showMasterSp="0") · 2026.12.02 */
-export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean }
+/** status — 이 쪽의 검토 상태 (Figma 「Ready for dev」 · 2026.12.03). 작성 중 · 검토 요청 · 확정. 쪽 목록에 표가 서고, 확정한 쪽은 Claude 가 짚어 말하지 않으면 고치지 않는다 (prompt.ts) */
+export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean; status?: SlideStatus }
+export type SlideStatus = "draft" | "review" | "done";
+export const SLIDE_STATUSES: SlideStatus[] = ["draft", "review", "done"];
 
 /** 화면 전환 — 이름은 대개 PowerPoint 전환 요소 이름 그대로다(<p:fade/> · <p:push/> …). 다른 것: uncover → <p:pull/> · morph → <p159:morph/>.
  *  dur 초 · after 가 있으면 그 초가 지나면 저절로 다음 쪽 (「다음 시간 후」). 클릭으로 넘기기는 늘 된다.
@@ -244,11 +249,13 @@ export interface Deck {
 	guides?: { x: number[]; y: number[] };
 	/** 슬라이드 쇼 설정 (PowerPoint 「슬라이드 쇼 설정」) · 2026.12.01 */
 	show?: ShowSettings;
-	/** 만들 방향 (2026.12.02) — "web" 이면 앱 화면 · HTML 로 보일 프레젠테이션이라 Claude 가 라이브 요소 · CSS 움직임을 먼저 고른다(prompt.ts targetRules).
+	/** 만들 방향 (2026.12.02) — "web" 이면 앱 화면 · HTML 로 보일 덱이라 Claude 가 라이브 요소 · CSS 움직임을 먼저 고른다(prompt.ts targetRules).
 	 *  없으면 PowerPoint 편집 우선: 라이브 요소는 움직임 · 조작을 바랄 때만 */
 	target?: "web";
 	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
 	customShows?: CustomShow[];
+	/** 컴포넌트 — 원본은 components/<id>.html, 쪽 안의 인스턴스는 data-comp="<id>" (components.ts · 2026.12.03) */
+	components?: CompRef[];
 	created: string;
 	/** 2026.11.27 부터 쓰지 않는다: 저장할 때마다 바뀌어 두 사람의 변경이 늘 겹쳤다. 옛 덱에 남은 값은 저장할 때 지운다 */
 	updated?: string;
@@ -401,16 +408,31 @@ export function themeVars(css: string): Partial<Template> {
 	return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== ""));
 }
 
-/** 빈 프로젝트를 만든다. 첫 쪽은 표지 하나. 템플릿을 주지 않으면 기본 템플릿 */
+/** 빈 프로젝트를 만든다. 첫 쪽은 표지 하나. 템플릿을 주지 않으면 기본 템플릿.
+ *  2026.12.03 : 템플릿에 시작 쪽들(starter)이 있으면 그 쪽들로 시작한다 — 포트폴리오 샘플처럼 배치를 잡아 둔 템플릿 (starters.ts) */
 export async function createDeck(dir: string, title: string, s: Settings, template?: string): Promise<Deck> {
 	const tpl = templateOf(s, template);
+	// 원본 그대로 들인 템플릿 — 보관해 둔 PPTX 를 가져오기와 같은 길로 들여 원본 쪽 · 배치 · 그림을 그대로 쓴다 (2026.12.03).
+	// 보관 파일이 없으면(지웠거나 다른 PC 에서 옮겨 온 설정) 아래 보통 길로 만든다
+	if (tpl.original) {
+		const src = join((await api.paths()).data, tpl.original);
+		const bytes = await api.absReadBytes(src).then((b) => new Uint8Array(b), () => null);
+		if (bytes) {
+			const { importPptx } = await import("./importPptx");
+			const { deck } = await importPptx(bytes, src, dir, title, s, () => {}, { asLayouts: true });
+			deck.template = tpl.id;
+			await writeDeck(dir, deck);
+			return deck;
+		}
+	}
 	await api.vcsInit(dir);
 	const id = newId();
+	const starter = tpl.starter?.length ? tpl.starter.map((p) => ({ ...p, id: newId() })) : null;
 	const deck: Deck = {
 		format: FORMAT,
 		title,
 		size: { w: 1280, h: 720 },
-		slides: [{ id, file: `slides/${id}.html`, title }],
+		slides: starter ? starter.map((p) => ({ id: p.id, file: `slides/${p.id}.html`, title: p.title })) : [{ id, file: `slides/${id}.html`, title }],
 		theme: "theme.css",
 		source: { kind: "new" },
 		template: tpl.id,
@@ -418,7 +440,8 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	};
 	await embedFont(dir);
 	await api.writeText(dir, "theme.css", themeCss(tpl));
-	await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
+	if (starter) for (const p of starter) await api.writeText(dir, `slides/${p.id}.html`, slideHtml(p.html, s.lang));
+	else await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
 	<h1 style="font-size:64px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 </section>`, s.lang));
 	// 템플릿이 레이아웃 목록을 주면 덱 레이아웃으로 (「슬라이드 마스터 › 템플릿으로 저장」 · 2026.12.02). 새로 만든 틀은 파일로 옮겨 둔다 —

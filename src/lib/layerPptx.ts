@@ -65,7 +65,7 @@ export async function putLayerShapes(main: JSZip, layer: JSZip, n: number, part:
 		const attr = (a: string) => new RegExp(`\\b${a}="([^"]*)"`).exec(m[1])?.[1] ?? "";
 		const id = attr("Id"), type = attr("Type"), target = attr("Target"), mode = attr("TargetMode");
 		if (!new RegExp(`\\b(r:embed|r:link|r:id|r:pict)="${esc(id)}"`).test(shapes)) continue;
-		const nid = `rIdCppt${tag}${++k}`;
+		const nid = `rIdDecko${tag}${++k}`;
 		if (/\/image$/.test(type) && !mode) {
 			// 그림 — 파일을 main 으로 옮긴다 (이름 앞에 층 표시를 달아 쪽 그림과 겹치지 않게)
 			const from = new URL(target, "http://x/ppt/slides/").pathname.slice(1);

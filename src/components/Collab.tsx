@@ -59,7 +59,8 @@ export function AssignTag({ slideId }: { slideId: string }) {
 	);
 }
 
-/** 쪽 우클릭 「담당」 — 덱 주인이 공유 중일 때, 들어온 적 있는 사람마다 한 줄(누르면 맡기기 · 풀기). 같은 이름의 기기는 한 사람이다 */
+/** 쪽 우클릭 「담당 ▸」 — 소유자가 공유 중일 때, 들어온 적 있는 사람마다 한 줄(누르면 맡기기 · 풀기). 같은 이름의 기기는 한 사람이다.
+ *  2026.12.03 : 사람 수만큼 쪽 메뉴에 줄이 늘어 하위 메뉴 하나로 접었다 */
 export function assignItems(slideId: string, t: ReturnType<typeof useT>): MenuItem[] {
 	const info = useCollab.getState().info;
 	if (remote || !info) return [];
@@ -67,15 +68,17 @@ export function assignItems(slideId: string, t: ReturnType<typeof useT>): MenuIt
 	const cur = st.assign[slideId] ?? [];
 	const names = [...new Set(info.devices.map((d) => d.name))];
 	if (!names.length) return [];
-	return [
-		"-",
-		...names.map((n): MenuItem => ({ label: `${t("assignBy")} · ${n}`, checked: cur.includes(n), run: () => st.setAssign(slideId, cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]) })),
-		...(cur.length ? [{ label: t("assignClear"), run: () => st.setAssign(slideId, []) }] : []),
-	];
+	return [{
+		label: t("assignBy"),
+		sub: [
+			...names.map((n): MenuItem => ({ label: n, checked: cur.includes(n), run: () => st.setAssign(slideId, cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]) })),
+			...(cur.length ? ["-" as const, { label: t("assignClear"), run: () => st.setAssign(slideId, []) }] : []),
+		],
+	}];
 }
 
-/** 담당표 (2026.11.27) — 쪽마다 맡은 사람을 한 표로. 덱 주인 앱(공유 중)은 칸을 눌러 맡기고 풀고, 팀원 화면은 보기만.
- *  쪽 번호를 누르면 그 쪽으로. 사람은 들어온 적 있는 사람(덱 주인 앱) · 맡은 쪽이 있는 사람 */
+/** 담당표 (2026.11.27) — 쪽마다 맡은 사람을 한 표로. 소유자 앱(공유 중)은 칸을 눌러 맡기고 풀고, 팀원 화면은 보기만.
+ *  쪽 번호를 누르면 그 쪽으로. 사람은 들어온 적 있는 사람(소유자 앱) · 맡은 쪽이 있는 사람 */
 export function AssignBoard({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const deck = useDeck((s) => s.deck);
@@ -208,7 +211,7 @@ export function StageFaces({ slideId }: { slideId: string }) {
 	);
 }
 
-/** 제목 줄 「공유」 (2026.11.26) — 덱 주인 앱: 꺼져 있으면 「공유」, 켜져 있으면 「공유 중 · n명」. 누르면 공유 창(켜기 · 초대 링크 · 들어온 사람 · 끝내기).
+/** 제목 줄 「공유」 (2026.11.26) — 소유자 앱: 꺼져 있으면 「공유」, 켜져 있으면 「공유 중 · n명」. 누르면 공유 창(켜기 · 초대 링크 · 들어온 사람 · 끝내기).
  *  공유 덱 창(팀원): 연결 상태와 사람 수. 누르면 누가 어디를 보는지.
  *  예전에는 「설정 › 협업」의 「브라우저로 같이 보기」 체크칸이었다 — 공유는 덱을 보다가 하는 일이라 덱 곁에 둔다 */
 export function CollabChip() {
@@ -470,7 +473,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 								{/* 맡은 슬라이드 (2026.11.27) — 담당은 슬라이드 목록에서 우클릭해 정한다. 없으면 줄을 비운다 */}
 								{deck && hasSlides(d.name) && <AssignedSlides name={d.name} />}
 							</span>
-							<select className="field" value={d.role} disabled={busy} aria-label={`${d.name} · ${t("roleH")}`} title={t((roleKey(d.role) + "Note") as "roleEditNote")}
+							<select className="field" value={d.role} disabled={busy || d.roster} aria-label={`${d.name} · ${t("roleH")}`} title={d.roster ? t("roleFromRoster") : t((roleKey(d.role) + "Note") as "roleEditNote")}
 								onChange={(e) => run(() => collabRole(d.id, e.target.value as Role))}>
 								{ROLES.map((r) => <option key={r} value={r}>{t(roleKey(r))}</option>)}
 							</select>
@@ -537,7 +540,8 @@ export function CommentsButton() {
 		addEventListener("mousedown", k);
 		return () => removeEventListener("mousedown", k);
 	}, [open]);
-	if ((!remote && !info) || !deck) return null;
+	// 2026.12.03 : 의견이 하나도 없으면(열린 것 · 끝낸 것 모두) 「의견 0」을 세우지 않는다. 대화 머리의 빈 글이었다
+	if ((!remote && !info) || !deck || !pins.length) return null;
 	const live = pins.filter((p) => !p.done);
 	const done = pins.filter((p) => p.done);
 	const no = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;

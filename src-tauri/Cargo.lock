@@ -705,40 +705,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "claudeppt"
-version = "0.17.0"
-dependencies = [
- "arboard",
- "axum",
- "base64 0.23.1",
- "chrono",
- "dirs",
- "futures-util",
- "iroh",
- "notify",
- "notify-debouncer-mini",
- "percent-encoding",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tauri",
- "tauri-build",
- "tauri-plugin-deep-link",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tokio",
- "tokio-tungstenite",
- "tower-http",
- "uuid",
- "windows-sys 0.61.2",
- "zip",
-]
-
-[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1146,6 +1112,40 @@ dependencies = [
  "libc",
  "libdbus-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "decko"
+version = "0.17.0"
+dependencies = [
+ "arboard",
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "iroh",
+ "notify",
+ "notify-debouncer-mini",
+ "percent-encoding",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tokio",
+ "tokio-tungstenite",
+ "tower-http",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

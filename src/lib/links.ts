@@ -37,7 +37,7 @@ export function linkIndex(t: LinkTarget, current: number, slides: SlideRef[]): n
 }
 
 /** 내보내기 — 글 조각 링크의 pptxgenjs 값. 이동(#jump)은 pptxgenjs 가 못 쓰므로 표지 주소로 넣고 다 쓴 뒤 바꾼다 (putJumps) */
-export const JUMP_MARK = "https://jump.claudeppt.invalid/";
+export const JUMP_MARK = "https://jump.decko.invalid/";
 export function pptxLink(href: string | null | undefined, slides: SlideRef[]): { url: string } | { slide: number } | undefined {
 	const t = parseLink(href);
 	if (!t) return undefined;

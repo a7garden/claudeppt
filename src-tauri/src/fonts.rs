@@ -181,7 +181,7 @@ pub struct Installed {
 /// 받은 것이 글꼴이 아니면(웹 페이지 등) 깔지 않고 error 에 적는다 — 주소는 Claude 가 찾은 것이라 틀릴 수 있다.
 #[tauri::command]
 pub async fn font_install(urls: Vec<String>) -> Res<Vec<Installed>> {
-	let client = reqwest::Client::builder().user_agent("ClaudePPT font installer").build().map_err(err)?;
+	let client = reqwest::Client::builder().user_agent("Decko font installer").build().map_err(err)?;
 	let mut out = vec![];
 	for url in urls {
 		let r = fetch_and_install(&client, &url).await;

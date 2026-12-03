@@ -106,7 +106,7 @@ async fn fetch() -> Usage {
 	if oauth["expiresAt"].as_u64().is_some_and(|e| e <= now_ms()) {
 		return plain("expired", plan, None);
 	}
-	let client = match reqwest::Client::builder().user_agent(concat!("ClaudePPT/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(8)).build() {
+	let client = match reqwest::Client::builder().user_agent(concat!("Decko/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(8)).build() {
 		Ok(c) => c,
 		Err(e) => return plain("error", plan, Some(err(e))),
 	};

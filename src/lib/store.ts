@@ -3,18 +3,19 @@
 // 목차
 //   열기 · 닫기          openProject · closeProject (폴더 감시와 deck:// 등록은 Rust)
 //   핫 리로드            onFs — deck.json 이면 목차를, 쪽 HTML 이면 그 쪽만, CSS 면 CSS 만 다시 읽힌다
-//   핀                   addPin · updatePin · removePin → .claudeppt/pins.json
-//   담당                 setAssign → .claudeppt/assign.json — 공유 덱에서 쪽마다 맡은 팀원. 권한으로 막는 것은 collab.ts · 담당 밖 쓰기 되돌리기는 send 의 fence
+//   핀                   addPin · updatePin · removePin → .decko/pins.json
+//   담당                 setAssign → .decko/assign.json — 공유 덱에서 쪽마다 맡은 팀원. 권한으로 막는 것은 collab.ts · 담당 밖 쓰기 되돌리기는 send 의 fence
 //   무대 보기            setFlow — 한 쪽 보기 ↔ 이어 보기(모든 쪽을 세로로 스크롤)
 //   요청칸 채우기        mentionSlide — 요청칸에 @쪽 넣기 · refill — 지난 요청을 다시 쓰기 (우클릭 메뉴 · 쪽 목록에서)
 //   쪽 손보기            addSlide · duplicateSlide · moveSlide · removeSlide — 쪽 목록 · 우클릭 메뉴가 같이 쓴다 · setTransition — 리본 「전환」 · setHeaderFooter — 「머리글/바닥글」
 //                        moveSlides · removeSlides — 여러 슬라이드를 한 걸음으로 (구역을 지키며 옮기고 지운다)
 //                        addSection · renameSection · removeSection · moveSection · clearSections — 구역 (sections.ts). 슬라이드를 옮기거나 지워도 구역이 이어진다
-//   대화                 send → 작업 사본 맞추기 → claude 한 턴 → 그림 채우기 → 덱 위에 얹기(겹치면 보류) → .claudeppt/talk.json
+//   대화                 send → 작업 사본 맞추기 → claude 한 턴 → 그림 채우기 → 덱 위에 얹기(겹치면 보류) → .decko/talk.json
 //   보류                 refreshHolds · holdRetry · holdTake · holdDrop — 덱에 얹지 못한 턴의 변경 묶음 (vcs.rs 「작업 사본」)
 //   가지 · 사본          newSian · openSian · openMain · mergeSian · updateSian · dropSian · forkDeck · sendToOrigin · fetchFork (branch.rs)
 //   바깥 작업            outside · OUTSIDE_MS — 앱 밖 Claude Code 가 방금 다룬 덱이면 send 가 보내기 전에 한 번 묻는다 (remote.ts touch)
 //   직접 편집            applyDirect → 원본 HTML 에 되쓰고 잠시 뒤 한 판으로 남김. 본 쪽 그림 이후 남이 고쳤으면 받지 않는다(base)
+//   되돌리기             undo · redo (step) — 무대에 보이는 쪽이면 창을 새로 읽지 않고 바뀐 곳만 그려 넣는다 (morph.ts · setStageMorph)
 //   판 · 릴리즈          refreshVersions · preview · restore · release (릴리즈 본체는 파일 끝 makeRelease — 바깥 CLI 도 쓴다)
 //   판 비교              startCompare · closeCompare · restoreSlide — 고른 판과 지금을 쪽마다 견주고 한 쪽만 되돌린다 (versions.ts)
 //   판 멘션              mentionVersion · send 의 @v<n> — 그 판 파일을 펼쳐 Claude 가 참고로 읽는다 (versions.ts versionContext)
@@ -23,9 +24,12 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, writeDeck } from "./deck";
+import { type Change, templateChanges, updateKey } from "./tplUpdate";
+import { COMP_ID, compFile, detachAll, detachIn, mainFrom, makeIn, newCompId, resetIn, syncSlide } from "./components";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
 import { applyOp, applyOpText, locate, type Op } from "./edits";
+import { type Morph, morphOps } from "./morph";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { baseName, type DeckLayout, isBuiltIn, layoutHtml, layoutLabel, layoutList, type PhName, PH_PROMPT, relayout, sectionOf, withLayoutId } from "./layouts";
 import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
@@ -37,25 +41,31 @@ import type { Report } from "./check";
 import { tell } from "./frames";
 import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
+import { type Assign, mergeAssign, type RosterAssigned, splitAssign } from "./rosterAssign";
+import { HeldElsewhere } from "./windows";
 import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "./fonts";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
+import { adoptAttached } from "./adopt";
 import { markedPictures, needsPicture, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
-import { type PinNote, systemPrompt, turnPrompt } from "./prompt";
+import { deckTemplate, pageMargins, type PinNote, systemPrompt, turnPrompt } from "./prompt";
 import { liveDelta, liveEnd, liveFinish, liveInput, liveMessage, liveStart } from "./live";
 import { type Step, closeAll, toolInfo } from "./trail";
 import { engineRun, type Template, templateOf, useSettings } from "./settings";
 // 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
 import { buildHtml } from "./exportHtml";
+import { dropLiveShots } from "./thumbs";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
 /** by — 꽂은 사람 (협업 의견). done — 해결됨 (무대 · 목록에서 감춘다). 바깥 CLI 가 읽는 꼴은 그대로 — 칸만 더했다 */
-export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean }
+/** memo — 나만 보는 메모 (Claude 에게 보내지 않는다 · 2026.12.03). done 이면 끝낸 메모 · 해결한 의견 */
+export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean; memo?: boolean }
 /** 내 핀인가 — 요청칸 위 초안 · 보내기에 드는 것은 내가 꽂은 열린 핀만 (다른 사람 의견은 무대 · 의견 목록에) */
-export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
+// 메모(memo)는 요청에 들지 않는다 — 고칠 곳을 적어 두는 것이라 보내기에 섞이면 안 된다
+export const isMine = (p: Pin, who: string) => !p.done && !p.memo && (!p.by || p.by === who);
 /** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 덱에 남지 않는다 */
 export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
 /** 대화 칸 핀 띠에서 누른 핀 — 무대가 그 쪽으로 넘어가며 그 핀의 메모를 연다 (Talk.tsx Composer · Workspace.tsx). 받은 무대가 비운다 */
@@ -70,7 +80,7 @@ export interface Turn {
 	mentions?: Mention[];
 	/** 요청 글의 @v<n> 판 멘션 — 지난 대화에서 그 판을 열 수 있게 커밋을 남긴다 */
 	versionMentions?: VersionMention[];
-	/** 사용자가 붙인 첨부 (.claudeppt/attach/…). 지난 요청에 무엇을 붙였는지 보인다. 표시 그림(marks-*)은 앱이 만든 것이라 넣지 않는다 */
+	/** 사용자가 붙인 첨부 (.decko/attach/…). 지난 요청에 무엇을 붙였는지 보인다. 표시 그림(marks-*)은 앱이 만든 것이라 넣지 않는다 */
 	attach?: string[];
 	reply: string;
 	tools: ToolUse[];
@@ -97,8 +107,8 @@ export interface Turn {
 /**
  * 대화 세션 하나. key 는 앱이 붙인 이름(s1 · s2 …), claude 는 Claude Code 의 세션 id (첫 턴이 돌아야 생긴다)
  * 쪽은 처음 고친 세션으로 확정되고(bind), 그 뒤 그 쪽을 고치는 요청은 그 세션을 이어 쓴다. 세션 하나가 여러 쪽을 맡을 수 있다.
- * owner — 그 세션을 쓰는 팀원 기기 (2026.11.27). 없으면 덱 주인 묶음(덱 주인 · 브라우저 팀원).
- *   덱 주인이 「세션 공유」를 켜지 않으면(기본) 앱 팀원은 자기 PC 의 Claude 로 자기 세션 묶음만 쓴다 — 고르기 · 확정 · 「지금 대화」 모두 묶음 안에서 (routeOf pool).
+ * owner — 그 세션을 쓰는 팀원 기기 (2026.11.27). 없으면 소유자 묶음(소유자 · 브라우저 팀원).
+ *   소유자가 「세션 공유」를 켜지 않으면(기본) 앱 팀원은 자기 PC 의 Claude 로 자기 세션 묶음만 쓴다 — 고르기 · 확정 · 「지금 대화」 모두 묶음 안에서 (routeOf pool).
  *   켜면 전처럼 묶음 없이 모두가 한 세션들을 이어 쓴다
  * by — 그 세션을 연 사람의 이름 (2026.11.27). 세션 공유면 owner 가 비어 누구 대화인지 알 길이 없었다. 옛 세션은 첫 턴의 by 로 본다 (sessionBy)
  */
@@ -107,7 +117,7 @@ export interface Session { key: string; claude: string | null; at: number; owner
 export interface SendFrom { by: string; current: string | null; talkKey: string | null; pins: Pin[]; onStart?: (r: { key: string; via?: number; turn: string }) => void;
 	/** 보낸 팀원의 PC 에서 Claude 를 돌린다 — 그 기기 id (collab.ts 가 그 기기가 붙어 있는지 본다) */
 	runner?: string;
-	/** 세션 묶음 (Session.owner) — "" 은 덱 주인 묶음, 없으면 묶음 없이(세션 공유). 정하는 곳은 collab.ts claudeFor */
+	/** 세션 묶음 (Session.owner) — "" 은 소유자 묶음, 없으면 묶음 없이(세션 공유). 정하는 곳은 collab.ts claudeFor */
 	pool?: string;
 	/** 이 사람이 고쳐도 되는 쪽 파일 (2026.11.27 「담당 쪽만」 권한) — 있으면 Claude 에게 그 쪽만 고치라 이르고, 턴이 그 밖을 고쳤으면 턴 앞 내용으로 되돌린다 */
 	scope?: string[];
@@ -116,6 +126,7 @@ export interface SendFrom { by: string; current: string | null; talkKey: string 
 /** 화면 뒤에서 도는 긴 일(PPTX 가져오기) 하나. n 이 0 이면 아직 전체 양을 모른다 */
 /** stop: 있으면 진행 막대에 「멈추기」가 선다 (추가 기능 실행) */
 export interface Job { id: string; label: string; i: number; n: number; note?: string; stop?: () => void }
+/** file — 버전과 함께 만든 PPTX (releases/r<k>-v<n>.pptx). 2026.12.02 부터 앱의 버전은 PPTX 를 만들지 않아 "" 이다 (CLI release --pptx 만 만든다) */
 export interface Release { name: string; tag: string; n: number; hash: string; file: string; notes: string; at: string }
 /** 화면에 보이는 버전 이름 — git 태그 r<k> 를 v<k> 로. 2026.11.30 : 「판 r3」 → 「버전 v3」. 태그 · 파일 이름(releases/r<k>-v<n>.pptx)은 그대로 둔다 */
 export const verOf = (tag: string) => tag.replace(/^r(?=\d)/, "v");
@@ -140,7 +151,14 @@ interface S {
 	/** 요청칸에 넣어 달라는 글 — 커서 자리에 끼우거나(whole 아님) 칸 전체를 바꾼다. k 는 같은 글을 거듭 보내도 다시 넣게 하는 표식 */
 	insertReq: { text: string; whole?: boolean; k: number } | null;
 	pins: Pin[];
-	/** 쪽 담당 — 쪽 id → 맡은 팀원 이름들 (2026.11.27). 판에 넣지 않는다(.claudeppt) — 담당을 바꿨다고 판이 생기면 판 목록이 흐려진다 */
+	/** 템플릿 업데이트 검토 — 바뀐 값 전후와 적용 · 건너뛰기 (TplReview.tsx · tplUpdate.ts). open 이면 판이 보인다 */
+	tplReview: TplReview | null;
+	/** 투표 수 — 투표 id → 보기마다 표 수 (polls.ts · 2026.12.03). 누가 무엇을 골랐는지는 소유자 앱만 들고(pollVoters) 공유에는 수만 간다 */
+	polls: Record<string, number[]>;
+	/** 표 하나 — 그 사람(voter)이 전에 넣은 표는 바뀐다. opt 가 null 이면 거둔다 · pollReset 결과를 지운다 */
+	vote: (poll: string, opt: number | null, voter: string) => void;
+	pollReset: (poll: string) => void;
+	/** 쪽 담당 — 쪽 id → 맡은 팀원 이름들 (2026.11.27). 판에 넣지 않는다(.decko) — 담당을 바꿨다고 판이 생기면 판 목록이 흐려진다 */
 	assign: Record<string, string[]>;
 	turns: Turn[];
 	sessions: Session[];
@@ -186,7 +204,8 @@ interface S {
 	setCurrent: (i: number) => void;
 	setFlow: (on: boolean) => void;
 	setTool: (t: Tool | "select" | "sketch") => void;
-	mentionSlide: (no: number) => void;
+	/** 요청칸에 @번호 를 넣는다. 여러 개면 한 번에 (쪽 목록에서 여러 개를 고른 채 끌어 놓기 · 우클릭) */
+	mentionSlide: (no: number | number[]) => void;
 	refill: (text: string) => void;
 	/** 새 슬라이드 — layout 이 없으면 PowerPoint 처럼 지금 쪽과 같은 틀(제목 슬라이드 다음이면 제목 및 내용) */
 	addSlide: (at: number, layout?: string) => Promise<void>;
@@ -221,6 +240,18 @@ interface S {
 	findText: (q: string, cs: boolean) => Promise<number[]>;
 	/** 바꾸기 — slideIds 가 없으면 모든 쪽. 바꾼 수. 여러 쪽을 바꿔도 되돌리기 한 걸음 (2026.12.02 · 전에는 쪽마다 한 걸음이라 「모두 바꾸기」를 쪽 수만큼 눌러 되돌렸다) */
 	replaceText: (q: string, to: string, cs: boolean, slideIds?: string[]) => Promise<number>;
+	/** 컴포넌트 (components.ts · Figma 「Components」 · 2026.12.03). 쪽 안의 요소는 그 쪽 id 와 자식 번호 길로 가리킨다.
+	 *  compMake 고른 요소를 원본으로 — 새 id (이미 인스턴스면 null) · compSync 원본에 맞추기 — 맞춘 인스턴스 수 (ids 가 없으면 모두)
+	 *  compPush 이 인스턴스를 원본으로 삼고 다른 인스턴스를 맞춘다 · compReset 원본대로 되돌리기 · compDetach 인스턴스 분리
+	 *  compMain 원본 HTML · compRename 이름 바꾸기 · compRemove 목록에서 지우고 모든 인스턴스를 분리한다 */
+	compMake: (slideId: string, path: number[], info: { name?: string; w?: number; h?: number }) => Promise<string | null>;
+	compSync: (ids?: string[]) => Promise<number>;
+	compPush: (slideId: string, path: number[]) => Promise<number>;
+	compReset: (slideId: string, path: number[]) => Promise<void>;
+	compDetach: (slideId: string, path: number[]) => Promise<void>;
+	compMain: (id: string) => Promise<string | null>;
+	compRename: (id: string, name: string) => Promise<void>;
+	compRemove: (id: string) => Promise<void>;
 	moveSlide: (from: number, to: number) => void;
 	removeSlide: (i: number) => void;
 	/** 여러 슬라이드를 한 걸음으로. to 는 「이 자리 앞에」(옮기기 전 자리) */
@@ -244,7 +275,7 @@ interface S {
 	discardPin: (id: string) => void;
 	/** 의견 해결 · 다시 열기 */
 	resolvePin: (id: string, done: boolean, by?: string) => void;
-	/** 쪽 담당을 정한다 — 덱 주인만 (공유 덱 창에서는 막힌다) */
+	/** 쪽 담당을 정한다 — 소유자만 (공유 덱 창에서는 막힌다) */
 	setAssign: (slideId: string, names: string[]) => void;
 	/** 의견 하나를 그 쪽의 세션에 보낸다 — 「○○ 님 의견을 반영해 줘」. from 이 없으면 이 기기 사람이 보낸다 */
 	sendPin: (id: string, from?: { by: string; talkKey: string | null; runner?: string; pool?: string; scope?: string[]; hide?: string[] }) => Promise<void>;
@@ -294,12 +325,14 @@ interface S {
 	fetchFork: (from: string, name: string) => Promise<void>;
 	/** 여러 파일(쪽 HTML · theme.css · deck.json)을 한 걸음으로 쓴다 — Ctrl+Z 한 번에 모두 돌아간다. 바뀐 파일 수를 돌려준다 */
 	writeFiles: (files: { file: string; text: string }[]) => Promise<number>;
-	exportTo: (path: string, exact?: boolean) => Promise<void>;
+	/** src — 이 창에 열지 않은 덱을 낸다 (처음 화면 카드의 「내보내기」 · exportMany.ts). 없으면 지금 연 덱. 냈으면 true */
+	exportTo: (path: string, exact?: boolean, src?: ExportSrc) => Promise<boolean>;
 	/** PDF — PowerPoint 가 있으면 내보낸 PPTX 를 PowerPoint 가 PDF 로, 없으면 쪽 그림으로 (pdf.ts) */
-	exportPdf: (path: string) => Promise<void>;
+	exportPdf: (path: string, src?: ExportSrc) => Promise<boolean>;
 	/** HTML — 브라우저로 여는 한 파일. 움직임 · 라이브 요소까지 그대로 (exportHtml.ts) */
-	exportHtml: (path: string) => Promise<void>;
-	release: (name: string, notes: string) => Promise<void>;
+	exportHtml: (path: string, src?: ExportSrc) => Promise<boolean>;
+	/** 버전 저장 — 지금 변경에 이름 · 설명을 붙인다. 저장됨은 부른 쪽(내보내기 상자)이 보인다. by — 팀원이 남겼으면 그 이름 (collab.ts release 의도) */
+	release: (name: string, notes: string, by?: string) => Promise<Release | null>;
 	/** action 이 있거나 sticky 면 사용자가 닫을 때까지 둔다 */
 	/** more — 단추가 둘 이상 필요한 알림 (글꼴: 대체 글꼴로 바꾸기 · 파일로 설치 · 받는 곳 열기) */
 	notify: (text: string, kind?: "ok" | "err", opt?: { action?: { label: string; run: () => void }; more?: { label: string; run: () => void }[]; sticky?: boolean }) => void;
@@ -311,6 +344,8 @@ interface S {
 	closeCompare: () => void;
 	/** 비교 중인 판에서 이 쪽만 되돌린다 (지금 없는 쪽이면 되살린다) — 한 판으로 남긴다 */
 	restoreSlide: (slideId: string) => Promise<void>;
+	/** 비교 막대에서 빠진 쪽을 끼운 것을 물린다 — 끼우기 바로 전 판(back)으로 돌아가고 비교는 연 채로 둔다 */
+	undoRestoreSlide: (back: Commit) => Promise<void>;
 	/** 요청칸에 @v<n> 을 넣는다 */
 	mentionVersion: (n: number) => void;
 	fixDiff: (report: Report) => void;
@@ -348,6 +383,9 @@ async function isLiveWrite(dir: string, file: string): Promise<boolean> {
 	liveOut.delete(file);
 	return false;
 }
+/** 무대가 단다 — 그 쪽 파일을 지금 무대 창이 보이고 있으면 고침을 그 창에 그려 넣고 됐는지 답한다. 그 창이 아니면 null (Workspace.tsx Stage) */
+let stageMorph: ((file: string, ops: Morph[]) => Promise<boolean> | null) | null = null;
+export const setStageMorph = (f: typeof stageMorph) => { stageMorph = f; };
 let undoStack: Snap[] = [];
 let redoStack: Snap[] = [];
 const UNDO_MAX = 100;
@@ -392,6 +430,68 @@ function refreshCompare(get: () => S, set: (p: Partial<S>) => void) {
 }
 
 type Setter = (p: Partial<S>) => void;
+
+/** 폴더 감시가 파일마다 마지막으로 알린 때 — 턴을 얹은 뒤 감시가 알리지 않은 파일을 가려낸다 (startRun) */
+const fsSeen = new Map<string, number>();
+
+/** 바뀐 파일(덱 폴더 기준 상대 경로) → 목차 · 쪽 그림 · 무대 창 · 서식을 다시 읽힌다. 폴더 감시(deck-fs)와 턴 얹기 뒤 확인이 함께 쓴다 */
+async function filesChanged(get: () => S, set: Setter, paths: string[]) {
+	// 라이브 문서나 그것이 쓰는 그림이 바뀌면 기억해 둔 라이브 요소 그림을 버린다. 다음 쪽 그림이 지금 모습을 새로 찍는다 (thumbs.ts liveAsk)
+	if (paths.some((p) => (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/"))) dropLiveShots();
+	if (paths.includes("deck.json")) {
+		try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
+	}
+	if (!get().deck) return;
+	// 컴포넌트 원본이 바뀌었으면 인스턴스를 맞춘다 (components.ts · 2026.12.03)
+	compsChanged(get, paths);
+	// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
+	const quiet = new Set<string>();
+	for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
+	// 그림 · 라이브 요소는 여러 쪽이 쓸 수 있다. 쓰는 쪽만 다시 그린다 (slidesUsing)
+	const id = get().id;
+	const shared = paths.filter((p) => (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/"));
+	const using = shared.length && get().deck ? await slidesUsing(get().dir, get().deck!, shared) : new Set<string>();
+	const deck = get().deck;
+	if (!deck || get().id !== id) return;
+	const rev = { ...get().rev }, frameRev = { ...get().frameRev };
+	const now = Date.now();
+	let hit = false;
+	for (const s of deck.slides) {
+		const uses = using === "all" || using.has(s.file);
+		if (!uses && !paths.includes(s.file)) continue;
+		// 쓰는 그림이 함께 바뀌었으면 손 편집만 쓴 쪽이라도 무대 창을 다시 읽는다
+		frameRev[s.id] = quiet.has(s.file) && !uses ? frameRev[s.id] ?? rev[s.id] ?? 0 : now;
+		rev[s.id] = now;
+		hit = true;
+	}
+	// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
+	if (paths.some((p) => p.startsWith("layouts/"))) useLayer.getState().bump();
+	if (paths.some((p) => p.endsWith(".css"))) {
+		for (const w of get().frames) tell(w, { t: "css" });
+		set({ cssRev: Date.now() });
+	}
+	// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
+	if (hit) set({ rev, frameRev });
+	if (get().vdiff) refreshCompare(get, set);
+}
+
+/** 그림(assets/) · 라이브 문서(live/)가 바뀌었을 때 다시 그릴 쪽 파일 (2026.12.03).
+ *  전에는 어느 쪽이 쓰는지 찾지 않고 모든 쪽을 다시 그렸다. Claude 가 그림을 하나 넣을 때마다 쪽 목록에 보이는 쪽(20개 안팎)을 모두 다시 구워
+ *  (쪽 하나 0.5~1.4초 · 그동안 앱이 버벅인다) 만드는 동안 화면이 무거웠다. 이제 그 파일 경로가 든 쪽만 다시 그린다.
+ *  서식 · 마스터 · 레이아웃 · 라이브 문서가 쓰는 파일이면 어느 쪽에 걸리는지 몰라 전처럼 모두. 아무도 안 쓰는 새 파일이면 없다.
+ *  그 파일을 쓰는 쪽은 뒤이어 쪽 파일이 바뀌며 다시 그려진다 */
+export async function slidesUsing(dir: string, deck: Deck, paths: string[]): Promise<Set<string> | "all"> {
+	// 쪽 HTML 은 ../assets/a b.png 처럼 그대로 쓰거나 ../assets/a%20b.png 처럼 인코딩해 쓴다
+	const uses = (text: string) => paths.some((p) => text.includes(p) || text.includes(encodeURI(p)));
+	const others = [deck.theme || "theme.css"];
+	for (const sub of ["layouts", "live"]) {
+		for (const [n] of await api.list(dir, sub).catch(() => [] as [string, number, number][])) if (/\.(html?|css|svg|js)$/i.test(n)) others.push(`${sub}/${n}`);
+	}
+	const read = (f: string) => api.readText(dir, f).catch(() => "");
+	if ((await Promise.all(others.map(read))).some(uses)) return "all";
+	const texts = await Promise.all(deck.slides.map((s) => read(s.file)));
+	return new Set(deck.slides.filter((_, i) => uses(texts[i])).map((s) => s.file));
+}
 
 /** 새로 이은 글꼴이 이미 그린 글자에 늦게 입히는 일이 있어 쪽을 모두 다시 띄운다 */
 function redrawSlides(get: () => S, set: Setter) {
@@ -464,6 +564,26 @@ async function installPicked(get: () => S, set: Setter) {
 		get().notify(String(e), "err", { sticky: true });
 	}
 }
+
+/** 내보낸 파일을 쓴다 — 호스트 앱은 고른 경로에, 공유 덱 창 · 협업 브라우저는 그 이름으로 내려받기.
+ *  2026.12.02 : 공유 덱 창에는 파일 · 저장 대화 상자 권한이 없어(collab.rs collab_join) 내보내기를 아예 감췄다. 만드는 일(쪽 그림 · PPTX 굽기)은 화면 안에서 끝나므로
+ *               쓰는 자리만 브라우저 내려받기로 바꾸면 팀원도 내보낼 수 있다 */
+export async function writeOut(path: string, data: Uint8Array, type = "application/octet-stream") {
+	if (!remote) return api.absWriteBytes(path, data);
+	const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
+	const a = Object.assign(document.createElement("a"), { href: url, download: path.split(/[\\/]/).pop()! });
+	document.body.append(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+/** 이 창에 열지 않은 덱을 낼 때 — 처음 화면 카드의 「내보내기」 (exportMany.ts).
+ *  quiet — 여러 덱을 한 번에 낼 때 덱마다 「냈습니다」를 띄우지 않는다(다 끝나고 한 번). label — 진행 글 앞에 붙일 덱 이름 */
+export interface ExportSrc { deck: Deck; id: string; dir: string; quiet?: boolean; label?: string }
+const busyOf = (src?: ExportSrc, i?: number, n?: number) => [src?.label, tNow("exporting"), i ? `${i}/${n}` : ""].filter(Boolean).join(" ");
+
+/** 끝난 알림의 「폴더에서 보기」 — 내려받기에는 열 폴더가 없다 */
+const revealOf = (path: string) => (remote ? undefined : { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) });
 
 /** 웹에서만 도는 것이 PPTX 에 멈춘 그림으로 들어갔다는 한 줄 (없으면 빈 글). 내보내기 창이 미리 알린 것을 끝난 뒤에도 남긴다 (2026.12.02) */
 function stillText(st: Built["still"]) {
@@ -555,9 +675,21 @@ async function step(get: () => S, from: Snap[], to: Snap[], by: string) {
 		if (by !== me()) throw new Error(msg);
 		return get().notify(msg, "err");
 	}
+	// 무대에 보이는 쪽이면 창을 새로 읽지 않고 바뀐 곳만 그려 넣는다 (morph.ts · 2026.12.02) — 전에는 Ctrl+Z 마다 창을 통째로 새로 읽어
+	// 반 초쯤 뒤에야 바뀌고 고른 것이 풀렸다. 감시 사건이 창을 다시 읽지 않게 손 편집처럼 쓰기 전에 적어 둔다 (liveOut)
+	const ops = now != null && by === me() ? morphOps(now, snap.text) : null;
+	const put = ops?.length ? stageMorph?.(snap.file, ops) ?? null : null;
+	if (put) liveOut.set(snap.file, { text: snap.text, at: Date.now() });
 	await api.writeText(dir, snap.file, snap.text);
 	lastOut.set(snap.file, { text: snap.text, by });
 	findCache.delete(dir + "|" + snap.file);
+	// 창이 받지 못했으면(글을 고치는 중 · 길을 못 찾음) 예전처럼 창을 새로 읽는다
+	if (put) void put.then((ok) => {
+		if (ok) return;
+		liveOut.delete(snap.file);
+		const id = deck.slides.find((x) => x.file === snap.file)?.id;
+		if (id) useDeck.setState((st) => ({ frameRev: { ...st.frameRev, [id]: Date.now() } }));
+	});
 	if (now != null) to.push({ file: snap.file, text: now, after: snap.text, by, group: snap.group });
 	syncHist();
 	// 되돌린 쪽이 다른 쪽이면 그 쪽으로 간다 — 보이지 않는 곳에서 바뀌면 되돌렸는지 알 수 없다 (호스트 화면만 — 팀원의 되돌리기로 호스트가 보는 쪽이 넘어가지 않게)
@@ -634,6 +766,115 @@ function deckStep(get: () => S, change: () => Promise<void>, also: string[] = []
 	});
 }
 
+/** 목차와 지금 쪽을 화면에 한 번에 넣고 deck.json 은 뒤에서 쓴다 (되돌리기 한 걸음은 deckStep 그대로). 쪽 목록 끌어 옮기기 · 지우기가 쓴다.
+ *  목차 · 지금 쪽을 따로 넣으면 그 사이 한 그림 동안 무대가 엉뚱한 쪽을 읽는다. 쓰기가 실패하면 파일 그대로 다시 읽어 화면을 되돌리고 알린다 */
+function putDeck(get: () => S, set: Setter, deck: Deck, current: number) {
+	set({ deck, current });
+	deckStep(get, () => writeDeck(get().dir, deck)).catch(async (e) => {
+		const d = await readDeck(get().dir).catch(() => null);
+		if (d && get().deck === deck) {
+			const id = deck.slides[get().current]?.id;
+			set({ deck: d, current: Math.max(0, d.slides.findIndex((s) => s.id === id)) });
+		}
+		get().notify(String(e), "err");
+	});
+}
+
+/** 템플릿 업데이트 검토 (tplUpdate.ts · Figma 「라이브러리 업데이트」 · 2026.12.03) — 이 덱의 템플릿이 theme.css 에 베낀 뒤로 바뀌었으면
+ *  무엇이 바뀌었는지 알리고 「업데이트 적용」을 건넨다. 한 업데이트는 이번 실행에서 한 번만 묻고, 「건너뛰기」는 이 PC 가 기억한다 */
+const tplAsked = new Set<string>();
+export interface TplReview { name: string; changes: Change[]; open: boolean; apply: () => void; skip: () => void }
+let tplToast: S["toast"] = null;
+let tplWatch: (() => void) | null = null;
+let tplTimer = 0;
+async function checkTemplate(get: () => S, set: Setter) {
+	const { dir, id, deck } = get();
+	if (remote || get().preview || !deck?.template) return;
+	const tpl = useSettings.getState().s.templates.find((x) => x.id === deck.template);
+	if (!tpl) return;
+	const key = updateKey(id, tpl);
+	if (tplAsked.has(key) || localStorage.getItem(key)) return;
+	const css = await api.readText(dir, deck.theme || "theme.css").catch(() => null);
+	const changes = css == null ? null : templateChanges(css, tpl);
+	if (!changes?.length || get().dir !== dir) return;
+	tplAsked.add(key);
+	// 2026.12.03 : 알림 한 줄에 「강조 색 · 제목 글꼴」만 적던 것을 검토 판으로 — 무엇이 어떻게 바뀌는지 보여야 적용을 정한다 (TplReview.tsx)
+	const review: TplReview = {
+		name: tpl.name, changes, open: false,
+		apply: () => void get().applyTheme(tpl).then(() => { set({ tplReview: null }); get().notify(tNow("tplUpdateDone"), "ok"); }, (e) => get().notify(String(e), "err")),
+		skip: () => { try { localStorage.setItem(key, "1"); } catch {} set({ tplReview: null }); },
+	};
+	set({ tplReview: review });
+	get().notify(tNow("tplUpdated").replace("{name}", tpl.name).replace("{n}", String(changes.length)), "ok", {
+		sticky: true,
+		action: { label: tNow("tplReview"), run: () => { const r = get().tplReview; if (r) set({ tplReview: { ...r, open: true }, toast: null }); } },
+	});
+	tplToast = get().toast;
+}
+/** 다른 길(설정 › 템플릿 「이 덱에 적용」)로 적용했으면 남은 업데이트 알림을 걷는다 */
+function tplToastDone(get: () => S, set: Setter) {
+	if (tplToast && get().toast === tplToast) set({ toast: null });
+	tplToast = null;
+	set({ tplReview: null });
+}
+
+/** 여러 파일을 되돌리기 한 걸음으로 쓴다 (컴포넌트 만들기 · 맞추기 · 반영). group 을 주면 그 걸음에 잇는다.
+ *  쓴 쪽은 「고치는 중」으로 알리고, 잠잠해지면 한 판으로 남긴다 (손 편집과 같다) */
+async function writeGroup(get: () => S, writes: { file: string; before: string | null; after: string }[], group = ++groupSeq) {
+	const { dir, deck } = get();
+	const by = me();
+	for (const w of writes) {
+		if (w.before === w.after) continue;
+		await api.writeText(dir, w.file, w.after);
+		lastOut.set(w.file, { text: w.after, by });
+		findCache.delete(dir + "|" + w.file);
+		// 새 파일(원본을 처음 쓸 때)은 되돌릴 앞 글이 없다 — 목차 걸음을 되돌리면 쓰이지 않는다
+		if (w.before != null) undoStack.push({ file: w.file, text: w.before, after: w.after, by, group });
+		markEditing(get, deck?.slides.find((s) => s.file === w.file)?.id, by);
+	}
+	while (undoStack.length > UNDO_MAX) undoStack.shift();
+	redoStack = redoStack.filter((x) => x.by !== by);
+	syncHist();
+	directCommit(dir, get, by);
+}
+const lastGroup = () => groupSeq;
+
+/** 인스턴스를 원본에 맞춘다 — ids 가 없으면 모든 컴포넌트. 바뀐 쪽만 쓰고, 맞춘 인스턴스 수를 돌려준다 */
+async function syncComps(get: () => S, ids?: string[], group?: number) {
+	const { dir, deck } = get();
+	const list = (deck?.components ?? []).filter((c) => !ids || ids.includes(c.id));
+	if (!deck || !list.length) return 0;
+	const mains = new Map<string, string>();
+	for (const c of list) { const m = await api.readText(dir, compFile(c.id)).catch(() => null); if (m?.trim()) mains.set(c.id, m.trim()); }
+	if (!mains.size) return 0;
+	const writes: { file: string; before: string; after: string }[] = [];
+	let n = 0;
+	for (const s of deck.slides) {
+		if (!s.file) continue;
+		const src = await api.readText(dir, s.file).catch(() => null);
+		if (src == null || !src.includes("data-comp")) continue;
+		const r = syncSlide(src, mains);
+		if (r) { writes.push({ file: s.file, before: src, after: r.html }); n += r.n; }
+	}
+	if (writes.length) await writeGroup(get, writes, group);
+	return n;
+}
+
+/** 원본 파일이 바뀌었다(Claude · 바깥 CLI · 다른 창) — 잠깐 모았다가 그 컴포넌트의 인스턴스를 맞춘다. 공유 덱 창은 소유자 앱이 맞춘다 */
+let compTimer = 0;
+const compDirty = new Set<string>();
+function compsChanged(get: () => S, paths: string[]) {
+	if (remote) return;
+	for (const p of paths) { const m = /^components\/(c[a-z0-9]{4,16})\.html$/.exec(p); if (m) compDirty.add(m[1]); }
+	if (!compDirty.size) return;
+	clearTimeout(compTimer);
+	compTimer = window.setTimeout(() => {
+		const ids = [...compDirty];
+		compDirty.clear();
+		void serial(() => syncComps(get, ids)).then((n) => { if (n) get().notify(tNow("compSynced").replace("{n}", String(n)), "ok"); }, () => {});
+	}, 600);
+}
+
 /** 추가 기능(extHost.ts)이 쓰는 파일: 손 편집과 같은 되돌리기 줄에 한 걸음씩 쌓는다. 실행이 끝나면 extCommit 이 변경 하나로 남긴다.
  *  쓰기 전에 남은 손 편집을 먼저 변경으로 남긴다: 그대로 두면 사람이 고친 것이 추가 기능의 변경 이름 아래 섞인다 (2026.12.01) */
 export const extWrite = (file: string, text: string) => serial(async () => {
@@ -673,8 +914,31 @@ export const sameDir = (a: string, b: string) => {
 	return !!a && !!b && n(a) === n(b);
 };
 
-const persistPins = (dir: string, pins: Pin[]) => api.writeText(dir, ".claudeppt/pins.json", JSON.stringify(pins, null, 1)).catch(() => {});
-/** .claudeppt/talk.json — sessionId 는 세션이 하나뿐이던 때(2026.11.25 전)의 칸. 옛 앱도 읽게 지금 대화의 세션을 적어 둔다 */
+const persistPins = (dir: string, pins: Pin[]) => api.writeText(dir, ".decko/pins.json", JSON.stringify(pins, null, 1)).catch(() => {});
+
+/** 투표 (2026.12.03) — 누가 어느 보기를 골랐는지. 앱 상태 폴더에 둔다(판에 넣지 않는다): 회의마다 바뀌는 값이라 변경 기록을 어지럽히지 않게.
+ *  공유에는 수만 올린다(polls) — 누가 무엇을 골랐는지는 소유자 PC 밖으로 나가지 않는다 */
+type Voters = Record<string, Record<string, number>>;
+const POLLS_FILE = ".decko/polls.json";
+let pollVoters: Voters = {};
+/** 담당의 두 원본 (rosterAssign.ts) : assign.json 몫과 명부에서 「담당 슬라이드만」인 사람. store.assign 은 둘을 합친 것이다 */
+let fileAssign: Assign = {};
+let rosterPeople: RosterAssigned[] = [];
+
+/** 명부에서 담당이 권한이 되는 사람 (나는 빼고). 원격 화면은 소유자가 합친 담당을 받으므로 읽지 않는다 */
+async function rosterOf(dir: string): Promise<RosterAssigned[]> {
+	if (remote) return [];
+	const v = await api.trustState(dir).catch(() => null);
+	return (v?.people ?? []).filter((p) => p.role === "assigned" && !p.me).map((p) => ({ id: p.id, name: p.name, slides: p.slides }));
+}
+const POLL_ID = /^v[a-z0-9]{4,16}$/;
+const pollCounts = (v: Voters) => Object.fromEntries(Object.entries(v).map(([id, by]) => {
+	const n: number[] = [];
+	for (const opt of Object.values(by)) if (Number.isInteger(opt) && opt >= 0 && opt < 20) n[opt] = (n[opt] ?? 0) + 1;
+	return [id, Array.from(n, (x) => x ?? 0)];
+}));
+const persistPolls = (dir: string) => api.writeText(dir, POLLS_FILE, JSON.stringify(pollVoters, null, 1)).catch(() => {});
+/** .decko/talk.json — sessionId 는 세션이 하나뿐이던 때(2026.11.25 전)의 칸. 옛 앱도 읽게 지금 대화의 세션을 적어 둔다 */
 type TalkFile = { turns: Turn[]; sessions?: Session[]; bind?: Record<string, string>; talkKey?: string | null; sessionId?: string | null };
 export const persistTalk = (dir: string, st: Pick<S, "turns" | "sessions" | "bind" | "talkKey">) => {
 	const file: TalkFile = {
@@ -685,21 +949,21 @@ export const persistTalk = (dir: string, st: Pick<S, "turns" | "sessions" | "bin
 		// 기다리던 턴도 멈춘 것으로 — 다시 켜면 줄이 비어 있어 「대기 중」인 채 영영 돌지 않는다 (2026.11.27). 멈춘 턴은 「요청 다시 쓰기」로 되살린다
 		turns: st.turns.map((t) => (t.status === "running" || t.status === "queued" ? { ...t, status: "stopped", trail: closeAll(t.trail) } : t)),
 	};
-	return api.writeText(dir, ".claudeppt/talk.json", JSON.stringify(file, null, 1)).catch(() => {});
+	return api.writeText(dir, ".decko/talk.json", JSON.stringify(file, null, 1)).catch(() => {});
 };
 /** 다음 세션 — s1 · s2 … (번호는 묶음과 상관없이 덱 하나에서 이어 간다). pool 이 팀원 기기면 그 사람 세션 */
 export const nextSession = (list: Session[], pool?: string, by?: string): Session => ({ key: "s" + (Math.max(0, ...list.map((x) => Number(x.key.slice(1)) || 0)) + 1), claude: null, at: Date.now(), ...(pool ? { owner: pool } : {}), ...(by ? { by } : {}) });
 /** 세션을 연 사람 — 적어 둔 이름, 없으면(옛 세션) 그 세션 첫 턴을 보낸 사람 */
 export const sessionBy = (s: Session, turns: Turn[], first?: string) => s.by || turns.find((x) => (x.session ?? first) === s.key && x.by)?.by || "";
-/** 덱 주인 화면이 쓰는 묶음 — 세션 공유를 켰으면 묶음 없이, 아니면 덱 주인 묶음("") */
+/** 소유자 화면이 쓰는 묶음 — 세션 공유를 켰으면 묶음 없이, 아니면 소유자 묶음("") */
 export const hostPool = (): string | undefined => (useSettings.getState().s.collab.shareClaude ? undefined : "");
 /** 그 묶음의 세션인가 — pool 이 없으면(세션 공유) 모두 */
 export const inPool = (x: Session, pool?: string) => pool === undefined || (x.owner ?? "") === pool;
-/** 쪽 확정의 열쇠 — 덱 주인 묶음 · 세션 공유는 쪽 id 그대로(옛 talk.json 과 같다), 팀원 묶음은 「기기/쪽」 */
+/** 쪽 확정의 열쇠 — 소유자 묶음 · 세션 공유는 쪽 id 그대로(옛 talk.json 과 같다), 팀원 묶음은 「기기/쪽」 */
 export const bindKey = (pool: string | undefined, slide: string) => (pool ? `${pool}/${slide}` : slide);
 /** 「설정 › 협업」이 켜져 있나 — 꺼져 있으면 세션 하나 · 이름 없이 전처럼 돈다 */
 export const team = () => useSettings.getState().s.collab.on;
-/** 이 기기를 쓰는 팀원 — 협업을 켰을 때만. 판의 작성자로도 남긴다 (꺼져 있으면 빈 글 → 판 작성자는 전처럼 ClaudePPT) */
+/** 이 기기를 쓰는 팀원 — 협업을 켰을 때만. 판의 작성자로도 남긴다 (꺼져 있으면 빈 글 → 판 작성자는 전처럼 Decko) */
 export const me = () => (team() ? useSettings.getState().s.me.trim() : "");
 /** 새 Claude 세션 id (--session-id) */
 const uuid = (): string =>
@@ -943,7 +1207,7 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 	const mentions = mentionsIn(text, deck);
 	const versionMentions = versionMentionsIn(text, get().versions);
 	// 세션 고르기 (routeOf). 보고 있던 대화와 다른 세션으로 가면 알리고, 대화칸도 그 세션으로 옮긴다 — 보낸 요청이 보이게
-	// 세션 묶음 — 팀원 요청은 collab.ts 가 정해 온 것, 덱 주인 것은 덱 주인 묶음 (세션 공유면 묶음 없이)
+	// 세션 묶음 — 팀원 요청은 collab.ts 가 정해 온 것, 소유자 것은 소유자 묶음 (세션 공유면 묶음 없이)
 	const pool = from ? from.pool : hostPool();
 	const route = routeOf(from ? { ...get(), current, talkKey: from.talkKey, pins } : get(), text, pool);
 	let { sessions } = get();
@@ -1011,9 +1275,9 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				const at = src ? locate(src, n.target.path, n.target.text) : null;
 				if (at) n.target = { ...n.target, ...at };
 			}
-			// 첨부 · 표시 그림은 덱의 .claudeppt 에 있다 — 판에 들지 않아 사본에 없으므로 옮긴다
+			// 첨부 · 표시 그림은 덱의 .decko 에 있다 — 판에 들지 않아 사본에 없으므로 옮긴다
 			if (attachments.length) await api.workBring(dir, key, attachments);
-			// 판 멘션 — 그 판 파일을 .claudeppt/versions/v<n>/ 에 펼치고 지금과 다른 쪽을 적어 넘긴다. 못 펼친 판은 번호만이라도 알린다
+			// 판 멘션 — 그 판 파일을 .decko/versions/v<n>/ 에 펼치고 지금과 다른 쪽을 적어 넘긴다. 못 펼친 판은 번호만이라도 알린다
 			const vlines: string[] = [];
 			for (const v of versionMentions) {
 				const c = get().versions.find((x) => x.hash === v.hash);
@@ -1022,13 +1286,18 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				vlines.push(c ? await versionContext(work, get().id, deck, c).catch((e) => `- @#${v.n}: could not be read (${e})`) : `- @#${v.n}: not found`);
 			}
 			// 협업을 켜면 한 세션을 여러 팀원이 이어 쓰므로 누가 시킨 것인지 알린다 — 「아까 말한 것」이 누구 말인지 가린다
-			const prompt = (by ? `Request from teammate: ${by}\n\n` : "") + (fence ? scopeNote(from!.scope!) : "") + (hidden ? HIDDEN_NOTE : "") + turnPrompt(text, notes, cur ? { id: cur.id, no: current + 1 } : null, attachments, mentions, vlines, seen);
+			// 범위를 정하지 않은 요청(@쪽 · 핀 · 담당 쪽 없음)은 「덱 전체」 — 보던 쪽만 고치지 않고 덱 전체를 맡긴다 (prompt.ts WHOLE_NOTE)
+			const whole = !fence && !hidden && !mentions.length && !notes.length;
+			const prompt = (by ? `Request from teammate: ${by}\n\n` : "") + (fence ? scopeNote(from!.scope!) : "") + (hidden ? HIDDEN_NOTE : "") + turnPrompt(text, notes, cur ? { id: cur.id, no: current + 1 } : null, attachments, mentions, vlines, seen, whole);
 			// 새 세션은 앱이 id 를 정한다 — 턴이 멈춰도 그 세션의 기록을 찾아 덱에 남긴다 (claude.rs)
 			// 팀원 PC 의 Claude 로 보낸 턴이면 claude 만 그 PC 에서 돈다 — 줄 · 파일은 이 PC 로 와서 이 PC 에서 돈 턴과 똑같이 그려지고 판에 남는다.
 			// 모델 · 생각 깊이 · claude 경로는 그 PC 의 설정을 쓴다 (runner.rs)
+			// 턴 도구 · 웹 찾기 (2026.12.03 claude.rs): 이 PC 에서 도는 턴만. 팀원 PC 에는 다리가 닿는 앱이 없고, Gemini 는 앱의 MCP 서버를 받는 길을 확인하지 못했다.
+			// 시스템 프롬프트도 실제로 붙는 도구에 맞춘다: 없는 도구를 쓰라고 하면 Claude 가 찾다 헛돈다
+			const can = { tools: !turn.runner && s.claude.tools && s.claude.engine !== "gemini", web: !turn.runner && s.claude.web };
 			const run = (p: string, resume: string | null) => turn.runner
 				? api.claudeRunRemote({ turn: turn.id, dir, work, device: turn.runner.device, prompt: p, system: systemPrompt(s, seen), resume, sessionId: resume ? null : uuid() })
-				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, resume, sessionId: resume ? null : uuid() });
+				: api.claudeRun({ turn: turn.id, dir, cwd: work, prompt: p, system: systemPrompt(s, seen, can), ...engineRun(s), effort: s.claude.effort, isolated: s.claude.isolated, ...can, resume, sessionId: resume ? null : uuid() });
 			let r = await run(prompt, session.claude);
 			flushText(get, set);
 			// 세션 기록을 claude 쪽에서도 덱에서도 찾지 못했다 (기록 없이 옮겨 온 덱 · 지운 기록 · UUID 가 아닌 옛 id). 그대로 두면 이 세션을 이을 때마다 실패하고
@@ -1065,6 +1334,8 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				stage();
 				if (errs.length) patch((t) => ({ ...t, error: [t.error, ...errs].filter(Boolean).join("\n") }));
 			}
+			// 붙인 사진을 쪽에 썼으면 assets/ 로 들이고 경로를 바꾼다 — Claude 는 이진 파일을 복사하지 못한다 (adopt.ts)
+			await adoptAttached(work, fresh).catch((e) => patch((t) => ({ ...t, error: [t.error, String(e)].filter(Boolean).join("\n") })));
 			// 이 턴이 처음 고친 쪽은 이 세션으로 확정한다 — 이미 다른 세션에 확정된 쪽은 그대로 둔다
 			const wrote = new Set(get().turns.find((t) => t.id === turn.id)!.tools.filter((x) => x.name === "Write" || x.name === "Edit" || x.name === "MultiEdit").map((x) => x.file));
 			const bind = { ...get().bind };
@@ -1072,17 +1343,64 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 			set({ bind });
 			const summary = (text.trim() || notes.map((n) => n.text).join(" · ") || "핀").replace(/\s+/g, " ").slice(0, 72);
 			// 덱 위에 얹는다 — 손 편집과 같은 줄에 서서(serial), 남은 손 편집을 먼저 판으로 남긴 뒤 3방향으로. 그 사이 남이 같은 곳을 고쳤으면
-			// 덱은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다)
-			if (status !== "stopped") stage(tNow("trailLanding"));
-			const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, turn.id, summary, by); });
-			if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
-			if (landed.kind === "held") {
-				const files = landed.hold.conflicts;
-				patch((t) => ({ ...t, held: { name: landed.hold.name, files } }));
-				get().refreshHolds();
-				if (get().dir === dir) get().notify(tNow("heldToast").replace("{files}", files.join(", ")), "err", { sticky: true });
+			// 덱은 그대로 두고 이 턴의 변경을 통째로 보류로 남긴다 (반쯤 들어가지 않는다).
+			// name 은 보류 갈래 이름이다. 고친 뒤 점검의 두 번째 얹기는 이름을 달리한다 (같은 이름이면 첫 보류를 덮는다)
+			const land = async (name: string, subject: string): Promise<Landed> => {
+				if (!stopped()) stage(tNow("trailLanding"));
+				const landAt = Date.now();
+				const landed: Landed = await serial(async () => { await flushDirect(dir); return api.workFinish(dir, key, name, subject, by); });
+				if (get().dir === dir) { const d = await readDeck(dir).catch(() => null); if (d && !sameDeck(get().deck, d)) set({ deck: d }); }
+				// 얹은 파일을 폴더 감시가 알리지 않았으면 직접 다시 읽힌다 — 감시가 끊겨도 Claude 가 고친 것이 화면에 들어온다.
+				// 2026.12.02 : 감시가 내려간 채 턴이 끝나 「2번 슬라이드를 채웠다」는 답만 오고 무대 · 쪽 목록은 빈 개체 틀 그대로였다 (lib.rs watchers)
+				if (landed.kind === "applied" && landed.files.length) {
+					setTimeout(() => {
+						const missed = landed.files.filter((p) => (fsSeen.get(p) ?? 0) < landAt);
+						if (missed.length && get().dir === dir) void filesChanged(get, set, missed);
+					}, 1500);
+				}
+				if (landed.kind === "held") {
+					const files = landed.hold.conflicts;
+					patch((t) => ({ ...t, held: { name: landed.hold.name, files } }));
+					get().refreshHolds();
+					if (get().dir === dir) get().notify(tNow("heldToast").replace("{files}", files.join(", ")), "err", { sticky: true });
+				}
+				return landed;
+			};
+			const stopped = () => get().turns.find((t) => t.id === turn.id)?.status === "stopped" || status === "stopped";
+			/** 고친 쪽을 재고, 새 문제가 있으면 한 번 더 돌려 얹는다. 얹었으면 그 판을 돌려준다 */
+			const selfFix = async (files: string[], first: Commit, subject: string): Promise<Commit | null> => {
+				stage(tNow("selfChecking"));
+				const now = await readDeck(dir);
+				const tpl = deckTemplate(s, now);
+				// 고치기 전 판: 얹기는 cherry-pick 이라 바로 앞 판(첫 갈래 번호 n-1)이 이 턴이 고치기 직전의 덱이다
+				const before = (await api.log(dir).catch(() => [])).find((v) => v.n === first.n - 1)?.hash ?? null;
+				const { selfCheck, selfCheckPrompt } = await import("./audit");
+				const found = await selfCheck(get().id, now, tpl, pageMargins(now, tpl), files, before, new Set(deck.slides.map((x) => x.file)));
+				stage();
+				if (!found.length || stopped()) return null;
+				stage(tNow("selfFixing").replace("{n}", String(found.reduce((n, x) => n + x.findings.length, 0))));
+				// 두 번째 실행의 답은 첫 답 뒤에 이어 붙고, 비용은 둘을 더한다 (result 사건이 cost 를 그 실행 값으로 덮는다)
+				const cost0 = get().turns.find((t) => t.id === turn.id)?.cost ?? 0;
+				patch((t) => ({ ...t, cost: undefined, reply: t.reply.trim() ? t.reply.trim() + "\n\n" : t.reply }));
+				await serial(async () => { await flushDirect(dir); await api.workPrepare(dir, key); });
+				const r2 = await run(selfCheckPrompt(found), get().sessions.find((x) => x.key === key)?.claude ?? null);
+				flushText(get, set);
+				patch((t) => ({ ...t, cost: cost0 + (t.cost ?? 0) || undefined }));
+				stage();
+				// 두 번째 실행이 실패했어도 첫 실행은 이미 얹혔다. 턴은 그대로 「끝남」, 사본에 남은 것은 다음 턴이 보류로 옮긴다
+				if (r2.code !== 0 || stopped()) return null;
+				const l2 = await land(turn.id + "c", tNow("selfFixSubject").replace("{s}", subject));
+				return l2.kind === "applied" ? l2.commit : null;
+			};
+			const landed = await land(turn.id, summary);
+			let c = landed.kind === "applied" ? landed.commit : null;
+			// 고친 뒤 점검 (2026.12.03 audit.ts selfCheck): Claude 는 그려진 쪽을 보지 못한다. 얹힌 쪽을 앱이 재어 고치기 전에 없던 문제가 생겼으면
+			// 같은 세션에 한 번 더 고치게 한다. 한 번만: 다시 걸려도 사람이 점검에서 본다.
+			// 담당 쪽만 고치는 팀원의 턴은 건너뛴다. 울타리 · 비운 쪽을 두 번째 실행에도 다시 세워야 해서, 그 길은 첫 실행만 탄다
+			if (landed.kind === "applied" && c && status === "done" && s.claude.selfCheck && !fence && !hidden && get().dir === dir) {
+				const fixed = await selfFix(landed.files, c, summary).catch(() => null);
+				if (fixed) c = fixed;
 			}
-			const c = landed.kind === "applied" ? landed.commit : null;
 			patch((t) => ({ ...t, status, phase: undefined, trail: closeAll(t.trail), endedAt: Date.now(), version: c ? { n: c.n, short: c.short, hash: c.hash } : undefined }));
 			// 슬라이드 위 표시를 걷고, 덱에 얹혔으면 바뀐 자리를 잠깐 빛낸다 (live.ts)
 			liveFinish(turn.id, landed.kind === "applied" && status !== "stopped");
@@ -1108,6 +1426,20 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 }
 
 /** 보류 하나를 다룬다 — 손 편집과 같은 줄에서(덱 파일을 쓴다). 끝나면 그 턴의 보류 표시를 걷고 목록 · 판을 새로 읽는다 */
+/** 명부를 다시 읽어 담당을 맞추고, 공유 중이면 붙어 있는 사람의 권한 · 이름도 맞춘다 (collab.rs collab_roster_changed) */
+async function refreshRoster(get: () => S, set: (p: Partial<S>) => void) {
+	const { dir } = get();
+	if (!dir || remote) return;
+	const people = await rosterOf(dir);
+	if (get().dir !== dir) return;
+	const changed = JSON.stringify(people) !== JSON.stringify(rosterPeople);
+	rosterPeople = people;
+	if (changed) {
+		set({ assign: mergeAssign(fileAssign, rosterPeople) });
+		await api.collabRosterChanged().catch(() => {});
+	}
+}
+
 async function holdAction(get: () => S, set: (p: Partial<S>) => void, name: string, f: (dir: string) => Promise<boolean>) {
 	const { dir } = get();
 	if (!dir) return;
@@ -1150,10 +1482,29 @@ export const useDeck = create<S>()((set, get) => ({
 	cssRev: 0,
 	current: 0,
 	mode: "edit",
-	flow: (() => { try { return localStorage.getItem("claudeppt.flow") === "1"; } catch { return false; } })(),
+	flow: (() => { try { return localStorage.getItem("decko.flow") === "1"; } catch { return false; } })(),
 	tool: "select",
 	insertReq: null,
 	pins: [],
+	tplReview: null,
+	polls: {},
+	vote: (poll, opt, voter) => {
+		const { dir } = get();
+		if (!dir || !POLL_ID.test(poll) || !voter || (opt != null && !(Number.isInteger(opt) && opt >= 0 && opt < 20))) return;
+		const by = { ...(pollVoters[poll] ?? {}) };
+		if (opt == null) delete by[voter]; else by[voter] = opt;
+		pollVoters = { ...pollVoters, [poll]: by };
+		set({ polls: pollCounts(pollVoters) });
+		void persistPolls(dir);
+	},
+	pollReset: (poll) => {
+		const { dir } = get();
+		if (!dir || !(poll in pollVoters)) return;
+		const { [poll]: _, ...rest } = pollVoters;
+		pollVoters = rest;
+		set({ polls: pollCounts(pollVoters) });
+		void persistPolls(dir);
+	},
 	assign: {},
 	turns: [],
 	sessions: [],
@@ -1179,13 +1530,22 @@ export const useDeck = create<S>()((set, get) => ({
 	outside: null,
 
 	openProject: async (dir) => {
+		// 다른 창이 연 덱이면 그 창을 앞으로 가져오고 여기서는 열지 않는다 — 두 창이 한 덱을 고치면 서로의 저장 · Claude 결과를 덮는다 (windows.ts).
+		// 닫기보다 먼저 묻는다 — 지금 연 덱을 닫은 뒤에 막히면 이 창은 빈 채로 남는다
+		if (!remote && (await api.windowHolder(dir).catch(() => null))) throw new HeldElsewhere();
 		await get().closeProject();
+		if (!remote) await api.upgrade(dir).catch(() => {});
 		const deck = await readDeck(dir);
 		const id = await api.open(dir);
+		if (!remote) api.windowClaim(dir).catch(() => {});
 		await api.vcsInit(dir);
-		const pins = await readJson<Pin[]>(dir, ".claudeppt/pins.json", []);
-		const assign = await readJson<Record<string, string[]>>(dir, ".claudeppt/assign.json", {});
-		const talk = await readJson<TalkFile>(dir, ".claudeppt/talk.json", { turns: [] });
+		const pins = await readJson<Pin[]>(dir, ".decko/pins.json", []);
+		fileAssign = await readJson<Assign>(dir, ".decko/assign.json", {});
+		rosterPeople = await rosterOf(dir);
+		const assign = mergeAssign(fileAssign, rosterPeople);
+		pollVoters = await readJson<Voters>(dir, POLLS_FILE, {});
+		const polls = pollCounts(pollVoters);
+		const talk = await readJson<TalkFile>(dir, ".decko/talk.json", { turns: [] });
 		// 2026.11.25 전 talk.json 은 세션 하나(sessionId)뿐이었다 — 그 세션을 세션 1 로 옮기고 지난 턴을 그 세션에 단다.
 		// 쪽 확정(bind)은 비워 둔다 — 그 쪽들은 다음에 고칠 때 지금 대화(= 세션 1)로 가서 확정된다
 		const sessions: Session[] = talk.sessions ?? (talk.sessionId ? [{ key: "s1", claude: talk.sessionId, at: 0 }] : []);
@@ -1196,7 +1556,7 @@ export const useDeck = create<S>()((set, get) => ({
 		// 가지 폴더인가 — 가지는 본 덱의 한 줄이라 최근 덱 목록에 따로 올리지 않는다 (본 덱의 「변경 기록」에서 연다)
 		const line = await api.where(dir).catch(() => null);
 		findCache.clear();
-		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
+		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, polls, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
 		if (!line?.sian) useSettings.getState().remember(dir);
 		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
 		const log = await api.log(dir, 1);
@@ -1204,38 +1564,20 @@ export const useDeck = create<S>()((set, get) => ({
 		await get().refreshVersions();
 		get().refreshHolds();
 		get().refreshSians();
+		// 템플릿이 그 뒤 바뀌었으면 알린다 (tplUpdate.ts · 2026.12.03)
+		void checkTemplate(get, set);
+		tplWatch ??= useSettings.subscribe((a, b) => {
+			if (a.s.templates === b.s.templates) return;
+			// 템플릿을 고치는 동안 칸마다 묻지 않게 잠깐 모은다
+			clearTimeout(tplTimer);
+			tplTimer = window.setTimeout(() => void checkTemplate(get, set), 1500);
+		});
 		listening ??= Promise.all([
-			listen<{ id: string; paths: string[] }>("deck-fs", async (e) => {
+			listen<{ id: string; paths: string[] }>("deck-fs", (e) => {
 				if (e.payload.id !== get().id) return;
-				const paths = e.payload.paths;
-				if (paths.includes("deck.json")) {
-					try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
-				}
-				if (!get().deck) return;
-				// 무대 창이 이미 그려 둔 손 편집만 쓴 쪽 파일 — 쪽 그림(rev)은 새로 하되 무대 창은 다시 읽지 않는다 (liveOut)
-				const quiet = new Set<string>();
-				for (const p of paths) if (await isLiveWrite(get().dir, p)) quiet.add(p);
-				const deck = get().deck;
-				if (!deck) return;
-				const rev = { ...get().rev }, frameRev = { ...get().frameRev };
 				const now = Date.now();
-				let all = false, hit = false;
-				for (const p of paths) {
-					const s = deck.slides.find((s) => s.file === p);
-					if (s) { frameRev[s.id] = quiet.has(p) ? frameRev[s.id] ?? rev[s.id] ?? 0 : now; rev[s.id] = now; hit = true; }
-					// 라이브 요소(live/)도 그림처럼 여러 쪽이 쓸 수 있다 — 어느 쪽이 쓰는지 찾지 않고 모두 다시 그린다 (2026.12.02)
-					else if ((p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/")) all = true;
-				}
-				if (all) for (const s of deck.slides) { rev[s.id] = frameRev[s.id] = now; hit = true; }
-				// 마스터 · 레이아웃 파일 — 쪽 뒤에 깔리는 층 · 갤러리 그림을 다시 읽힌다 (layer.ts)
-				if (paths.some((p) => p.startsWith("layouts/"))) useLayer.getState().bump();
-				if (paths.some((p) => p.endsWith(".css"))) {
-					for (const w of get().frames) tell(w, { t: "css" });
-					set({ cssRev: Date.now() });
-				}
-				// 쪽 파일이 하나도 안 바뀌었으면(deck.json · theme.css 만) rev 를 새로 넣지 않는다 — rev 를 보는 곳이 모두 다시 그려진다
-				if (hit) set({ rev, frameRev });
-				if (get().vdiff) refreshCompare(get, set);
+				for (const p of e.payload.paths) fsSeen.set(p, now);
+				return filesChanged(get, set, e.payload.paths);
 			}),
 			listen<{ turn: string; line: string }>("claude", (e) => {
 				const { turn, line } = e.payload;
@@ -1337,7 +1679,9 @@ export const useDeck = create<S>()((set, get) => ({
 		clearTimeout(directTimer);
 		const { id } = get();
 		if (id) await api.close(id).catch(() => {});
-		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
+		if (id && !remote) await api.windowClaim(null).catch(() => {});
+		pollVoters = {};
+		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], polls: {}, tplReview: null, assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
 		// 닫은 덱의 슬라이드 창은 더 말을 받지 않는다 — 남은 것을 비운다
 		get().frames.clear();
 	},
@@ -1355,9 +1699,9 @@ export const useDeck = create<S>()((set, get) => ({
 	},
 	setFlow: (flow) => {
 		set({ flow });
-		try { localStorage.setItem("claudeppt.flow", flow ? "1" : "0"); } catch {}
+		try { localStorage.setItem("decko.flow", flow ? "1" : "0"); } catch {}
 	},
-	mentionSlide: (no) => set({ insertReq: { text: `@${no}`, k: Date.now() } }),
+	mentionSlide: (no) => set({ insertReq: { text: [no].flat().map((n) => `@${n}`).join(" "), k: Date.now() } }),
 	refill: (text) => set({ insertReq: { text, whole: true, k: Date.now() } }),
 
 	// 쪽을 빼도 HTML 파일은 남긴다 — 지난 판 미리 보기 · 되돌리기가 그 파일을 읽는다
@@ -1371,9 +1715,10 @@ export const useDeck = create<S>()((set, get) => ({
 		const id = newId();
 		const settings = useSettings.getState().s;
 		// 덱 파일인 틀의 그림(개체 틀이 아닌 요소)은 복사하지 않는다 — 쪽 뒤에 층으로 깔린다 (layer.ts)
-		const own = layoutList(deck).find((l) => l.id === lay)?.file;
+		// 원본 그대로 들인 틀(whole)은 통째로 — 원본 쪽 모양 그대로 새 쪽이 된다 (2026.12.03)
+		const entry = layoutList(deck).find((l) => l.id === lay);
 		const raw = (await layoutSection(dir, deck, lay)) ?? layoutHtml("titleContent", phPrompt, templateOf(settings, deck.template).layouts);
-		const section = own ? placeholdersOnly(raw) : raw;
+		const section = entry?.file && !entry.whole ? placeholdersOnly(raw) : raw;
 		await api.writeText(dir, `slides/${id}.html`, slideHtml(section, settings.lang));
 		const s = [...deck.slides];
 		s.splice(at, 0, { id, file: `slides/${id}.html`, layout: lay });
@@ -1410,7 +1755,9 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!deck || !ref?.file || ref.layout === layout) return;
 		const src = await api.readText(dir, ref.file).catch(() => "");
 		const target = await layoutSection(dir, deck, layout);
-		const out = src && target ? relayout(src, layout, phPrompt, target) : null;
+		// 원본 그대로 들인 틀(whole)로 바꾸면 쪽을 그 원본 쪽으로 통째로 바꾼다 (사용자 · 2026.12.03) — 개체 틀만 옮기면 원본 모양이 되지 않았다
+		const whole = layoutList(deck).find((l) => l.id === layout)?.whole;
+		const out = src && target ? (whole ? slideHtml(target, useSettings.getState().s.lang) : relayout(src, layout, phPrompt, target)) : null;
 		// 쪽 HTML 과 deck.json 을 한 걸음으로 — 되돌리면 둘 다 돌아간다
 		await deckStep(get, async () => {
 			if (out) await api.writeText(dir, ref.file, out);
@@ -1477,6 +1824,7 @@ export const useDeck = create<S>()((set, get) => ({
 			if (!deck) return;
 			await api.writeText(dir, file, rethemeCss(await api.readText(dir, file), tpl));
 			await get().saveDeck({ ...deck, template: tpl.id });
+			tplToastDone(get, set);
 		}, [file]);
 	},
 	setTransition: (ids, tr) => deckStep(get, async () => {
@@ -1541,6 +1889,82 @@ export const useDeck = create<S>()((set, get) => ({
 		if (total) { redoStack = redoStack.filter((x) => x.by !== by); syncHist(); directCommit(dir, get, by); }
 		return total;
 	}),
+	compMake: (slideId, path, info) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return null;
+		const before = await api.readText(dir, s.file);
+		const id = newCompId();
+		const r = makeIn(before, path, id);
+		if (!r) return null;
+		const list = deck.components ?? [];
+		const name = (info.name?.trim() || `${tNow("compDefault")} ${list.length + 1}`).slice(0, 40);
+		const deckBefore = await api.readText(dir, "deck.json");
+		const next: Deck = { ...deck, components: [...list, { id, name, ...(info.w ? { w: Math.round(info.w) } : {}), ...(info.h ? { h: Math.round(info.h) } : {}) }] };
+		// 원본 파일 → 쪽 → 목차 차례로 쓴다. 되돌리면 쪽 표시와 목차 항목이 함께 빠진다 (원본 파일은 목차에 없으면 쓰이지 않는다)
+		await api.writeText(dir, compFile(id), r.main + "\n");
+		await writeGroup(get, [{ file: s.file, before, after: r.html }]);
+		await get().saveDeck(next);
+		const deckAfter = await api.readText(dir, "deck.json").catch(() => null);
+		if (deckAfter != null) { undoStack.push({ file: "deck.json", text: deckBefore, after: deckAfter, by: me(), group: lastGroup() }); syncHist(); }
+		return id;
+	}),
+	compSync: (ids) => serial(() => syncComps(get, ids)),
+	compPush: (slideId, path) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return 0;
+		const r = mainFrom(await api.readText(dir, s.file), path);
+		if (!r || !deck.components?.some((c) => c.id === r.id)) return 0;
+		const file = compFile(r.id), before = await api.readText(dir, file).catch(() => null);
+		await writeGroup(get, [{ file, before, after: r.main + "\n" }]);
+		return syncComps(get, [r.id], lastGroup());
+	}),
+	compReset: (slideId, path) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return;
+		const before = await api.readText(dir, s.file);
+		const id = mainFrom(before, path)?.id;
+		const main = id ? await api.readText(dir, compFile(id)).catch(() => null) : null;
+		const after = main ? resetIn(before, path, main) : null;
+		if (after) await writeGroup(get, [{ file: s.file, before, after }]);
+	}),
+	compDetach: (slideId, path) => serial(async () => {
+		const { dir, deck } = get();
+		const s = deck?.slides.find((x) => x.id === slideId);
+		if (!deck || !s?.file) return;
+		const before = await api.readText(dir, s.file);
+		const after = detachIn(before, path);
+		if (after) await writeGroup(get, [{ file: s.file, before, after }]);
+	}),
+	compMain: async (id) => {
+		if (!COMP_ID.test(id)) return null;
+		return api.readText(get().dir, compFile(id)).catch(() => null);
+	},
+	compRename: (id, name) => deckStep(get, async () => {
+		const deck = get().deck;
+		const v = name.trim().slice(0, 40);
+		if (!deck?.components || !v) return;
+		await get().saveDeck({ ...deck, components: deck.components.map((c) => (c.id === id ? { ...c, name: v } : c)) });
+	}),
+	compRemove: (id) => serial(async () => {
+		const { dir, deck } = get();
+		if (!deck?.components?.some((c) => c.id === id)) return;
+		// 인스턴스를 모두 분리한 뒤 목록에서 지운다 — 표시가 남으면 Claude 가 없는 원본을 찾는다. 원본 파일은 되돌리기에 남겨 둔다
+		const writes: { file: string; before: string; after: string }[] = [];
+		for (const s of deck.slides) {
+			if (!s.file) continue;
+			const before = await api.readText(dir, s.file).catch(() => null);
+			const after = before?.includes(id) ? detachAll(before, id) : null;
+			if (before != null && after) writes.push({ file: s.file, before, after });
+		}
+		const deckBefore = await api.readText(dir, "deck.json");
+		if (writes.length) await writeGroup(get, writes);
+		await get().saveDeck({ ...deck, components: deck.components.filter((c) => c.id !== id) });
+		const deckAfter = await api.readText(dir, "deck.json").catch(() => null);
+		if (deckAfter != null) { undoStack.push({ file: "deck.json", text: deckBefore, after: deckAfter, by: me(), group: writes.length ? lastGroup() : undefined }); syncHist(); }
+	}),
 	setNotes: (slideId, notes) => deckStep(get, async () => {
 		const deck = get().deck;
 		const ref = deck?.slides.find((s) => s.id === slideId);
@@ -1571,7 +1995,10 @@ export const useDeck = create<S>()((set, get) => ({
 		if (id) get().removeSlides([id]);
 	},
 	// 2026.12.01 : 구역이 생기면서 옮기기 · 지우기를 sections.ts 로 모았다 — 구역 시작 슬라이드가 빠져도 구역이 이어진다
-	moveSlides: (ids, to) => void deckStep(get, async () => {
+	// 2026.12.03 : 옮기기 · 지우기는 화면에 먼저 넣고(목차 · 지금 쪽을 한 번에) 파일은 뒤에서 쓴다 (putDeck).
+	//   전에는 지금 쪽 번호만 먼저 바꾸고 deck.json 을 읽고 · 쓰고 · 다시 읽은 뒤에야 목차를 바꿔, 그동안 무대가 옛 차례의 엉뚱한 쪽과 그 앞뒤 쪽 창을 읽었다가
+	//   다시 읽었고(3번을 8번 뒤로 끌면 8번 쪽 창 넷을 헛되이 읽음 · 미리보기 실측), 끌어 놓은 쪽은 쓰기가 끝날 때까지 놓은 자리에 떠 있었다
+	moveSlides: (ids, to) => {
 		const deck = get().deck;
 		if (!deck || !ids.length) return;
 		const cur = deck.slides[get().current]?.id;
@@ -1579,10 +2006,9 @@ export const useDeck = create<S>()((set, get) => ({
 		if (r.slides.every((s, k) => s === deck.slides[k]) && JSON.stringify(r.sections) === JSON.stringify(normalize(deck.slides, deck.sections))) return;
 		// 지금 쪽은 옮긴 것의 첫 쪽 — PowerPoint 처럼 옮긴 곳이 무대에 보인다
 		const focus = r.slides.findIndex((s) => s.id === ids[0]);
-		get().setCurrent(focus >= 0 ? focus : Math.max(0, r.slides.findIndex((s) => s.id === cur)));
-		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
-	}),
-	removeSlides: (ids) => void deckStep(get, async () => {
+		putDeck(get, set, { ...deck, slides: r.slides, sections: r.sections }, focus >= 0 ? focus : Math.max(0, r.slides.findIndex((s) => s.id === cur)));
+	},
+	removeSlides: (ids) => {
 		const deck = get().deck;
 		if (!deck) return;
 		const r = removeIds(deck.slides, deck.sections, ids);
@@ -1590,9 +2016,8 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!r.slides.length || r.slides.length === deck.slides.length) return;
 		const cur = get().current;
 		const before = deck.slides.slice(0, cur).filter((s) => ids.includes(s.id)).length;
-		get().setCurrent(Math.min(cur - before, r.slides.length - 1));
-		await get().saveDeck({ ...deck, slides: r.slides, sections: r.sections });
-	}),
+		putDeck(get, set, { ...deck, slides: r.slides, sections: r.sections }, Math.min(cur - before, r.slides.length - 1));
+	},
 	addSection: async (at) => {
 		let made: string | null = null;
 		await deckStep(get, async () => {
@@ -1675,12 +2100,19 @@ export const useDeck = create<S>()((set, get) => ({
 	},
 	setAssign: (slideId, names) => {
 		const { dir } = get();
-		const assign = { ...get().assign };
 		const clean = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
-		if (clean.length) assign[slideId] = clean;
-		else delete assign[slideId];
-		set({ assign });
-		api.writeText(dir, ".claudeppt/assign.json", JSON.stringify(assign, null, 1)).catch(() => {});
+		// 2026.12.03 : 명부에서 「담당 슬라이드만」인 사람의 담당은 명부를 고친다(그 사람의 권한이 명부에서 나온다). 나머지는 assign.json
+		const r = splitAssign(slideId, clean, fileAssign, rosterPeople);
+		fileAssign = r.file;
+		set({ assign: mergeAssign(fileAssign, rosterPeople) });
+		api.writeText(dir, ".decko/assign.json", JSON.stringify(fileAssign, null, 1)).catch(() => {});
+		for (const c of r.changes) {
+			api.trustEdit(dir, { kind: "slides", person: c.id, slides: c.slides })
+				// 승인자 과반이 모자라면 서명 대기로 남는다 : 담당은 서명이 모여 명부가 바뀐 뒤에 바뀐다
+				.then((v) => { if (v.pending.length) get().notify(tNow("assignRosterPending"), "ok"); })
+				.catch((e) => get().notify(String(e), "err"))
+				.finally(() => void refreshRoster(get, set));
+		}
 	},
 	sendPin: async (id, from) => {
 		const p = get().pins.find((x) => x.id === id);
@@ -1805,6 +2237,8 @@ export const useDeck = create<S>()((set, get) => ({
 		// 같은 목록이면 넣지 않는다 (2026.11.30) — 새 객체로 바뀌면 판을 단 턴마다 다시 그려지고, 공유 중이면 목록을 통째로 다시 보낸다
 		const versions = await api.log(dir).catch(() => []);
 		if (JSON.stringify(versions) !== JSON.stringify(get().versions)) set({ versions });
+		// 명부도 판과 함께 바뀐다(명부 고치기 · 받은 변경 파일) : 담당과 공유 중인 사람의 권한을 다시 맞춘다
+		await refreshRoster(get, set);
 	},
 
 	refreshHolds: async () => {
@@ -1821,7 +2255,7 @@ export const useDeck = create<S>()((set, get) => ({
 	}),
 	holdTake: (name) => holdAction(get, set, name, async (dir) => {
 		const h = get().holds.find((x) => x.name === name);
-		await api.holdTake(dir, name, tNow("heldTakeMsg").replace("{subject}", h?.subject ?? name), h?.author && h.author !== "ClaudePPT" ? h.author : me());
+		await api.holdTake(dir, name, tNow("heldTakeMsg").replace("{subject}", h?.subject ?? name), h?.author && h.author !== "Decko" ? h.author : me());
 		get().notify(tNow("heldTaken"), "ok");
 		return true;
 	}),
@@ -1922,44 +2356,47 @@ export const useDeck = create<S>()((set, get) => ({
 		}
 	},
 
-	exportTo: async (path, exact = false) => {
-		const { deck, id } = get();
-		if (!deck) return;
-		set({ busy: tNow("exporting") });
+	exportTo: async (path, exact = false, src) => {
+		const { deck, id } = src ?? get();
+		if (!deck) return false;
+		set({ busy: busyOf(src) });
 		try {
 			const { buildPptx } = await import("./exportPptx");
-			const b = await buildPptx(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), exact);
+			const b = await buildPptx(deck, id, (i, n) => set({ busy: busyOf(src, i, n) }), exact);
 			const name = path.split(/[\\/]/).pop()!;
-			const reveal = { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) };
+			const reveal = revealOf(path);
 			// PowerPoint 에서 같은 파일을 열어 두면 쓰기가 막힌다(os error 32) — 다 구운 것을 버리지 않고, 닫은 뒤 「다시 쓰기」로 그대로 쓴다.
 			// 2026.11.27 : 전에는 끝까지 구운 뒤 「os error 32」만 보이고, 처음부터 다시 내보내야 했다
 			const write = async () => {
 				try {
-					await api.absWriteBytes(path, b.data);
+					await writeOut(path, b.data);
 				} catch (e) {
 					if (!/os error 3[23]\b/.test(String(e))) throw e;
 					get().notify(tNow("pptxLocked").replace("{name}", name), "err", { action: { label: tNow("writeAgain"), run: () => void write().catch((e) => get().notify(String(e), "err")) } });
-					return;
+					return false;
 				}
 				// 깔리지 않은 글꼴은 PowerPoint 에서 다른 글꼴로 보인다 — 알린다
 				const extra = [b.missingFonts.length ? `${tNow("missingFont")}: ${b.missingFonts.join(", ")}` : "", b.partial ? tNow("pptxPartial") : ""].filter(Boolean).join(" · ");
-				get().notify([name, extra, stillText(b.still)].filter(Boolean).join(" · "), extra ? "err" : "ok", { action: reveal, sticky: false });
-				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다
-				if (!exact) verifyPptx(get, deck, b, reveal);
+				if (!src?.quiet || extra) get().notify([name, extra, stillText(b.still)].filter(Boolean).join(" · "), extra ? "err" : "ok", { action: reveal, sticky: false });
+				// 「모양 그대로」는 쪽 그림이라 견줄 것이 없다. 공유 덱 창은 이 PC 의 PowerPoint 를 부르지 못한다.
+				// 처음 화면에서 낸 덱은 견주지 않는다 — 「차이 고치기」는 이 창에 열린 덱의 Claude 에 맡기는 일이다
+				if (!exact && !remote && !src) verifyPptx(get, deck, b, reveal);
+				return true;
 			};
-			await write();
+			return await write();
 		} catch (e) {
 			get().notify(String(e), "err");
+			return false;
 		} finally {
 			set({ busy: null });
 		}
 	},
 
-	exportPdf: async (path) => {
-		const { deck, id, dir } = get();
-		if (!deck) return;
-		const busy = (i: number, n: number) => set({ busy: `${tNow("exporting")} ${i}/${n}` });
-		set({ busy: tNow("exporting") });
+	exportPdf: async (path, src) => {
+		const { deck, id, dir } = src ?? get();
+		if (!deck) return false;
+		const busy = (i: number, n: number) => set({ busy: busyOf(src, i, n) });
+		set({ busy: busyOf(src) });
 		try {
 			let pictures = false, still = "";
 			try {
@@ -1970,53 +2407,56 @@ export const useDeck = create<S>()((set, get) => ({
 				if (b.partial) get().notify(tNow("pptxPartial"), "err");
 				still = stillText(b.still);
 				// 다리 놓는 PPTX 는 앱 상태 자리에 — 판(git)에 들지 않고, 다음 PDF 가 덮어쓴다
-				await api.writeBytes(dir, ".claudeppt/run/pdf.pptx", b.data);
-				await api.pptPdf(join(dir, ".claudeppt", "run", "pdf.pptx"), path);
+				await api.writeBytes(dir, ".decko/run/pdf.pptx", b.data);
+				await api.pptPdf(join(dir, ".decko", "run", "pdf.pptx"), path);
 			} catch (e) {
 				if (!remote) console.warn("pdf: PowerPoint", e);
 				pictures = true;
 				const { slidesPdf } = await import("./pdf");
-				await api.absWriteBytes(path, await slidesPdf(deck, id, busy));
+				await writeOut(path, await slidesPdf(deck, id, busy), "application/pdf");
 			}
 			const name = path.split(/[\\/]/).pop()!;
-			get().notify([name, pictures ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
+			if (!src?.quiet) get().notify([name, pictures && !remote ? tNow("pdfAsImages") : "", still].filter(Boolean).join(" · "), "ok", { action: revealOf(path), sticky: false });
+			return true;
 		} catch (e) {
 			get().notify(String(e), "err");
+			return false;
 		} finally {
 			set({ busy: null });
 		}
 	},
 
-	exportHtml: async (path) => {
-		const { deck, id } = get();
-		if (!deck) return;
-		set({ busy: tNow("exporting") });
+	exportHtml: async (path, src) => {
+		const { deck, id } = src ?? get();
+		if (!deck) return false;
+		set({ busy: busyOf(src) });
 		try {
-			const b = await buildHtml(deck, id, (i, n) => set({ busy: `${tNow("exporting")} ${i}/${n}` }), useSettings.getState().s.lang);
-			await api.absWriteBytes(path, b.data);
+			const b = await buildHtml(deck, id, (i, n) => set({ busy: busyOf(src, i, n) }), useSettings.getState().s.lang);
+			await writeOut(path, b.data, "text/html");
 			const name = path.split(/[\\/]/).pop()!;
 			const msg = [tNow("htmlDone").replace("{name}", name).replace("{n}", String(b.slides)), b.live ? tNow("htmlLive").replace("{n}", String(b.live)) : ""].filter(Boolean).join(" · ");
-			get().notify(msg, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(path).catch(() => {}) }, sticky: false });
+			if (!src?.quiet) get().notify(msg, "ok", { action: revealOf(path), sticky: false });
+			return true;
 		} catch (e) {
 			get().notify(String(e), "err");
+			return false;
 		} finally {
 			set({ busy: null });
 		}
 	},
 
-	release: async (name, notes) => {
+	release: async (name, notes, by) => {
 		const { dir, deck, id } = get();
-		if (!deck) return;
+		if (!deck) return null;
 		set({ busy: tNow("release") });
 		try {
-			let built: Built | null = null;
-			const rel = await makeRelease(dir, id, deck, get().releases, name, notes, (i, n) => set({ busy: `${tNow("release")} ${i}/${n}` }), (b) => { built = b; });
+			const rel = await makeRelease(dir, id, deck, get().releases, name, notes, undefined, by);
 			set({ releases: [...get().releases, rel] });
 			await get().refreshVersions();
-			get().notify(`${rel.tag} · ${rel.name}`, "ok");
-			if (built) verifyPptx(get, deck, built);
+			return rel;
 		} catch (e) {
 			get().notify(String(e), "err");
+			return null;
 		} finally {
 			set({ busy: null });
 		}
@@ -2093,12 +2533,44 @@ export const useDeck = create<S>()((set, get) => ({
 			const next = await restoreSlideFile(dir, id, deck, vdiff, slideId);
 			if (next !== deck) await get().saveDeck(next);
 			const no = next.slides.findIndex((x) => x.id === slideId) + 1;
+			const head0 = get().versions[0]?.hash;
 			await api.commit(dir, `슬라이드 ${no}: 변경 #${vdiff.base.n} 복원`, me());
 			await get().refreshVersions();
 			if (no > 0) get().setCurrent(no - 1);
 			set({ vdiff: await diffVersion(dir, id, get().deck!, vdiff.base) });
+			// 빠진 쪽을 다시 끼웠으면 전체 복원처럼 알리고 끼우기 바로 전 판으로 돌아갈 단추를 단다.
+			// 2026.12.03 : 누르면 바로 끼워지고 Ctrl+Z 도 비워져(clearUndo) 잘못 누른 것을 되돌릴 길이 변경 기록뿐이었다
+			const vs = get().versions;
+			if (next !== deck && vs[0] && vs[0].hash !== head0 && vs[1]) {
+				const back = vs[1];
+				const title = next.slides[no - 1]?.title || tNow("slideNo").replace("{n}", String(no));
+				get().notify(tNow("restoredSlide").replace("{title}", title), "ok", { action: { label: tNow("restoreBack"), run: () => void get().undoRestoreSlide(back) }, sticky: false });
+			}
 		} catch (e) {
 			get().notify(String(e), "err");
+		}
+	},
+
+	// 빠진 쪽 끼우기를 물린다 — 끼우기 바로 전 판으로 돌아간다(그 사이 고친 것이 있으면 함께 물린다. 전체 복원의 「복원 취소」와 같다).
+	// restore 를 쓰지 않는 것은 그쪽이 비교를 닫기 때문이다 — 비교를 보며 끼운 것이니 물린 뒤에도 같은 기준으로 다시 견준다
+	undoRestoreSlide: async (back) => {
+		const { dir, id } = get();
+		if (get().running) return get().notify(tNow("working"), "err");
+		set({ busy: tNow("restore") });
+		clearUndo(true);
+		try {
+			await api.restore(dir, back.hash, `변경 #${back.n} 복원`, me());
+			set({ deck: await readDeck(dir) });
+			await get().refreshVersions();
+			// 끼웠던 쪽을 보고 있었다 — 그 쪽이 빠지면 고른 쪽 번호가 끝을 넘어 목록에 고른 표시가 사라진다
+			const n = get().deck!.slides.length;
+			if (get().current >= n) get().setCurrent(Math.max(0, n - 1));
+			const v = get().vdiff;
+			if (v && get().dir === dir) set({ vdiff: await diffVersion(dir, id, get().deck!, v.base) });
+		} catch (e) {
+			get().notify(String(e), "err");
+		} finally {
+			set({ busy: null });
 		}
 	},
 
@@ -2136,23 +2608,28 @@ export const useDeck = create<S>()((set, get) => ({
 
 /** 릴리즈 하나 — 남은 변경을 판으로 남기고, PPTX 를 releases/ 에 굽고, 기록 · 태그를 단다.
  *  앱의 「릴리즈」 단추와 바깥 CLI(remote.ts)가 함께 쓴다. prev 는 지금까지의 releases.json */
-export async function makeRelease(dir: string, id: string, deck: Deck, prev: Release[], name: string, notes: string, progress: (i: number, n: number) => void, onBuilt?: (b: Built) => void): Promise<Release> {
-	await api.commit(dir, tNow("direct"), me()).catch(() => null);
+/** 버전 — 지금 변경에 이름 · 설명을 붙여 git 태그 r<k> 로 남긴다. pptx 를 주면 그 PPTX 도 releases/ 에 만든다 (CLI release --pptx).
+ *  2026.12.02 : 앱의 버전은 PPTX 를 만들지 않는다. 버전을 남기는 일과 파일로 내는 일이 한 단추에 묶여 있었다 */
+export async function makeRelease(dir: string, id: string, deck: Deck, prev: Release[], name: string, notes: string, pptx?: { progress: (i: number, n: number) => void; onBuilt?: (b: Built) => void }, by = me()): Promise<Release> {
+	await api.commit(dir, tNow("direct"), by).catch(() => null);
 	const log = await api.log(dir);
 	const head = log[0];
 	// 번호는 git 태그에서 — releases.json 이 지워지거나 어긋나도 같은 r<k> 를 두 번 달지 않는다
 	const used = log.flatMap((c) => c.tags).map((t) => Number(/^r(\d+)$/.exec(t)?.[1] || 0));
 	const k = Math.max(0, ...used, ...prev.map((r) => +r.tag.slice(1) || 0)) + 1;
 	const tag = `r${k}`;
-	// 릴리즈가 가리키는 것은 내용 판(head)이다. 릴리즈 판은 PPTX 와 기록만 더한다
-	const file = `releases/${tag}-v${head.n}.pptx`;
-	const { buildPptx } = await import("./exportPptx");
-	const b = await buildPptx(deck, id, progress);
-	await api.writeBytes(dir, file, b.data);
-	onBuilt?.(b);
+	// 버전이 가리키는 것은 내용 판(head)이다. 버전 판은 기록(과 PPTX)만 더한다
+	let file = "";
+	if (pptx) {
+		file = `releases/${tag}-v${head.n}.pptx`;
+		const { buildPptx } = await import("./exportPptx");
+		const b = await buildPptx(deck, id, pptx.progress);
+		await api.writeBytes(dir, file, b.data);
+		pptx.onBuilt?.(b);
+	}
 	const rel: Release = { name: name.trim() || verOf(tag), tag, n: head.n, hash: head.hash, file, notes: notes.trim(), at: new Date().toISOString() };
 	await api.writeText(dir, "releases/releases.json", JSON.stringify([...prev, rel], null, 2) + "\n");
-	await api.commit(dir, `버전 ${verOf(tag)} · ${rel.name}`, me());
+	await api.commit(dir, `버전 ${verOf(tag)} · ${rel.name}`, by);
 	await api.tag(dir, tag);
 	return rel;
 }

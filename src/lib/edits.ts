@@ -59,7 +59,9 @@ export const isRibbonAttr = (k: string) => isAnimAttr(k) || /^data-media(-(loop|
 	k === "data-link" || k === "data-link-hover" || k === "alt" || k === "aria-label" || k === "data-deco" || k === "data-shape" || k === "data-path" || k === "data-tbl-style" || k === "data-tbl-opts" ||
 	k === "data-zoom-return" || k === "data-zoom-dur" || k === "src" ||
 	// 2026.12.02 : 그림 서식의 배경 제거 · 꾸밈 효과 — 만든 그림으로 바꾼 src 와 원본 · 값 (rt.js picFile). 원본 주소도 src 와 같은 규칙(isAssetSrc)
-	k === "data-pic-orig" || k === "data-pic-bg" || k === "data-pic-fx";
+	k === "data-pic-orig" || k === "data-pic-bg" || k === "data-pic-fx" ||
+	// 2026.12.03 : 투표 결과 숨기기 (polls.ts) — 우클릭 「결과 숨기기」 · 쇼의 「결과 공개」
+	k === "data-poll-hide";
 /** 그 속성에 쓸 수 있는 값인가 — 링크는 웹 · 메일 · 이 문서의 슬라이드 주소만 (javascript: 같은 주소를 심지 못하게) */
 /** 덱 assets/ 안의 그림 주소 (쪽 HTML 에서 본 ../assets/…) — 밖 주소 · 위로 올라가는 길 · 따옴표를 막는다 */
 export const isAssetSrc = (v: string) => /^\.\.\/assets\/(?:[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*\/)*[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*$/.test(v) && !v.includes("/../");

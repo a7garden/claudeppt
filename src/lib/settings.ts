@@ -1,10 +1,12 @@
-// 앱 설정 — %APPDATA%/com.seesun.claudeppt/settings.json 한 파일. 모양은 여기서 정하고 Rust 는 읽고 쓰기만 한다.
+// 앱 설정 — %APPDATA%/com.seesun.decko/settings.json 한 파일. 모양은 여기서 정하고 Rust 는 읽고 쓰기만 한다.
+import { emit, listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api } from "./api";
+import { type Catalog, EMPTY_CATALOG, normCatalog } from "./catalog";
 import { remote } from "./transport";
 
 /** 협업 브라우저의 설정 — 그 브라우저에만 남긴다 (이름 · 말 · 테마). 호스트 설정 파일은 원격에서 읽지도 쓰지도 않는다 */
-const REMOTE_KEY = "claudeppt.remote.settings";
+const REMOTE_KEY = "decko.remote.settings";
 
 export type ImageProvider = "svg" | "codex-cli" | "gemini-cli" | "openai" | "gemini";
 
@@ -15,7 +17,7 @@ export interface TypeStep { size: number; weight: number }
 
 /** 템플릿 — 덱 만드는 스타일 한 벌. 새 덱의 theme.css 와 매 턴 Claude 에게 실리는 스타일 규칙이 여기서 나온다.
  *  덱은 deck.json 의 template 에 어느 템플릿으로 만들었는지 남겨, 기본 템플릿을 바꿔도 지난 덱은 제 스타일을 따른다.
- *  파일로 주고받을 때는 templates.ts 의 claudeppt-template/1 (.ctpl) 꼴이다.
+ *  파일로 주고받을 때는 templates.ts 의 decko-template/1 (.deckot) 꼴이다.
  *  2026.11.26 : 제목 글꼴 · 보조 색 · 글자 위계 · 여백을 더했다. 점검(audit.ts)이 이 값으로 쪽이 템플릿을 벗어났는지 잰다 */
 export interface Template {
 	id: string;
@@ -50,6 +52,12 @@ export interface Template {
 	layoutList?: { id: string; name?: string }[];
 	/** 슬라이드 마스터의 <section> — 그려 넣은 도형 · 글 · 그림이 모든 쪽 뒤에 깔린다 (layer.ts · 2026.12.02). 이 템플릿으로 만든 덱의 layouts/master.html 이 된다 */
 	master?: string;
+	/** 시작 쪽들 — 이 템플릿으로 새 덱을 만들면 표지 한 장 대신 이 쪽들로 시작한다 (starters.ts · 2026.12.03).
+	 *  포트폴리오 같은 샘플이 배치(소개 · 도표 · 폰 화면 …)를 잡아 둔다. 색 · 글꼴은 테마 변수로만 써서 템플릿을 고치면 따라 바뀐다 */
+	starter?: { title: string; html: string }[];
+	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/source/original.pptx · 장표 폴더로 풀어 둠)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
+	 *  색 · 글꼴만 뽑는 「파일에서 추가」로는 원본 배치가 남지 않았다. 앱 데이터 폴더 기준 상대 경로 */
+	original?: string;
 }
 
 /** 초대 링크를 내주는 길 — app: 앱끼리(p2p.rs) · office: 같은 사무실 망 브라우저(collab_lan) · internet: 어디서나 브라우저(tunnel.rs) */
@@ -63,30 +71,41 @@ export interface Settings {
 	recent: string[];
 	/** isolated — 대화 요청을 사용자 Claude 설정과 떼어 돌린다 (claude.rs 머리말 · 2026.12.01). 옛 설정은 격리
 	 *  engine — 앱 안 요청을 돌릴 CLI (2026.12.02 · engine.rs). path · model 은 Claude Code 의 것이고, codex · gemini 는 그 CLI 의 경로 · 모델이다.
-	 *  팀원 PC 실행(runner.rs)은 엔진과 상관없이 path · model 로 Claude 를 쓴다 */
-	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli };
+	 *  팀원 PC 실행(runner.rs)은 엔진과 상관없이 path · model 로 Claude 를 쓴다
+	 *  selfCheck : 고친 뒤 점검 (2026.12.03 · audit.ts selfCheck). 턴이 고친 쪽을 앱이 재어 새로 생긴 문제를 같은 턴에 한 번 더 고치게 한다. 기본 켬
+	 *  tools : 작업 중 그려 보기 (2026.12.03 · mcp.rs). 턴 안에서 Claude 가 슬라이드를 그려 보고 재는 도구. 기본 켬. Gemini 는 붙이지 않는다
+	 *  web   : 웹 찾기 (2026.12.03). 쪽 고치기 턴에 웹 검색 · 웹 읽기를 준다. 기본 끔: 덱 내용이 검색어로 나가고 웹 글의 숨은 지시가 섞여 든다 */
+	claude: { path: string; model: string; effort: string; isolated: boolean; engine: Engine; codex: EngineCli; gemini: EngineCli; selfCheck: boolean; tools: boolean; web: boolean };
 	image: { provider: ImageProvider; openaiKey: string; geminiKey: string; openaiModel: string; geminiModel: string };
 	templates: Template[];
 	/** 새 덱에 쓰는 템플릿 id */
 	template: string;
 	/** auto — 새 판을 저절로 확인 · install — 찾으면 내려받아 쉬는 틈에 저절로 설치 (2026.11.25~ 기본 켬) */
 	update: { auto: boolean; install: boolean };
-	/** 앱 밖 Claude Code 가 CLI 로 이 앱을 부리는 것을 받을지 (control.rs · remote.ts) */
-	remote: { enabled: boolean };
+	/** 앱 밖 에이전트가 CLI 로 이 앱을 부리는 것을 받을지 (control.rs · remote.ts).
+	 *  skillDirs — 에이전트 스킬을 더 깔 폴더 (2026.12.02). Claude Code · Codex · Gemini 자리는 늘 보이므로 그 밖의 에이전트 것만 */
+	remote: { enabled: boolean; skillDirs: string[] };
 	/** 「설정 › 협업」(기본 꺼짐). on 이면 팀원 세션 — 쪽마다 처음 고친 세션을 이어 쓰고, 요청 · 판에 보낸 사람이 남는다.
 	 *  꺼져 있으면 전처럼 대화 세션 하나 · 이름 없이 돈다 */
 	/** via — 초대 링크를 어떻게 내줄지 (2026.11.27, 공유 창 맨 위). 다음 공유도 이것으로 연다 (collab.ts setVia).
-	 *  shareClaude — 덱 주인이 자기 Claude 와 세션을 팀원과 함께 쓴다 (2026.11.27, 기본 꺼짐). 끄면 앱 팀원은 자기 PC 의 Claude · 자기 세션 (store Session.owner) */
+	 *  shareClaude — 소유자가 자기 Claude 와 세션을 팀원과 함께 쓴다 (2026.11.27, 기본 꺼짐). 끄면 앱 팀원은 자기 PC 의 Claude · 자기 세션 (store Session.owner) */
 	collab: { on: boolean; via: ShareVia; shareClaude: boolean };
 	/** 이 기기를 쓰는 팀원 이름 — 협업을 켰을 때 대화의 요청과 판(git 작성자)에 남는다. 기기마다 한 번 정한다 */
 	me: string;
 	/** 앱으로 들어간 공유 덱 — 호스트 주소(origin)와 마지막으로 연 때. 기기 쿠키가 앱에 남아 주소만으로 다시 들어간다 (collab.rs collab_join) */
 	shared: SharedDeck[];
+	/** 처음 화면의 폴더 · 즐겨찾기 · 정렬 (2026.12.02 · catalog.ts) */
+	catalog: Catalog;
+	/** 샘플 템플릿에 고친 값 — 샘플 id → 바꾼 칸 (presets.ts freshPresets · 2026.12.03).
+	 *  샘플을 고쳐도 내 템플릿에 복사하지 않고 샘플 자리에 그대로 남긴다(저절로 저장). 「원래대로」면 그 샘플의 항목을 지운다 */
+	sampleEdits: Record<string, Partial<Template>>;
 }
 export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
 /** 화면에 보이는 엔진 이름 */
 export const ENGINE_NAME: Record<Engine, string> = { claude: "Claude Code", codex: "Codex CLI", gemini: "Gemini CLI" };
+/** 설치 안내 — 처음 화면(없을 때)과 「설정 › 에이전트」가 연다 */
+export const ENGINE_INSTALL: Record<Engine, string> = { claude: "https://claude.com/claude-code", codex: "https://developers.openai.com/codex/cli", gemini: "https://github.com/google-gemini/gemini-cli" };
 /** path 가 비면 저절로 찾는다 · model 이 비면 그 CLI 의 기본 모델 */
 export interface EngineCli { path: string; model: string }
 
@@ -96,7 +115,7 @@ export function engineRun(s: Settings): { engine: Engine; claudePath: string; mo
 	return c.engine === "claude" ? { engine: "claude", claudePath: c.path, model: c.model } : { engine: c.engine, claudePath: c[c.engine].path, model: c[c.engine].model };
 }
 
-/** mine — 이 덱 주인에게 내 PC 의 Claude 를 쓰게 한다 (runner.rs). 앱으로 들어가면 켜진다(2026.11.27, join.ts) · 사람이 끈 것(false)은 그대로. 없으면 아직 정하지 않았다 */
+/** mine — 이 소유자에게 내 PC 의 Claude 를 쓰게 한다 (runner.rs). 앱으로 들어가면 켜진다(2026.11.27, join.ts) · 사람이 끈 것(false)은 그대로. 없으면 아직 정하지 않았다 */
 export interface SharedDeck { url: string; at: number; mine?: boolean; title?: string }
 
 export const SCALE: Record<Level, TypeStep> = {
@@ -129,6 +148,9 @@ export function normalizeTemplate(x: any): Template {
 	t.layoutList = Array.isArray(x?.layoutList) ? x.layoutList.filter((l: any) => typeof l?.id === "string" && /^[\w-]{1,40}$/.test(l.id)).map((l: any) => ({ id: l.id, ...(typeof l.name === "string" && l.name.trim() ? { name: l.name.slice(0, 80) } : {}) })) : undefined;
 	if (!t.layoutList?.length) delete t.layoutList;
 	if (typeof t.master !== "string" || !/<section/i.test(t.master)) delete t.master;
+	t.starter = Array.isArray(x?.starter) ? x.starter.filter((p: any) => typeof p?.title === "string" && typeof p?.html === "string" && /<section/i.test(p.html)).slice(0, 40).map((p: any) => ({ title: p.title.slice(0, 80), html: p.html })) : undefined;
+	if (!t.starter?.length) delete t.starter;
+	if (typeof t.original !== "string" || !/^templates\/[\w-]+\/(source\/)?original\.pptx$/.test(t.original)) delete t.original;
 	return t;
 }
 
@@ -137,15 +159,17 @@ export const DEFAULTS: Settings = {
 	theme: "system",
 	library: "",
 	recent: [],
-	claude: { path: "", model: "", effort: "", isolated: true, engine: "claude", codex: { path: "", model: "" }, gemini: { path: "", model: "" } },
+	claude: { path: "", model: "", effort: "", isolated: true, selfCheck: true, tools: true, web: false, engine: "claude", codex: { path: "", model: "" }, gemini: { path: "", model: "" } },
 	image: { provider: "svg", openaiKey: "", geminiKey: "", openaiModel: "gpt-image-1", geminiModel: "gemini-2.5-flash-image" },
 	templates: [BASIC],
 	template: BASIC.id,
 	update: { auto: true, install: true },
-	remote: { enabled: true },
+	remote: { enabled: true, skillDirs: [] },
 	collab: { on: false, via: "app", shareClaude: false },
 	me: "",
 	shared: [],
+	catalog: EMPTY_CATALOG,
+	sampleEdits: {},
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -169,7 +193,7 @@ export const merge = (v: any): Settings => {
 		...DEFAULTS,
 		...rest,
 		claude: {
-			...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false,
+			...DEFAULTS.claude, ...claude, isolated: claude.isolated !== false, selfCheck: claude.selfCheck !== false, tools: claude.tools !== false, web: claude.web === true,
 			engine: ENGINES.includes(claude.engine) ? claude.engine : "claude",
 			codex: { ...DEFAULTS.claude.codex, ...(claude.codex || {}) },
 			gemini: { ...DEFAULTS.claude.gemini, ...(claude.gemini || {}) },
@@ -178,10 +202,14 @@ export const merge = (v: any): Settings => {
 		templates,
 		template: templates.some((x) => x.id === v?.template) ? v.template : templates[0].id,
 		update: { ...DEFAULTS.update, ...(v?.update || {}) },
-		remote: { ...DEFAULTS.remote, ...(v?.remote || {}) },
+		remote: { enabled: typeof v?.remote?.enabled === "boolean" ? v.remote.enabled : true, skillDirs: Array.isArray(v?.remote?.skillDirs) ? v.remote.skillDirs.filter((x: unknown) => typeof x === "string" && x) : [] },
 		collab: { on: !!v?.collab?.on, via: (["app", "office", "internet"] as const).find((x) => x === v?.collab?.via) ?? "app", shareClaude: !!v?.collab?.shareClaude },
 		me: typeof v?.me === "string" ? v.me : "",
-		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|claudeppt):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],
+		shared: Array.isArray(v?.shared) ? v.shared.filter((x: any) => typeof x?.url === "string" && /^(https?|decko):\/\//.test(x.url)).map((x: any) => ({ url: x.url, at: +x.at || 0, mine: typeof x.mine === "boolean" ? x.mine : undefined, title: typeof x.title === "string" ? x.title.slice(0, 120) : undefined })).slice(0, 12) : [],
+		catalog: normCatalog(v?.catalog),
+		sampleEdits: v?.sampleEdits && typeof v.sampleEdits === "object" && !Array.isArray(v.sampleEdits)
+			? Object.fromEntries(Object.entries(v.sampleEdits).filter(([k, e]) => /^rec-[\w-]+$/.test(k) && e && typeof e === "object")) as Record<string, Partial<Template>>
+			: {},
 	};
 };
 
@@ -194,6 +222,9 @@ interface Store {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** 덱 창끼리 설정을 맞추는 사건 · 보낸 창 표시 — 제가 보낸 것은 받지 않는다 */
+const SETTINGS_EVENT = "settings-changed";
+const WINDOW_KEY = Math.random().toString(36).slice(2);
 
 export const useSettings = create<Store>()((set, get) => ({
 	s: DEFAULTS,
@@ -211,6 +242,9 @@ export const useSettings = create<Store>()((set, get) => ({
 		const s = merge(raw);
 		if (!s.library) s.library = (await api.paths()).library;
 		set({ s, loaded: true });
+		// 다른 덱 창이 바꾼 설정을 받는다 (2026.12.02 · windows.ts) — 받기만 하고 다시 저장하지 않는다.
+		// 받지 않으면 이 창이 다음에 저장할 때 옛 설정으로 다른 창의 변경(최근 덱 · 템플릿 · 테마)을 덮는다
+		listen<{ from: string; s: Settings }>(SETTINGS_EVENT, (e) => { if (e.payload.from !== WINDOW_KEY) set({ s: merge(e.payload.s) }); }).catch(() => {});
 	},
 	set: (fn) => {
 		const s = fn(get().s);
@@ -220,6 +254,7 @@ export const useSettings = create<Store>()((set, get) => ({
 			try { localStorage.setItem(REMOTE_KEY, JSON.stringify({ me: s.me, lang: s.lang, theme: s.theme })); } catch {}
 			return;
 		}
+		emit(SETTINGS_EVENT, { from: WINDOW_KEY, s }).catch(() => {});
 		saveTimer = setTimeout(() => api.settingsSave(s).catch(() => {}), 300);
 	},
 	remember: (dir) => get().set((s) => ({ ...s, recent: [dir, ...s.recent.filter((d) => d !== dir)].slice(0, 12) })),

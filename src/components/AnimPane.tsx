@@ -13,7 +13,7 @@ import { type Key, useT } from "../lib/i18n";
 
 export interface AnimRow { path: number[]; slot: number; kind: AnimKind; start: AnimStart; by: AnimBy; no: number; label: string; on: boolean }
 
-const OPEN_KEY = "claudeppt.animPane";
+const OPEN_KEY = "decko.animPane";
 export const useAnimPane = create<{ open: boolean; list: AnimRow[]; setOpen: (v: boolean) => void }>()((set) => ({
 	open: (() => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } })(),
 	list: [],

@@ -1,7 +1,7 @@
 // 백엔드(src-tauri) 명령을 부르는 얇은 층. 이름은 Rust 명령과 같다. 길(Tauri · 협업 브라우저)은 transport.ts 가 고른다.
 import { call as invoke, remote, remoteDeck } from "./transport";
 
-/** author — 이 판을 시킨 팀원 이름 (직접 편집 · 바깥 CLI 의 판은 ClaudePPT) */
+/** author — 이 판을 시킨 팀원 이름 (직접 편집 · 바깥 CLI 의 판은 Decko) */
 export interface Commit { n: number; hash: string; short: string; date: string; subject: string; tags: string[]; author: string }
 /** 덱에 들어가지 못한 변경 묶음 (vcs.rs Hold) — name 은 그 턴 id. conflicts 는 얹으려다 겹친 파일(얹을 때만 안다) */
 export interface Hold { name: string; hash: string; author: string; subject: string; date: string; files: string[]; conflicts: string[] }
@@ -42,15 +42,23 @@ export interface Merged { ok: boolean; commit: Commit | null; conflicts: string[
 export interface GraphNode { hash: string; short: string; parents: string[]; author: string; date: string; subject: string; tags: string[] }
 export interface GraphHead { kind: "main" | "sian" | "hold"; id: string; name: string; hash: string }
 export interface LibItem { dir: string; deck: any; modified: number }
+/** 앱 휴지통의 덱 (trash.rs): dir 은 원래 경로, path 는 휴지통 안 경로, at 은 지운 때. keep 은 지울 때 화면이 맡긴 폴더 · 즐겨찾기 · 최근 목록 자리 */
+export interface TrashItem { id: string; dir: string; path: string; deck: any; at: number; keep: TrashKeep | null }
+export interface TrashKeep { folder?: string | null; starred?: boolean; recent?: number }
 /** 설정 「바깥 연결」 — 통로 · 최근 바깥 명령 · 스킬 상태 (control.rs remote_info) */
 export interface RemoteInfo {
 	enabled: boolean;
 	port: number;
 	control: string;
 	recent: { at: string; cmd: string; dir: string; ok: boolean; error: string | null; ms: number }[];
-	skill: { dir: string; installed: boolean; current: boolean; exe: string; linked: string | null };
 }
+/** 에이전트 스킬 한 자리 (cli.rs skill_state). agent 는 claude · codex · gemini, 사용자가 더한 폴더면 "" */
+export interface SkillSpot { dir: string; agent: string; installed: boolean; current: boolean; exe: string; linked: string | null }
 export interface Tool { name: string; path: string | null; version: string }
+/** 찾은 에이전트 CLI — 실행 파일(npm 꾸러미면 그 스크립트)과 --version 이 찍은 글 */
+export interface Detected { path: string; version: string }
+/** efforts — 그 모델이 받는 추론 강도 (Codex 만 알려 준다). 비면 가리지 않는다 */
+export interface EngineModel { id: string; name: string; efforts?: string[] }
 /** Claude 구독 한도 (usage.rs) — used 는 0~100 %. state: ok · none(구독 로그인 없음) · expired(토큰 만료) · error */
 export interface UsageWindow { key: string; model: string | null; used: number; resets_at: string | null }
 export interface ClaudeUsage { state: "ok" | "none" | "expired" | "error"; plan: string | null; windows: UsageWindow[]; error: string | null; at: number }
@@ -67,6 +75,10 @@ export const api = {
 	writeText: (root: string, rel: string, text: string) => invoke<void>("fs_write_text", { root, rel, text }),
 	writeB64: (root: string, rel: string, data: string) => invoke<void>("fs_write_base64", { root, rel, data }),
 	exists: (root: string, rel: string) => invoke<boolean>("fs_exists", { root, rel }),
+	/** 폴더 바로 아래 파일들 — [이름, 크기, 고친 때 ms] (자료함) */
+	list: (root: string, rel: string) => invoke<[string, number, number][]>("fs_list", { root, rel }),
+	/** 첨부 폴더의 파일 하나 지우기 (자료함) — 그 폴더 바로 아래 이름만 받는다 */
+	removeAttach: (root: string, name: string) => invoke<void>("fs_remove_attach", { root, name }),
 	/** 큰 파일은 base64 를 거치지 않고 날바이트로 — 그림 · 동영상 · 원본 PPTX */
 	writeBytes: (root: string, rel: string, data: Uint8Array) => invoke<void>("fs_write_bytes", data, { headers: { "x-root": encodeURIComponent(root), "x-rel": encodeURIComponent(rel) } }),
 	absReadBytes: (path: string) => invoke<ArrayBuffer>("abs_read_bytes", { path }),
@@ -77,6 +89,8 @@ export const api = {
 	settingsLoad: () => invoke<any>("settings_load"),
 	settingsSave: (value: unknown) => invoke<void>("settings_save", { value }),
 	open: (dir: string) => invoke<string>("project_open", { dir }),
+	/** 옛 이름(ClaudePPT)으로 남은 덱을 옮긴다 (legacy.rs). 덱을 읽기 전에 부른다 */
+	upgrade: (dir: string) => invoke<void>("deck_upgrade", { dir }),
 	close: (id: string) => invoke<void>("project_close", { id }),
 	library: (dir: string) => invoke<LibItem[]>("library_list", { dir }),
 	pack: (dir: string, out: string) => invoke<void>("pack_deck", { dir, out }),
@@ -88,8 +102,17 @@ export const api = {
 	monitorsList: () => invoke<{ name: string; x: number; y: number; w: number; h: number; primary: boolean; main: boolean }[]>("monitors_list"),
 	audienceOpen: (choice: string) => invoke<boolean>("audience_open", { choice }),
 	audienceClose: () => invoke<void>("audience_close"),
-	/** 덱 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
-	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
+	/** 덱 창 여러 개 (windows.rs) — 새 창 · 다른 창이 쥔 덱(그 창을 앞으로) · 이 창이 연 덱 · 남은 창 수 · 다른 창들의 덱 */
+	windowOpen: (dir: string | null) => invoke<string>("window_open", { dir }),
+	windowHolder: (dir: string) => invoke<string | null>("window_holder", { dir }),
+	windowClaim: (dir: string | null) => invoke<void>("window_claim", { dir }),
+	windowOthers: () => invoke<number>("window_others"),
+	windowDecks: () => invoke<string[]>("window_decks"),
+	/** 앱 휴지통 (trash.rs): 보내기는 deck.json 이 있는 폴더만 받는다. 복원은 되돌린 경로를 돌려준다 (원래 자리를 못 쓰면 fallback 아래) */
+	trashDeck: (dir: string, keep: TrashKeep) => invoke<TrashItem>("deck_trash", { dir, keep }),
+	trashList: () => invoke<TrashItem[]>("trash_list"),
+	trashRestore: (id: string, fallback: string) => invoke<string>("trash_restore", { id, fallback }),
+	trashPurge: (id: string) => invoke<void>("trash_purge", { id }),
 
 	vcsInit: (dir: string) => invoke<void>("vcs_init", { dir }),
 	/** author — 이 판을 시킨 팀원 이름. 주면 git 작성자로 남는다 */
@@ -116,6 +139,8 @@ export const api = {
 	forkSend: (dir: string, name: string, by?: string) => invoke<string>("vcs_fork_send", { dir, name, by: by || null }),
 	forkFetch: (dir: string, from: string, name: string, by?: string) => invoke<Sian>("vcs_fork_fetch", { dir, from, name, by: by || null }),
 	trustState: (dir: string) => invoke<TrustView | null>("trust_state", { dir }),
+	/** 명부가 바뀌었다 : 공유 중이면 붙어 있는 사람의 권한 · 이름을 다시 맞춘다 (collab.rs). 공유 중이 아니면 아무것도 안 한다 */
+	collabRosterChanged: () => invoke<unknown>("collab_roster_changed"),
 	trustRename: (dir: string, name: string) => invoke<TrustView>("trust_rename", { dir, name }),
 	trustEdit: (dir: string, edit: TrustEdit) => invoke<TrustView>("trust_edit", { dir, edit }),
 	trustRecovery: (dir: string) => invoke<{ secret: string; pending: boolean }>("trust_recovery", { dir }),
@@ -125,7 +150,10 @@ export const api = {
 	syncStatus: (dir: string) => invoke<SyncStatus | null>("sync_status", { dir }),
 	syncExport: (dir: string, out: string, full: boolean) => invoke<string | null>("sync_export", { dir, out, full }),
 	syncImport: (dir: string, file: string) => invoke<SyncImported>("sync_import", { dir, file }),
-	syncApprove: (dir: string, key: string, id: string) => invoke<string[]>("sync_approve", { dir, key, id }),
+	/** prefer : 겹친 것을 보고 고른 쪽 (theirs 제안 것 · ours 지금 메인 것) */
+	syncApprove: (dir: string, key: string, id: string, prefer?: "ours" | "theirs") => invoke<string[]>("sync_approve", { dir, key, id, prefer: prefer ?? null }),
+	/** 승인된 메인을 내 브랜치에 다시 병합한다. prefer : theirs 받은 메인 것 · ours 내 것. 겹친 파일이 남으면 돌려준다 */
+	syncCatchUp: (dir: string, prefer?: "ours" | "theirs") => invoke<string[]>("sync_catch_up", { dir, prefer: prefer ?? null }),
 	syncJoin: (dir: string, name: string) => invoke<void>("sync_join", { dir, name }),
 	syncAdmit: (dir: string, key: string, role: TrustRole) => invoke<void>("sync_admit", { dir, key, role }),
 	syncMailboxSet: (dir: string, folder: string | null) => invoke<void>("sync_mailbox_set", { dir, folder }),
@@ -137,9 +165,12 @@ export const api = {
 	restore: (dir: string, hash: string, message: string, author?: string) => invoke<Commit | null>("vcs_restore", { dir, hash, message, author: author || null }),
 
 	/** engine 을 주지 않으면 Claude Code. codex · gemini 는 그 CLI 를 찾는다 (engine.rs) */
-	claudeDetect: (path: string, engine?: string) => invoke<{ path: string; version: string } | null>("claude_detect", { path, engine: engine ?? null }),
-	/** engine — 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다 */
-	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
+	claudeDetect: (path: string, engine?: string) => invoke<Detected | null>("claude_detect", { path, engine: engine ?? null }),
+	/** 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (engine.rs models) */
+	engineModels: (engine: string) => invoke<EngineModel[]>("engine_models", { engine }),
+	/** engine: 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다.
+	 *  tools: 쪽 고치기에 턴 도구(그려 보기 · 재기, mcp.rs)를 붙인다 · web: 쪽 고치기에 웹 찾기를 준다 (claude.rs 머리말 2026.12.03) */
+	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string; tools?: boolean; web?: boolean }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
 	claudeStop: (turn: string) => invoke<void>("claude_stop", { turn }),
 	/** force 가 아니면 1분 안의 지난 답을 준다 */
 	claudeUsage: (force = false) => invoke<ClaudeUsage>("claude_usage", { force }),
@@ -152,14 +183,16 @@ export const api = {
 	fontInstall: (urls: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install", { urls }),
 	fontInstallFiles: (paths: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install_files", { paths }),
 	remoteInfo: () => invoke<RemoteInfo>("remote_info"),
-	skillInstall: () => invoke<RemoteInfo["skill"]>("skill_install"),
+	skillList: (extra: string[]) => invoke<SkillSpot[]>("skill_list", { extra }),
+	skillInstall: (dir: string) => invoke<SkillSpot>("skill_install", { dir }),
+	skillRemove: (dir: string) => invoke<void>("skill_remove", { dir }),
 	/** dir 안 EMF · WMF 를 긴 변 max 픽셀 PNG 로 바꾼다 (Windows GDI+) — "<너비>x<높이>" */
 	metafilePng: (dir: string, src: string, out: string, max = 1600) => invoke<string>("metafile_png", { dir, src, out, max }),
 	pptSnapshot: (pptx: string, outDir: string, width = 1280, height = 720) => invoke<number>("ppt_snapshot", { pptx, outDir, width, height }),
 	/** PPTX → PDF (PowerPoint). 없으면 오류 */
 	pptPdf: (pptx: string, pdf: string) => invoke<void>("ppt_pdf", { pptx, pdf }),
 
-	/** 추가 기능 (extension.rs): 받은 .cppx 는 stage 로 풀어 검사만 하고, 사용자가 승인하면 accept 로 깐다 */
+	/** 추가 기능 (extension.rs): 받은 .deckox 는 stage 로 풀어 검사만 하고, 사용자가 승인하면 accept 로 깐다 */
 	extRoot: () => invoke<string>("ext_root"),
 	extList: () => invoke<ExtItem[]>("ext_list"),
 	extStage: (file: string) => invoke<{ token: string; manifest: any; installed: any | null }>("ext_stage", { file }),

@@ -6,7 +6,7 @@ import { liveSource, Packer, viewerHtml, webOnlyIn, webOnlyOf, withSlideKeys } f
 const BASE = "http://deck.localhost/p1/slides/s1.html";
 const files: Record<string, string> = {
 	"http://deck.localhost/p1/theme.css": `@font-face{font-family:P;src:url(assets/fonts/p.woff2)}.slide{background:url("assets/bg.png")}`,
-	"http://deck.localhost/p1/live/globe.html": `<!doctype html><html><head><script data-cppt-live>/*rt*/</script><title>g</title></head><body><img src="../assets/bg.png"><canvas></canvas><script>draw()</script></body></html>`,
+	"http://deck.localhost/p1/live/globe.html": `<!doctype html><html><head><script data-decko-live>/*rt*/</script><title>g</title></head><body><img src="../assets/bg.png"><canvas></canvas><script>draw()</script></body></html>`,
 };
 const fetcher = () => {
 	const asked: string[] = [];
@@ -31,7 +31,7 @@ describe("한 파일에 담기", () => {
 		expect(p.res).toHaveLength(2);
 		expect(out).not.toContain("srcset");
 		expect(out).toContain("https://example.com/a.png");
-		expect(out.match(/__CPPTR\d+__/g)!.length).toBeGreaterThanOrEqual(3);
+		expect(out.match(/__DECKOR\d+__/g)!.length).toBeGreaterThanOrEqual(3);
 	});
 	it("읽지 못한 그림은 원래 주소로 둔다", async () => {
 		const p = new Packer(fetcher().f);
@@ -50,8 +50,8 @@ describe("한 파일에 담기", () => {
 		const inner = f.getAttribute("srcdoc")!;
 		expect(inner).not.toContain("/*rt*/");
 		expect(inner).toContain("draw()");
-		expect(inner).toContain("cpptKey");
-		expect(inner).toMatch(/__CPPTR\d+__/);
+		expect(inner).toContain("deckoKey");
+		expect(inner).toMatch(/__DECKOR\d+__/);
 	});
 	it("라이브 문서의 스크립트 파일 · importmap · 인라인 모듈 import 도 담는다", async () => {
 		const p = new Packer(fetcher().f);
@@ -59,20 +59,24 @@ describe("한 파일에 담기", () => {
 		const out = await p.doc(`<head><script type="importmap">{"imports":{"three":"../_lib/three.js","three/addons":"../_lib/three-addons.js"}}</script><script src="../_lib/d3.js"></script></head><body><script type="module">import * as THREE from "three";\nimport { k } from "./k.js";\nconst m = await import('../assets/m.js');</script></body>`, LIVE, 1);
 		const d = new DOMParser().parseFromString(out, "text/html");
 		const map = JSON.parse(d.querySelector("script[type=importmap]")!.textContent!);
-		expect(map.imports.three).toMatch(/^__CPPTR\d+__$/);
-		expect(map.imports["three/addons"]).toMatch(/^__CPPTR\d+__$/);
-		expect(d.querySelector("script[src]")!.getAttribute("src")).toMatch(/^__CPPTR\d+__$/);
+		expect(map.imports.three).toMatch(/^__DECKOR\d+__$/);
+		expect(map.imports["three/addons"]).toMatch(/^__DECKOR\d+__$/);
+		expect(d.querySelector("script[src]")!.getAttribute("src")).toMatch(/^__DECKOR\d+__$/);
 		const mod = d.querySelector("script[type=module]")!.textContent!;
 		expect(mod).toContain(`from "three"`);
-		expect(mod).toMatch(/from "__CPPTR\d+__"/);
-		expect(mod).toMatch(/import\('__CPPTR\d+__'\)/);
+		expect(mod).toMatch(/from "__DECKOR\d+__"/);
+		expect(mod).toMatch(/import\('__DECKOR\d+__'\)/);
 		expect(p.res).toHaveLength(5);
 	});
 	it("liveSource 는 붙인 런타임 하나만 뗀다", () => {
-		expect(liveSource(`<head><script data-cppt-live>a</script><script>b</script>`)).toBe(`<head><script>b</script>`);
+		expect(liveSource(`<head><script data-decko-live>a</script><script>b</script>`)).toBe(`<head><script>b</script>`);
 	});
 	it("쪽 문서에 키 넘기기를 단다", () => {
-		expect(withSlideKeys("<html><body><p>x</p></body></html>")).toMatch(/<script>[\s\S]*cpptKey[\s\S]*<\/script><\/body>/);
+		expect(withSlideKeys("<html><body><p>x</p></body></html>")).toMatch(/<script>[\s\S]*deckoKey[\s\S]*<\/script><\/body>/);
+	});
+	it("앞으로 넘어 들어온 쪽은 등장 움직임을 처음부터 다시 튼다 — 미리 읽어 둔 쪽에서 이미 끝나 있지 않게", () => {
+		expect(withSlideKeys("<html><body><p>x</p></body></html>")).toContain("deckoEnter");
+		expect(viewerHtml("t", { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>" }], [])).toContain("postMessage({deckoEnter:1}");
 	});
 });
 
@@ -80,19 +84,33 @@ describe("보기 화면", () => {
 	it("자료를 JSON 으로 담고 </script 로 끊기지 않는다", () => {
 		const html = viewerHtml(`분기 <보고>`, { w: 1280, h: 720 }, [{ title: "표지", html: `<p>a</p><script>x</script>` }], ["data:x;base64,AA=="]);
 		expect(html).toContain("<title>분기 &lt;보고&gt;</title>");
-		const json = html.match(/<script type="application\/json" id="cppt-slides">([\s\S]*?)<\/script>/)![1];
+		const json = html.match(/<script type="application\/json" id="decko-slides">([\s\S]*?)<\/script>/)![1];
 		expect(JSON.parse(json)[0].html).toBe(`<p>a</p><script>x</script>`);
 		expect(html).toContain(`sandbox","allow-scripts`);
 		expect(html).toContain("var W=1280,H=720");
 	});
 	it("발표자 노트 · 전환을 담고, 보기 화면 스크립트가 문법 오류 없이 돈다", () => {
 		const html = viewerHtml("t", { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>" }, { title: "b", html: "<p>b</p>", notes: "말할 것", tr: { kind: "push", dur: 1, dir: "u", after: 3 } }], []);
-		const json = JSON.parse(html.match(/<script type="application\/json" id="cppt-slides">([\s\S]*?)<\/script>/)![1]);
+		const json = JSON.parse(html.match(/<script type="application\/json" id="decko-slides">([\s\S]*?)<\/script>/)![1]);
 		expect(json[1]).toMatchObject({ notes: "말할 것", tr: { kind: "push", dir: "u", after: 3 } });
 		const code = html.match(/<script>\n([\s\S]*?)<\/script>/)![1];
 		expect(() => new Function(code)).not.toThrow();
 		expect(html).toContain(`id="notes"`);
 		expect(html).toContain(`id="side"`);
+	});
+	it("좁은 화면 · 세로 화면이면 읽기 보기로 — 쪽을 세로로 이어 놓고 제목 · 노트를 글로 단다 (R 로 바꾼다)", () => {
+		const html = viewerHtml("t", { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>", notes: "말할 것" }], []);
+		expect(html).toContain(`id="read"`);
+		expect(html).toContain(`id="mode"`);
+		expect(html).toContain(`matchMedia("(max-width: 760px), (orientation: portrait) and (max-width: 1100px)")`);
+		expect(html).toContain(`if(narrow.matches){cur=first;setMode(true)}`);
+	});
+	it("읽기 보기 머리에 제목 · 쪽 수를 달되, 제목이 스크립트를 끊지 못한다", () => {
+		const html = viewerHtml(`보고</script><b>`, { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>" }], []);
+		const code = html.match(/<script>\n([\s\S]*?)<\/script>/)![1];
+		expect(code).toContain("createElement(\"header\")");
+		expect(code).not.toContain("</script><b>");
+		expect(() => new Function(code)).not.toThrow();
 	});
 });
 

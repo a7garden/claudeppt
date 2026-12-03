@@ -9,7 +9,9 @@ import { api } from "../lib/api";
 import { tNow } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 
-export type MenuItem = { label: string; run?: () => void; kbd?: string; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuItem[] } | "-";
+/** hover — 그 줄에 마우스 · 방향키가 머무는 동안 true, 떠나면 false (우클릭 「개체 선택」이 쪽에서 그 개체에 테를 그린다 · 2026.12.03)
+ *  swatch — 줄 대신 그 색 칸으로 그린다(이어진 것끼리 격자) · head — 누를 수 없는 작은 제목 줄 (색 메뉴의 「테마 색」 · 「표준 색」 · 2026.12.03) */
+export type MenuItem = { label: string; run?: () => void; kbd?: string; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuItem[]; hover?: (on: boolean) => void; swatch?: string; head?: boolean } | "-";
 
 const useMenu = create<{ at: { x: number; y: number } | null; items: MenuItem[] }>(() => ({ at: null, items: [] }));
 const close = () => useMenu.setState({ at: null, items: [] });
@@ -32,6 +34,13 @@ export function openMenu(e: React.MouseEvent | MouseEvent, items: MenuItem[]) {
 export function below(el: Element): MouseEvent {
 	const r = el.getBoundingClientRect();
 	return { defaultPrevented: false, preventDefault() {}, clientX: r.right, clientY: r.bottom } as MouseEvent;
+}
+
+/** 칸 바로 밑, 왼쪽 끝을 맞춘 자리 — 리본의 값 칸 + ▾ 목록(글자 크기)이 PowerPoint 처럼 칸 밑에서 열리게 (2026.12.02).
+ *  누른 마우스 자리에 열면 ▾ 가 칸 오른쪽에 붙어 있어 목록이 칸 오른쪽으로 밀려 보였다 */
+export function under(el: Element): MouseEvent {
+	const r = el.getBoundingClientRect();
+	return { defaultPrevented: false, preventDefault() {}, clientX: r.left, clientY: r.bottom + 2 } as MouseEvent;
 }
 
 /** 본문에서 고른 글. 입력칸 안에서 고른 글은 뺀다 — 포커스가 다른 데로 가도 getSelection 이 입력칸의 고른 글을 돌려줘
@@ -92,13 +101,34 @@ function fieldItems(f: HTMLElement): MenuItem[] {
 	];
 }
 
-const enabled = (items: MenuItem[] | undefined) => (items ?? []).flatMap((it, i) => (it && it !== "-" && !it.disabled ? [i] : []));
+const swatchAt = (items: MenuItem[] | undefined, i: number) => { const it = items?.[i]; return !!it && it !== "-" && !!it.swatch && !it.disabled; };
+const enabled = (items: MenuItem[] | undefined) => (items ?? []).flatMap((it, i) => (it && it !== "-" && !it.disabled && !it.head ? [i] : []));
 const step = (live: number[], cur: number, down: boolean) => live[(live.indexOf(cur) < 0 ? (down ? 0 : live.length - 1) : live.indexOf(cur) + (down ? 1 : live.length - 1)) % live.length];
 
-/** 한 줄. 하위 메뉴가 있으면 오른쪽 화살표를 단다 */
+/** 한 줄. 하위 메뉴가 있으면 오른쪽 화살표를 단다.
+ *  swatch 가 있는 항목이 이어지면 줄 대신 색 칸 격자로 그린다 — 이름은 마우스를 올리면 보인다 (title) */
 function MenuRows({ items, sel, onSel, onPick }: { items: MenuItem[]; sel: number; onSel: (i: number) => void; onPick: (it: Exclude<MenuItem, "-">, i: number) => void }) {
-	return items.map((it, i) =>
-		!it || it === "-" ? <div key={i} className="sep" role="separator" /> : (
+	const out: React.ReactNode[] = [];
+	for (let i = 0; i < items.length; i++) {
+		const it = items[i];
+		if (!it || it === "-") { out.push(<div key={i} className="sep" role="separator" />); continue; }
+		if (it.head) { out.push(<div key={i} className="head" role="presentation">{it.label}</div>); continue; }
+		if (it.swatch) {
+			const cells: React.ReactNode[] = [];
+			for (; i < items.length; i++) {
+				const c = items[i];
+				if (!c || c === "-" || !c.swatch) { i--; break; }
+				const k = i;
+				cells.push(
+					<button key={k} type="button" data-mi={k} role="menuitemradio" aria-checked={!!c.checked} aria-label={c.label} title={c.label} disabled={c.disabled}
+						className={"sw" + (k === sel ? " on" : "") + (c.checked ? " picked" : "")} style={{ background: c.swatch }}
+						onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => onSel(k)} onClick={() => onPick(c, k)} />,
+				);
+			}
+			out.push(<div key={"g" + out.length} className="sw-grid" role="group">{cells}</div>);
+			continue;
+		}
+		out.push(
 			<button key={i} type="button" data-mi={i} role={it.checked != null ? "menuitemcheckbox" : "menuitem"} aria-checked={it.checked} aria-haspopup={it.sub ? "menu" : undefined} disabled={it.disabled}
 				className={(i === sel ? "on" : "") + (it.danger ? " danger" : "")}
 				onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => onSel(i)}
@@ -106,9 +136,10 @@ function MenuRows({ items, sel, onSel, onPick }: { items: MenuItem[]; sel: numbe
 				<span className="chk">{it.checked ? "✓" : ""}</span>
 				<span className="label">{it.label}</span>
 				{it.sub ? <kbd aria-hidden>▸</kbd> : it.kbd && <kbd>{it.kbd}</kbd>}
-			</button>
-		),
-	);
+			</button>,
+		);
+	}
+	return out;
 }
 
 /** 열린 메뉴. 항목을 눌러도 입력칸이 포커스를 잃지 않게 mousedown 을 막고, 키보드는 창 전체에서 받는다 */
@@ -127,6 +158,13 @@ export function ContextMenu() {
 	const opened = sub != null ? list[sub] : undefined;
 	const subItems = opened && opened !== "-" ? opened.sub : undefined;
 	const subLive = subItems ? enabled(subItems) : [];
+	// 밝힌 줄의 hover — 줄이 바뀌거나 메뉴가 닫히면 앞 줄의 것을 끈다
+	const lit = at ? (subItems ? subItems[subSel] : sub == null ? list[sel] : undefined) : undefined;
+	const litHover = lit && lit !== "-" ? lit.hover : undefined;
+	useEffect(() => {
+		litHover?.(true);
+		return () => litHover?.(false);
+	}, [litHover]);
 
 	// 화면 끝에서 열면 안쪽으로 접어 넣는다
 	useLayoutEffect(() => {
@@ -165,7 +203,10 @@ export function ContextMenu() {
 				const downKey = e.key === "ArrowDown";
 				if (sub != null && subLive.length) setSubSel(step(subLive, subSel, downKey));
 				else if (live.length) setSel(step(live, sel, downKey));
-			} else if (e.key === "ArrowRight" && sel >= 0) openSub(sel);
+			} else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && sub != null && swatchAt(subItems, subSel) && swatchAt(subItems, subSel + (e.key === "ArrowRight" ? 1 : -1))) {
+				// 색 칸 격자 안에서는 좌우 방향키가 옆 칸으로 간다 — 첫 칸에서 ← 면 아래 줄처럼 하위 메뉴를 닫는다
+				setSubSel(subSel + (e.key === "ArrowRight" ? 1 : -1));
+			} else if (e.key === "ArrowRight" && sel >= 0 && sub == null) openSub(sel);
 			else if (e.key === "ArrowLeft" && sub != null) { setSub(null); setSubSel(-1); }
 			else if (e.key === "Enter" && sub != null && subItems && subSel >= 0) {
 				const it = subItems[subSel];
@@ -187,12 +228,17 @@ export function ContextMenu() {
 		addEventListener("resize", close);
 		const wheel = (e: WheelEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
 		addEventListener("wheel", wheel, true);
+		// 슬라이드 창(iframe) 위의 휠은 앱 창에 wheel 이 오지 않고 rt.js 가 메시지로만 넘긴다 — 그것도 닫는다.
+		// 2026.12.03 : 안 그러면 메뉴가 뜬 채로 쪽이 넘어가거나 확대한 무대가 굴러갔다
+		const msg = (e: MessageEvent) => { if (e.data?.__deck && e.data.t === "wheel") close(); };
+		addEventListener("message", msg);
 		return () => {
 			removeEventListener("pointerdown", down, true);
 			removeEventListener("keydown", key, true);
 			removeEventListener("blur", close);
 			removeEventListener("resize", close);
 			removeEventListener("wheel", wheel, true);
+			removeEventListener("message", msg);
 		};
 	}, [at, items, sel, sub, subSel]);
 
@@ -207,7 +253,9 @@ export function ContextMenu() {
 	return (
 		<div className="ctx-host" ref={ref} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
 			<div className="ctxmenu" role="menu">
-				<MenuRows items={list} sel={sel} onSel={(i) => { setSel(i); const it = list[i]; if (it && it !== "-" && it.sub?.length) { setSub(i); setSubSel(enabled(it.sub)[0] ?? -1); } else setSub(null); }} onPick={pick} />
+				{/* 마우스로 연 하위 메뉴는 아무 줄도 밝히지 않는다 — 색 칸 격자에서는 밝힌 첫 칸이 지금 고른 색처럼 보였다 (2026.12.03).
+				    ↓ 를 누르면 첫 줄부터 간다 (step). 키보드로 연 것(→ · Enter)은 그대로 첫 줄을 밝힌다 */}
+				<MenuRows items={list} sel={sel} onSel={(i) => { setSel(i); const it = list[i]; if (it && it !== "-" && it.sub?.length) { if (sub !== i) setSubSel(-1); setSub(i); } else setSub(null); }} onPick={pick} />
 			</div>
 			{subItems && (
 				<div className="ctxmenu fly" role="menu" ref={flyRef} style={{ left: fly.x, top: fly.y }}>

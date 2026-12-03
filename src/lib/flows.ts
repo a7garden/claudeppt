@@ -1,11 +1,25 @@
-// 프로젝트를 들이는 길 — 새로 만들기 · PPTX 가져오기 · 폴더나 .cppt 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
+// 프로젝트를 들이는 길 — 새로 만들기 · 가져오기(PPTX · PDF · HTML · 문서 · .decko) · 폴더나 .deckob 열기. 처음 화면과 끌어 놓기가 함께 쓴다.
+// 2026.12.02 : 가져오기를 PPTX 밖으로 넓혔다 (importAny). PPTX 와 Decko 가 내보낸 HTML 은 슬라이드를 그대로 옮기고,
+//   PDF · 그 밖의 HTML · 문서는 새 덱의 첫 요청에 붙여 엔진이 편집할 수 있는 슬라이드로 다시 짓는다.
 import { api, join } from "./api";
 import { useAttach } from "./attach";
-import { createDeck, readDeck, safeName, writeDeck } from "./deck";
+import { createDeck, type Deck, newId, readDeck, safeName, writeDeck } from "./deck";
+import type { ViewSlide } from "./exportHtml";
 import { linkFonts } from "./fonts";
 import { useSettings } from "./settings";
 import { me, useDeck } from "./store";
 import { tNow } from "./i18n";
+import { HeldElsewhere } from "./windows";
+import { place } from "./catalog";
+import { asNew, exportedHtml } from "./legacy";
+
+/** 처음 화면이 지금 보고 있는 폴더 — Library 가 정하고, 처음 화면을 떠나면 비운다. 거기서 만들거나 가져온 덱을 그 폴더에 넣는다.
+ *  2026.12.03 : 폴더를 보면서 만든 덱이 미분류로 가서, 돌아와 보면 보던 폴더에 없었다.
+ *  만들기 전에 읽어 둔다 — 새 덱을 열면 처음 화면이 내려가며 비운다 */
+export const homeFolder = { id: null as string | null };
+const fileInto = (folder: string | null, dir: string) => {
+	if (folder) useSettings.getState().set((s) => ({ ...s, catalog: place(s.catalog, [dir], folder) }));
+};
 
 /** 저장 폴더 안에서 아직 없는 폴더 이름 — 같은 이름이 있으면 뒤에 번호를 붙인다 */
 export async function freeDir(name: string) {
@@ -23,12 +37,14 @@ const titleOf = (brief: string) => {
 
 /** 새 덱. 처음 화면에 모아 둔 자료(attach.ts staged)가 있으면 첫 요청에 붙인다.
  *  2026.11.30 : 주제 없이 자료만 넣어도 시작한다 — 제목은 첫 자료의 이름, 요청은 「자료로 만들어 달라」 */
-export async function startNew(brief: string, template?: string) {
+export async function startNew(brief: string, template?: string, name?: string) {
 	const s = useSettings.getState().s;
+	const into = homeFolder.id;
 	const staged = useAttach.getState().staged;
-	const title = brief.trim() ? titleOf(brief) : staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled");
+	const title = name ? titleOf(name) : brief.trim() ? titleOf(brief) : staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled");
 	const dir = await freeDir(title);
 	await createDeck(dir, title, s, template);
+	fileInto(into, dir);
 	await useDeck.getState().openProject(dir);
 	const files = staged.length ? await useAttach.getState().flush() : [];
 	const text = brief.trim() || (files.length ? tNow("briefFromFiles") : "");
@@ -70,12 +86,14 @@ export async function importFile(path: string) {
 	const st = useDeck.getState();
 	const name = path.split(/[\\/]/).pop()!.replace(/\.pptx$/i, "");
 	const id = "imp" + Date.now().toString(36);
+	const into = homeFolder.id;
 	const step = (i: number, n: number) => useDeck.setState((s) => ({
 		jobs: s.jobs.some((j) => j.id === id) ? s.jobs.map((j) => (j.id === id ? { ...j, i, n } : j)) : [...s.jobs, { id, label: name, i, n }],
 	}));
 	step(0, 0);
 	try {
 		const { dir, warnings } = await importDeck(path, step);
+		fileInto(into, dir);
 		const ko = useSettings.getState().s.lang === "ko";
 		const names: Record<string, [string, string]> = { emf: ["EMF 그림", "EMF images"], chart: ["차트", "charts"], object: ["개체", "objects"], custGeom: ["자유형 도형", "freeform shapes"] };
 		const differ = warnings.length ? (ko ? "원본과 다를 수 있음: " : "May differ from original: ") + warnings.map((w) => names[w]?.[ko ? 0 : 1] || w).join(" · ") : "";
@@ -94,21 +112,102 @@ export async function importFile(path: string) {
 
 export async function openAny(path: string) {
 	const st = useDeck.getState();
+	const into = homeFolder.id;
 	try {
 		if (/\.pptx$/i.test(path)) return await importFile(path);
 		// 묶음 파일 (sync.rs) : 팀원이 보낸 덱을 처음 받는다. 승인 기록을 검증한 뒤 연다
-		if (/\.cpptb$/i.test(path)) {
-			const name = path.split(/[\\/]/).pop()!.replace(/\.cpptb$/i, "");
-			return await st.openProject(await api.syncOpen(path, await freeDir(name)));
+		if (/\.deckob$/i.test(path)) {
+			const name = path.split(/[\\/]/).pop()!.replace(/\.deckob$/i, "");
+			const dir = await api.syncOpen(path, await freeDir(name));
+			fileInto(into, dir);
+			return await st.openProject(dir);
 		}
-		if (/\.cppt$/i.test(path)) {
-			const name = path.split(/[\\/]/).pop()!.replace(/\.cppt$/i, "");
+		if (/\.decko$/i.test(asNew(path))) {
+			const name = asNew(path).split(/[\\/]/).pop()!.replace(/\.decko$/i, "");
 			const dir = await api.unpack(path, await freeDir(name));
+			fileInto(into, dir);
 			return await st.openProject(dir);
 		}
 		const dir = /deck\.json$/i.test(path) ? path.replace(/[\\/]deck\.json$/i, "") : path;
 		await st.openProject(dir);
 	} catch (e) {
+		// 다른 창이 연 덱 — 그 창이 앞으로 왔다 (windows.ts)
+		if (e instanceof HeldElsewhere) return;
 		st.notify(String(e), "err");
 	}
+}
+
+/** 가져오기 갈래와 확장자 — 처음 화면 「가져오기」 메뉴 · 파일 고르기 거르개
+ *  2026.12.03 : .decko 를 가져오기에 넣었다. 따로 있던 「Decko 파일 열기」도 저장 폴더에 사본을 풀어 여는 일이라 가져오기와 같았다.
+ *  .deckob 는 사본이 아니라 팀의 덱에 들어가는 일이라 「초대 링크로 참여」 창에 둔다 (SharedDecks.tsx JoinDialog) */
+export const IMPORT_EXT = { pptx: ["pptx"], pdf: ["pdf"], html: ["html", "htm"], doc: ["docx", "hwpx", "md", "txt"], decko: ["decko"] } as const;
+export type ImportKind = keyof typeof IMPORT_EXT;
+export const importKindOf = (path: string): ImportKind | null => {
+	const ext = (/\.([a-z0-9]+)$/i.exec(asNew(path))?.[1] || "").toLowerCase();
+	return (Object.keys(IMPORT_EXT) as ImportKind[]).find((k) => (IMPORT_EXT[k] as readonly string[]).includes(ext)) ?? null;
+};
+
+/** 파일 하나를 새 덱으로 가져온다. template 은 엔진이 다시 지을 때 쓸 템플릿 (PPTX · Decko HTML 은 원본 모양을 그대로 둔다) */
+export async function importAny(path: string, template?: string) {
+	const kind = importKindOf(path);
+	if (kind === "pptx") return importFile(path);
+	if (kind === "decko") return openAny(path);
+	if (!kind) return useDeck.getState().notify(tNow("dropNo"), "err");
+	try {
+		if (kind === "html") {
+			const text = new TextDecoder().decode(new Uint8Array(await api.absReadBytes(path)));
+			const own = parseDeckoHtml(text);
+			if (own) return await importDeckoHtml(path, own);
+		}
+		// 엔진이 다시 짓는다 — 처음 화면에 모아 둔 자료와 섞이지 않게 이 파일 하나만 붙인다
+		const keep = useAttach.getState().staged;
+		useAttach.setState({ staged: [] });
+		useAttach.getState().stage([path]);
+		try { await startNew(tNow(kind === "pdf" ? "importPdfBrief" : kind === "html" ? "importHtmlBrief" : "importDocBrief"), template, path.split(/[\\/]/).pop()!.replace(/\.[a-z0-9]+$/i, "")); }
+		finally { if (!useDeck.getState().deck) useAttach.setState({ staged: keep }); }
+	} catch (e) {
+		useDeck.getState().notify(String(e), "err");
+	}
+}
+
+/** Decko 가 내보낸 HTML 한 파일 (exportHtml.ts viewerHtml) — 아니면 null.
+ *  쪽 문서의 자리표(__DECKOR<n>__)를 자원 표의 data: 주소로 되돌리고, 내보낼 때 단 쪽 넘김 스크립트(withSlideKeys)를 뗀다 */
+export function parseDeckoHtml(raw: string): { title: string; size: { w: number; h: number }; slides: ViewSlide[] } | null {
+	const text = exportedHtml(raw);
+	if (!/<meta name="generator" content="Decko">/i.test(text)) return null;
+	const json = (id: string) => {
+		const m = new RegExp(`<script type="application/json" id="${id}">([\\s\\S]*?)</script>`).exec(text);
+		try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
+	};
+	const res: string[] | null = json("decko-res");
+	const slides: ViewSlide[] | null = json("decko-slides");
+	const size = /var W=(\d+),H=(\d+)/.exec(text);
+	if (!Array.isArray(res) || !Array.isArray(slides) || !slides.length || !size) return null;
+	const title = /<title>([\s\S]*?)<\/title>/.exec(text)?.[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim() || "";
+	const fill = (html: string) => html
+		.replace(/__DECKOR(\d+)__/g, (m, i) => res[+i] ?? m)
+		.replace(/<script>addEventListener\("keydown"[\s\S]*?<\/script>(?=\s*<\/body>|\s*$)/i, "");
+	return { title, size: { w: +size[1], h: +size[2] }, slides: slides.map((x) => ({ ...x, html: fill(x.html) })) };
+}
+
+/** 쪽 문서를 그대로 새 덱의 슬라이드 파일로 — 노트 · 전환 · 제목도 옮긴다 */
+async function importDeckoHtml(path: string, own: NonNullable<ReturnType<typeof parseDeckoHtml>>) {
+	const st = useDeck.getState();
+	const s = useSettings.getState().s;
+	const into = homeFolder.id;
+	const title = own.title || path.split(/[\\/]/).pop()!.replace(/\.html?$/i, "");
+	const dir = await freeDir(title);
+	const deck: Deck = await createDeck(dir, title, s);
+	const refs = [];
+	for (const [i, x] of own.slides.entries()) {
+		// 첫 쪽은 createDeck 가 만든 표지 자리에 쓴다. 쓰지 않는 표지 파일이 남지 않게
+		const id = i ? newId() : deck.slides[0].id;
+		const file = i ? `slides/${id}.html` : deck.slides[0].file;
+		await api.writeText(dir, file, x.html);
+		refs.push({ id, file, ...(x.title ? { title: x.title } : {}), ...(x.notes ? { notes: x.notes } : {}), ...(x.tr ? { transition: x.tr as any } : {}) });
+	}
+	await writeDeck(dir, { ...deck, size: own.size, slides: refs });
+	await api.commit(dir, "HTML 가져옴", me());
+	fileInto(into, dir);
+	await st.openProject(dir);
 }

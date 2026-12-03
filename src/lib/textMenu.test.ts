@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: { clipText: () => Promise.resolve("") } }));
 import type { MenuItem } from "../components/ContextMenu";
 import type { Key } from "./i18n";
-import { fmtHotkey, nextSize, textMenuItems, type TextMenuInfo } from "./textMenu";
+import { fmtHotkey, nextSize, textMenuItems, type TextMenuInfo, varColor } from "./textMenu";
 
 const t = ((k: Key) => k) as (k: Key) => string;
 
@@ -43,8 +43,9 @@ describe("글자 우클릭 메뉴", () => {
 		const gap = item(items, "rbSpacing");
 		item(gap.sub || [], "rbSpVTight (-3pt)").run?.();
 		item(gap.sub || [], "rbSpTighter").run?.();
-		item(items, "rbBold").run?.();
-		item(items, "rbItalic").run?.();
+		const fx = item(items, "rbTextFx").sub || [];
+		item(fx, "rbBold").run?.();
+		item(fx, "rbItalic").run?.();
 		const para = item(items, "rbParagraph");
 		item(para.sub || [], "rbLineHeight 1.5").run?.();
 		item(para.sub || [], "rbBullets").run?.();
@@ -57,7 +58,7 @@ describe("글자 우클릭 메뉴", () => {
 			["lineHeight", 1.5],
 			["list", "bu"],
 		]);
-		expect(item(items, "rbItalic").checked).toBe(true);
+		expect(item(fx, "rbItalic").checked).toBe(true);
 		expect(item(size.sub || [], "18").checked).toBe(true);
 	});
 
@@ -65,7 +66,32 @@ describe("글자 우클릭 메뉴", () => {
 		const items = textMenuItems(t, { ...info, ranged: false }, () => {}, {}, [], () => {});
 		expect(item(items, "rbCut").disabled).toBe(true);
 		expect(item(items, "rbCopy").disabled).toBe(true);
-		expect(item(items, "selectAll").disabled).toBeUndefined();
+		expect(item(items, "rbPaste").disabled).toBeUndefined();
+	});
+
+	it("글꼴 색은 색 칸이다 — 테마 색은 변수를 따라가 실제 색으로 칠하고, 지금 색에 표시한다", () => {
+		const sent: [string, unknown][] = [];
+		const items = textMenuItems(t, { ...info, color: "C00000" }, (c, v) => sent.push([c, v ?? null]), { "--ink": "var(--base)", "--base": "#111111" }, [], () => {});
+		const sub = item(items, "rbFontColor").sub || [];
+		const ink = item(sub, "rbInk");
+		expect(ink.swatch).toBe("#111111");
+		ink.run?.();
+		expect(sent).toEqual([["color", "var(--ink)"]]);
+		expect(item(sub, "#C00000").checked).toBe(true);
+		expect(item(sub, "rbStd").head).toBe(true);
+		expect(sub.filter((x) => x !== "-" && x.swatch).length).toBe(13);
+	});
+
+	it("테마 변수 안의 var() 를 모두 풀어 실제 색으로 쓴다", () => {
+		const vars = { "--ink": "#1D2433", "--paper": "#FFFFFF", "--muted": "color-mix(in srgb, var(--ink) 60%, var(--paper))", "--x": "var(--nope)" };
+		expect(varColor(vars, "--muted")).toBe("color-mix(in srgb, #1D2433 60%, #FFFFFF)");
+		expect(varColor(vars, "--x")).toBe("transparent");
+	});
+
+	it("윗단은 열두 줄 안쪽이다 — 굵게 · 기울임 같은 것은 「글자 효과」 안에 있다", () => {
+		const items = textMenuItems(t, info, () => {}, { "--ink": "#111" }, ["Arial"], () => {});
+		expect(items.filter((x) => x !== "-").length).toBeLessThanOrEqual(12);
+		expect(items.some((x) => x !== "-" && x.label === "rbBold")).toBe(false);
 	});
 });
 

@@ -3,8 +3,8 @@
 // deck.json 은 쪽 순서의 유일한 정본이다. 줄 합치기로는 두 사람이 쪽을 하나씩 더하기만 해도 slides 배열의 같은 자리에서 겹친다.
 // 그래서 가지 넣기 · 턴 얹기 · 보류 다시 넣기가 겹침으로 멈췄다. 분산 협업(design/분산 협업)에서는 제안끼리 늘 이렇게 겹치게 된다.
 //
-//   걸기      덱의 .gitattributes 에 「deck.json merge=cpptdeck」 (vcs_init · 서명 사슬 창세에 쓴다)
-//             드라이버 명령은 vcs::git 이 매번 -c merge.cpptdeck.driver 로 준다: 사용자 git 설정에 기대지 않고,
+//   걸기      덱의 .gitattributes 에 「deck.json merge=decko」 (vcs_init · 서명 사슬 창세에 쓴다)
+//             드라이버 명령은 vcs::git 이 매번 -c merge.decko.driver 로 준다: 사용자 git 설정에 기대지 않고,
 //             앱 밖 git 으로 합치면 드라이버가 없어 보통 줄 합치기로 돌아간다(깨지지 않는다)
 //   드라이버  같은 실행 파일의 CLI 「merge-deck <바탕> <내 것> <남의 것>」 (cli.rs): 결과를 <내 것> 에 쓰고, 겹치면 1 로 끝난다
 //   규칙      쪽은 id 집합으로 본다. 한쪽만 더한 쪽은 들어가고 한쪽만 뺀 쪽은 빠진다.
@@ -14,7 +14,7 @@
 
 use serde_json::{Map, Value};
 
-pub const ATTRS: &str = "# deck.json 은 쪽 단위로 합친다 (ClaudePPT merge-deck)\ndeck.json merge=cpptdeck\n";
+pub const ATTRS: &str = "# deck.json 은 쪽 단위로 합친다 (Decko merge-deck)\ndeck.json merge=decko\n";
 
 /// 칸 하나의 3방향: 같으면 그것, 한쪽만 바꿨으면 바꾼 쪽, 둘이 다르게 바꿨으면 None(겹침). 없는 칸은 None 값이 아니라 Option 의 None 으로 받는다
 fn pick<'a>(o: Option<&'a Value>, a: Option<&'a Value>, b: Option<&'a Value>) -> Result<Option<&'a Value>, ()> {
@@ -38,7 +38,7 @@ pub enum Prefer {
 }
 
 /// 합치기 드라이버가 읽는 환경 변수 : ours · theirs
-pub const PREFER_ENV: &str = "CPPT_MERGE_PREFER";
+pub const PREFER_ENV: &str = "DECKO_MERGE_PREFER";
 
 /// 객체의 칸마다 3방향: 칸 순서는 a 를 따르고 b 에만 생긴 칸은 끝에 붙인다
 fn fields(o: Option<&Map<String, Value>>, a: &Map<String, Value>, b: &Map<String, Value>, skip: &[&str], at: &str, bad: &mut Vec<String>, prefer: Option<Prefer>) -> Map<String, Value> {
@@ -213,7 +213,7 @@ mod tests {
 	use serde_json::json;
 
 	fn deck(slides: &[(&str, &str)]) -> Value {
-		json!({ "format": "claudeppt/1", "title": "t", "slides": slides.iter().map(|(id, t)| json!({ "id": id, "file": format!("slides/{id}.html"), "title": t })).collect::<Vec<_>>(), "theme": "theme.css" })
+		json!({ "format": "decko/1", "title": "t", "slides": slides.iter().map(|(id, t)| json!({ "id": id, "file": format!("slides/{id}.html"), "title": t })).collect::<Vec<_>>(), "theme": "theme.css" })
 	}
 	fn order(v: &Value) -> Vec<String> {
 		slides(v).into_iter().map(|(x, _)| x).collect()
@@ -295,7 +295,7 @@ mod tests {
 
 	#[test]
 	fn driver_writes_ours_and_reports_conflicts() {
-		let dir = std::env::temp_dir().join(format!("cppt-deckmerge-{}", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("decko-deckmerge-{}", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
 		std::fs::write(p("o"), deck(&[("a", "A")]).to_string()).unwrap();

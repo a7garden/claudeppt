@@ -15,7 +15,7 @@ import { parseRange } from "../lib/range";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 
-const OPTS_KEY = "claudeppt.print";
+const OPTS_KEY = "decko.print";
 const DEFAULT: PrintOpts = { kind: "full", per: 3, landscape: false, frame: true, hidden: false, range: null };
 type Which = "all" | "current" | "custom";
 
@@ -82,8 +82,8 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
 				notify(p.split(/[\\/]/).pop()!, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(p).catch(() => {}) }, sticky: false });
 			} else {
 				// 앱 상태 자리에 두고 연다 — 판(git)에 들지 않고 다음 인쇄가 덮어쓴다
-				await api.writeBytes(dir, ".claudeppt/run/print.pdf", await make());
-				await api.openPdf(join(dir, ".claudeppt", "run", "print.pdf"));
+				await api.writeBytes(dir, ".decko/run/print.pdf", await make());
+				await api.openPdf(join(dir, ".decko", "run", "print.pdf"));
 			}
 			onClose();
 		} catch (e) {

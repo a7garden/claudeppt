@@ -1,12 +1,13 @@
-// ClaudePPT 백엔드 — 화면(React)이 부르는 명령과 슬라이드를 내주는 deck:// 프로토콜.
+// Decko 백엔드 — 화면(React)이 부르는 명령과 슬라이드를 내주는 deck:// 프로토콜.
 //
 // 목차
 //   AppState            열린 프로젝트(id → 폴더) · 감시기 · 실행 중인 Claude
 //   deck:// 프로토콜     슬라이드 HTML 에 런타임(rt.js)을 끼워 내준다 · <id>@<커밋> 이면 그 판의 파일을 git 에서 꺼낸다
 //   명령                 fs · project · vcs · claude · image · ppt 모듈에 있다
 //   팀 협업              collab.rs — 「설정 › 협업」을 켜면 브라우저 팀원에게 화면 · 슬라이드 · 상태를 내주는 서버 (기본 꺼짐)
-//   추가 기능            extension.rs: 확장 꾸러미(.cppx) 받기 · 깔기 · 지우기 · 묶기. 코드는 화면이 격리해서 돌린다 (src/lib/extHost.ts)
+//   추가 기능            extension.rs: 확장 꾸러미(.deckox) 받기 · 깔기 · 지우기 · 묶기. 코드는 화면이 격리해서 돌린다 (src/lib/extHost.ts)
 //   바깥 제어            control.rs — 앱 밖 Claude Code 가 CLI(cli.rs · 같은 실행 파일에 인자를 주어 부른다)로 앱을 부리는 통로
+//   덱 창 여러 개        windows.rs — 덱마다 창 하나 · 한 덱은 한 창에만 · 마지막 창이 닫히면 끈다
 
 mod audience;
 mod branch;
@@ -21,6 +22,8 @@ mod fonts;
 mod fsx;
 mod imagegen;
 mod invite;
+pub mod legacy;
+mod mcp;
 mod metafile;
 mod p2p;
 mod peers;
@@ -29,10 +32,12 @@ mod pptsnap;
 mod runner;
 mod sync;
 mod vcs;
+mod trash;
 mod trust;
 mod tunnel;
 mod usage;
 mod watch;
+mod windows;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -57,7 +62,10 @@ const LIBS: [(&str, &str); 3] = [
 pub struct AppState {
 	/// 프로젝트 id → 폴더. deck:// 주소의 첫 마디가 이 id 다.
 	pub projects: Mutex<HashMap<String, PathBuf>>,
-	pub watchers: Mutex<HashMap<String, watch::Handle>>,
+	/// 프로젝트 id → 폴더 감시와 그것을 연 수. 닫을 때마다 하나씩 빼고 0 이 되어야 감시를 내린다 (project_open · project_close).
+	/// 2026.12.02 : 같은 폴더는 같은 id 라, 처음 화면 카드가 미리보기를 그리고 닫으면(Home.tsx) 화면에 연 덱의 감시까지 내려갔다.
+	/// 그러면 Claude 가 슬라이드를 고쳐도 무대 · 쪽 목록이 옛 모습에 머물렀다
+	pub watchers: Mutex<HashMap<String, (watch::Handle, usize)>>,
 	/// 대화 턴 id → 실행 중인 claude 의 pid. 멈출 때 프로세스 트리째 끈다.
 	pub runs: Mutex<HashMap<String, u32>>,
 }
@@ -65,12 +73,7 @@ pub struct AppState {
 pub fn run() {
 	tauri::Builder::default()
 		// 맨 먼저 — 앱이 떠 있을 때 두 번째로 켜진 것(초대 링크를 눌렀을 때)은 링크만 떠 있는 앱에 넘기고 곧바로 꺼진다 (collab.rs links_opened)
-		.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-			if let Some(w) = app.get_webview_window("main") {
-				let _ = w.unminimize();
-				let _ = w.set_focus();
-			}
-		}))
+		.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| windows::focus_any(app)))
 		.plugin(tauri_plugin_deep_link::init())
 		.plugin(tauri_plugin_opener::init())
 		.plugin(tauri_plugin_dialog::init())
@@ -82,19 +85,13 @@ pub fn run() {
 		.manage(runner::Runners::default())
 		.manage(p2p::P2p::default())
 		.manage(collab::JoinLinks::default())
+		.manage(windows::Windows::default())
+		// 앱 창이 닫히면 — 쥔 덱을 놓고, 그 창이 띄운 보는 사람 화면을 닫고(남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다), 마지막 창이면 앱을 끈다
+		.on_window_event(windows::on_event)
 		.setup(|app| {
-			// 주 창을 닫으면 보는 사람 화면도 닫는다 — 남으면 다른 모니터에 쪽 하나가 꽉 찬 채 앱이 꺼지지 않는다 (audience.rs)
-			if let Some(main) = app.get_webview_window("main") {
-				let h = app.handle().clone();
-				main.on_window_event(move |e| {
-					if matches!(e, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
-						if let Some(w) = h.get_webview_window(audience::LABEL) {
-							let _ = w.destroy();
-						}
-					}
-				});
-			}
-			// 초대 링크(claudeppt://…)로 켜졌거나, 떠 있는 동안 링크가 눌렸다 — 설치 프로그램이 Windows 에 claudeppt: 를 이 앱으로 적어 둔다 (tauri.conf.json)
+			// 옛 이름(ClaudePPT)으로 남은 덱을 뒤에서 옮긴다 (legacy.rs)
+			legacy::sweep();
+			// 초대 링크(decko://…)로 켜졌거나, 떠 있는 동안 링크가 눌렸다 — 설치 프로그램이 Windows 에 decko: 를 이 앱으로 적어 둔다 (tauri.conf.json)
 			{
 				use tauri_plugin_deep_link::DeepLinkExt;
 				let h = app.handle().clone();
@@ -107,6 +104,9 @@ pub fn run() {
 			if let Err(e) = control::start(app.handle()) {
 				eprintln!("제어 통로를 열지 못했다: {e}");
 			}
+			// 앱을 새 판으로 올렸으면 깔린 에이전트 스킬도 이 판으로 맞춘다 — 파일 몇 개를 쓰는 일이라 창이 뜨는 것을 막지 않게 따로
+			let h = app.handle().clone();
+			std::thread::spawn(move || control::refresh_skills(&h));
 			Ok(())
 		})
 		.register_asynchronous_uri_scheme_protocol("deck", |ctx, req, responder| {
@@ -121,6 +121,8 @@ pub fn run() {
 			fsx::fs_write_text,
 			fsx::fs_write_base64,
 			fsx::fs_exists,
+			fsx::fs_list,
+			fsx::fs_remove_attach,
 			fsx::fs_write_bytes,
 			fsx::abs_read_bytes,
 			fsx::abs_copy_in,
@@ -138,8 +140,17 @@ pub fn run() {
 			audience::monitors_list,
 			audience::audience_open,
 			audience::audience_close,
-			project::deck_trash,
+			windows::window_open,
+			windows::window_holder,
+			windows::window_claim,
+			windows::window_others,
+			windows::window_decks,
+			trash::deck_trash,
+			trash::trash_list,
+			trash::trash_restore,
+			trash::trash_purge,
 			vcs::vcs_init,
+			legacy::deck_upgrade,
 			vcs::vcs_commit,
 			vcs::vcs_work_prepare,
 			vcs::vcs_work_bring,
@@ -173,6 +184,7 @@ pub fn run() {
 			sync::sync_export,
 			sync::sync_import,
 			sync::sync_approve,
+			sync::sync_catch_up,
 			sync::sync_join,
 			sync::sync_admit,
 			sync::sync_mailbox_set,
@@ -180,6 +192,7 @@ pub fn run() {
 			sync::sync_open,
 			peers::sync_peers_run,
 			claude::claude_detect,
+			claude::engine_models,
 			claude::claude_run,
 			claude::claude_stop,
 			usage::claude_usage,
@@ -196,6 +209,8 @@ pub fn run() {
 			control::remote_info,
 			control::remote_set_enabled,
 			control::skill_install,
+			control::skill_list,
+			control::skill_remove,
 			collab::collab_start,
 			collab::collab_stop,
 			collab::collab_info,
@@ -207,6 +222,7 @@ pub fn run() {
 			collab::collab_kick,
 			collab::collab_lock,
 			collab::collab_role,
+			collab::collab_roster_changed,
 			collab::collab_limit,
 			collab::collab_tunnel,
 			collab::collab_tools,
@@ -227,9 +243,10 @@ pub fn run() {
 		])
 		.build(tauri::generate_context!())
 		.expect("앱을 띄우지 못했다")
-		.run(|_, e| {
+		.run(|app, e| {
 			if let tauri::RunEvent::Exit = e {
 				control::forget();
+				collab::farewell(app);
 			}
 		});
 }
@@ -251,7 +268,7 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	};
 	if let Some(name) = rel.strip_prefix("_lib/") {
 		return match lib_of(name) {
-			Some(js) => ok("text/javascript", js.as_bytes().to_vec()),
+			Some(js) => keep(ok("text/javascript", js.as_bytes().to_vec())),
 			None => status(StatusCode::NOT_FOUND),
 		};
 	}
@@ -285,7 +302,16 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 		hd.insert("Referrer-Policy", tauri::http::HeaderValue::from_static("no-referrer"));
 		return r;
 	}
-	ok(mime, bytes)
+	if mime.starts_with("font/") { keep(ok(mime, bytes)) } else { ok(mime, bytes) }
+}
+
+/// 글꼴 · 내장 그래픽 라이브러리는 잠깐 캐시해도 된다 (2026.12.02).
+/// 모두 no-store 로 내주니 쪽 창을 새로 읽을 때마다(쪽 목록 그림 · 되돌리기 · 서식 다시 읽기) 2MB 한글 글꼴 · three.js 를 처음부터 다시 받아,
+/// 그동안 글이 대신 글꼴로 그려지고(서식을 바꿔 끼우면 1.7초 · WebView2 실측) 「다 그려졌다」 답이 늦었다.
+/// 글꼴 파일을 같은 이름으로 덮어쓰는 일은 드물고, 그래도 10분이면 새로 읽는다 — 쪽 HTML · CSS · 그림은 그대로 no-store
+fn keep(mut r: Response<Vec<u8>>) -> Response<Vec<u8>> {
+	r.headers_mut().insert("Cache-Control", tauri::http::HeaderValue::from_static("max-age=600"));
+	r
 }
 
 /// 슬라이드 문서 정책. connect 는 로컬 덱(`'self' data: blob:`)과 협업(`'none'`)만 다르다.
@@ -319,7 +345,7 @@ pub(crate) fn live_csp(connect: &str) -> String {
 /// 라이브 런타임은 문서의 어떤 스크립트보다 먼저 돌아야 한다 (requestAnimationFrame 을 감싼다) — <head> 바로 뒤, 없으면 맨 앞
 fn inject_live(html: &[u8]) -> Vec<u8> {
 	let text = String::from_utf8_lossy(html);
-	let tag = format!("<script data-cppt-live>{LIVE_JS}</script>");
+	let tag = format!("<script data-decko-live>{LIVE_JS}</script>");
 	let lower = text.to_ascii_lowercase();
 	let at = lower.find("<head").and_then(|h| lower[h..].find('>').map(|e| h + e + 1))
 		.or_else(|| lower.find("<html").and_then(|h| lower[h..].find('>').map(|e| h + e + 1)))
@@ -514,6 +540,8 @@ mod acl_tests {
 		let audience = tauri::WebviewWindowBuilder::new(&app, "audience", Default::default()).build().unwrap();
 		let local = "http://tauri.localhost/";
 		assert!(get_ipc_response(&main, call("runner_list", local)).is_ok(), "main 창의 앱 화면은 부른다");
+		let deck = tauri::WebviewWindowBuilder::new(&app, "deck-1", Default::default()).build().unwrap();
+		assert!(get_ipc_response(&deck, call("runner_list", local)).is_ok(), "「새 창」으로 연 덱 창도 부른다 (windows.rs)");
 		assert!(get_ipc_response(&join, call("runner_list", local)).is_err(), "공유 덱 창은 앱 주소로 옮겨 가도 못 부른다");
 		assert!(get_ipc_response(&audience, call("runner_list", local)).is_err(), "보는 사람 화면은 앱 화면이어도 앱 명령을 못 부른다 (사건만)");
 		assert!(get_ipc_response(&join, call("runner_list", "http://abcdefghij0123456789.localhost:23456/")).is_err(), "출입구 주소에서도 못 부른다");
@@ -554,11 +582,11 @@ mod slide_policy {
 		// 협업 서버가 같은 바꾸기로 연결을 막는다 (collab.rs)
 		assert!(csp.replace("connect-src 'self' data: blob:", "connect-src 'none'").contains("connect-src 'none'"));
 		let html = String::from_utf8(inject_live(b"<!doctype html><html><head><title>x</title></head><body><script>go()</script></body></html>")).unwrap();
-		let rt = html.find("data-cppt-live").unwrap();
+		let rt = html.find("data-decko-live").unwrap();
 		assert!(rt < html.find("<title>").unwrap() && rt < html.find("go()").unwrap(), "문서 스크립트보다 먼저");
 		assert!(lib_of("three.js").is_some_and(|js| js.contains("WebGLRenderer")) && lib_of("d3.js").is_some() && lib_of("../rt.js").is_none());
 		assert!(lib_of("three-addons.js").is_some_and(|js| js.contains("from\"three\"")), "부가 기능은 three 를 밖에 둔다 (importmap 으로 잇는다)");
 		let bare = String::from_utf8(inject_live(b"<canvas></canvas><script>go()</script>")).unwrap();
-		assert!(bare.starts_with("<script data-cppt-live>"));
+		assert!(bare.starts_with("<script data-decko-live>"));
 	}
 }

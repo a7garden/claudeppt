@@ -9,7 +9,7 @@ import { tNow } from "./i18n";
 import { engineRun, useSettings } from "./settings";
 
 /** 그림을 둘 자리 — 앱 데이터 폴더 안. 한 장만 두고 매번 덮어쓴다 */
-const PIC = ".claudeppt/run/ink-math.png";
+const PIC = ".decko/run/ink-math.png";
 
 const SYSTEM = `You transcribe handwritten math from a picture into LaTeX for a presentation app.
 

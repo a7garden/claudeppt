@@ -164,7 +164,7 @@ describe("Claude 검토 (review.ts)", () => {
 
 	it("요청에 쪽 그림 · 파일 · 글 · 규칙 결과 · 추가 지시를 싣는다", () => {
 		const p = reviewPrompt(d, report(), per, "");
-		expect(p).toContain("Picture: .claudeppt/audit/shots/1.png · HTML: slides/s1.html");
+		expect(p).toContain("Picture: .decko/audit/shots/1.png · HTML: slides/s1.html");
 		expect(p).toContain("[color] Logo red outside the template.");
 		expect(p).toContain("Rule findings: none");
 		expect(p).toContain("출처를 아래에");

@@ -30,7 +30,7 @@ export function imagePdf(pages: { jpeg: Uint8Array; w: number; h: number }[], pw
 	put("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 	obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
 	obj(2, `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 3} 0 R`).join(" ")}] >>`);
-	obj(3, `<< /Title ${hex(title)} /Producer (ClaudePPT) >>`);
+	obj(3, `<< /Title ${hex(title)} /Producer (Decko) >>`);
 	pages.forEach((pg, i) => {
 		const n = 4 + i * 3;
 		obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(pw)} ${f(ph)}] /Resources << /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);

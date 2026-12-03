@@ -73,7 +73,7 @@ export async function runCheck(step: (i: number, n: number, note?: string) => vo
 }
 
 /** 쪽 여백 안내선 — 보는 사람 몫이라 이 PC 에만 기억한다 */
-const GUIDES = "cppt.pageGuides";
+const GUIDES = "decko.pageGuides";
 export const useGuides = create<{ on: boolean; set: (on: boolean) => void }>()((set) => ({
 	on: (() => { try { return localStorage.getItem(GUIDES) === "1"; } catch { return false; } })(),
 	set: (on) => { set({ on }); try { localStorage.setItem(GUIDES, on ? "1" : "0"); } catch {} },

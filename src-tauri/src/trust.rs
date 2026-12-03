@@ -7,7 +7,7 @@
 //   서명      signed_bytes · hash · sign · check_sig: 열쇠는 앱마다 있는 iroh ed25519 열쇠(p2p.key)
 //   검증      apply(한 칸) · verify(처음부터): git 으로 볼 것(조상 · 트리 · 바뀐 파일)은 Repo 로 받는다
 //   갈래 고르기 relate · choose: 두 사본의 사슬이 갈라졌을 때 모두가 같은 쪽을 고르는 규칙
-//   저장      refs/cppt/chain (커밋 한 칸 = entry.json 하나) · 읽기 read_chain · 쓰기 append · 캐시 .git/claudeppt-chain.json
+//   저장      refs/decko/chain (커밋 한 칸 = entry.json 하나) · 읽기 read_chain · 쓰기 append · 캐시 .git/decko-chain.json
 //   봉하기    seal: 줄기가 앞으로 가면 내가 승인자일 때 승인 기록을 붙인다 (판 남기기 · 턴 얹기 · 가지 넣기 끝에 부른다)
 //   앱 명령   trust_state · trust_rename · trust_recovery · trust_recover
 //
@@ -27,14 +27,15 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
 
-pub const CHAIN: &str = "refs/cppt/chain";
+pub const CHAIN: &str = "refs/decko/chain";
 /// 승인된 줄기 끝 (사슬 상태의 head): 사슬이 바뀔 때마다 맞춘다. 덱 폴더의 main 은 「내 줄」이라
 /// 승인자가 아닌 사람의 main 은 이것보다 앞서 있을 수 있다(아직 승인받지 않은 내 변경 = 내 제안)
-pub const TRUNK: &str = "refs/cppt/trunk";
+pub const TRUNK: &str = "refs/decko/trunk";
 /// 서명이 모자라 아직 서지 않은 명부 판 (칸 해시마다 하나) : 다른 승인자가 서명을 더해 과반이 되면 사슬에 붙는다.
 /// 묶음 · 앱끼리 주고받기에 실려 다니며, 서로 다른 PC 에서 더한 서명은 합쳐진다
-pub const PENDING: &str = "refs/cppt/pending/";
+pub const PENDING: &str = "refs/decko/pending/";
 /// 서명할 바이트의 머리: 같은 열쇠로 한 다른 서명(앞으로의 묶음 파일 · 수신 확인)과 섞이지 않게
+// 2026.12.03 : 이름을 Decko 로 바꿨어도 서명 머리는 그대로 둔다. 지난 서명 기록이 이 글을 섞어 서명했으므로 바꾸면 모두 깨진다
 const DOMAIN: &str = "claudeppt/chain/1\n";
 const FILE: &str = "entry.json";
 
@@ -62,7 +63,7 @@ pub struct Person {
 	/// Assigned 일 때 맡은 쪽 id
 	#[serde(default)]
 	pub slides: Vec<String>,
-	/// 사본을 받는 사람인가: false 면 지금 공유(덱 주인이 화면을 내주는 방식)로만 들어온다 (「담당 쪽만 보이기」 · 브라우저)
+	/// 사본을 받는 사람인가: false 면 지금 공유(소유자가 화면을 내주는 방식)로만 들어온다 (「담당 쪽만 보이기」 · 브라우저)
 	#[serde(default = "yes")]
 	pub replica: bool,
 }
@@ -614,7 +615,7 @@ struct Cache {
 }
 
 fn cache_file(d: &Path) -> std::path::PathBuf {
-	vcs::git_dir(d).join("claudeppt-chain.json")
+	vcs::git_dir(d).join("decko-chain.json")
 }
 
 /// 이 덱의 사슬 상태: 캐시가 사슬 끝과 같으면 그것을, 아니면 처음부터 검증한다. 사슬이 없으면 None
@@ -671,14 +672,14 @@ fn new_person_id() -> String {
 }
 
 /// 가져온 사본(from 폴더)의 서명 기록을 이 덱의 것과 견준다. 1단계에서는 알리기만 하고 줄기는 옮기지 않는다: 사본은 가지로 들어온다.
-/// 받은 사슬은 refs/cppt/peers/copy-<id>/chain 에 따로 둔다 (내 사슬을 덮지 않게)
+/// 받은 사슬은 refs/decko/peers/copy-<id>/chain 에 따로 둔다 (내 사슬을 덮지 않게)
 ///   none 사본에 기록이 없다(옛 앱) · same · ahead(내 것이 앞섰다) · behind(사본이 이어 갔다)
 ///   diverged(따로 승인되어 갈라졌다) · foreign(다른 덱) · invalid(사본의 기록이 맞지 않는다)
 pub fn compare_copy(d: &Path, from: &Path, id: &str) -> &'static str {
-	let theirs_ref = format!("refs/cppt/peers/copy-{id}/chain");
+	let theirs_ref = format!("refs/decko/peers/copy-{id}/chain");
 	// 사슬 칸이 가리키는 줄기 커밋도 함께: 사슬 커밋에는 기록 파일만 있어, 줄기를 받지 않으면 승인한 내용을 검증하지 못한다
 	let pull = format!("+{CHAIN}:{theirs_ref}");
-	let head = format!("+HEAD:refs/cppt/peers/copy-{id}/head");
+	let head = format!("+HEAD:refs/decko/peers/copy-{id}/head");
 	if vcs::run(d, &["fetch", "-q", "--no-tags", &from.to_string_lossy(), &pull, &head]).is_err() {
 		return "none";
 	}
@@ -1246,7 +1247,7 @@ mod tests {
 	use crate::vcs::{vcs_commit, vcs_log};
 
 	fn tmp(name: &str) -> std::path::PathBuf {
-		let d = std::env::temp_dir().join(format!("cppt-trust-{name}-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-trust-{name}-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		std::fs::create_dir_all(&d).unwrap();
 		d

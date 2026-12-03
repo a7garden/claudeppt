@@ -4,8 +4,11 @@
 //   SlideFrame    슬라이드 iframe 하나. 크기를 맞춰 줄이고, 다시 그릴 표식(rev)이 바뀌면 새로 읽는다
 //                 무대 것은 쪽 둘레 작업 영역(bleedOf)만큼 키워 쪽 밖 개체도 보인다 · 창 밖으로 나간 끌기는 앱 창이 넘겨준다(relay)
 //                 창 안쪽 왼 · 위 작업 영역은 넉넉히 두고 웬만해선 바꾸지 않는다(steadyBleed) · 무대 칸 크기는 그리기 전에 잰다(useBox) — 리본 · 대화 칸을 접고 펼 때 쪽이 튀지 않게
-//   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 쪽 목록 · 이어 보기가 쓴다 · 무대는 앞뒤 쪽을 미리 읽어 두어 휠로 넘기면 바로 바뀐다(warm)
-//   Rail          쪽 목록 — 끌어서 순서 바꾸기 · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
+//   SwapFrame     다시 그릴 때 새 창을 옛 창 밑에서 다 그린 뒤 갈아 끼운다 — 흰 번쩍임 없이. 무대 · 이어 보기가 쓴다 · 무대는 앞뒤 쪽을 미리 읽어 두어 휠로 넘기면 바로 바뀐다(warm)
+//                 처음 뜰 때는 다 그려질 때까지 쪽 크기의 빈 틀(스켈레톤)을 보인다
+//   ThumbFrame    쪽 목록 미리보기 — 슬라이드 창을 잠깐 띄워 그림으로 굽고 내린다 (thumbs.ts · 2026.12.02)
+//   useSlideRev · keepFrames   쪽 그림마다 제 rev 만 구독한다(쪽 목록은 잠잠해진 뒤 굽는다) · 이어 보기 차례가 바뀌어도 쪽 창을 다시 읽지 않고 옮긴다(moveBefore)
+//   Rail          쪽 목록 — 끌어서 순서 바꾸기 · 여러 개 고르기(Ctrl · Shift · Ctrl+A, railSel.ts) · Delete 로 빼기 · 쪽 사이 + 로 빈 쪽 · 판 비교 중이면 바뀐 쪽 · 새 쪽 표시 · 쪽 담당(우클릭으로 맡기기 · 「내 담당만」)
 //                 구역이 있으면 구역 머리(접기 · 이름 바꾸기 · 우클릭 구역 메뉴)를 그 첫 쪽 위에 둔다 (Sections.tsx SectionHead · 2026.12.01)
 //   Stage         무대 — 도구(고르기 · 펜 · 화살표 · 상자) · 직접 편집 메시지 받기 · 지난 판 미리 보기 · 휠로 쪽 넘기기 · 판 비교 (VersionLens.tsx)
 //                 리본(Ribbon.tsx) — 무대 맨 위에 늘 붙어 있다(접으면 탭만) · 미니 도구 모음(FormatBar) — 요소를 고르면 그 곁에 선다.
@@ -14,13 +17,13 @@
 //   Flow          이어 보기 — 모든 쪽을 세로로 늘어놓고 스크롤로 넘긴다. 가운데 온 쪽이 지금 쪽이 된다
 //   우클릭 메뉴   slideItems(쪽 목록 · 이어 보기) · Stage 의 무대 메뉴 · ptItems(점 편집 중 점 · 세그먼트) — 메뉴 틀은 ContextMenu.tsx
 //                 글을 고치는 중이면 글자 서식(textMenu.ts): 크기 · 자간 · 글꼴 · 굵게 · 단락
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
 import { layerFor, useLayer } from "../lib/layer";
 import { layoutList } from "../lib/layouts";
-import { type Deck } from "../lib/deck";
+import { type Deck, SLIDE_STATUSES, type SlideStatus } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
 import { hfOf } from "../lib/headerFooter";
@@ -30,10 +33,10 @@ import { type FrameEdit, opOf } from "../lib/edits";
 import { SLIDE_SANDBOX, ask, onFrame, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type Shape, shapePath, tiny, type Tool, tagWord } from "../lib/markup";
-import { me, type Pin, useDeck, usePinHot, usePinOpen } from "../lib/store";
+import { me, type Pin, setStageMorph, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
-import { VersionBar, VersionLens } from "./VersionLens";
-import { FormatBar, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
+import { foldRemoved, VersionBar, VersionLens } from "./VersionLens";
+import { FormatBar, layoutItems, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
 import { fmtHotkey, textMenuItems } from "../lib/textMenu";
 import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
@@ -45,7 +48,7 @@ import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
-import { SelPane, useSelPane } from "./SelPane";
+import { hoverObj, objLabel, type ObjRow, SelPane, SelTrail, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
@@ -57,7 +60,12 @@ import { FontReplaceDialog } from "./FontReplace";
 import { SlideSizeDialog } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
+import { compAct, compItems } from "./CompMenu";
+import { PaintBox } from "./Paints";
+import { TplReview } from "./TplReview";
 import { useZoomThumbs } from "./Zoom";
+import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, takeSlot, useThumbs } from "../lib/thumbs";
+import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
 import { useSync } from "./Trust";
@@ -125,7 +133,7 @@ function useLayerHtml(file: string): string | null {
 	return html;
 }
 
-/** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 덱 주인이 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
+/** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 소유자가 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
 function LockedSlide({ width, height }: { width: number; height: number }) {
 	const t = useT();
 	return <div className="slide-locked" style={{ width, height }}><span>{t("slideLocked")}</span></div>;
@@ -137,7 +145,7 @@ function LockedSlide({ width, height }: { width: number; height: number }) {
 export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onPlay, onView, bleed }: { file: string; rev: number; width: number; height?: number; w: number; h: number; onWin?: (win: Window | null) => void; revHash?: string; onPlay?: (win: Window) => void; onView?: (win: Window) => void; bleed?: Bleed }) {
 	const id = useDeck((s) => s.id);
 	const frames = useDeck((s) => s.frames);
-	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 덱 주인 앱은 그대로
+	// 공유 덱 창에서는 권한 · 담당에 맞춘 모드 (collab.ts useFrameMode) — 소유자 앱은 그대로
 	const deckMode = useDeck((s) => s.mode);
 	const frameMode = useFrameMode(file, deckMode);
 	// 지난 판을 보는 중이면 보기만 — 2026.11.27 : 끌어 옮기고 글을 고칠 수 있게 보였지만 아무것도 저장되지 않았다 (preview 중 메시지는 버린다)
@@ -269,10 +277,14 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size
 	const layers = list.sort((a, b) => born.current.get(a.k)! - born.current.get(b.k)!);
 	// 잠긴 쪽은 읽을 창이 없어 「다 그려지면 갈아 끼우기」가 끝나지 않는다 — 바로 보인다
 	if (!file) return <LockedSlide width={size.width} height={size.height ?? (size.width * size.h) / size.w} />;
+	// 아직 다 그려진 창이 하나도 없다(처음 뜰 때) — 읽는 창은 숨기고 쪽 크기의 빈 틀(스켈레톤)을 보인다.
+	// 전에는 읽는 동안의 빈 창이 그대로 보여, 덱을 열거나 쪽 목록을 굴리면 빈 칸에 글 · 그림이 조각조각 튀어나왔다 (2026.12.02)
+	const blank = !ready.current.has(v.k);
 	return (
 		<>
+			{blank && <div className="slide-skel" aria-hidden style={{ width: size.width, height: size.height ?? (size.width * size.h) / size.w }} />}
 			{layers.map((l) => {
-				const on = l.k === v.k;
+				const on = l.k === v.k && !blank;
 				return (
 					<div key={l.k} style={{ position: "absolute", left: 0, top: 0, opacity: on ? undefined : 0, pointerEvents: on ? undefined : "none" }}>
 						<SlideFrame file={l.file} rev={l.rev} revHash={l.revHash} {...size}
@@ -296,6 +308,33 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, ...size
 			})}
 		</>
 	);
+}
+
+/** 쪽 하나의 다시 그릴 표식(rev) — 그 쪽 것만 구독한다. 목록이 rev 표를 통째로 받으면 쪽 하나가 바뀔 때마다 모든 항목이 다시 그려진다.
+ *  lag — 바뀐 뒤 그만큼 잠잠해지면 넘긴다. 쪽 목록 그림은 방향키로 요소를 한 칸씩 옮기는 동안 칸마다 다시 굽지 않고, 멈춘 뒤 한 번 굽는다 (2026.12.02) */
+function useSlideRev(id: string, lag = 0): number {
+	const rev = useDeck((s) => s.rev[id] || 0);
+	const [late, setLate] = useState(rev);
+	useEffect(() => {
+		if (!lag) return;
+		const h = setTimeout(() => setLate(rev), lag);
+		return () => clearTimeout(h);
+	}, [rev, lag]);
+	return lag ? late : rev;
+}
+
+/** 쪽 그림 창(iframe)이 든 목록의 차례가 바뀌어도 창을 다시 읽지 않게 한다 — React 는 항목을 insertBefore · appendChild 로 옮기는데,
+ *  iframe 은 DOM 에서 옮기면 처음부터 다시 읽혀 쪽 그림이 비었다가 다시 그려졌다. 브라우저가 상태를 지키는 옮기기(moveBefore · Chromium 133~)를
+ *  주면 이 목록 안에서의 옮기기는 그것으로 한다. 없거나 거절하면 예전대로 옮긴다 (2026.12.02 · 이어 보기에서 쪽 차례가 바뀔 때) */
+function keepFrames(el: HTMLElement | null) {
+	const mv = (el as (HTMLElement & { moveBefore?: (n: Node, r: Node | null) => void }) | null)?.moveBefore;
+	if (!el || !mv) return;
+	const move = <T extends Node>(node: T, ref: Node | null, plain: () => T): T => {
+		if (node.parentNode !== el || !el.isConnected) return plain();
+		try { mv.call(el, node, ref); return node; } catch { return plain(); }
+	};
+	el.insertBefore = <T extends Node>(node: T, ref: Node | null) => move(node, ref, () => Node.prototype.insertBefore.call(el, node, ref) as T);
+	el.appendChild = <T extends Node>(node: T) => move(node, null, () => Node.prototype.appendChild.call(el, node) as T);
 }
 
 /** 끌기 넘겨주기 — 슬라이드 창 안에서 시작한 끌기(범위 선택 · 옮기기 · 크기 · 넣기 · 잉크)가 창 밖으로 나가면 move · up 이 앱 창으로 온다.
@@ -346,6 +385,7 @@ function toolKey(raw: string): boolean {
 	else if (key === "p" || key === "1") st.setTool("pin");
 	else if (key === "2") st.setTool("pen");
 	else if (key === "3") st.setTool("arrow");
+	else if (key === "4") st.setTool("memo");
 	else if (key === "c") { if (st.vdiff) st.closeCompare(); else st.startCompare(); }
 	else if (key === "s") setViewMode(st.flow ? "normal" : "flow");
 	else return false;
@@ -376,20 +416,82 @@ function escKey() {
 	// 잉크 도구(펜 · 형광펜 · 지우개 · 올가미)를 쓰는 중이면 그것부터 내려놓는다 (PowerPoint 와 같다)
 	if (useInk.getState().tool) return useInk.getState().setTool(null);
 	const st = useDeck.getState();
-	if (st.vdiff) st.closeCompare();
+	// 빠진 쪽 목록을 펴 두었으면 그것부터 접는다 — 한 번에 비교까지 닫히면 목록을 보던 자리를 잃는다
+	if (st.vdiff) { if (!foldRemoved()) st.closeCompare(); }
 	else if (st.preview) st.setPreview(null);
 	else st.setTool("select");
 }
 
 /** 쪽을 끌 때 쪽 id 를 싣는다 — 요청칸에 놓으면 @쪽 으로 들어간다 (Talk Composer) */
-export const SLIDE_MIME = "application/x-claudeppt-slide";
+export const SLIDE_MIME = "application/x-decko-slide";
 function dragSlide(e: React.DragEvent, id: string) {
 	e.dataTransfer.setData(SLIDE_MIME, id);
 	e.dataTransfer.effectAllowed = "copyMove";
 }
 
-/** 쪽 하나의 우클릭 항목 — 쪽 목록 · 이어 보기가 같이 쓴다. 빼기는 Delete 키와 같다 */
-function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[] {
+/** 쪽 상태 하위 메뉴 — 고른 쪽들의 상태를 한 걸음으로 바꾼다. 모두 같은 상태면 그 줄에 표 (2026.12.03 · Figma 「Ready for dev」) */
+function statusItems(ids: string[], t: ReturnType<typeof useT>): MenuItem & { sub: MenuItem[] } {
+	const st = useDeck.getState();
+	const slides = (st.deck?.slides ?? []).filter((s) => ids.includes(s.id));
+	const now = slides.every((s) => s.status === slides[0]?.status) ? slides[0]?.status ?? null : undefined;
+	const put = (v: SlideStatus | null) => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, status: v ?? undefined } : s)) }));
+	return {
+		label: t("statusMenu"),
+		sub: [
+			{ label: t("statusNone"), checked: now === null, run: () => put(null) },
+			"-",
+			...SLIDE_STATUSES.map((v): MenuItem => ({ label: t(`status_${v}`), checked: now === v, run: () => put(v) })),
+		],
+	};
+}
+
+/** 쪽 상태 표 — 쪽 목록 번호 칸. 상태가 없으면 아무것도 그리지 않는다. 누르면 그 자리에서 상태를 바꾼다 (2026.12.03 · 전에는 우클릭 하위 메뉴뿐이었다) */
+function StatusTag({ id, status, readOnly }: { id: string; status?: SlideStatus; readOnly: boolean }) {
+	const t = useT();
+	if (!status) return null;
+	const title = `${t("statusMenu")} · ${t(`status_${status}`)}`;
+	if (readOnly) return <span className={"status " + status} title={title}>{t(`statusShort_${status}`)}</span>;
+	return <button className={"status " + status} title={title} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); openMenu(e, statusItems([id], t).sub); }}>{t(`statusShort_${status}`)}</button>;
+}
+
+/** 검토 진행 띠 — 쪽 목록 머리. 쪽마다 한 칸을 차례대로 상태 색으로 칠하고 「확정 n / 전체」를 붙인다 (2026.12.03 · Figma 「Ready for dev」).
+ *  칸을 누르면 그 쪽으로, 「다음 검토」는 지금 쪽 뒤의 검토 요청 쪽으로(끝이면 처음부터). 상태를 단 쪽이 하나도 없으면 그리지 않는다 */
+function ReviewStrip() {
+	const t = useT();
+	const slides = useDeck((s) => s.deck?.slides);
+	const current = useDeck((s) => s.current);
+	if (!slides?.some((s) => s.status)) return null;
+	const done = slides.filter((s) => s.status === "done").length, review = slides.filter((s) => s.status === "review").length;
+	const next = () => {
+		const n = slides.length;
+		// 누른 때의 지금 쪽 — 그린 때의 값은 잇달아 누르면 한 박자 늦다
+		const at = useDeck.getState().current;
+		for (let k = 1; k <= n; k++) { const i = (at + k) % n; if (slides[i].status === "review") return useDeck.getState().setCurrent(i); }
+	};
+	return (
+		<div className="review-strip">
+			<div className="cells" role="list" aria-label={t("reviewStrip")}>
+				{slides.map((s, i) => (
+					<button key={s.id} role="listitem" className={"cell " + (s.status ?? "none") + (i === current ? " on" : "")}
+						onClick={() => useDeck.getState().setCurrent(i)} title={`${i + 1} · ${s.status ? t(`status_${s.status}`) : t("statusNone")}${s.title ? ` · ${s.title}` : ""}`} aria-label={`${i + 1}`} />
+				))}
+			</div>
+			{/* 목록 폭이 좁아 한 줄에 다 넣으면 가운뎃점이 줄 끝에 매달렸다 — 확정 수와 남은 검토를 두 줄로 */}
+			<div className="sum"><b>{t("reviewDone").replace("{n}", String(done)).replace("{all}", String(slides.length))}</b></div>
+			{review > 0 && (
+				<div className="sum">
+					<span>{t("reviewLeft").replace("{n}", String(review))}</span>
+					<button className="next" onClick={next} title={t("reviewNextHint")}>{t("reviewNext")} ›</button>
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** 쪽 하나의 우클릭 항목 — 쪽 목록 · 이어 보기가 같이 쓴다. 빼기는 Delete 키와 같다.
+ *  more 는 삭제 바로 앞에 끼울 하위 메뉴(구역 · 담당). 2026.12.03 : 구역 메뉴 9줄 · 담당 사람 수만큼이 그대로 이어 붙어 20줄을 넘었다 —
+ *  하위 메뉴로 접어 삭제 앞에 둔다. 삭제는 늘 맨 끝 */
+function slideItems(i: number, n: number, t: ReturnType<typeof useT>, more: MenuItem[] = []): MenuItem[] {
 	const st = useDeck.getState();
 	return [
 		{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
@@ -398,11 +500,33 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>): MenuItem[
 		{ label: t("insertBelow"), run: () => st.addSlide(i + 1) },
 		{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
 		{ label: t("skipSlide"), checked: !!st.deck?.slides[i]?.skip, run: () => st.toggleSkip(i) },
+		...(st.deck?.slides[i] ? [statusItems([st.deck.slides[i].id], t)] : []),
 		"-",
 		{ label: t("moveUp"), run: () => st.moveSlide(i, i - 1), disabled: i === 0 },
 		{ label: t("moveDown"), run: () => st.moveSlide(i, i + 2), disabled: i >= n - 1 },
 		"-",
+		...more,
+		"-",
 		{ label: t("removeSlide"), kbd: "Delete", danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
+	];
+}
+
+/** 여러 쪽을 고른 채 우클릭 — 고른 쪽 모두에 한다 (PowerPoint 와 같다). ids 는 목차 차례 (railSel pickedIds) */
+function multiItems(ids: string[], t: ReturnType<typeof useT>): MenuItem[] {
+	const st = useDeck.getState();
+	const slides = st.deck?.slides ?? [];
+	const at = ids.map((id) => slides.findIndex((s) => s.id === id)).filter((k) => k >= 0);
+	const n = String(at.length);
+	const hidden = at.every((k) => slides[k].skip);
+	return [
+		{ label: t("mentionN"), run: () => st.mentionSlide(at.map((k) => k + 1)) },
+		"-",
+		// 뒤 쪽부터 — 복제는 바로 뒤에 끼워 넣으니 앞 쪽의 자리가 밀리지 않는다
+		{ label: t("duplicateN").replace("{n}", n), run: () => { for (const k of [...at].reverse()) void st.duplicateSlide(k); } },
+		{ label: t("skipSlide"), checked: hidden, run: () => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: hidden ? undefined : true } : s)) })) },
+		statusItems(ids, t),
+		"-",
+		{ label: t("removeSlidesN").replace("{n}", n), kbd: "Delete", danger: true, run: () => st.removeSlides(ids), disabled: at.length >= slides.length },
 	];
 }
 
@@ -442,7 +566,7 @@ function previewItems(t: ReturnType<typeof useT>): MenuItem[] {
 
 /** 옆 영역 너비 — 이 PC 에만 남긴다(설정 파일에 넣을 만한 값이 아니다). 저장소가 막혀도 기본값으로 그린다 */
 function useWidth(key: string, init: number, min: number, max: number) {
-	const k = "claudeppt.width." + key;
+	const k = "decko.width." + key;
 	const [w, setW] = useState(() => {
 		try { const v = Number(localStorage.getItem(k)); return v ? Math.min(max, Math.max(min, v)) : init; } catch { return init; }
 	});
@@ -489,12 +613,15 @@ function Splitter({ side, at, set, label }: { side: "left" | "right"; at: number
 
 export default function Workspace() {
 	const setTool = useDeck((s) => s.setTool);
-	// 공유 폴더 우편함을 정한 덱이면 열려 있는 동안 주고받는다 (sync.rs). 공유 덱 창(팀원)은 덱 주인의 것이라 하지 않는다
+	// 공유 폴더 우편함을 정한 덱이면 열려 있는 동안 주고받는다 (sync.rs). 공유 덱 창(팀원)은 소유자의 것이라 하지 않는다
 	const line = useDeck((s) => s.line);
 	const deckDir = useDeck((s) => s.dir);
 	useSync(remote || line?.sian ? null : deckDir);
 	// 확대/축소 미리 보기 — 가리키는 쪽이 바뀌면 다시 굽는다 (Zoom.tsx)
 	useZoomThumbs();
+	// 쪽 목록 그림은 덱을 닫거나 바꾸면 버린다 (thumbs.ts). 고쳤을 수 있으니 처음 화면 카드 그림도 버린다
+	const deckId = useDeck((s) => s.id);
+	useEffect(() => () => { dropShots(); dropCardShot(deckDir); }, [deckId]);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
@@ -512,7 +639,7 @@ export default function Workspace() {
 		return () => removeEventListener("keydown", k);
 	}, [setTool, setCurrent]);
 	const t = useT();
-	const [railW0, setRailW0] = useWidth("rail", 148, 96, 280);
+	const [railW0, setRailW0] = useWidth("rail", 164, 96, 280);
 	// 개요 보기는 글을 읽고 쓰는 칸이라 쪽 목록보다 넓다 — 너비를 따로 기억한다 (2026.12.01)
 	const outline = useOutline((s) => s.on);
 	const [outW, setOutW] = useWidth("outline", 320, 220, 600);
@@ -562,7 +689,6 @@ function Rail() {
 	const preview = useDeck((s) => s.preview);
 	const past = usePreviewDeck();
 	const deck = preview && past ? past : live;
-	const rev = useDeck((s) => s.rev);
 	const current = useDeck((s) => s.current);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	// 핀 개수만 — 의견 글이 바뀌는 동안 쪽 그림(iframe)을 다시 그리지 않는다
@@ -572,11 +698,119 @@ function Rail() {
 	const lastTools = useDeck((s) => s.turns[s.turns.length - 1]?.tools);
 	const vdiff = useDeck((s) => s.vdiff);
 	const mentionSlide = useDeck((s) => s.mentionSlide);
-	const move = useDeck((s) => s.moveSlide);
+	const moveSlides = useDeck((s) => s.moveSlides);
 	const addSlide = useDeck((s) => s.addSlide);
-	const removeSlide = useDeck((s) => s.removeSlide);
-	const [drag, setDrag] = useState<number | null>(null);
+	const removeSlides = useDeck((s) => s.removeSlides);
+	// 고른 쪽 (railSel.ts · 2026.12.03) — 그냥 누르기 · Ctrl · Shift 로 여러 개. 지금 쪽이 고른 것 밖으로 가면(휠 · 방향키) 그 쪽 하나로 돌아간다
+	const selIds = useRailSel((s) => s.ids);
+	const curId = live.slides[current]?.id;
+	useEffect(() => { if (curId && !useRailSel.getState().ids.includes(curId)) useRailSel.setState({ ids: [curId], anchor: curId }); }, [curId]);
+	const picked = useMemo(() => new Set(curId && selIds.includes(curId) ? selIds : curId ? [curId] : []), [selIds, curId]);
+	const pick = (e: React.MouseEvent | React.KeyboardEvent, i: number) => {
+		if (preview) return setCurrent(i);
+		const order = live.slides.map((s) => s.id);
+		const r = pickSlides(order, useRailSel.getState(), order[i], e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "one");
+		useRailSel.setState({ ids: r.ids, anchor: r.anchor });
+		setCurrent(order.indexOf(r.current));
+	};
+	// 끄는 쪽 자리와 함께 옮기는 쪽 수 — 여러 개면 끄는 쪽에 수를 달고 나머지 고른 쪽은 흐리게
+	const [drag, setDrag] = useState<{ i: number; n: number } | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
+	// 쪽 끌어 옮기기 — 포인터로 (2026.12.02). 전에는 HTML 끌기(draggable · dragover · drop)였는데, 창에 파일 끌어 놓기(tauri dragDropEnabled)를 켜 두면
+	//   Windows WebView2 가 페이지 안 끌기의 dragover · drop 을 보내지 않아 7번을 1번 자리로 끌어도 옮겨지지 않았다.
+	//   5px 넘게 움직이면 끌기로 본다. 쪽 위에 놓으면 그 쪽의 위 반이면 앞, 아래 반이면 뒤로 옮기고, 요청칸에 놓으면 그 쪽을 요청에 넣는다(전의 끌어 놓기와 같다)
+	//   끄는 쪽은 PowerPoint 처럼 손을 따라 움직이고(transform — 쪽 그림 iframe 을 다시 읽지 않는다), 놓으면 쪽들이 새 자리로 미끄러져 간다(FLIP)
+	//   2026.12.03 : 고른 쪽이 여럿이면 함께 옮긴다. Ctrl · Shift 를 누른 채 누르면 끌지 않고 고르기만 한다
+	const press = useRef<{ i: number; ids: string[]; x: number; y: number; on: boolean; el: HTMLElement | null; top: number } | null>(null);
+	const dragged = useRef(false);
+	/** 놓은 순간 쪽마다의 자리 — 쪽 차례가 바뀌어 다시 그려진 뒤(useLayoutEffect) 그 자리에서 새 자리로 미끄러지게 */
+	const flip = useRef<{ at: Map<HTMLElement, DOMRect> } | null>(null);
+	const glide = () => {
+		const f = flip.current;
+		if (!f) return;
+		flip.current = null;
+		const els = [...f.at.keys()].filter((el) => el.isConnected);
+		for (const el of els) { el.style.transition = "none"; el.style.transform = ""; el.style.zIndex = ""; el.style.pointerEvents = ""; }
+		const moves = els.map((el) => { const a = f.at.get(el)!, b = el.getBoundingClientRect(); return [el, a.left - b.left, a.top - b.top] as const; }).filter(([, dx, dy]) => Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5);
+		for (const [el, dx, dy] of moves) el.style.transform = `translate(${dx}px, ${dy}px)`;
+		void document.body.offsetHeight;
+		for (const [el] of moves) {
+			el.style.transition = "transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)";
+			el.style.transform = "";
+			el.addEventListener("transitionend", () => { el.style.transition = ""; }, { once: true });
+		}
+	};
+	// 차례가 바뀐 그림이 화면에 오르기 전에 미끄러짐을 건다
+	useLayoutEffect(glide, [deck.slides]);
+	const railDrag = (e: React.PointerEvent, i: number) => {
+		if (e.button !== 0 || preview || e.shiftKey || e.ctrlKey || e.metaKey) return;
+		// 고른 쪽 하나를 끌면 고른 쪽 모두를(목차 차례로), 고르지 않은 쪽을 끌면 그 쪽만 옮긴다
+		const id = deck.slides[i].id;
+		const ids = picked.size > 1 && picked.has(id) ? live.slides.filter((s) => picked.has(s.id)).map((s) => s.id) : [id];
+		press.current = { i, ids, x: e.clientX, y: e.clientY, on: false, el: e.currentTarget.closest<HTMLElement>(".rail-item"), top: listRef.current?.scrollTop ?? 0 };
+		const box = () => document.querySelector(".talk .box");
+		/** 놓을 자리 — 쪽 번호(「이 자리 앞에」) · 요청칸이면 "talk" · 그 밖이면 null */
+		const target = (x: number, y: number): number | "talk" | null => {
+			const el = document.elementFromPoint(x, y);
+			if (!el) return null;
+			if (box()?.contains(el)) return "talk";
+			const item = el.closest<HTMLElement>(".rail-item[data-i]");
+			if (item) {
+				const r = item.getBoundingClientRect();
+				return Number(item.dataset.i) + (y > r.top + r.height / 2 ? 1 : 0);
+			}
+			return el.closest(".rail-end") ? deck.slides.length : null;
+		};
+		const move_ = (ev: PointerEvent) => {
+			const p = press.current;
+			if (!p) return;
+			if (!p.on) {
+				if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < 5) return;
+				p.on = true;
+				setDrag({ i: p.i, n: p.ids.length });
+				document.body.classList.add("rail-dragging");
+				// 끄는 쪽이 놓을 자리 찾기(elementFromPoint)를 가리지 않게
+				if (p.el) { p.el.style.pointerEvents = "none"; p.el.style.zIndex = "5"; p.el.style.transition = "none"; }
+			}
+			// 목록 끝에 닿으면 굴린다 — 긴 덱에서 아래 쪽을 위로 끌 때
+			const r = listRef.current?.getBoundingClientRect();
+			if (r && ev.clientY < r.top + 32) listRef.current!.scrollBy(0, -14);
+			else if (r && ev.clientY > r.bottom - 32) listRef.current!.scrollBy(0, 14);
+			// 손을 따라 — 목록이 굴러간 만큼 더한다
+			if (p.el) p.el.style.transform = `translate(${ev.clientX - p.x}px, ${ev.clientY - p.y + (listRef.current?.scrollTop ?? 0) - p.top}px) scale(1.04)`;
+			const at = target(ev.clientX, ev.clientY);
+			setDropAt(typeof at === "number" ? at : null);
+			box()?.classList.toggle("dropping", at === "talk");
+		};
+		const up = (ev: PointerEvent) => {
+			removeEventListener("pointermove", move_);
+			removeEventListener("pointerup", up);
+			removeEventListener("pointercancel", up);
+			const p = press.current;
+			press.current = null;
+			if (!p?.on) return;
+			document.body.classList.remove("rail-dragging");
+			box()?.classList.remove("dropping");
+			setDrag(null);
+			setDropAt(null);
+			// 끌기 뒤에 따라오는 누르기(click)가 놓은 자리의 쪽을 고르지 않게
+			dragged.current = true;
+			setTimeout(() => { dragged.current = false; }, 0);
+			const at = ev.type === "pointercancel" ? null : target(ev.clientX, ev.clientY);
+			// 쪽마다 지금 자리를 적어 둔다(끄는 쪽은 놓은 자리). 차례가 바뀌면 그 자리에서 새 자리로, 안 바뀌면 끄는 쪽만 제자리로 미끄러진다
+			const items = [...(listRef.current?.querySelectorAll<HTMLElement>(".rail-item") ?? [])];
+			flip.current = { at: new Map(items.map((el) => [el, el.getBoundingClientRect()])) };
+			// 차례는 화면에 바로 들어가고 파일은 뒤에서 쓴다 (store putDeck) — 바뀌었으면 다시 그린 뒤 미끄러진다(useLayoutEffect).
+			// 제 자리 · 목록 밖 · 요청칸 · 팀원(소유자만 옮긴다)이면 차례가 그대로다 — 끄는 쪽만 제자리로
+			const before = useDeck.getState().deck;
+			if (typeof at === "number") moveSlides(p.ids, at);
+			if (useDeck.getState().deck === before) glide();
+			if (at === "talk") { const now = useDeck.getState().deck?.slides ?? []; mentionSlide(p.ids.map((x) => now.findIndex((s) => s.id === x) + 1).filter((n) => n > 0)); }
+		};
+		addEventListener("pointermove", move_);
+		addEventListener("pointerup", up);
+		addEventListener("pointercancel", up);
+	};
 	const lastFiles = useMemo(() => new Set(lastTools?.map((x) => x.file).filter(Boolean)), [lastTools]);
 	// Claude 가 지금 만지는 쪽 (2026.12.01 live.ts) — 읽는 중 · 고치는 중 · 고침(반영 대기) · 방금 바뀜
 	// 작업 과정(trail.ts)이 미리보기 위에 얹던 글 띠는 걷었다 — 작은 쪽 그림을 가렸다. 번호 칸의 ✻ 와 테두리로 보인다
@@ -586,7 +820,7 @@ function Rail() {
 	const secs = useMemo(() => ranges(deck.slides, deck.sections), [deck.slides, deck.sections]);
 	const folded = useSections((s) => s.folded);
 	useEffect(() => { listRef.current?.querySelectorAll(".rail-item.on")[0]?.scrollIntoView({ block: "nearest" }); }, [current]);
-	// 쪽 담당 (2026.11.27) — 담당이 하나라도 있으면 목록 머리에 거르기(모든 쪽 · 내 담당 · 사람마다 · 담당 없음)와 「담당표」. 덱 주인 · 팀원 누구나.
+	// 쪽 담당 (2026.11.27) — 담당이 하나라도 있으면 목록 머리에 거르기(모든 쪽 · 내 담당 · 사람마다 · 담당 없음)와 「담당표」. 소유자 · 팀원 누구나.
 	// 「담당 쪽만」 권한이면 맡지 않은 쪽을 흐리게. 담당 쪽만 보는 사람에게 남의 쪽은 잠긴 자리로 온다(LockedSlide)
 	const assign = useDeck((s) => s.assign);
 	const me = useSettings((s) => s.s.me.trim());
@@ -610,7 +844,25 @@ function Rail() {
 	return (
 		<nav className="rail" ref={listRef} aria-label={t("slides")}
 			onKeyDown={(e) => {
-				if (e.key === "Delete" && !preview) removeSlide(current);
+				if (preview || (e.target as Element).closest?.("input, textarea, [contenteditable]")) return;
+				const order = live.slides.map((s) => s.id);
+				// Delete · Backspace 고른 쪽 모두 삭제 · Ctrl+A 모두 고르기 · Shift+↑↓ 고른 범위 넓히기 · Esc 지금 쪽 하나로 (PowerPoint 와 같다)
+				if (e.key === "Delete" || e.key === "Backspace") {
+					removeSlides(pickedIds());
+					// 누르던 쪽이 지워져 초점이 문서로 빠지면 이어서 Delete 를 눌러도 목록이 받지 못한다 — 새 지금 쪽으로
+					requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(".rail-item.on .thumb")?.focus({ preventScroll: true }));
+				}
+				else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") useRailSel.setState({ ids: order, anchor: useRailSel.getState().anchor ?? curId ?? null });
+				else if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+					const to = Math.max(0, Math.min(order.length - 1, current + (e.key === "ArrowUp" ? -1 : 1)));
+					const r = pickSlides(order, useRailSel.getState(), order[to], "range");
+					useRailSel.setState({ ids: r.ids, anchor: r.anchor });
+					setCurrent(to);
+				} else if (e.key === "Escape" && picked.size > 1 && curId) useRailSel.setState({ ids: [curId], anchor: curId });
+				else return;
+				e.preventDefault();
+				// 앱 전체 키(쪽 넘김 · 도구 · Esc)로 가지 않게
+				e.stopPropagation();
 			}}>
 			{(people.length > 0 || (sharing && !remote)) && (
 				<div className="rail-filter">
@@ -621,22 +873,28 @@ function Rail() {
 				</div>
 			)}
 			{board && <AssignBoard onClose={() => setBoard(false)} />}
+			{!preview && <ReviewStrip />}
 			{deck.slides.map((sl, i) => {
 				const isMine = !!assign[sl.id]?.includes(me);
 				const sec = secs.find((r) => i >= r.from && i < r.to);
 				const head = sec && sec.from === i ? <SectionHead key={"sec-" + sec.start} r={sec} readOnly={!!preview} /> : null;
-				if (sec && folded.has(sec.start)) return head;
-				if (!shows(sl.id)) return head;
+				// 쪽마다 쪽 id 로 키를 준 묶음 하나 — 배열([머리, 항목])로 돌려주면 바깥 목록이 자리 번호로 키가 잡혀, 쪽 차례가 바뀌면
+				// 같은 자리에 온 다른 쪽 항목을 지우고 새로 만들었다(미리보기도 새로 · 2026.12.02). 묶음이면 항목을 옮기기만 한다
+				if (sec && folded.has(sec.start)) return <Fragment key={sl.id}>{head}</Fragment>;
+				if (!shows(sl.id)) return <Fragment key={sl.id}>{head}</Fragment>;
 				const n = pinN.get(sl.id)?.open ?? 0;
 				// 비교 차이는 숫자 대신 미리보기 테두리로 — 숫자는 비교 렌즈를 켰을 때만. 0.1% 차이에 모든 쪽이 빨간 글자로 칠해지면 무엇이 급한지 안 보인다
 				// 판 비교 중이면 고른 판과 다른 쪽에 점선 테두리 · 그 뒤에 생긴 쪽에 「새」 — 바뀐 쪽만 골라 넘겨 볼 수 있게
 				const vs = !preview ? vdiff?.slides[sl.id] : undefined;
-				return [head,
-					<div key={sl.id} className={"rail-item" + (i === current ? " on" : "") + (dropAt === i ? " drop-before" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
-						onDragOver={(e) => { if (drag != null) { e.preventDefault(); setDropAt(i); } }}
-						onDrop={() => { if (drag != null) move(drag, i); setDrag(null); setDropAt(null); }}
-						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다
-						onContextMenu={(e) => { setCurrent(i); openMenu(e, preview ? previewItems(t) : [...slideItems(i, live.slides.length, t), "-", ...sectionItems(t, i), ...assignItems(sl.id, t)]); }}>
+				return <Fragment key={sl.id}>{head}
+					<div data-i={i} className={"rail-item" + (i === current ? " on" : "") + (!preview && picked.has(sl.id) ? " sel" : "") + (dropAt === i ? " drop-before" : "") + (drag?.i === i ? " dragging" : "") + (drag && drag.n > 1 && drag.i !== i && picked.has(sl.id) ? " carried" : "") + (vs ? " drift" : "") + (role === "assigned" && !isMine ? " notmine" : "") + (sl.hidden ? " locked" : "") + (sl.skip ? " skip" : "")}
+						// 누른 쪽을 지금 쪽으로 — PowerPoint 처럼 메뉴가 가리키는 쪽이 무대에 보인다. 여러 개 고른 쪽 위에서는 고른 것을 그대로 두고 고른 쪽 모두에
+						onContextMenu={(e) => {
+							if (!preview && picked.size > 1 && picked.has(sl.id)) return openMenu(e, multiItems(pickedIds(), t));
+							if (!preview) useRailSel.setState({ ids: [sl.id], anchor: sl.id });
+							setCurrent(i);
+							openMenu(e, preview ? previewItems(t) : slideItems(i, live.slides.length, t, [{ label: t("rbSection"), sub: sectionItems(t, i) }, ...assignItems(sl.id, t)]));
+						}}>
 						<div className="no">
 							{/* 숨긴 슬라이드는 PowerPoint 처럼 번호에 빗금 */}
 							<span title={sl.skip ? t("skipSlide") : undefined}>{i + 1}</span>
@@ -644,22 +902,24 @@ function Rail() {
 							{vs && <span className="drift">{vs === "added" ? t("vsAdded") : t("vsChangedOne")}</span>}
 							{/* Claude 가 이 쪽을 만지는 중 — 핀 점 · 「바뀜」 과 같은 번호 칸에. 글 띠를 미리보기 위에 얹으면 작은 쪽 그림을 가린다 */}
 							{claudeAt.has(sl.file) && !preview && <span className={"claude-at " + claudeAt.get(sl.file)} role="img" title={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`} aria-label={`Claude · ${t(RAIL_LABEL[claudeAt.get(sl.file)!])}`}>✻</span>}
+							<StatusTag id={sl.id} status={sl.status} readOnly={!!preview} />
 							<AssignTag slideId={sl.id} />
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
 						</div>
-						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={!preview} onDragStart={(e) => { setDrag(i); dragSlide(e, sl.id); }} onDragEnd={() => { setDrag(null); setDropAt(null); }}
-							onClick={() => setCurrent(i)} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
-							<ThumbFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
+						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={false} onPointerDown={(e) => railDrag(e, i)}
+							onClick={(e) => { if (!dragged.current) pick(e, i); }} aria-pressed={!preview && picked.size > 1 ? picked.has(sl.id) : undefined} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
+							<ThumbFrame sid={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
+							{drag?.i === i && drag.n > 1 && <span className="drag-n" aria-hidden>{drag.n}</span>}
 						</button>
 						{/* 쪽 사이 틈에 손을 대면 「+」 줄이 뜬다 — 끝에만 있는 빈 쪽 상자보다 원하는 자리에 바로 끼운다 */}
 						{!preview && <button className="rail-ins" onClick={() => addSlide(i + 1)} title={t("addSlide")} aria-label={`${t("addSlide")} (${i + 1} ↓)`}><i /></button>}
-					</div>,
-				];
+					</div>
+				</Fragment>;
 			})}
 			{!preview && (
-				<div className="rail-end" onDragOver={(e) => { if (drag != null) { e.preventDefault(); setDropAt(deck.slides.length); } }} onDrop={() => { if (drag != null) move(drag, deck.slides.length); setDrag(null); setDropAt(null); }}>
+				<div className={"rail-end" + (dropAt === deck.slides.length ? " drop-before" : "")}>
 					<button onClick={() => addSlide(deck.slides.length)}>+ {t("addSlide")}</button>
 				</div>
 			)}
@@ -667,11 +927,16 @@ function Rail() {
 	);
 }
 
-/** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 iframe 을 띄운다.
+/** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 굽는다.
  *  쪽마다 늘 띄우면 큰 덱(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
- *  멀어지면 내린다 — 다시 오면 그때 새로 읽는다. 내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다. */
-function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHash?: string }) {
+ *  내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다.
+ *  2026.12.02 : 미리보기를 늘 살아 있는 슬라이드 창으로 두던 것을 구운 그림으로 바꿨다 (thumbs.ts). 창은 구울 때만 잠깐 뜨고 내려간다.
+ *               보이는 언저리 쪽마다 원본 크기 문서 · 런타임이 돌아 덱 하나에 문서가 20개 남짓이었다 — 이제 무대와 앞뒤 쪽 셋만 남는다.
+ *               그림은 덱을 닫을 때까지 남아, 멀리 굴렸다 돌아와도 다시 굽지 않는다 */
+function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: number; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
+	// 이 쪽의 rev 만 — 방향키로 요소를 한 칸씩 옮기는 동안은 굽지 않고 멈춘 뒤 한 번 굽는다 (useSlideRev)
+	const rev = useSlideRev(sid, 350);
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
 	useLayoutEffect(() => {
@@ -682,7 +947,57 @@ function ThumbFrame(p: { file: string; rev: number; w: number; h: number; revHas
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	return <div ref={ref} style={{ position: "absolute", inset: 0 }}>{near && width > 0 && <SwapFrame {...p} width={width} />}</div>;
+	const id = useDeck((s) => s.id);
+	// 층(마스터 · 레이아웃) · 머리글/바닥글이 바뀌어도 다시 굽는다 — 둘 다 쪽 파일 밖에 있어 rev 가 그대로다
+	// 깔 층이 없는 쪽은 null 로 남는다(useLayerHtml) — 빈 층으로 친다. 층이 늦게 읽히면 열쇠가 바뀌어 한 번 더 굽는다
+	const layer = useLayerHtml(p.file) ?? "";
+	const hf = useDeck((s) => {
+		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === p.file) : -1;
+		const v = d && i >= 0 ? hfOf(d, i) : null;
+		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
+	});
+	const bw = width > 0 ? bakeWidth(width) : 0;
+	const slot = `${id}|${p.file}|${p.revHash ?? ""}`;
+	const key = !bw ? null : `${rev}|${digest(layer)}|${digest(hf)}|${bw}`;
+	const shot = useThumbs((s) => s.shots[slot]);
+	const fresh = !!shot && shot.key === key;
+	// 구울 자리를 받은 동안만 슬라이드 창을 띄운다. done — 받은 자리를 돌려주기
+	const [baking, setBaking] = useState(false);
+	const done = useRef<() => void>(() => {});
+	useEffect(() => {
+		if (!near || !key || fresh || !p.file) return;
+		return takeSlot((release) => { done.current = release; setBaking(true); });
+	}, [near, key, fresh, p.file]);
+	useEffect(() => () => done.current(), []);
+	const finish = () => { setBaking(false); done.current(); done.current = () => {}; };
+	const bake = (win: Window) => {
+		const want = key!;
+		void (async () => {
+			try {
+				// 층은 이 쪽 창이 따로 읽어 늦게 깔 수 있다 — 구울 그림에 들어가게 먼저 깔고 기다린다
+				if (layer) await ask(win, { t: "layer", html: layer }, 8000).catch(() => {});
+				await ask(win, { t: "settle" }, 3000).catch(() => {});
+				// 기억해 둔 라이브 요소 그림을 실어 보낸다. 라이브 문서가 다시 뜨기를 기다리지 않는다 (thumbs.ts liveAsk)
+				const live = liveAsk();
+				const r: any = await ask(win, { t: "snapshot", scale: bw / p.w, live: live.known }, 20000);
+				keepLive(r?.live, live.gen);
+				if (r?.data) await putShot(slot, want, r.data);
+			} catch { /* 굽지 못하면 지난 그림을 그대로 둔다 — 다음에 쪽이 바뀌면 다시 굽는다 */ }
+			finally { finish(); }
+		})();
+	};
+	if (!p.file) return <div ref={ref} style={{ position: "absolute", inset: 0 }}><LockedSlide width={width} height={(width * p.h) / p.w} /></div>;
+	return (
+		<div ref={ref} style={{ position: "absolute", inset: 0 }}>
+			{shot ? <img className="thumb-img" src={shot.url} alt="" draggable={false} /> : <span className="thumb-wait" aria-hidden />}
+			{/* 굽는 창 — 쪽 목록 자리가 아니라 창 왼쪽 위의 굽는 자리(bakeHost)에 보이지 않게 띄운다.
+			    목록에서 화면 밖에 있는 쪽 자리에 두면 브라우저가 그 창의 그리기(rAF)를 멈춰 「다 그렸다」(settle) 답이 시한(3초)까지 오지 않았다 (2026.12.02 실측: 보이는 쪽 0.1초 · 화면 밖 쪽 3초) */}
+			{baking && width > 0 && createPortal(
+				<SlideFrame file={p.file} rev={rev} revHash={p.revHash} w={p.w} h={p.h} width={width} onView={bake} />,
+				bakeHost(),
+			)}
+		</div>
+	);
 }
 
 // ── 무대 ──
@@ -699,9 +1014,7 @@ function Stage() {
 	const setPreview = useDeck((s) => s.setPreview);
 	const compare = useDeck((s) => !!s.vdiff && !s.preview);
 	const flowOn = useDeck((s) => s.flow);
-	const setFlow = useDeck((s) => s.setFlow);
 	const tool = useDeck((s) => s.tool);
-	const setTool = useDeck((s) => s.setTool);
 	// 비교 렌즈는 한 쪽 무대에만 있다 — 비교 중에는 이어 보기를 잠시 접는다
 	const flow = flowOn && !compare;
 	const wheel = useWheelNav();
@@ -716,7 +1029,7 @@ function Stage() {
 	// 무대 창이 새로 읽힌 횟수 — 창은 ref 라 바뀌어도 다시 그려지지 않는다. Claude 표시(ClaudeMarks)가 새 쪽에서 자리를 다시 재게
 	const [winN, setWinN] = useState(0);
 	// 무대 슬라이드 창 → 그 쪽 id. 쪽을 넘긴 직후 옛 창이 늦게 보낸 편집(방향키 이동 · 그림 넣기)도 제 쪽에 쓴다 — 지금 쪽에 쓰면 엉뚱한 쪽이 고쳐진다
-	// 무대 창 → 그 쪽 id 와 그 창이 그린 다시 그릴 표식(rev) — 손 편집이 「본 그림 뒤에 남이 바꿨는지」를 덱 주인이 가리게 함께 보낸다 (store applyDirect base)
+	// 무대 창 → 그 쪽 id 와 그 창이 그린 다시 그릴 표식(rev) — 손 편집이 「본 그림 뒤에 남이 바꿨는지」를 소유자가 가리게 함께 보낸다 (store applyDirect base)
 	const owner = useRef(new WeakMap<Window, { id: string; rev: number }>());
 	const [selInfo, setSelInfo] = useState<SelInfo | null>(null);
 	const themeVars = useThemeVars();
@@ -730,6 +1043,7 @@ function Stage() {
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
+	const findOpen = useFind((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
 	// rev 맵 전체를 보면, 끌어 놓은 뒤 파일을 쓴 것만으로도 리본 · 무대가 통째로 다시 그려져 끝이 끊긴다 (2026.12.02)
@@ -875,6 +1189,12 @@ function Stage() {
 		// 애니메이션 창 목록 — 지금 쪽 창이 편집 모드에서 바뀔 때마다 보낸다 (rt.js postAnimList)
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
+		// 슬라이드 창이 명령을 하지 않은 까닭 (묶기 · 풀기가 자리를 지키지 못할 때 · rt.js groupFlow). 정해 둔 글만 보인다
+		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
+		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 덱 창에서는 소유자만 만든다
+		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
+		// 같은 것 모두 선택 — 키로 불렀는데 더 고를 것이 없을 때만 (rt.js selectSame). 고른 결과는 선택 테두리와 상태 표시줄 「n개 선택」이 보인다
+		if (now && m.t === "sameFound") return void useDeck.getState().notify(t("sameNone"));
 		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
 		if (now && m.t === "mergeGeo") {
 			const from = src;
@@ -890,7 +1210,12 @@ function Stage() {
 		if (preview) return;
 		if (m.t === "undo") return void useDeck.getState().undo();
 		if (m.t === "redo") return void useDeck.getState().redo();
-		if (m.t === "copy") clip = { html: m.html, slide: sid, n: 0 };
+		if (m.t === "copy") {
+			const c = { html: m.html, slide: sid, n: 0, sys: null as string | null };
+			clip = c;
+			// 이때 시스템 클립보드의 글을 적어 둔다 — 붙일 때 이것과 다르면 그 뒤에 밖에서 글을 복사한 것이다
+			void api.clipText().then((x) => { c.sys = x; }, () => {});
+		}
 		else if (m.t === "pasteReq") { if (now) paste(sid); }
 		// 수식을 두 번 눌렀다 — 수식 편집 상자 (Equation.tsx)
 		else if (m.t === "eqEdit") { if (now) useEq.getState().show(String(m.src ?? ""), true); }
@@ -903,6 +1228,18 @@ function Stage() {
 			if (one) edit(one.path, one.op);
 		}
 	}), [preview]);
+	// 되돌리기 · 다시 하기를 지금 무대 창에 바로 그려 넣는다 (store step · morph.ts). 이 쪽의 마지막 그림인 창일 때만 —
+	// 다시 읽을 창이 이미 오는 중이면 그 창은 되돌리기 앞의 글을 읽었을 수 있다
+	useEffect(() => {
+		if (preview) return;
+		setStageMorph((file, ops) => {
+			const w = win.current, seen = w && owner.current.get(w);
+			const st = useDeck.getState(), sl = st.deck?.slides.find((x) => x.file === file);
+			if (!w || !seen || !sl || seen.id !== sl.id || seen.rev !== (st.frameRev[sl.id] ?? st.rev[sl.id] ?? 0)) return null;
+			return ask<{ ok?: boolean }>(w, { t: "morph", ops }, 1500).then((r) => !!r.ok, () => false);
+		});
+		return () => setStageMorph(null);
+	}, [preview]);
 	// 쪽을 넘기거나 지난 판을 보면 옛 쪽의 고른 것을 내려놓는다 — 새 창이 다시 알린다
 	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); }, [slide?.id, preview]);
 	const cmd = (c: string, v?: unknown) => tell(win.current, { t: "cmd", cmd: c, v });
@@ -929,13 +1266,26 @@ function Stage() {
 		addEventListener("keydown", k);
 		return () => removeEventListener("keydown", k);
 	}, [preview, compare, flow, mode]);
-	/** 복사해 둔 요소를 지금 쪽에 붙인다. 같은 쪽이면 붙일 때마다 20px 씩 비껴 놓는다 — 원본 위에 겹치면 붙었는지 안 보인다 */
-	const paste = (sid: string) => { if (clip) tell(win.current, { t: "cmd", cmd: "paste", v: clip.html, dx: clip.slide === sid ? 20 * ++clip.n : 0 }); };
+	/** 붙여 넣기 — 복사해 둔 요소를 지금 쪽에 붙인다. 같은 쪽이면 붙일 때마다 20px 씩 비껴 놓는다 — 원본 위에 겹치면 붙었는지 안 보인다.
+	 *  복사해 둔 요소가 없거나, 그 뒤에 다른 곳에서 글을 복사했으면 그 글을 새 글상자로 붙인다 (PowerPoint 와 같다).
+	 *  2026.12.02 : 전에는 앱 안에서 복사한 요소만 붙였다 — 메모장 · 웹에서 복사한 글을 Ctrl+V 해도 아무 일이 없거나 예전에 복사한 도형이 붙었다 */
+	const paste = (sid: string) => {
+		const c = clip;
+		void api.clipText().catch(() => "").then((sys) => {
+			const text = sys.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+			if (c && (!text || c.sys == null || sys === c.sys)) return tell(win.current, { t: "cmd", cmd: "paste", v: c.html, dx: c.slide === sid ? 20 * ++c.n : 0 });
+			if (!text || !deck) return;
+			const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+			const { w, h } = deck.size;
+			const html = `<div style="position:absolute;left:${Math.round(w * 0.1)}px;top:${Math.round(h * 0.35)}px;width:${Math.round(w * 0.8)}px">${text.split("\n").map(esc).join("<br>")}</div>`;
+			tell(win.current, { t: "cmd", cmd: "paste", v: html, dx: 0 });
+		});
+	};
 
 	/** 슬라이드 (x, y) 에 핀을 꽂고 의견 칸을 연다. 표시면 그 모양도 함께. 그 자리(표시면 가운데) 요소는 슬라이드 창에 물어 붙인다 */
 	const pinAt = async (x: number, y: number, shape?: Shape) => {
 		if (!slide) return;
-		setActive(await placePin(slide.id, win.current, x, y, shape));
+		setActive(await placePin(slide.id, win.current, x, y, shape, !shape && useDeck.getState().tool === "memo"));
 	};
 	const onMark = (s: Shape) => markToPin(s, pinAt);
 	// 요소를 요청에 넣기 — 그 요소를 가리키는 핀(의견은 비움)을 꽂고, 대화칸의 그 핀 칸에 커서를 둔다.
@@ -966,7 +1316,7 @@ function Stage() {
 		if (!slide) return;
 		if (preview) return openMenu(e, previewItems(t));
 		const st = useDeck.getState();
-		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; textEdit?: boolean; pt?: PtHit | null } }).__deck;
+		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; textEdit?: boolean; pt?: PtHit | null; stack?: { path: number[]; name: ObjRow["name"]; depth: number; on: boolean }[] } }).__deck;
 		// 점 편집 중 점 · 선분을 우클릭했다 — PowerPoint 처럼 점 편집 메뉴만 연다 (rt.js ptOp · 2026.12.02)
 		if (hit?.pt && mode === "edit" && !flow && !compare) return openMenu(e, ptItems(hit.pt, t, (v) => cmd("ptOp", v)));
 		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
@@ -978,39 +1328,73 @@ function Stage() {
 			const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
 			if (onSlide(x, y)) at = { x, y };
 		}
-		const i = current, n = deck.slides.length;
+		const i = current;
 		// 글자를 고친 채 누른 우클릭 — 개체 메뉴 대신 글자 서식 (크기 · 자간 · 굵게 · 단락)
 		if (hit?.textEdit && mode === "edit" && !flow && !compare) {
 			return openMenu(e, textMenuItems(t, selNow.current, cmd, themeVars, fonts, () => useFind.getState().show("link")));
 		}
+		// 그 자리에 겹친 개체들 — 감싼 카드 · 묶음과 뒤에 깔린 판까지 바깥부터 안쪽 차례로. 깊이 든 요소를 두 번 누르기 · Esc 없이 바로 고른다
+		// (Figma 「레이어 선택」 · 2026.12.03). 줄에 머무르면 쪽에서 그 개체에 테가 뜬다
+		const stack = mode === "edit" && !flow && !compare ? hit?.stack ?? [] : [];
+		const pickItems: MenuItem[] = stack.length > 1 ? [{
+			label: t("selectAt"),
+			sub: stack.map((o) => ({ label: "\u2003".repeat(Math.min(o.depth, 6)) + objLabel(o.name, t), checked: o.on, run: () => tell(win.current, { t: "panePick", path: o.path }), hover: (on: boolean) => hoverObj(win.current, on ? o.path : null) })),
+		}] : [];
+		// 2026.12.03 : 개체를 누른 메뉴가 22줄이라 어지러웠다 — 누른 것에 대한 일만 남긴다.
+		//   도구(선택 · 핀 · 펜 · 화살표) · 이어 보기 · 비교는 도구 띠 · 단축키에 있어 뺐다.
+		//   슬라이드 일(새 슬라이드 · 복제)은 빈 자리를 누른 메뉴에만 둔다 — 개체 메뉴 끝의 「슬라이드 삭제」는 개체 삭제와 헷갈렸다
+		const editing = mode === "edit" && !flow && !compare;
+		const el = !flow && !compare && hit?.path?.length ? { ...hit, path: hit.path } : null;
+		const sel = selNow.current;
+		//   차례 (2026.12.03 다시) : Claude 에게 맡기기 · 핀이 이 앱의 첫 일이라 맨 위 → 개체 선택 → 잘라내기 · 복사 · 붙여넣기 · 복제
+		//   → 그룹(Ctrl+G 로 자주 써서 윗단, 쓸 수 있을 때만) · 순서 ▸ · 자동 레이아웃 → 링크 · 대체 텍스트 → 삭제.
+		//   「정렬」은 「맞춤」과 헷갈려 앞뒤 순서만 「순서 ▸」로 묶는다 (Google 슬라이드와 같다)
+		const order: MenuItem[] = sel?.abs ? (["front", "forward", "backward", "back"] as const).map((v) => ({ label: t(({ front: "rbFront", forward: "rbForward", backward: "rbBackward", back: "rbBack" } as const)[v]), run: () => cmd("arrange", v) })) : [];
+		const pasteItem: MenuItem = { label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) };
+		const objEdit: MenuItem[] = editing && el ? [
+			{ label: t("rbCut"), kbd: "Ctrl+X", run: () => cmd("cut") },
+			{ label: t("rbCopy"), kbd: "Ctrl+C", run: () => cmd("copy") },
+			pasteItem,
+			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
+			"-",
+			// 같은 부품을 모두 고르고 · 쓰인 색을 한꺼번에 바꾼다 (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
+			{ label: t("selectSame"), kbd: "Ctrl+Alt+A", run: () => cmd("selectSame") },
+			{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
+			"-",
+			...(sel?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
+			...(sel?.grouped ? [{ label: t(sel.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+			...(order.length ? [{ label: t("rbOrder"), sub: order }] : []),
+			// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
+			...layoutItems(t, sel, cmd),
+			// 컴포넌트 — 만들기 · 인스턴스면 반영 · 되돌리기 · 분리 (CompMenu.tsx · 2026.12.03)
+			...(remote ? [] : compItems(t, sel, (what) => void compAct(win.current, slide.id, what, t))),
+			// 투표 상자 — 모인 표를 비운다 (polls.ts · 2026.12.03). 수가 없으면 두지 않는다
+			// 결과 숨기기 — 발표자가 공개할 때까지 막대 · 수를 감춘다 (2026.12.03)
+			...(!remote && sel?.poll ? [{ label: t("pollHide"), checked: !!sel.pollHide, run: () => cmd("pollHide", !sel.pollHide) }] : []),
+			...(!remote && sel?.poll && st.polls[sel.poll]?.some((n) => n > 0) ? [{ label: t("pollReset"), run: () => st.pollReset(sel.poll!) }] : []),
+			"-",
+			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
+			...(sel ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
+		] : editing ? [pasteItem, { label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => cmd("selectAll") }] : [];
 		openMenu(e, [
-			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} · ${tagWord(hit.tag)}`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
-			{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
+			el ? { label: `${t("askEl")} · ${tagWord(el.tag)}`, run: () => askAbout(el.x, el.y, { tag: el.tag, text: el.text, path: el.path }) } : { label: t("mention"), run: () => st.mentionSlide(i + 1) },
 			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),
-			...(mode === "edit" && hit?.path?.length && !flow && !compare ? [
-				{ label: t("rbCopy"), kbd: "Ctrl+C", run: () => cmd("copy") },
-				{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
-				...(selNow.current?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : []),
-				...(selNow.current?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
-				...(selNow.current?.grouped ? [{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
-				// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
-				...(selNow.current ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
-				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다)
-				(selNow.current?.count ?? 0) > 1
+			"-",
+			...pickItems,
+			"-",
+			...objEdit,
+			"-",
+			...(editing && el ? [
+				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다). 하나를 골랐어도 Delete 와 같은 범위로 — 상자 안 글을 눌렀으면 상자째
+				// (2026.12.02 · 전에는 누른 자리의 요소만 지워 상자 안 글만 빠지고 빈 상자가 남았다). 고른 것이 없을 때만 누른 요소를 지운다
+				(sel?.count ?? 0) > 1
 					? { label: t("rbDelete"), kbd: "Delete", danger: true, run: () => cmd("remove") }
-					: { label: `${t("removeEl")} · ${tagWord(hit.tag)}`, kbd: "Delete", danger: true, run: () => applyDirect(slide.id, hit.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
-			] : []),
-			...(mode === "edit" && clip && !flow && !compare ? [{ label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) }] : []),
-			"-",
-			{ label: t("toolSelect"), kbd: "V", checked: tool === "select", run: () => setTool("select") },
-			{ label: t("toolPin"), kbd: "1", checked: tool === "pin", run: () => setTool("pin") },
-			{ label: t("toolPen"), kbd: "2", checked: tool === "pen", run: () => setTool("pen") },
-			{ label: t("toolArrow"), kbd: "3", checked: tool === "arrow", run: () => setTool("arrow") },
-			{ label: t("flow"), kbd: "S", checked: flowOn, run: () => setFlow(!flowOn) },
-			{ label: t("compare"), kbd: "C", checked: !!st.vdiff, run: () => (st.vdiff ? st.closeCompare() : st.startCompare()), disabled: st.versions.length < 2 },
-			"-",
-			{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
-			{ label: t("removeSlide"), danger: true, run: () => st.removeSlide(i), disabled: n < 2 },
+					: { label: `${t("removeEl")} · ${tagWord(el.tag)}`, kbd: "Delete", danger: true, run: () => sel ? cmd("remove") : applyDirect(slide.id, el.path, { t: "remove" }, undefined, win.current ? owner.current.get(win.current)?.rev : undefined) },
+				// 빈 자리는 쪽 일 — 새 슬라이드 · 복제만. 「슬라이드 삭제」는 잘못 누르기 쉬운 자리라 쪽 목록 메뉴 · Delete 키에만 둔다 (2026.12.03)
+			] : el ? [] : [
+				{ label: t("insertBelow"), run: () => st.addSlide(i + 1) },
+				{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
+			]),
 		]);
 	};
 
@@ -1086,17 +1470,21 @@ function Stage() {
 			{/* 쪽이 무대보다 커서(확대 · 이어 보기) 띠 자리까지 쪽이 들어오면 띠를 물린다 (recede) */}
 			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={canUndoMark} recede={flow || scrollY} />}
 			{!preview && !flow && <FindBar win={win} info={selInfo} />}
+			{!preview && !flow && findOpen === "paints" && <PaintBox win={win} />}
+			{/* 템플릿 업데이트 검토 — 알림의 「검토」로 연다 (store checkTemplate · 2026.12.03) */}
+			{!preview && <TplReview />}
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
-			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
+			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })}
+				lead={mode === "edit" && tool === "select" && !preview && !compare && !flow && selInfo?.trail?.length ? <SelTrail win={win} trail={selInfo.trail} /> : null} />
 			</div>
 		</section>
 	);
 }
 
 /** 복사한 요소 (Ctrl+C · 우클릭 복사) — 앱을 켠 동안만. 다른 쪽에도 붙인다. n 은 같은 쪽에 붙인 횟수 */
-let clip: { html: string; slide: string; n: number } | null = null;
+let clip: { html: string; slide: string; n: number; sys: string | null } | null = null;
 
 /** 슬라이드 창이 이미 그려 둔 편집인가 — style 만 바꾼 것, 또는 rt.js 가 짜임이 같다고 표시한 글 고치기(edit) · 새 상자(append) */
 function liveMsg(x: any): boolean {
@@ -1110,7 +1498,7 @@ function liveMsg(x: any): boolean {
  *  2026.12.01 : 전에는 표시를 감싼 네모 가운데를 물어 화살표가 지나가는 빈자리 · 엉뚱한 요소가 잡혔다.
  *  화살표 — 머리의 요소가 target, 꼬리의 요소는 shape.from (「이것을 저기로」를 Claude 가 가린다).
  *  펜 — 가운데. 비었으면 선 바로 위(밑줄은 글자 아래를 지나간다) */
-async function placePin(slideId: string, win: Window | null, x: number, y: number, shape?: Shape) {
+async function placePin(slideId: string, win: Window | null, x: number, y: number, shape?: Shape, memo = false) {
 	let target: Pin["target"];
 	try {
 		if (win) {
@@ -1125,7 +1513,7 @@ async function placePin(slideId: string, win: Window | null, x: number, y: numbe
 			}
 		}
 	} catch {}
-	return useDeck.getState().addPin({ slide: slideId, x, y, text: "", target, shape });
+	return useDeck.getState().addPin({ slide: slideId, x, y, text: "", target, shape, ...(memo ? { memo: true } : {}) });
 }
 
 /** 긋기를 마쳤다 — 거의 안 움직였으면 누른 것으로 보고 핀, 아니면 표시. 표시의 x · y 는 가리킨 자리다 (번호 표식은 모양에서 따로 잰다 — badgeAt) */
@@ -1157,7 +1545,7 @@ function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark, 
 			<MarkLayer marks={mine} w={w} h={h} scale={scale} drawing={drawing} lit={lit} onHover={setHover} onOpen={(id) => setActive(id)} onMark={onMark} onPin={onPin} />
 			{mine.map((p) => {
 				const at = spot(p);
-				return <PinMark key={p.id} pin={p} at={at} n={pins.indexOf(p) + 1} scale={scale} flip={at.x * scale > w * scale - 300} up={at.y * scale > h * scale - 190} open={active === p.id} lit={lit(p.id)} onHover={setHover} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />;
+				return <PinMark key={p.id} pin={p} at={at} n={pins.filter((x) => !!x.memo === !!p.memo).indexOf(p) + 1} scale={scale} flip={at.x * scale > w * scale - 300} up={at.y * scale > h * scale - 190} open={active === p.id} lit={lit(p.id)} onHover={setHover} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />;
 			})}
 		</div>
 	);
@@ -1179,7 +1567,7 @@ function MarkLayer({ marks, w, h, scale, drawing, lit, onHover, onOpen, onMark, 
 			onPointerDown={drawing ? (e) => {
 				if (e.button !== 0) return;
 				const [x, y] = at(e);
-				if (tool === "pin") return onPin(x, y);
+				if (tool === "pin" || tool === "memo") return onPin(x, y);
 				e.currentTarget.setPointerCapture(e.pointerId);
 				setDraft({ kind: tool === "arrow" ? "arrow" : "pen", pts: tool === "arrow" ? [x, y, x, y] : [x, y] });
 			} : undefined}
@@ -1214,6 +1602,7 @@ function MarkLayer({ marks, w, h, scale, drawing, lit, onHover, onOpen, onMark, 
 function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { tool: Tool | "select" | "sketch"; flow: boolean; sel: SelInfo | null; placing: string | null }) {
 	if (tool === "sketch") return t("sketchHint");
 	if (tool === "pin") return t("toolPinHint");
+	if (tool === "memo") return t("toolMemoHint");
 	if (tool !== "select") return t("toolHint");
 	if (flow) return t("hintFlow");
 	if (placing) return t("rbPlaceHint");
@@ -1222,6 +1611,8 @@ function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { t
 	if (sel.editing) return t("hintText");
 	if ((sel.count ?? 0) > 1) return t("hintMany").replace("{n}", String(sel.count));
 	if (sel.tag === "table" && !sel.cell) return t("rbCellHint");
+	if (sel.inside) return t("hintInside");
+	if (sel.inner) return t("hintInner");
 	return t("hintOne");
 }
 
@@ -1267,6 +1658,7 @@ function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; o
 					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{b.icon}</svg>
 				</button>
 			))}
+			<MemoList />
 			{tool !== "select" && (
 				<>
 					<i />
@@ -1276,6 +1668,52 @@ function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; o
 				</>
 			)}
 		</div>
+	);
+}
+
+/** 도구 띠 「메모 n」 — 이 덱의 메모 목록 (2026.12.03). 누르면 그 쪽으로 가서 메모를 연다. 체크는 「완료」 — 메모가 사라진다.
+ *  메모가 하나도 없으면 세우지 않는다 */
+function MemoList() {
+	const t = useT();
+	const pins = useDeck((s) => s.pins);
+	const deck = useDeck((s) => s.deck);
+	const [open, setOpen] = useState(false);
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (!open) return;
+		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+		addEventListener("mousedown", k);
+		return () => removeEventListener("mousedown", k);
+	}, [open]);
+	const memos = pins.filter((p) => p.memo && !p.done);
+	if (!deck || !memos.length) return null;
+	const no = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;
+	const list = memos.slice().sort((a, b) => no(a.slide) - no(b.slide) || a.at - b.at);
+	const go = (p: Pin) => {
+		useDeck.getState().setCurrent(no(p.slide) - 1);
+		usePinOpen.setState({ id: p.id });
+		setOpen(false);
+	};
+	return (
+		<span className="memo-list" ref={ref}>
+			<i />
+			<button className="memo-n has" onClick={() => setOpen(!open)} aria-expanded={open} title={t("memoList")}>{t("memoN").replace("{n}", String(memos.length))}</button>
+			{open && (
+				<div className="pop memos" role="dialog" aria-label={t("memoList")}>
+					{list.map((p) => (
+						<div className="mm" key={p.id}>
+							<button className="mm-go" onClick={() => go(p)}>
+								<span className="mono">{t("slideNo").replace("{n}", String(no(p.slide)))}</span>
+								<span className="mm-t">{p.text.trim() || "…"}</span>
+							</button>
+							<button className="mm-ck" onClick={() => useDeck.getState().removePin(p.id)} title={t("memoDone")} aria-label={t("memoDone")}>
+								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M3.5 8.5l3 3 6-7" /></svg>
+							</button>
+						</div>
+					))}
+				</div>
+			)}
+		</span>
 	);
 }
 
@@ -1294,7 +1732,6 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	const current = useDeck((s) => s.current);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const setFlow = useDeck((s) => s.setFlow);
-	const rev = useDeck((s) => s.rev);
 	const pinKey = useDeck((s) => pinCountKey(s.pins));
 	const pinN = useMemo(() => pinNums(pinKey), [pinKey]);
 	const mode = useDeck((s) => s.mode);
@@ -1344,7 +1781,7 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	return (
 		<div className="flow" ref={ref} onScroll={onScroll}>
 			{box.w > 0 && (
-				<div style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
+				<div ref={keepFrames} style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
 					{deck.slides.map((sl, i) => {
 						const n = pinN.get(sl.id)?.all ?? 0;
 						const pinHere = async (x: number, y: number, shape?: Shape) => {
@@ -1362,7 +1799,7 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 									openMenu(e, [{ label: t("openSingle"), run: () => setFlow(false) }, "-", ...slideItems(i, deck.slides.length, t)]);
 								}}>
 								<span className="flow-no mono">{i + 1}{n > 0 && <i title={`${t("pins")} ${n}`} />}</span>
-								<FlowFrame file={sl.file} rev={rev[sl.id] || 0} w={deck.size.w} h={deck.size.h} width={width} revHash={revHash}
+								<FlowFrame id={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} width={width} revHash={revHash}
 									onWin={(w) => { if (w) wins.current.set(sl.id, w); else wins.current.delete(sl.id); }} />
 								{!revHash && (
 									<SlideMarks slideId={sl.id} w={deck.size.w} h={deck.size.h} scale={width / deck.size.w} drawing={drawing} active={active} setActive={setActive}
@@ -1377,8 +1814,9 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	);
 }
 
-function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: number; revHash?: string; onWin?: (win: Window | null) => void }) {
+function FlowFrame({ id, ...p }: { id: string; file: string; w: number; h: number; width: number; revHash?: string; onWin?: (win: Window | null) => void }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const rev = useSlideRev(id);
 	const [near, setNear] = useState(false);
 	useLayoutEffect(() => {
 		const el = ref.current!;
@@ -1388,7 +1826,7 @@ function FlowFrame(p: { file: string; rev: number; w: number; h: number; width: 
 	}, []);
 	// 쪽 위의 덮개 — 누름 · 두 번 누름을 iframe 이 삼키지 않게 한다. 휠은 덮개를 지나 스크롤 상자로 간다
 	const { onWin, ...rest } = p;
-	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
+	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} rev={rev} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.
@@ -1441,6 +1879,35 @@ function PinMark({ pin, at, n, scale, flip, up, open, lit, onHover, onOpen, onCl
 			</button>
 		</div>
 	);
+	// 메모 — 나만 보는 메모장 (2026.12.03). 「저장」으로 적어 두고, 「완료」면 메모가 사라진다 (사용자: Claude 에게 보내기 · 끝낸 메모 목록은 두지 않는다)
+	if (pin.memo) {
+		return (
+			<div className={"pinmark memo" + (pin.text ? "" : " draft") + (hot ? " hot" : "") + (lit ? " lit" : "")} style={{ left: at.x * scale, top: at.y * scale }} onClick={(e) => e.stopPropagation()} {...hoverIn}>
+				<button className="dot" onClick={onOpen} aria-label={`${t("memo")} ${n}`}><span>{n}</span>{peek}</button>
+				{open && (
+					<div className="pin-note" style={side}>
+						<div className="pn-head">
+							<b className="pn-n">{n}</b>
+							<span className="pn-at">{t("memo")}{!mine && pin.by ? ` · ${pin.by}` : ""}</span>
+							<button className="pn-x" onClick={() => { commit(); onClose(); }} aria-label={t("close")} title={`${t("close")} (Esc)`}>
+								<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+							</button>
+						</div>
+						<textarea autoFocus value={text} placeholder={t("memoPlaceholder")} aria-label={`${t("memo")} ${n}`} onChange={(e) => setText(e.target.value)} onBlur={commit}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); onClose(); }
+								if (e.key === "Escape") { e.stopPropagation(); commit(); onClose(); }
+							}} />
+						<div className="pn-act">
+							<span className="grow" />
+							<button className="pn-keep" onClick={() => { remove(pin.id); onClose(); }} title={t("memoDoneHint")}>{t("memoDone")}</button>
+							<button className="go" onClick={() => { commit(); onClose(); }}>{t("memoSave")}<kbd>↵</kbd></button>
+						</div>
+					</div>
+				)}
+			</div>
+		);
+	}
 	// 다른 사람의 의견 — 고치지 않고 읽는다. 해결하거나 이 쪽 세션에 보낼 수 있다
 	if (!mine) {
 		return (

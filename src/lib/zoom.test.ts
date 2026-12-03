@@ -6,7 +6,7 @@ import { applyOpText } from "./edits";
 import { summarySections, zoomGrid, zoomHtml, zoomPicKind, zoomRel, zoomSrc, zoomUntil } from "./zoom";
 
 const deck = (sections?: Deck["sections"]): Deck => ({
-	format: "claudeppt/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
+	format: "decko/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
 	slides: [{ id: "a", file: "a", title: "표지" }, { id: "b", file: "b", title: "시장" }, { id: "c", file: "c", title: "근거", skip: true }, { id: "d", file: "d", title: "결론" }],
 	sections,
 } as Deck);

@@ -59,7 +59,7 @@ export async function unsentOk(): Promise<boolean> {
 		s = await api.syncStatus(st.dir).catch(() => null);
 	}
 	if (!s?.unsent) return true;
-	return askBox(tNow("syncCloseAsk"), { title: "ClaudePPT", kind: "warning", okLabel: tNow("syncCloseAnyway"), cancelLabel: tNow("syncCloseStay") }).catch(() => true);
+	return askBox(tNow("syncCloseAsk"), { title: "Decko", kind: "warning", okLabel: tNow("syncCloseAnyway"), cancelLabel: tNow("syncCloseStay") }).catch(() => true);
 }
 
 /** 서명 대기 명부 판 한 줄 : 무엇이 바뀌는지 */
@@ -149,6 +149,8 @@ export function TrustLine({ dir }: { dir: string }) {
 	const [editing, setEditing] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [tick, setTick] = useState(0);
+	// 승인하다 겹친 제안 : 어느 쪽으로 병합할지 고를 때까지 그 제안 줄 아래에 둔다
+	const [clash, setClash] = useState<{ key: string; id: string; files: string[] } | null>(null);
 
 	useEffect(() => {
 		let live = true;
@@ -174,13 +176,13 @@ export function TrustLine({ dir }: { dir: string }) {
 	const makeKey = () => run(async () => { setSecret(await api.trustRecovery(dir)); });
 	const exportTo = (full: boolean) => run(async () => {
 		const title = useDeck.getState().deck?.title ?? "deck";
-		const out = await save({ title: t(full ? "syncExportFull" : "syncExport"), defaultPath: `${title}${full ? " " + t("syncFullSuffix") : ""}.cpptb`, filters: [{ name: t("cpptbName"), extensions: ["cpptb"] }] });
+		const out = await save({ title: t(full ? "syncExportFull" : "syncExport"), defaultPath: `${title}${full ? " " + t("syncFullSuffix") : ""}.deckob`, filters: [{ name: t("deckobName"), extensions: ["deckob"] }] });
 		if (!out) return;
 		const made = await api.syncExport(dir, out, full);
 		notify(t(made ? "syncExported" : "syncNothing"), "ok");
 	});
 	const importFrom = () => run(async () => {
-		const f = await pickFile({ title: t("syncImport"), filters: [{ name: t("cpptbName"), extensions: ["cpptb"] }] });
+		const f = await pickFile({ title: t("syncImport"), filters: [{ name: t("deckobName"), extensions: ["deckob"] }] });
 		if (typeof f !== "string") return;
 		const r = await api.syncImport(dir, f);
 		if (r.chain === "foreign" || r.chain === "invalid") notify(t(r.chain === "foreign" ? "chainForeign" : "chainInvalid"), "err", { sticky: true });
@@ -197,9 +199,15 @@ export function TrustLine({ dir }: { dir: string }) {
 		else if (r.errors.length) notify(r.errors.join("\n"), "err");
 		else notify(t("syncMailboxDone").replace("{n}", String(r.received)).replace("{sent}", t(r.sent ? "syncMailboxSent" : "syncMailboxNoSend")), "ok");
 	});
-	const approve = (key: string, id: string) => run(async () => {
-		const left = await api.syncApprove(dir, key, id);
+	const approve = (key: string, id: string, prefer?: "ours" | "theirs") => run(async () => {
+		const left = await api.syncApprove(dir, key, id, prefer);
+		setClash(left.length ? { key, id, files: left } : null);
 		notify(left.length ? t("syncApproveClash").replace("{files}", left.join(", ")) : t("syncApproved"), left.length ? "err" : "ok", left.length ? { sticky: true } : {});
+	});
+	// 2026.12.03 : 받은 메인과 겹치면 경고만 남고 푸는 단추가 없었다. 브랜치 병합(History.tsx)과 같이 겹친 곳을 어느 쪽으로 할지 고른다
+	const catchUp = (prefer?: "ours" | "theirs") => run(async () => {
+		const left = await api.syncCatchUp(dir, prefer);
+		notify(left.length ? t("syncConflicts").replace("{files}", left.join(", ")) : t("syncCaughtUp"), left.length ? "err" : "ok", left.length ? { sticky: true } : {});
 	});
 	const cosign = (hash: string) => run(async () => {
 		const nv = await api.trustCosign(dir, hash);
@@ -207,7 +215,7 @@ export function TrustLine({ dir }: { dir: string }) {
 	});
 	// 명부 고치기 : 과반이 모자라면 서명 대기 판으로 남는다 (trust.rs change)
 	const edit = (e: TrustEdit, confirm?: { text: string; ok: string }) => run(async () => {
-		if (confirm && !(await askBox(confirm.text, { title: "ClaudePPT", kind: "warning", okLabel: confirm.ok, cancelLabel: t("cancel") }).catch(() => false))) return;
+		if (confirm && !(await askBox(confirm.text, { title: "Decko", kind: "warning", okLabel: confirm.ok, cancelLabel: t("cancel") }).catch(() => false))) return;
 		const before = v.pending.length;
 		const nv = await api.trustEdit(dir, e);
 		setV(nv);
@@ -220,10 +228,14 @@ export function TrustLine({ dir }: { dir: string }) {
 		notify(t(nv && nv.pending.length ? "pendWaitOthers" : "syncAdmitted"), "ok");
 	});
 
-	const warn = v.fragile || !v.approver || !!sync?.unsent || !!sync?.behind;
-	const theirs = sync?.props.filter((p) => !p.mine) ?? [];
 	// 명부에 나뿐이다 : 주고받을 사람이 아직 없으니 처음 받는 사람용 파일이 첫 할 일이다
 	const solo = v.people.length === 1 && v.people[0].me;
+	// 2026.12.03 : 혼자 쓰는 덱은 승인자 · 열쇠가 하나라 늘 fragile 이다. 첫 판부터 빨간 테두리와 「복구 열쇠 없음」이 떠
+	//              「혼자 쓰면 달라 보이는 것이 없어야 한다」(design/분산 협업/1단계 설계.md 1절)를 어겼다.
+	//              경고는 명부에 다른 사람이 들어온 때부터 낸다. 그때부터 이 PC 를 잃으면 남들의 줄기가 멈춘다. 혼자일 때는 펼친 칸에 단추만 둔다
+	const fragile = v.approver && v.fragile && !solo;
+	const warn = fragile || !v.approver || !!sync?.unsent || !!sync?.behind;
+	const theirs = sync?.props.filter((p) => !p.mine) ?? [];
 	// 이름 · 참여 요청 · 되찾기 입력칸 : 그 일을 부른 단추 자리에 연다
 	const form = ask && (
 		<form onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -242,14 +254,15 @@ export function TrustLine({ dir }: { dir: string }) {
 				<span>{t("trustSum").replace("{names}", approvers.map((p) => p.name).join(", "))}</span>
 				{sync && !sync.member && <b>{t("syncNotMemberShort")}</b>}
 				{sync?.member && !v.approver && <b>{t("trustNotApprover")}</b>}
-				{v.approver && v.fragile && <b>{t("trustFragile")}</b>}
+				{fragile && <b>{t("trustFragile")}</b>}
 				{sync?.unsent && <b>{t("syncUnsent")}</b>}
 				{sync?.behind && <b>{t("syncBehind")}</b>}
 				{v.approver && theirs.length > 0 && <i className="badge">{t("syncPropsN").replace("{n}", String(theirs.length))}</i>}
 				{v.approver && !!sync?.joins.length && <i className="badge">{t("syncJoinsN").replace("{n}", String(sync.joins.length))}</i>}
 				{v.approver && v.pending.some((p) => !p.mine) && <i className="badge">{t("pendN").replace("{n}", String(v.pending.filter((p) => !p.mine).length))}</i>}
 			</button>
-			{!open && v.approver && v.fragile && <button className="send" disabled={busy} onClick={() => { setOpen(true); makeKey(); }}>{t("trustMakeKey")}</button>}
+			{!open && fragile && <button className="send" disabled={busy} onClick={() => { setOpen(true); makeKey(); }}>{t("trustMakeKey")}</button>}
+			{!open && sync?.behind && <button className="send" disabled={busy} onClick={() => setOpen(true)}>{t("syncBehindFix")}</button>}
 			{!open && sync && !sync.member && <button className="send" disabled={busy} onClick={() => { setOpen(true); setText(""); setAsk("join"); }}>{t("syncJoinMake")}</button>}
 			</div>
 			{/* 2026.12.02 : 펼친 칸을 「지금 할 일 → 함께 쓰는 사람 → 승인할 것 → 파일로 주고받기 → 공유 폴더」 차례로 나눈다.
@@ -270,13 +283,23 @@ export function TrustLine({ dir }: { dir: string }) {
 							</div>
 						</div>
 					) : (<>
-						{((v.approver && v.fragile) || (sync && !sync.member) || (sync?.member && !v.approver && sync.pending > 0)) && (
+						{(fragile || !!sync?.behind || (sync && !sync.member) || (sync?.member && !v.approver && sync.pending > 0)) && (
 							<div className="todo">
 								<h4>{t("trustTodo")}</h4>
-								{v.approver && v.fragile && (
+								{fragile && (
 									<div className="item">
 										<p>{t("trustFragileHint")}</p>
 										<div className="acts"><button className="send" disabled={busy} onClick={makeKey}>{t("trustMakeKey")}</button></div>
+									</div>
+								)}
+								{sync?.behind && (
+									<div className="item">
+										<p>{t("syncBehindHint")}</p>
+										<div className="acts">
+											<button disabled={busy} onClick={() => catchUp()}>{t("syncCatchUpRetry")}</button>
+											<button disabled={busy} onClick={() => catchUp("theirs")}>{t("syncPreferTrunk")}</button>
+											<button disabled={busy} onClick={() => catchUp("ours")}>{t("syncPreferMine")}</button>
+										</div>
 									</div>
 								)}
 								{sync && !sync.member && (
@@ -315,6 +338,7 @@ export function TrustLine({ dir }: { dir: string }) {
 								<div className="acts">
 									{me && <button disabled={busy} onClick={() => { setText(me.name); setAsk("name"); }}>{t("trustRename")}</button>}
 									{v.approver && !v.fragile && <button disabled={busy} onClick={makeKey} title={t("trustMakeKeyMoreHint")}>{t("trustMakeKeyMore")}</button>}
+									{v.approver && v.fragile && solo && <button disabled={busy} onClick={makeKey} title={t("trustFragileHint")}>{t("trustMakeKey")}</button>}
 									{!v.approver && <button disabled={busy} onClick={() => { setText(""); setAsk("recover"); }} title={t("trustRecoverHint")}>{t("trustRecover")}</button>}
 								</div>
 							)}
@@ -341,6 +365,16 @@ export function TrustLine({ dir }: { dir: string }) {
 										<button className="send" disabled={busy} onClick={() => approve(p.key, p.id)}>{t("syncApprove")}</button>
 									</div>
 								))}
+								{clash && theirs.some((p) => p.key === clash.key && p.id === clash.id) && (
+									<div className="item" role="alert">
+										<p>{t("syncApproveClashHint").replace("{files}", clash.files.join(", "))}</p>
+										<div className="acts">
+											<button disabled={busy} onClick={() => approve(clash.key, clash.id, "theirs")}>{t("syncPreferProp")}</button>
+											<button disabled={busy} onClick={() => approve(clash.key, clash.id, "ours")}>{t("syncPreferTrunkNow")}</button>
+											<button disabled={busy} onClick={() => setClash(null)}>{t("cancel")}</button>
+										</div>
+									</div>
+								)}
 							</div>
 						)}
 						{v.approver && !!sync?.joins.length && (

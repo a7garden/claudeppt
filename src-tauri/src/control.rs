@@ -8,6 +8,9 @@
 //            새로 만들기 · 가져오기 · 내보내기 · 쪽 그림은 웹뷰가 쪽을 그려야 해서 Rust 만으로는 못 한다.
 //   준비     화면이 사건을 받을 수 있게 되면 remote_ready 를 부르고, 그때 control.json 을 쓴다 —
 //            CLI 는 이 파일이 생기기를 기다려 앱이 다 뜬 것을 안다. 끌 때 지운다.
+//   턴 도구  2026.12.03 : 앱 안 Claude 의 MCP 다리(cli.rs mcp)가 같은 통로로 슬라이드 그려 보기 · 재기를 부른다.
+//            열쇠가 따로다(agent_token). 그 열쇠로는 agent_* 명령만, 지금 돌고 있는 턴의 작업 사본(agent_open 으로 올린 폴더)에만 받는다.
+//            control.json 에 적지 않고 턴을 띄울 때 환경 변수로만 넘긴다. 「명령 받기」를 꺼도 돈다. 앱 안의 일이라 바깥 연결 설정과 상관없다.
 
 use crate::{Res, err};
 use serde_json::{Value, json};
@@ -22,7 +25,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// tauri.conf.json 의 identifier. CLI 는 Tauri 없이 이 이름으로 앱 데이터 폴더를 찾는다
-pub const IDENT: &str = "com.seesun.claudeppt";
+pub const IDENT: &str = "com.seesun.decko";
 /// 한 명령을 기다리는 가장 긴 시간 — 큰 PPTX 가져오기 · 비교 검사가 몇 분 걸린다
 const WAIT: Duration = Duration::from_secs(60 * 60);
 
@@ -44,13 +47,44 @@ pub struct Control {
 	enabled: AtomicBool,
 	/// 최근 바깥 명령 — 설정 화면에 보인다. 오래된 것부터 버린다
 	recent: Mutex<Vec<Value>>,
+	/// 턴 도구의 열쇠 (머리말 「턴 도구」)
+	agent_token: String,
+	/// 턴 도구가 다룰 수 있는 작업 사본 → 그 폴더로 도는 턴 수. 같은 사본에 두 턴이 겹쳐 돌 수 있어 센다
+	agent_dirs: Mutex<HashMap<String, usize>>,
 }
 
 impl Control {
 	pub fn new() -> Self {
-		Control { token: uuid::Uuid::new_v4().simple().to_string(), enabled: AtomicBool::new(true), ..Default::default() }
+		let key = || uuid::Uuid::new_v4().simple().to_string();
+		Control { token: key(), agent_token: key(), enabled: AtomicBool::new(true), ..Default::default() }
+	}
+
+	/// 턴을 띄우기 전에 그 작업 사본을 연다. 돌려준 (포트, 열쇠)를 MCP 다리의 환경 변수로 넘긴다
+	pub fn agent_open(&self, dir: &std::path::Path) -> (u16, String) {
+		*self.agent_dirs.lock().unwrap().entry(dir_key(&dir.to_string_lossy())).or_default() += 1;
+		(*self.port.lock().unwrap(), self.agent_token.clone())
+	}
+
+	/// 턴이 끝나면 닫는다. 늦게 온 도구 호출이 끝난 턴의 사본을 그리지 못하게
+	pub fn agent_close(&self, dir: &std::path::Path) {
+		let mut m = self.agent_dirs.lock().unwrap();
+		let k = dir_key(&dir.to_string_lossy());
+		if let Some(n) = m.get_mut(&k) {
+			*n -= 1;
+			if *n == 0 {
+				m.remove(&k);
+			}
+		}
 	}
 }
+
+/// 폴더 견주기용: 대소문자 · 역슬래시 · 끝 구분자를 가리지 않는다 (Windows 경로)
+fn dir_key(d: &str) -> String {
+	d.replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// 턴 도구가 부를 수 있는 명령. 화면(remote.ts)에는 「agent_」를 붙여 넘긴다
+pub const AGENT_CMDS: &[&str] = &["look", "measure", "pptx", "icon", "fonts"];
 
 /// 통로를 연다. control.json 은 화면이 준비된 뒤(remote_ready) 쓴다
 pub fn start(app: &AppHandle) -> Res<()> {
@@ -81,6 +115,9 @@ fn serve(app: &AppHandle, s: TcpStream) -> std::io::Result<()> {
 fn handle(app: &AppHandle, line: &str) -> Value {
 	let Ok(req) = serde_json::from_str::<Value>(line) else { return json!({ "ok": false, "error": "요청이 JSON 한 줄이 아니다" }) };
 	let ctl = app.state::<Control>();
+	if req["token"].as_str() == Some(ctl.agent_token.as_str()) {
+		return agent(app, &ctl, &req);
+	}
 	if req["token"].as_str() != Some(ctl.token.as_str()) {
 		return json!({ "ok": false, "error": "토큰이 맞지 않는다" });
 	}
@@ -114,6 +151,22 @@ fn handle(app: &AppHandle, line: &str) -> Value {
 	}
 	let _ = app.emit("remote-log", ());
 	reply
+}
+
+/// 턴 도구: 명령은 AGENT_CMDS 만, 폴더는 지금 도는 턴의 작업 사본만. 바깥 명령 기록에는 남기지 않는다 (사람이 시킨 바깥 일이 아니다)
+fn agent(app: &AppHandle, ctl: &Control, req: &Value) -> Value {
+	let cmd = req["cmd"].as_str().unwrap_or("");
+	if cmd == "ping" {
+		return json!({ "ok": true, "data": {} });
+	}
+	if !AGENT_CMDS.contains(&cmd) {
+		return json!({ "ok": false, "error": format!("턴 도구가 아니다: {cmd}") });
+	}
+	let dir = req["args"]["dir"].as_str().unwrap_or("");
+	if dir.is_empty() || !ctl.agent_dirs.lock().unwrap().contains_key(&dir_key(dir)) {
+		return json!({ "ok": false, "error": "이 폴더에서 도는 턴이 없다" });
+	}
+	forward(app, ctl, &format!("agent_{cmd}"), &req["args"])
 }
 
 fn forward(app: &AppHandle, ctl: &Control, cmd: &str, args: &Value) -> Value {
@@ -165,7 +218,6 @@ pub fn remote_info(state: State<Control>) -> Value {
 		"port": *state.port.lock().unwrap(),
 		"control": control_file(),
 		"recent": *state.recent.lock().unwrap(),
-		"skill": crate::cli::skill_state(None),
 	})
 }
 
@@ -174,10 +226,57 @@ pub fn remote_set_enabled(state: State<Control>, on: bool) {
 	state.enabled.store(on, Ordering::Relaxed);
 }
 
+/// 설정 화면 「에이전트 스킬」 — 아는 에이전트마다의 자리와 사용자가 더한 폴더(extra)의 설치 상태 (2026.12.02)
 #[tauri::command]
-pub fn skill_install() -> Res<Value> {
-	crate::cli::install_skill(None)?;
-	Ok(crate::cli::skill_state(None))
+pub fn skill_list(extra: Vec<String>) -> Vec<Value> {
+	let mut out: Vec<Value> = crate::cli::SKILL_AGENTS
+		.iter()
+		.map(|(id, _)| {
+			let mut v = crate::cli::skill_state(crate::cli::agent_skill_dir(id));
+			v["agent"] = json!(id);
+			v
+		})
+		.collect();
+	for d in extra {
+		let mut v = crate::cli::skill_state(Some(std::path::PathBuf::from(d)));
+		v["agent"] = json!("");
+		out.push(v);
+	}
+	out
+}
+
+#[tauri::command]
+pub fn skill_install(dir: String) -> Res<Value> {
+	let p = std::path::PathBuf::from(dir);
+	crate::cli::install_skill(Some(p.clone()))?;
+	Ok(crate::cli::skill_state(Some(p)))
+}
+
+#[tauri::command]
+pub fn skill_remove(dir: String) -> Res<()> {
+	crate::cli::remove_skill(std::path::Path::new(&dir))
+}
+
+/// 앱이 뜰 때 깔린 에이전트 스킬을 이 판으로 맞춘다 (2026.12.02).
+/// 스킬은 실행 파일에 담긴 SKILL.md · 꾸러미의 사본이라 앱만 새 판으로 올리면 에이전트는 옛 판의 명령을 읽는다.
+/// 전에는 사용자가 「설정 › 에이전트 스킬」을 열어 「업데이트」를 눌러야 맞았다. 깔지 않은 자리에 새로 깔지는 않는다.
+/// 개발판(debug)은 하지 않는다 — 시험으로 띄울 때마다 설치한 앱의 스킬이 개발판 실행 파일을 부르게 바뀐다
+pub fn refresh_skills(app: &AppHandle) {
+	if cfg!(debug_assertions) {
+		return;
+	}
+	let extra: Vec<String> = crate::project::settings_load(app.clone())
+		.ok()
+		.and_then(|v| serde_json::from_value(v["remote"]["skillDirs"].clone()).ok())
+		.unwrap_or_default();
+	for st in skill_list(extra) {
+		if crate::cli::skill_refresh_wanted(&st, |p| std::path::Path::new(p).is_file()) {
+			let dir = st["dir"].as_str().unwrap_or_default();
+			if let Err(e) = crate::cli::install_skill(Some(PathBuf::from(dir))) {
+				eprintln!("스킬을 맞추지 못했다 ({dir}): {e}");
+			}
+		}
+	}
 }
 
 /// 끌 때 — 다른 창이 새로 쓴 control.json 은 남긴다 (pid 가 이 프로세스일 때만 지운다)

@@ -1,14 +1,14 @@
 // 공유 덱을 앱끼리 잇는다 (2026.11.26) — 설치 · 계정 없이, PC 전체가 아니라 이 앱만 망에 붙는다 (iroh).
 //
 //   열쇠      앱마다 한 번 만든 열쇠(ed25519)가 곧 주소다. 앱 데이터 p2p.key 에 Windows 보호 저장(DPAPI)으로 싸 둔다 — IP 가 바뀌어도 같은 열쇠로 찾는다.
-//             초대 링크는 claudeppt://<덱 주인 앱 열쇠>/j/<링크 열쇠> 꼴이다 (collab.rs Info.app)
-//   잇기      iroh 가 덱 주인 앱을 열쇠로 찾아(n0 주소록) 직접 잇고(구멍 뚫기), 안 되면 중계를 거친다. 늘 종단 간 암호화 — 중계는 내용을 못 본다.
+//             초대 링크는 decko://<소유자 앱 열쇠>/j/<링크 열쇠> 꼴이다 (collab.rs Info.app)
+//   잇기      iroh 가 소유자 앱을 열쇠로 찾아(n0 주소록) 직접 잇고(구멍 뚫기), 안 되면 중계를 거친다. 늘 종단 간 암호화 — 중계는 내용을 못 본다.
 //             2026.11.26 : 중계는 iroh 를 만든 곳(n0)의 공용 중계를 쓴다. 문서상 시험용이라 속도 제한이 있다 — 사무실 안은 대개 직접 이어져 거의 거치지 않는다
-//   덱 주인   들어온 흐름(stream)마다 이 PC 의 협업 서버(127.0.0.1:<포트>)로 그대로 넘긴다. 협업이 꺼져 있으면 연결을 닫는다.
+//   소유자   들어온 흐름(stream)마다 이 PC 의 협업 서버(127.0.0.1:<포트>)로 그대로 넘긴다. 협업이 꺼져 있으면 연결을 닫는다.
 //             누가 들어오는지는 지금처럼 협업 서버가 초대 링크 · 기기 쿠키로 가린다 — 열쇠를 안다고 들어오지 못한다
-//   팀원      덱 주인마다 이 PC 안에만 열리는 출입구(127.0.0.1)를 하나 두고, 거기로 온 TCP 연결을 iroh 흐름 하나로 잇는다.
+//   팀원      소유자마다 이 PC 안에만 열리는 출입구(127.0.0.1)를 하나 두고, 거기로 온 TCP 연결을 iroh 흐름 하나로 잇는다.
 //             공유 덱 창은 http://<열쇠 앞부분>.localhost:<포트> 를 연다 — 웹뷰(Chromium)는 *.localhost 를 이 PC 로 잇는다.
-//             덱 주인마다 이름이 달라 쿠키가 섞이지 않는다(쿠키는 포트를 가리지 않는다). 「내 Claude」(runner.rs)는 Windows 가 *.localhost 를
+//             소유자마다 이름이 달라 쿠키가 섞이지 않는다(쿠키는 포트를 가리지 않는다). 「내 Claude」(runner.rs)는 Windows 가 *.localhost 를
 //             못 찾으므로 127.0.0.1 로 바로 잇는다 (direct)
 
 use crate::{Res, err};
@@ -22,23 +22,32 @@ use tauri::{AppHandle, Manager};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-/// 앱끼리 잇는 링크의 머리 — claudeppt://<열쇠>/…
-pub const SCHEME: &str = "claudeppt";
+/// 앱끼리 잇는 링크의 머리 — decko://<열쇠>/…
+pub const SCHEME: &str = "decko";
 /// 이 앱끼리만 말이 통한다 — 다른 iroh 앱이 이 열쇠로 와도 손을 잡지 않는다
-const ALPN: &[u8] = b"claudeppt/collab/1";
-/// 덱 주인에게 닿기를 기다리는 가장 긴 시간 — 처음 찾기(주소록) · 구멍 뚫기를 합쳐
+const ALPN: &[u8] = b"decko/collab/1";
+/// 소유자에게 닿기를 기다리는 가장 긴 시간 — 처음 찾기(주소록) · 구멍 뚫기를 합쳐
 const DIAL: Duration = Duration::from_secs(20);
+
+/// 협업 서버로 넘긴 TCP 의 이쪽 포트 → 그 흐름을 연 상대 앱의 열쇠(z32) (2026.12.03).
+/// 협업 서버는 들어온 연결이 iroh 로 왔는지, 왔다면 누구인지 모른다(그냥 127.0.0.1 TCP 다). 이것으로 명부의 사람과 잇는다 (collab.rs peer)
+static PEERS: std::sync::LazyLock<Mutex<HashMap<u16, String>>> = std::sync::LazyLock::new(Default::default);
+
+/// 127.0.0.1 의 그 포트에서 온 연결이 iroh 로 온 것이면 상대 앱의 열쇠
+pub(crate) fn peer_of(port: u16) -> Option<String> {
+	PEERS.lock().unwrap().get(&port).cloned()
+}
 
 #[derive(Default)]
 pub struct P2p {
 	ep: tokio::sync::OnceCell<Endpoint>,
-	/// 팀원 쪽 출입구 — 덱 주인 열쇠(z32) → 출입구
+	/// 팀원 쪽 출입구 — 소유자 열쇠(z32) → 출입구
 	gates: Mutex<HashMap<String, Arc<Gate>>>,
 }
 
 struct Gate {
 	origin: String,
-	/// 덱 주인과의 연결 하나 — 흐름(HTTP 연결 하나)마다 새로 잇지 않는다. 끊겼으면 다음 흐름에서 다시 잇는다
+	/// 소유자와의 연결 하나 — 흐름(HTTP 연결 하나)마다 새로 잇지 않는다. 끊겼으면 다음 흐름에서 다시 잇는다
 	conn: tokio::sync::Mutex<Option<Connection>>,
 }
 
@@ -88,7 +97,7 @@ fn load_key() -> (SecretKey, bool) {
 	(k, false)
 }
 
-/// 이 앱의 iroh 끝점 — 처음 쓸 때 연다(덱 주인으로 공유를 켤 때 · 팀원으로 공유 덱에 들어갈 때). 앱이 꺼질 때까지 둔다
+/// 이 앱의 iroh 끝점 — 처음 쓸 때 연다(소유자로 공유를 켤 때 · 팀원으로 공유 덱에 들어갈 때). 앱이 꺼질 때까지 둔다
 pub(crate) async fn endpoint(app: &AppHandle) -> Res<Endpoint> {
 	let p = app.state::<P2p>();
 	let ep = p
@@ -103,12 +112,12 @@ pub(crate) async fn endpoint(app: &AppHandle) -> Res<Endpoint> {
 	Ok(ep.clone())
 }
 
-/// 이 앱의 열쇠(z32) — 덱 주인의 초대 링크에 들어간다. 공유를 켤 때 부른다
+/// 이 앱의 열쇠(z32) — 소유자의 초대 링크에 들어간다. 공유를 켤 때 부른다
 pub async fn my_id(app: &AppHandle) -> Res<String> {
 	Ok(endpoint(app).await?.id().to_z32())
 }
 
-// ── 덱 주인 ──
+// ── 소유자 ──
 
 /// 들어온 연결을 받는다 — 흐름마다 협업 서버로 넘긴다
 async fn serve(app: AppHandle, ep: Endpoint) {
@@ -120,15 +129,26 @@ async fn serve(app: AppHandle, ep: Endpoint) {
 			if conn.alpn() == crate::peers::ALPN {
 				return crate::peers::serve(conn).await;
 			}
+			// 상대 앱의 열쇠 : iroh 가 TLS 로 확인한 것이다. 협업 서버가 이 연결이 명부의 누구인지 가리는 데 쓴다 (peer_of)
+			let who = conn.remote_id().to_z32();
 			while let Ok((send, recv)) = conn.accept_bi().await {
-				// 협업이 꺼져 있으면 받지 않는다 — 팀원 출입구는 「덱 주인이 공유를 끄셨습니다」를 보인다
+				// 협업이 꺼져 있으면 받지 않는다 — 팀원 출입구는 「소유자가 공유를 끄셨습니다」를 보인다
 				let Some(port) = crate::collab::serving_port(&app) else {
 					conn.close(1u32.into(), b"off");
 					return;
 				};
+				let who = who.clone();
 				tauri::async_runtime::spawn(async move {
 					if let Ok(tcp) = TcpStream::connect(("127.0.0.1", port)).await {
+						// 이 TCP 의 이쪽 포트 → 상대 열쇠. 협업 서버는 받은 연결의 상대 포트로 찾는다. 흐름이 끝나면 지운다(포트는 다시 쓰인다)
+						let mine = tcp.local_addr().ok().map(|a| a.port());
+						if let Some(p) = mine {
+							PEERS.lock().unwrap().insert(p, who);
+						}
 						pipe(tcp, send, recv).await;
+						if let Some(p) = mine {
+							PEERS.lock().unwrap().remove(&p);
+						}
 					}
 				});
 			}
@@ -152,14 +172,14 @@ async fn pipe(tcp: TcpStream, mut send: SendStream, mut recv: RecvStream) {
 
 // ── 팀원 ──
 
-/// claudeppt://<열쇠>… 에서 열쇠를 꺼낸다 (소문자 z32)
+/// decko://<열쇠>… 에서 열쇠를 꺼낸다 (소문자 z32)
 pub fn id_of(url: &str) -> Option<String> {
 	let rest = url.trim().strip_prefix(SCHEME)?.strip_prefix("://")?;
 	let id = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
 	EndpointId::from_z32(&id).ok().map(|_| id)
 }
 
-/// 덱 주인을 가리키는 이름 — claudeppt://<열쇠> 는 그대로, http(s) 는 origin. 공유 덱 목록 · 「내 Claude」 열쇠 · 창 이름이 이것으로 덱 주인을 가린다
+/// 소유자를 가리키는 이름 — decko://<열쇠> 는 그대로, http(s) 는 origin. 공유 덱 목록 · 「내 Claude」 열쇠 · 창 이름이 이것으로 소유자를 가린다
 /// (팀원 출입구의 포트는 실행마다 바뀔 수 있어 이름으로 쓰지 않는다)
 pub fn canon(url: &str) -> Res<String> {
 	if let Some(id) = id_of(url) {
@@ -167,12 +187,12 @@ pub fn canon(url: &str) -> Res<String> {
 	}
 	let u = tauri::Url::parse(url.trim()).map_err(|_| "링크가 올바르지 않다".to_string())?;
 	if !matches!(u.scheme(), "http" | "https") {
-		return Err("ClaudePPT 초대 링크(claudeppt://) 나 http · https 링크만 열 수 있다".into());
+		return Err("Decko 초대 링크(decko://) 나 http · https 링크만 열 수 있다".into());
 	}
 	Ok(u.origin().ascii_serialization())
 }
 
-/// 덱 주인에게 닿는 http 주소 — 앱끼리 잇는 덱 주인이면 출입구를 열고(이미 있으면 그것) 그 주소, 아니면 canon 그대로
+/// 소유자에게 닿는 http 주소 — 앱끼리 잇는 소유자면 출입구를 열고(이미 있으면 그것) 그 주소, 아니면 canon 그대로
 pub async fn reach(app: &AppHandle, canon: &str) -> Res<String> {
 	match id_of(canon) {
 		Some(id) => Ok(gate(app, &id).await?.origin.clone()),
@@ -196,7 +216,7 @@ async fn gate(app: &AppHandle, id: &str) -> Res<Arc<Gate>> {
 	if let Some(g) = app.state::<P2p>().gates.lock().unwrap().get(id) {
 		return Ok(g.clone());
 	}
-	let host = EndpointId::from_z32(id).map_err(|_| "초대 링크의 덱 주인 열쇠가 올바르지 않다".to_string())?;
+	let host = EndpointId::from_z32(id).map_err(|_| "초대 링크의 소유자 열쇠가 올바르지 않다".to_string())?;
 	let ep = endpoint(app).await?;
 	if ep.id() == host {
 		return Err("내 앱의 링크다 — 이 덱은 이미 이 앱에서 열려 있다".into());
@@ -213,7 +233,7 @@ async fn gate(app: &AppHandle, id: &str) -> Res<Arc<Gate>> {
 		None => tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(err)?,
 	};
 	let port = listener.local_addr().map_err(err)?.port();
-	// 이름 한 칸은 63자까지 — 열쇠(52자) 앞 20자로 덱 주인을 가린다
+	// 이름 한 칸은 63자까지 — 열쇠(52자) 앞 20자로 소유자를 가린다
 	let g = Arc::new(Gate { origin: format!("http://{}.localhost:{port}", &id[..20]), conn: tokio::sync::Mutex::new(None) });
 	{
 		let p = app.state::<P2p>();
@@ -238,7 +258,7 @@ async fn gate(app: &AppHandle, id: &str) -> Res<Arc<Gate>> {
 	Ok(g)
 }
 
-/// 덱 주인에게 흐름 하나를 연다 — 연결이 없거나 끊겼으면 다시 잇는다
+/// 소유자에게 흐름 하나를 연다 — 연결이 없거나 끊겼으면 다시 잇는다
 async fn stream(g: &Gate, ep: &Endpoint, host: EndpointId) -> Res<(SendStream, RecvStream)> {
 	let mut slot = g.conn.lock().await;
 	if let Some(c) = slot.as_ref() {
@@ -249,7 +269,7 @@ async fn stream(g: &Gate, ep: &Endpoint, host: EndpointId) -> Res<(SendStream, R
 		}
 	}
 	*slot = None;
-	let c = tokio::time::timeout(DIAL, ep.connect(host, ALPN)).await.map_err(|_| "덱 주인 앱에 닿지 못했다 (시간 초과)".to_string())?.map_err(|e| format!("덱 주인 앱에 닿지 못했다: {e}"))?;
+	let c = tokio::time::timeout(DIAL, ep.connect(host, ALPN)).await.map_err(|_| "소유자의 앱에 닿지 못했다 (시간 초과)".to_string())?.map_err(|e| format!("소유자의 앱에 닿지 못했다: {e}"))?;
 	let s = c.open_bi().await.map_err(err)?;
 	*slot = Some(c);
 	Ok(s)
@@ -258,7 +278,7 @@ async fn stream(g: &Gate, ep: &Endpoint, host: EndpointId) -> Res<(SendStream, R
 /// 닿지 못했으면 공유 덱 창에 까닭을 보인다 — 빈 창 · 브라우저 오류 화면 대신
 async fn unreachable_page(mut tcp: TcpStream, why: &str) {
 	let body = format!(
-		"<!doctype html><meta charset=utf-8><title>ClaudePPT</title><body style=\"font:15px system-ui,sans-serif;padding:48px;max-width:460px;margin:auto;color:#222\"><h2 style=\"font-size:18px\">덱 주인 앱에 닿지 못했습니다</h2><p>덱 주인의 ClaudePPT 가 켜져 있고 공유 중인지 확인해 주세요. 확인한 뒤 이 창을 새로 고치면(F5) 다시 잇습니다.</p><p style=\"color:#888;font-size:13px\">{}</p>",
+		"<!doctype html><meta charset=utf-8><title>Decko</title><body style=\"font:15px system-ui,sans-serif;padding:48px;max-width:460px;margin:auto;color:#222\"><h2 style=\"font-size:18px\">소유자의 앱에 닿지 못했습니다</h2><p>소유자의 Decko 가 켜져 있고 공유 중인지 확인해 주세요. 확인한 뒤 이 창을 새로 고치면(F5) 다시 잇습니다.</p><p style=\"color:#888;font-size:13px\">{}</p>",
 		why.replace('<', "&lt;")
 	);
 	let head = format!("HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
@@ -274,11 +294,11 @@ mod tests {
 	#[test]
 	fn reads_app_links() {
 		let id = SecretKey::generate().public().to_z32();
-		assert_eq!(id_of(&format!("claudeppt://{id}/j/abc")), Some(id.clone()));
-		assert_eq!(id_of(&format!("  CLAUDEPPT://{}/  ", id.to_uppercase())), None, "머리는 소문자만");
-		assert_eq!(id_of(&format!("claudeppt://{}/j/abc", id.to_uppercase())), Some(id.clone()), "열쇠 대소문자는 가리지 않는다");
-		assert_eq!(id_of("claudeppt://nothex/j/abc"), None);
-		assert_eq!(canon(&format!("claudeppt://{id}/j/abc")).unwrap(), format!("claudeppt://{id}"));
+		assert_eq!(id_of(&format!("decko://{id}/j/abc")), Some(id.clone()));
+		assert_eq!(id_of(&format!("  DECKO://{}/  ", id.to_uppercase())), None, "머리는 소문자만");
+		assert_eq!(id_of(&format!("decko://{}/j/abc", id.to_uppercase())), Some(id.clone()), "열쇠 대소문자는 가리지 않는다");
+		assert_eq!(id_of("decko://nothex/j/abc"), None);
+		assert_eq!(canon(&format!("decko://{id}/j/abc")).unwrap(), format!("decko://{id}"));
 		assert_eq!(canon("http://10.0.0.5:47815/j/abc").unwrap(), "http://10.0.0.5:47815");
 		assert!(canon("file:///c:/x").is_err());
 	}
@@ -297,7 +317,7 @@ mod tests {
 		use tokio::io::AsyncReadExt;
 		let host = Endpoint::builder(presets::Minimal).relay_mode(iroh::RelayMode::Disabled).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
 		let member = Endpoint::builder(presets::Minimal).relay_mode(iroh::RelayMode::Disabled).bind().await.unwrap();
-		// 덱 주인 쪽 「협업 서버」 — 받은 것을 크게 바꿔 돌려준다
+		// 소유자 쪽 「협업 서버」 — 받은 것을 크게 바꿔 돌려준다
 		let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let sport = server.local_addr().unwrap().port();
 		tokio::spawn(async move {
@@ -313,7 +333,7 @@ mod tests {
 			pipe(TcpStream::connect(("127.0.0.1", sport)).await.unwrap(), send, recv).await;
 			conn.closed().await;
 		});
-		// 팀원 쪽 출입구 — 받은 TCP 를 덱 주인에게 잇는다
+		// 팀원 쪽 출입구 — 받은 TCP 를 소유자에게 잇는다
 		let gate = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let gport = gate.local_addr().unwrap().port();
 		let addr = host.addr();

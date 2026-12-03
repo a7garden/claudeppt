@@ -6,8 +6,8 @@
 
 use crate::{Res, err};
 
-/// PowerShell 로 PowerPoint 를 부른다. body 는 열린 프레젠테이션 $p 로 할 일이고, 마지막에 쓴 값을 돌려준다.
-/// 이미 켜 둔 PowerPoint 를 끄지 않는다 — 우리가 연 파일만 닫고, 열린 프레젠테이션이 없을 때만 끈다.
+/// PowerShell 로 PowerPoint 를 부른다. body 는 열린 덱 $p 로 할 일이고, 마지막에 쓴 값을 돌려준다.
+/// 이미 켜 둔 PowerPoint 를 끄지 않는다 — 우리가 연 파일만 닫고, 열린 덱이 없을 때만 끈다.
 /// 실패해도 finally 에서 닫는다 — 안 그러면 숨은 POWERPNT.EXE 가 파일을 잡은 채 남는다.
 fn with_ppt(pptx: &str, body: &str, fail: &str) -> Res<String> {
 	let script = format!(
@@ -74,12 +74,12 @@ pub async fn ppt_pdf(pptx: String, pdf: String) -> Res<()> {
 
 #[cfg(test)]
 mod tests {
-	/// PowerPoint 가 있는 PC 에서만 — CPPT_PDF_TEST=<pptx 경로> 를 주고 `cargo test --lib ppt_pdf_real -- --ignored`
+	/// PowerPoint 가 있는 PC 에서만 — DECKO_PDF_TEST=<pptx 경로> 를 주고 `cargo test --lib ppt_pdf_real -- --ignored`
 	#[test]
 	#[ignore]
 	fn ppt_pdf_real() {
-		let src = std::env::var("CPPT_PDF_TEST").expect("CPPT_PDF_TEST");
-		let out = std::env::temp_dir().join("cppt-ppt-pdf-test.pdf");
+		let src = std::env::var("DECKO_PDF_TEST").expect("DECKO_PDF_TEST");
+		let out = std::env::temp_dir().join("decko-ppt-pdf-test.pdf");
 		let _ = std::fs::remove_file(&out);
 		let rt = tokio::runtime::Runtime::new().unwrap();
 		rt.block_on(super::ppt_pdf(src, out.to_string_lossy().into_owned())).unwrap();

@@ -14,6 +14,8 @@ import { api } from "./api";
 import { type Deck, FORMAT, embedFont, escapeHtml, newId, slideHtml, themeCss, writeDeck } from "./deck";
 import { readGuides } from "./grid";
 import { normalize, readSections } from "./sections";
+import { tNow } from "./i18n";
+import { type DeckLayout, layoutFile, markTextPlaceholders, withLayoutId } from "./layouts";
 import { faceResolver } from "./fonts";
 import { normalizeTemplate, type Settings, type Template, templateId, templateOf } from "./settings";
 
@@ -1012,7 +1014,10 @@ function sampleUsage(docs: (Document | null)[], ctx: Ctx, px: (pt: number | unde
 
 export interface ImportResult { deck: Deck; warnings: string[] }
 
-export async function importPptx(bytes: Uint8Array, src: string, dir: string, title: string, s: Settings, progress: (i: number, n: number) => void): Promise<ImportResult> {
+/** asLayouts — 원본 그대로 들인 템플릿으로 새로 만들 때 (deck.ts createDeck · 사용자 · 2026.12.03): 쪽마다 레이아웃 틀(layouts/<id>.html)이 되고,
+ *  쪽 목록에는 첫 쪽(표지)만 그 틀로 둔다. 원본 쪽이 모두 왼쪽 목록에 깔리면 템플릿이 아니라 복사본이었다. 틀 이름은 번호 — 사용자가 고친다 */
+export async function importPptx(bytes: Uint8Array, src: string, dir: string, title: string, s: Settings, progress: (i: number, n: number) => void, opts?: { asLayouts?: boolean }): Promise<ImportResult> {
+	const layouts: DeckLayout[] = [];
 	const zip = await JSZip.loadAsync(bytes);
 	const pres = await xml(zip, "ppt/presentation.xml");
 	if (!pres) throw new Error("PPTX 파일이 아닙니다 (presentation.xml 이 없습니다)");
@@ -1134,12 +1139,25 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 
 		const sid = newId();
 		const body = `<section class="slide" style="background:${bgCss}">\n${parts.filter(Boolean).join("\n")}\n</section>`;
+		if (opts?.asLayouts) {
+			// 첫 쪽은 표지 틀 그대로. 틀은 whole — 새 쪽이 원본 쪽 전체를 복사한다
+			const lid = "L" + sid;
+			const lay = withLayoutId(markTextPlaceholders(body, stitle), lid);
+			await api.writeText(dir, layoutFile(lid), slideHtml(lay, s.lang));
+			layouts.push({ id: lid, name: tNow("layoutN").replace("{n}", String(layouts.length + 1)), file: layoutFile(lid), whole: true });
+			if (i === 0) {
+				await api.writeText(dir, `slides/${sid}.html`, slideHtml(lay, s.lang));
+				deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, layout: lid });
+			}
+			continue;
+		}
 		await api.writeText(dir, `slides/${sid}.html`, slideHtml(body, s.lang));
 		deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, notes: notes || undefined });
 		ourId.set(sldIds[i].getAttribute("id") || "", sid);
 	}
 	// 안내선 (2026.12.01) — 원본 쪽 크기를 1280 너비로 줄인 비율(k)을 그대로 쓴다
 	deck.guides = readGuides(pres, k);
+	if (layouts.length) deck.layouts = layouts;
 	deck.sections = normalize(deck.slides, pptSecs.flatMap((s) => { const first = s.ids.map((x) => ourId.get(x)).find(Boolean); return first ? [{ name: s.name, start: first }] : []; }));
 	progress(order.length, order.length);
 	// 테마 변수도 원본 테마에서 — 새로 더하는 쪽이 원본 색 · 글꼴 · 위계를 따르고, 「이 덱으로 새 템플릿」이 원본 모양을 그대로 남긴다.

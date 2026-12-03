@@ -56,6 +56,8 @@ export const MARK_TOOLS: [Tool, Key, string, React.ReactNode][] = [
 	["pin", "toolPin", "1", <><path d="M8 14.5s-4.5-4.3-4.5-7.7a4.5 4.5 0 019 0c0 3.4-4.5 7.7-4.5 7.7z" /><circle cx="8" cy="6.8" r="1.6" /></>],
 	["pen", "toolPen", "2", <path d="M2.5 11.5c2-4 3.5-6 5-6s.5 4 2 4 2-3 4-6" />],
 	["arrow", "toolArrow", "3", <path d="M3 13L13 3M7 3h6v6" />],
+	// 메모 — 나만 보는 메모 핀 (2026.12.03)
+	["memo", "toolMemo", "4", <path d="M3 2.5h10v7.5l-3.5 3.5H3zM9.5 13.5V10H13M5.5 6h5M5.5 8.5h3" />],
 ];
 /** 스케치 아이콘 — 검토 탭 · 요청칸이 같이 쓴다 */
 export const SKETCH_ICON = <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M4.5 10.5c1.5-3 2.5-4 3.5-4s.5 2.5 1.5 2.5 1.5-1.5 2.5-3" /></>;

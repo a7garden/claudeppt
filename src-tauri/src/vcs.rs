@@ -24,14 +24,14 @@ pub(crate) fn git(dir: &Path) -> Command {
 	c.current_dir(dir).args([
 		"-c", "core.autocrlf=false",
 		"-c", "core.quotepath=false",
-		"-c", "user.name=ClaudePPT",
-		"-c", "user.email=claudeppt@local",
+		"-c", "user.name=Decko",
+		"-c", "user.email=decko@local",
 		"-c", "commit.gpgsign=false",
 		"-c", "tag.gpgsign=false",
 		// 사용자 전역 설정이 덱 저장소에 끼어들지 않게.
 		// 훅(전역 core.hooksPath · init 템플릿)이 판 남기기를 막거나 늦추고, fsmonitor 는 덱마다 상주 프로세스를 남기고,
 		// log.showSignature · color.ui 는 git log 출력에 줄을 끼워 판 목록 읽기를 깬다
-		"-c", "core.hooksPath=.git/claudeppt-no-hooks",
+		"-c", "core.hooksPath=.git/decko-no-hooks",
 		"-c", "core.fsmonitor=false",
 		"-c", "log.showSignature=false",
 		"-c", "color.ui=false",
@@ -41,7 +41,7 @@ pub(crate) fn git(dir: &Path) -> Command {
 	// (걸면 시험 묶음이 merge-deck 을 시험 이름으로 읽고 아무것도 하지 않은 채 0 으로 끝나, 합치기가 말없이 남의 것을 버린다)
 	#[cfg(not(test))]
 	if let Some(exe) = std::env::current_exe().ok().map(|p| p.to_string_lossy().replace('\\', "/")) {
-		c.arg("-c").arg(format!("merge.cpptdeck.driver=\"{exe}\" merge-deck %O %A %B"));
+		c.arg("-c").arg(format!("merge.decko.driver=\"{exe}\" merge-deck %O %A %B"));
 	}
 	c
 }
@@ -63,7 +63,7 @@ pub fn show_file(dir: &Path, rev: &str, rel: &str) -> Option<Vec<u8>> {
 }
 
 const IGNORE: &str = "# 앱이 쓰는 상태(핀 · 대화 · 임시 파일) — 판에 넣지 않는다
-.claudeppt/
+.decko/
 ";
 
 #[tauri::command(async)]
@@ -90,12 +90,12 @@ pub struct Commit {
 	date: String,
 	pub(crate) subject: String,
 	tags: Vec<String>,
-	/// 남긴 이 — 팀원이 시킨 판은 그 사람 이름, 그 밖(직접 편집 · 바깥 CLI)은 ClaudePPT
+	/// 남긴 이 — 팀원이 시킨 판은 그 사람 이름, 그 밖(직접 편집 · 바깥 CLI)은 Decko
 	pub(crate) author: String,
 }
 
 /// 바뀐 것이 있으면 한 판으로 남기고 그 판을 돌려준다. 없으면 None.
-/// author — 이 판을 시킨 팀원 이름. 주면 git 작성자로 남는다 (판을 남기는 이는 그대로 ClaudePPT)
+/// author — 이 판을 시킨 팀원 이름. 주면 git 작성자로 남는다 (판을 남기는 이는 그대로 Decko)
 #[tauri::command(async)]
 pub fn vcs_commit(dir: String, message: String, author: Option<String>) -> Res<Option<Commit>> {
 	vcs_init(dir.clone())?;
@@ -134,7 +134,7 @@ pub(crate) fn git_dir(d: &Path) -> PathBuf {
 }
 
 pub(crate) fn lock(d: &Path) -> Res<Lock> {
-	let p = git_dir(d).join("claudeppt-commit.lock");
+	let p = git_dir(d).join("decko-commit.lock");
 	let t0 = Instant::now();
 	loop {
 		match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
@@ -173,7 +173,7 @@ fn finish(d: &Path, message: &str, author: Option<&str>) -> Res<Option<Commit>> 
 		return Ok(None);
 	}
 	// git 작성자 꼴은 「이름 <메일>」 — 이름에 꺾쇠가 있으면 꼴이 깨지므로 뺀다
-	let by = author.map(|a| a.replace(['<', '>'], "").trim().to_string()).filter(|a| !a.is_empty()).map(|a| format!("--author={a} <member@claudeppt>"));
+	let by = author.map(|a| a.replace(['<', '>'], "").trim().to_string()).filter(|a| !a.is_empty()).map(|a| format!("--author={a} <member@decko>"));
 	let mut args = vec!["commit", "-q", "--allow-empty", "-m", message];
 	if let Some(b) = &by {
 		args.push(b);
@@ -218,7 +218,7 @@ pub fn vcs_log(dir: String, limit: Option<u32>) -> Res<Vec<Commit>> {
 				n: total - i as u32,
 				short: p.next()?.to_string(),
 				date: p.next()?.get(..16)?.to_string(),
-				author: p.next()?.to_string(),
+				author: crate::legacy::author(p.next()?),
 				subject: p.next().unwrap_or("").to_string(),
 				tags: tags.remove(&hash).unwrap_or_default(),
 				hash,
@@ -257,11 +257,11 @@ pub fn vcs_restore(dir: String, hash: String, message: String, author: Option<St
 //   그래서   어떤 변경도 남의 변경을 모른 채 덮어쓰지 못한다 — 덮을 것 같으면 들어가지 않고, 들어가지 못한 것도 버리지 않는다
 //   전에는   여러 세션의 턴이 같은 덱 폴더에 바로 썼다. 같은 파일(테마 · 덱 목차 · 요청에 없던 쪽)을 둘이 고치면 늦게 쓴 쪽이 이겼고,
 //            그래서 손 편집은 턴이 도는 동안 아예 받지 않았다
-//   자리     앱 데이터 work/<덱 지문>/<세션> — 덱 폴더 밖이라 .cppt 묶음 · 폴더 감시에 들지 않는다. 같은 세션은 차례로 돌아 세션마다 하나면 되고,
+//   자리     앱 데이터 work/<덱 지문>/<세션> — 덱 폴더 밖이라 .decko 묶음 · 폴더 감시에 들지 않는다. 같은 세션은 차례로 돌아 세션마다 하나면 되고,
 //            자리가 늘 같아 Claude 세션 기록(작업 폴더마다 따로 둔다)이 턴 사이에 이어진다
-//   보류     refs/heads/cppt/hold/<턴 id> — 보통 git 갈래라 앱 밖 git 으로도 보인다. 덱에 들어간 변경은 본 줄(main)에 곧게 쌓인다
+//   보류     refs/heads/decko/hold/<턴 id> — 보통 git 갈래라 앱 밖 git 으로도 보인다. 덱에 들어간 변경은 본 줄(main)에 곧게 쌓인다
 
-const HOLD: &str = "cppt/hold/";
+const HOLD: &str = "decko/hold/";
 
 /// 이름(세션 · 턴 id)은 화면에서 온다 — 경로 · 갈래 이름에 쓰므로 영문 · 숫자만
 pub(crate) fn plain(s: &str) -> Res<&str> {
@@ -314,12 +314,12 @@ pub fn vcs_work_prepare(dir: String, key: String) -> Res<Work> {
 	Ok(Work { path: w.to_string_lossy().into(), base })
 }
 
-/// 턴이 읽을 앱 파일(첨부 · 표시 그림)을 덱에서 사본으로 — .claudeppt 는 판에 들지 않아 사본에 없다
+/// 턴이 읽을 앱 파일(첨부 · 표시 그림)을 덱에서 사본으로 — .decko 는 판에 들지 않아 사본에 없다
 #[tauri::command(async)]
 pub fn vcs_work_bring(dir: String, key: String, paths: Vec<String>) -> Res<()> {
 	let d = Path::new(&dir);
 	let w = work_dir(d, &key)?;
-	for p in paths.iter().map(|p| p.replace('\\', "/")).filter(|p| safe_rel(p) && p.starts_with(".claudeppt/")) {
+	for p in paths.iter().map(|p| p.replace('\\', "/")).filter(|p| safe_rel(p) && p.starts_with(".decko/")) {
 		let to = w.join(&p);
 		std::fs::create_dir_all(to.parent().unwrap()).map_err(err)?;
 		std::fs::copy(d.join(&p), to).map_err(err)?;
@@ -342,7 +342,7 @@ pub enum Landed {
 /// 보류 갈래 하나 — 덱에 들어가지 못한 변경 묶음
 #[derive(Serialize)]
 pub struct Hold {
-	/// 턴 id (갈래 이름 cppt/hold/<name>)
+	/// 턴 id (갈래 이름 decko/hold/<name>)
 	name: String,
 	hash: String,
 	author: String,
@@ -460,7 +460,7 @@ pub fn vcs_hold_take(dir: String, name: String, message: String, author: Option<
 	sealed(d, Ok(made))
 }
 
-/// 보류한 것을 버린다 — 사람이 고른 때만. 지우지 않고 치워 둔다(cppt/old/…) — 잘못 눌러도 git 으로 되살린다
+/// 보류한 것을 버린다 — 사람이 고른 때만. 지우지 않고 치워 둔다(decko/old/…) — 잘못 눌러도 git 으로 되살린다
 #[tauri::command(async)]
 pub fn vcs_hold_drop(dir: String, name: String) -> Res<()> {
 	let n = plain(&name)?;
@@ -468,14 +468,14 @@ pub fn vcs_hold_drop(dir: String, name: String) -> Res<()> {
 }
 
 /// 버린 보류 · 가지를 치워 두는 자리 — 목록 · 그래프에 나오지 않는다
-pub(crate) const OLD: &str = "cppt/old/";
+pub(crate) const OLD: &str = "decko/old/";
 
 #[cfg(test)]
 mod tests {
 	use super::*;
 
 	fn tmp(name: &str) -> String {
-		let d = std::env::temp_dir().join(format!("cppt-vcs-{name}-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-vcs-{name}-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		std::fs::create_dir_all(&d).unwrap();
 		d.to_string_lossy().into()
@@ -491,19 +491,19 @@ mod tests {
 		assert_eq!(c.n, 1);
 		// 바뀐 것이 없으면 판을 남기지 않는다
 		assert!(vcs_commit(dir.clone(), "same".into(), Some("민수".into())).unwrap().is_none());
-		// 이름이 없으면 ClaudePPT · 꺾쇠는 빼고 · 빈 이름은 없는 것으로
+		// 이름이 없으면 Decko · 꺾쇠는 빼고 · 빈 이름은 없는 것으로
 		std::fs::write(p.join("a.txt"), "2").unwrap();
-		assert_eq!(vcs_commit(dir.clone(), "no name".into(), None).unwrap().unwrap().author, "ClaudePPT");
+		assert_eq!(vcs_commit(dir.clone(), "no name".into(), None).unwrap().unwrap().author, "Decko");
 		std::fs::write(p.join("a.txt"), "3").unwrap();
 		assert_eq!(vcs_commit(dir.clone(), "brackets".into(), Some("<은지>".into())).unwrap().unwrap().author, "은지");
 		std::fs::write(p.join("a.txt"), "4").unwrap();
-		assert_eq!(vcs_commit(dir.clone(), "blank".into(), Some("  ".into())).unwrap().unwrap().author, "ClaudePPT");
+		assert_eq!(vcs_commit(dir.clone(), "blank".into(), Some("  ".into())).unwrap().unwrap().author, "Decko");
 		// 제목에 탭이 있어도 작성자 · 제목이 섞이지 않는다
 		std::fs::write(p.join("a.txt"), "5").unwrap();
 		let t = vcs_commit(dir.clone(), "tab\there".into(), Some("지호".into())).unwrap().unwrap();
 		assert_eq!((t.author.as_str(), t.subject.as_str()), ("지호", "tab\there"));
 		let log = vcs_log(dir.clone(), None).unwrap();
-		assert_eq!(log.iter().map(|c| c.author.as_str()).collect::<Vec<_>>(), ["지호", "ClaudePPT", "은지", "ClaudePPT", "민수"]);
+		assert_eq!(log.iter().map(|c| c.author.as_str()).collect::<Vec<_>>(), ["지호", "Decko", "은지", "Decko", "민수"]);
 		let _ = std::fs::remove_dir_all(p);
 	}
 
@@ -628,7 +628,7 @@ mod tests {
 		assert_eq!(std::fs::read_to_string(p.join("a.txt")).unwrap(), "1");
 		assert!(!p.join("b.txt").exists());
 		// 잠금 파일이 남지 않는다
-		assert!(!p.join(".git").join("claudeppt-commit.lock").exists());
+		assert!(!p.join(".git").join("decko-commit.lock").exists());
 		let _ = std::fs::remove_dir_all(p);
 	}
 

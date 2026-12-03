@@ -33,6 +33,8 @@ const norm = (s: string) => s.toLowerCase().replace(/[\s\-_]/g, "");
 
 const BEGIN = "/* <글꼴> 앱이 고쳐 쓰는 구획 — 덱이 쓰는 글꼴 이름을 이 PC 에 깔린 글꼴로 잇는다. 손으로 고치지 않는다 */";
 const END = "/* </글꼴> */";
+// 구획은 머리말 글이 아니라 「<글꼴>」 표시로 찾는다 — 머리말의 말은 2026.12.02 「덱」→「프레젠테이션」, 2026.12.03 다시 「덱」으로 바뀌었다. 글 그대로 찾으면 전에 만든 theme.css 의 구획을 못 찾아 두 벌이 쌓인다
+const BLOCK = /\/\* <글꼴> [^*]*\*\/[\s\S]*?\/\* <\/글꼴> \*\/\n?/;
 
 /** CSS 의 font-family 값 → 글꼴 이름들 */
 function namesIn(value: string): string[] {
@@ -47,7 +49,7 @@ function namesIn(value: string): string[] {
 /** 덱이 쓰는 글꼴 이름 — 쪽 HTML 의 인라인 서식 · <style> 과 theme.css (앱 구획 밖) */
 async function usedFonts(dir: string, deck: Deck, css: string): Promise<{ used: Set<string>; declared: Set<string> }> {
 	const used = new Set<string>(), declared = new Set<string>();
-	const outside = css.replace(new RegExp(`${esc(BEGIN)}[\\s\\S]*?${esc(END)}\\n?`), "");
+	const outside = css.replace(BLOCK, "");
 	for (const m of outside.matchAll(/@font-face\s*{[^}]*font-family\s*:\s*["']?([^"';}]+)/g)) declared.add(norm(m[1]));
 	const scan = (text: string) => {
 		// 인라인 style="…" 은 &quot; 로 감싸일 수 있다
@@ -106,7 +108,7 @@ export async function linkFonts(dir: string, deck: Deck): Promise<{ missing: str
 		}
 	}
 	const block = rules.length ? `${BEGIN}\n${rules.join("\n")}\n${END}\n` : "";
-	const rest = css.replace(new RegExp(`${esc(BEGIN)}[\\s\\S]*?${esc(END)}\\n?`), "");
+	const rest = css.replace(BLOCK, "");
 	// 구획은 맨 앞에 둔다 — 다른 서식이 이 글꼴을 쓰기 전에 정의되도록
 	const next = block + rest;
 	const changed = next !== css;

@@ -39,7 +39,9 @@ export function placeholdersOnly(section: string): string {
 export async function layerFor(deck: Deck, i: number, read: (rel: string) => Promise<string | null>): Promise<string> {
 	const ref = deck.slides[i];
 	if (!ref || ref.hideBg) return "";
-	const files = [deck.master, layoutList(deck).find((l) => l.id === ref.layout)?.file].filter((f): f is string => !!f);
+	// whole 틀(원본 그대로 들인 쪽)은 쪽이 틀 전체를 이미 담고 있다 — 층으로 또 깔면 두 겹이 된다
+	const lay = layoutList(deck).find((l) => l.id === ref.layout);
+	const files = [deck.master, lay?.whole ? undefined : lay?.file].filter((f): f is string => !!f);
 	const parts = await Promise.all(files.map(async (f) => graphicsOf((await read(f).catch(() => null)) ?? "")));
 	return parts.filter(Boolean).join("\n");
 }

@@ -98,9 +98,9 @@ iroh-relay 직접 운영은 TOML 하나와 80/443 포트, Let's Encrypt 로 되�
 - gitoxide crate-status: push 와 `file://` · `ssh://` 위 self-contained clone/fetch 는 「common workflows that still need plumbing」에 들어 있다. 「upload-pack / receive-pack server plumbing for in-process transports」, 「send-pack / receive-pack client plumbing」은 목록에 있으나 완료 여부를 확인하지 못했다. bundle 은 일부 항목만 있다. — [gitoxide crate-status.md](https://github.com/GitoxideLabs/gitoxide/blob/main/crate-status.md)
 
 ### Inferences
-- **추천 설계(CLI 방식).** 앱 안에 전용 ALPN(예: `claudeppt/git/1`)을 둔다.
+- **추천 설계(CLI 방식).** 앱 안에 전용 ALPN(예: `decko/git/1`)을 둔다.
   - 받는 쪽: 연결을 받고 상대 키가 그 덱의 허용 목록에 있는지 본다. 첫 줄로 「덱 ID + 서비스(upload-pack)」를 읽은 뒤 `git upload-pack --stateless-rpc` 가 아닌 일반 `git upload-pack <repo>` 를 띄워 stdin/stdout ↔ iroh SendStream/RecvStream 을 잇는다.
-  - 가져오는 쪽: 별도 helper 바이너리 없이 앱이 직접 `git fetch-pack` 을 같은 방식으로 이을 수 있다. 또는 앱 실행 파일을 `git-remote-claudeppt` 로도 부를 수 있게 해 `connect` capability 를 구현하면, 평소의 `git fetch peer-<key>` 가 그대로 된다.
+  - 가져오는 쪽: 별도 helper 바이너리 없이 앱이 직접 `git fetch-pack` 을 같은 방식으로 이을 수 있다. 또는 앱 실행 파일을 `git-remote-decko` 로도 부를 수 있게 해 `connect` capability 를 구현하면, 평소의 `git fetch peer-<key>` 가 그대로 된다.
   - 버전 협상 · have/want · 증분 · thin pack 은 git 이 다 해 준다. 이것이 Radicle 이 이미 검증한 모양이다.
 - **push 는 쓰지 않는 것을 권한다.** 모든 피어가 완전 사본을 가지므로 「각자 상대에게서 fetch 만」 하면 receive-pack 의 쓰기 권한 문제(남의 ref 를 덮어쓰기)를 통째로 피한다. 상대의 ref 는 `refs/remotes/<peer-key>/*` 같은 이름 공간에 받아 두고, 합치기는 로컬에서 한다.
 - **bundle 은 보조 수단이다.** 협상 없는 일방 전송(첫 복제 · 오프라인 파일 전달 · gossip/blobs 로 뿌리기)에 쓴다. 증분 bundle 은 보내는 쪽이 상대가 가진 커밋을 알아야 하므로, 온라인 피어끼리는 upload-pack 협상이 더 정확하다.
@@ -131,7 +131,7 @@ iroh 의 디스커버리는 「키를 이미 알 때 주소를 찾아 주는 것
   2. 초대할 때 「덱 ID + 초대한 사람의 EndpointAddr(키 + relay + 주소)」를 티켓으로 건넨다.
   3. 받은 사람이 처음 fetch 하면 덱 저장소 안의 `members` 파일(키 · 이름 · 권한)이 함께 온다.
   4. 그 뒤로는 members 의 키마다 pkarr/mDNS 로 주소를 찾아 온라인인 누구에게서든 fetch 한다.
-  5. `TopicId = hash("claudeppt-deck" ‖ 덱 ID)` 인 gossip 에 members 를 bootstrap 으로 넣어 들어가고, 「내 refs 가 X 로 바뀌었다」를 알린다.
+  5. `TopicId = hash("decko-deck" ‖ 덱 ID)` 인 gossip 에 members 를 bootstrap 으로 넣어 들어가고, 「내 refs 가 X 로 바뀌었다」를 알린다.
 - 덱 ID 에서 만든 TopicId 는 짐작할 수 있다. 그래도 gossip 에 들어오는 연결도 키 허용 목록으로 거르면 남이 끼어들 수 없다. gossip 메시지는 「알림」일 뿐이고 실제 데이터는 인증된 fetch 로만 받으므로, 알림이 위조돼도 피해는 헛 fetch 한 번이다.
 - 멤버 전원이 오프라인이면 동기화는 멈춘다. 무서버 설계의 본질적 한계로, 「마지막으로 본 시각」을 화면에 보여 주는 정도로 다룬다. 저장 · 중계만 하는 「상시 피어」는 사용자가 원할 때만 더하는 선택지로 둔다.
 - pkarr 레코드는 n0 DNS 서버에 기대므로 그 서버가 죽으면 원격 피어를 못 찾는다. 마지막으로 성공한 상대 주소를 로컬에 캐시해 두고 먼저 시도하면 그 의존을 줄일 수 있다.

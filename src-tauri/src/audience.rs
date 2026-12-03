@@ -6,9 +6,23 @@
 // 보는 사람 화면은 키 · 누르기를 주 창에 사건으로 넘길 뿐, 파일 · claude · 설정에 닿지 않는다.
 
 use crate::{err, Res};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window};
 
 pub const LABEL: &str = "audience";
+
+/// 보는 사람 화면을 띄운 창 (2026.12.02 · 덱 창이 여럿) — 그 창이 닫히면 함께 닫는다. 다른 창이 닫힐 때 닫으면 남의 쇼가 꺼진다
+static OWNER: Mutex<Option<String>> = Mutex::new(None);
+
+/// 앱 창이 닫힌다 — 그 창이 띄운 보는 사람 화면이면 닫는다 (windows.rs on_event)
+pub fn owner_closed(app: &AppHandle, label: &str) {
+	if OWNER.lock().unwrap().as_deref() != Some(label) {
+		return;
+	}
+	if let Some(w) = app.get_webview_window(LABEL) {
+		let _ = w.destroy();
+	}
+}
 
 /// 모니터 하나 — 자리 · 크기는 물리 픽셀
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
@@ -37,9 +51,10 @@ pub fn pick(screens: &[Screen], choice: &str) -> Option<usize> {
 	if screens[i].main { None } else { Some(i) }
 }
 
-fn screens(app: &AppHandle) -> Res<Vec<Screen>> {
+/// 모니터 목록 — main 은 쇼를 띄운 창(덱 창이 여럿이면 그 창)이 있는 모니터
+fn screens(app: &AppHandle, from: &Window) -> Res<Vec<Screen>> {
 	let primary = app.primary_monitor().map_err(err)?;
-	let main = app.get_webview_window("main").and_then(|w| w.current_monitor().ok().flatten());
+	let main = from.current_monitor().ok().flatten();
 	let same = |a: &tauri::Monitor, b: &Option<tauri::Monitor>| b.as_ref().is_some_and(|b| a.position() == b.position() && a.size() == b.size());
 	Ok(app
 		.available_monitors()
@@ -59,14 +74,14 @@ fn screens(app: &AppHandle) -> Res<Vec<Screen>> {
 
 /// 리본 「슬라이드 쇼 › 모니터」 목록
 #[tauri::command]
-pub fn monitors_list(app: AppHandle) -> Res<Vec<Screen>> {
-	screens(&app)
+pub fn monitors_list(app: AppHandle, window: Window) -> Res<Vec<Screen>> {
+	screens(&app, &window)
 }
 
 /// 보는 사람 화면을 연다 — 띄웠으면 true, 모니터가 하나라 띄우지 않았으면 false
 #[tauri::command]
-pub fn audience_open(app: AppHandle, choice: String) -> Res<bool> {
-	let list = screens(&app)?;
+pub fn audience_open(app: AppHandle, window: Window, choice: String) -> Res<bool> {
+	let list = screens(&app, &window)?;
 	let Some(i) = pick(&list, &choice) else { return Ok(false) };
 	let s = &list[i];
 	if let Some(w) = app.get_webview_window(LABEL) {
@@ -74,8 +89,8 @@ pub fn audience_open(app: AppHandle, choice: String) -> Res<bool> {
 	}
 	// 앱 화면(index.html)을 그대로 쓰되 처음 스크립트가 「보는 사람 화면」이라고 알린다 — main.tsx 가 그 화면만 그린다
 	let w = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
-		.title("ClaudePPT 슬라이드 쇼")
-		.initialization_script("window.__CPPT_AUDIENCE__ = true;")
+		.title("Decko 슬라이드 쇼")
+		.initialization_script("window.__DECKO_AUDIENCE__ = true;")
 		.decorations(false)
 		.skip_taskbar(true)
 		.focused(false)
@@ -87,6 +102,7 @@ pub fn audience_open(app: AppHandle, choice: String) -> Res<bool> {
 	w.set_size(tauri::PhysicalSize::new(s.w, s.h)).map_err(err)?;
 	w.set_fullscreen(true).map_err(err)?;
 	w.show().map_err(err)?;
+	*OWNER.lock().unwrap() = Some(window.label().to_string());
 	Ok(true)
 }
 

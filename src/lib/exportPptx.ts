@@ -241,7 +241,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			for (const b of boxes) {
 				const fld: Fld | null = b.kind === "sn" ? { type: "slidenum", lang: v?.dateField?.lang ?? "ko-KR", text: b.text }
 					: b.kind === "dt" && v?.dateField ? { type: `datetime${v.dateField.fmt}`, lang: v.dateField.lang, text: b.text } : null;
-				const text = fld ? `__CPPT_FLD_${flds.push(fld) - 1}__` : b.text;
+				const text = fld ? `__DECKO_FLD_${flds.push(fld) - 1}__` : b.text;
 				// 번호는 자리 수가 늘어도(9 → 10) 오른쪽 끝이 그대로이게 넓게 잡고 오른쪽 맞춤, 날짜는 오른쪽으로 넉넉히
 				const w = b.kind === "sn" ? Math.max(b.w, 120) : b.kind === "dt" ? Math.max(b.w * 1.2, 220) : b.w;
 				const x = b.kind === "sn" ? b.x + b.w - w : b.x;
@@ -447,7 +447,7 @@ async function putLayers(data: Uint8Array, deck: Deck, projectId: string, titles
 }
 
 // ── 머리글/바닥글 필드 ────────────────────────────────────────────────────
-// pptxgenjs 는 필드를 쓰지 못한다(슬라이드 번호는 쓰지만 자리 · 글꼴을 우리 재기와 맞출 수 없다). 표지 글 __CPPT_FLD_n__ 을 넣은 글 조각을
+// pptxgenjs 는 필드를 쓰지 못한다(슬라이드 번호는 쓰지만 자리 · 글꼴을 우리 재기와 맞출 수 없다). 표지 글 __DECKO_FLD_n__ 을 넣은 글 조각을
 // <a:fld> 로 바꾼다. 서식(rPr)은 그대로 두고 언어만 필드 꼴의 언어로 — PowerPoint 는 datetimeN 을 그 언어의 꼴로 그린다(ko-KR 이면 2026년 12월 1일).
 // 2026.12.01 : 이 PC 의 PowerPoint 로 확인했다 — 열 때 오늘 날짜로 다시 채우고, 쪽을 옮기면 번호가 따라온다
 
@@ -460,7 +460,7 @@ export function putFields(xml: string, flds: Fld[], i: number) {
 	const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 	// rPr 안은 제 글 조각을 벗어나지 못하게 — <a:t> · </a:r> 를 넘지 않는다. 느슨하게 두면 앞 글 조각의 rPr 부터 다음 표지까지 한 덩이로 잡혀
 	// 사이의 보통 글(바닥글)이 필드가 되었다 (2026.12.01 시험에서 잡았다)
-	return xml.replace(/<a:r>(<a:rPr\b[^>]*?(?:\/>|>(?:(?!<\/a:rPr>|<a:t>|<\/a:r>)[\s\S])*<\/a:rPr>))<a:t>__CPPT_FLD_(\d+)__<\/a:t><\/a:r>/g, (all, rpr: string, n: string) => {
+	return xml.replace(/<a:r>(<a:rPr\b[^>]*?(?:\/>|>(?:(?!<\/a:rPr>|<a:t>|<\/a:r>)[\s\S])*<\/a:rPr>))<a:t>__DECKO_FLD_(\d+)__<\/a:t><\/a:r>/g, (all, rpr: string, n: string) => {
 		const f = flds[+n];
 		if (!f) return all;
 		const id = `{C1A0D5E0-${String(i % 10000).padStart(4, "0")}-4000-8000-${String(+n).padStart(12, "0")}}`;

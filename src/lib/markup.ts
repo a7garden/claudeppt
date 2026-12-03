@@ -15,7 +15,8 @@ import type { PinNote } from "./prompt";
 /** 의견 도구 — 핀 · 펜 · 화살표.
  *  2026.12.01 : 핀 도구를 따로 두고 상자를 뺐다. 전에는 「긋는 도구에서 누르기만 하면 핀」이라 핀을 꽂을 도구가 눈에 보이지 않았고,
  *  상자는 펜으로 동그라미를 치는 것과 뜻이 같았다. 긋는 도구에서 누르기만 하면 핀이 되는 것은 그대로 둔다 (도구를 바꾸지 않고 섞어 쓴다) */
-export type Tool = "pin" | "pen" | "arrow";
+/** memo — 나만 보는 메모 핀 (피그마 댓글처럼 · 2026.12.03). Claude 에게 보내지 않고 남는다. 「Claude 에게 보내기」로 요청이 된다 */
+export type Tool = "pin" | "pen" | "arrow" | "memo";
 /** 그은 표시 모양. box 는 도구에서 뺐지만, 이미 꽂아 둔 상자 표시(pins.json · 지난 턴 되살리기)는 그대로 그리고 보낸다 */
 export type MarkKind = "pen" | "arrow" | "box";
 /** pts 는 슬라이드 1:1 픽셀의 [x0, y0, x1, y1, …]. 화살표 · 상자는 시작점과 끝점 두 점.
@@ -127,7 +128,7 @@ export function aimAbove(s: Shape) {
 	return { x: (b.x0 + b.x1) / 2, y: b.y0 - 14 };
 }
 
-/** 핀 · 표시가 있는 쪽마다 지금 모양을 굽고 그 위에 표시와 번호를 그려 .claudeppt/attach 에 둔다.
+/** 핀 · 표시가 있는 쪽마다 지금 모양을 굽고 그 위에 표시와 번호를 그려 .decko/attach 에 둔다.
  *  좌표 글만으로는 Claude 가 「어디를 가리키는지」를 자주 잘못 짚는다 — 그림을 같이 주면 바로 본다. 언제 굽는지는 needsPicture */
 /** 그림을 붙일 핀인가 — 그은 표시, 또는 요소를 못 잡은 핀(빈자리 · 쪽 바탕). 요소를 잡은 핀은 CSS 경로 · HTML 조각이 글로 가서 그림이 없어도 정확하다 */
 export const needsPicture = (n: { shape?: Shape; target?: { path: number[] | null } }) => !!n.shape || !n.target?.path?.length;
@@ -183,7 +184,7 @@ export async function markedPictures(dir: string, id: string, deck: Deck, notes:
 			g.textBaseline = "middle";
 			g.fillText(String(n.n), at.x, cy + 1);
 		}
-		const rel = `.claudeppt/attach/marks-${slide}-${Date.now().toString(36)}.png`;
+		const rel = `.decko/attach/marks-${slide}-${Date.now().toString(36)}.png`;
 		await api.writeB64(dir, rel, c.toDataURL("image/png").split(",")[1]);
 		out.push(rel);
 	}

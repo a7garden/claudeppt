@@ -56,3 +56,15 @@ jobs:
           # 2026.12.02 : 태그가 아니라 main ref 로 부른다. 태그 ref 로 부르면 Rust 캐시가 그 태그에 갇혀 다음 판이 처음부터 컴파일한다
           gh workflow run release.yml --ref main -f tag="v$next" -f sha="$merge" -f notes="$notes"
           echo "::notice::#$PR 을 넣고 v$next 릴리즈를 불렀다"
+
+      - name: 넣은 PR 의 갈래 지우기
+        if: steps.pr.outputs.number
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          # 2026.12.03 : 저장소 설정 「병합 뒤 갈래 자동 삭제」가 켜져 있어도 GITHUB_TOKEN 으로 넣은 병합에는 듣지 않아 갈래가 쌓였다.
+          # 포크 갈래는 남의 저장소라 건드리지 않는다. 열린 PR 의 바탕(base)으로 쓰는 갈래는 지우면 그 PR 이 닫히니 남긴다.
+          read -r head cross < <(gh pr view "$PR" --json headRefName,isCrossRepository --jq '"\(.headRefName) \(.isCrossRepository)"')
+          if [ "$cross" = "true" ]; then exit 0; fi
+          if [ -n "$(gh pr list --base "$head" --state open --json number --jq '.[].number')" ]; then echo "::notice::$head 는 열린 PR 의 바탕이라 남긴다"; exit 0; fi
+          gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$head" > /dev/null || echo "::notice::$head 갈래가 이미 없다"

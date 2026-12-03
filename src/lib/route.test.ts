@@ -24,7 +24,7 @@ describe("세션 묶음", () => {
 		expect(routeOf({ ...base, bind: {}, talkKey: "s1" }, "x", "dev9").key).toBeNull();
 	});
 
-	it("쪽 확정은 묶음마다 — 덱 주인이 확정한 쪽도 팀원은 자기 세션으로", () => {
+	it("쪽 확정은 묶음마다 — 소유자가 확정한 쪽도 팀원은 자기 세션으로", () => {
 		const bind = { a: "s1", [bindKey("dev1", "a")]: "s2" };
 		expect(routeOf({ ...base, bind, talkKey: "s1" }, "x", "").key).toBe("s1");
 		expect(routeOf({ ...base, bind, talkKey: null }, "x", "dev1")).toMatchObject({ key: "s2", via: 1 });

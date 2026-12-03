@@ -39,15 +39,15 @@ import { clearInk, InkLayer, ShowGrid, ShowScreen, ShowToolbar, useShowTools } f
 import { trClass, useMorph } from "./TransitionFx";
 import { SlideFrame } from "./Workspace";
 
-const NOTES_KEY = "claudeppt.notes";
+const NOTES_KEY = "decko.notes";
 /** 확대/축소 — 미리 보기 자리(쪽 px) · 갈래 · 돌아오기 · 기간(data-zoom-dur · 없으면 ZOOM_SEC) (rt.js linkAt) */
 type Zoom = { kind: ZoomKind; ret: boolean; dur?: number | null; x: number; y: number; w: number; h: number };
 /** preview — 「전환 › 미리 보기」: 쇼를 창 안에서만 열어 지금 쪽의 전환을 한 번 보이고 저절로 닫는다 */
 /** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
 /** presenter — 지금 쇼가 발표자 보기다 · usePresenter — 「발표자 보기 사용」(F5 도 발표자 보기로 연다 · 이 PC 에 기억) */
-const PRESENTER_KEY = "claudeppt.presenter";
+const PRESENTER_KEY = "decko.presenter";
 /** 보는 사람 화면을 띄울 모니터 — auto(발표자 보기가 없는 모니터) · primary(주 모니터) · 모니터 순번. 이 PC 에 기억 */
-const MONITOR_KEY = "claudeppt.monitor";
+const MONITOR_KEY = "decko.monitor";
 /** reading — 읽기용 보기: 쇼를 앱 창 안에서(전체 화면 없이) 아래 상태 줄과 함께 (PowerPoint 「보기 › 읽기용 보기」 · 2026.12.01)
  *  tone — 보기의 컬러 · 회색조 · 흑백. 화면에만 걸고 파일은 바꾸지 않는다 (PowerPoint 「보기 › 컬러/회색조」) */
 export type Tone = "color" | "gray" | "bw";
@@ -241,7 +241,8 @@ const Keys = ({ text }: { text: string }) => <>{text.split(/\[([^\]]+)\]/).map((
 
 // 2026.12.01 : 상태 표시줄의 단추를 모두 아이콘으로 — PowerPoint 상태 표시줄처럼. 글자 단추(한 장씩 · 이어 보기 · 여러 슬라이드 · 발표자 메모 · 슬라이드 쇼)가
 //              조작 안내 자리를 밀어내 좁은 창에서는 안내가 보이지 않았다. 이름은 마우스를 올리면 보인다
-export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; hint?: string }) {
+/** lead — 조작 안내 앞에 둘 것 (고른 개체의 계층 경로 막대 · SelPane.tsx SelTrail) */
+export function StageStatus({ fit, scale, hint, lead }: { fit: number; scale: number; hint?: string; lead?: React.ReactNode }) {
 	const t = useT();
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const current = useDeck((s) => s.current);
@@ -253,6 +254,8 @@ export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; 
 		<div className="stage-status" role="toolbar" aria-label={t("viewBar")}>
 			<span className="dim mono">{t("slideOf").replace("{n}", String(Math.min(current + 1, n))).replace("{m}", String(n))}</span>
 			<i className="sep" />
+			{lead}
+			{lead && <i className="sep" />}
 			{/* 조작 안내 — 자리를 고정해 글이 바뀌어도 옆 단추가 움직이지 않는다. 좁으면 끝을 줄여 보이고, 올리면 전체 글 */}
 			<span className="st-hint" role="status" title={hint?.replace(/[[\]]/g, "")}>{hint && <Keys text={hint} />}</span>
 			<button aria-pressed={notes} onClick={toggleNotes} title={`${t("notes")}: ${t("notesHint")}`} aria-label={t("notes")}>

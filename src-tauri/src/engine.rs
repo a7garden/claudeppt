@@ -148,10 +148,39 @@ fn node(dir: &Path) -> Option<PathBuf> {
 	on_path("node").into_iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
 }
 
+/// 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (2026.12.02). 비운 값(기본 모델)과 「직접 입력」은 화면이 더한다.
+///   Claude   Claude Code 의 별칭 — 늘 그 갈래의 최신 모델로 풀린다
+///   Codex    Codex CLI 가 받아 둔 모델 목록(<CODEX_HOME>/models_cache.json)에서 「list」로 보이는 것만, 그 차례대로.
+///            모델마다 받는 추론 강도가 달라 함께 넘긴다. 파일이 없으면(한 번도 안 띄웠다) 빈 목록 — 직접 입력으로 고른다
+///   Gemini   Gemini CLI 는 목록을 남기지 않아 널리 쓰는 이름을 적어 둔다
+pub fn models(engine: Engine) -> Vec<Value> {
+	let named = |v: &[(&str, &str)]| v.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+	match engine {
+		Engine::Claude => named(&[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable")]),
+		Engine::Gemini => named(&[("gemini-2.5-pro", "Gemini 2.5 Pro"), ("gemini-2.5-flash", "Gemini 2.5 Flash"), ("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite")]),
+		Engine::Codex => {
+			let home = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".codex")));
+			codex_models(&home.and_then(|h| std::fs::read_to_string(h.join("models_cache.json")).ok()).unwrap_or_default())
+		}
+	}
+}
+
+fn codex_models(text: &str) -> Vec<Value> {
+	let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+	let mut list: Vec<&Value> = v["models"].as_array().map(|a| a.iter().filter(|m| m["visibility"] == "list" && m["slug"].is_string()).collect()).unwrap_or_default();
+	list.sort_by_key(|m| m["priority"].as_i64().unwrap_or(i64::MAX));
+	list.into_iter()
+		.map(|m| {
+			let efforts: Vec<&Value> = m["supported_reasoning_levels"].as_array().map(|a| a.iter().map(|x| &x["effort"]).collect()).unwrap_or_default();
+			json!({ "id": m["slug"], "name": m["display_name"].as_str().or(m["slug"].as_str()), "efforts": efforts })
+		})
+		.collect()
+}
+
 /// 다른 엔진에게 주는 지침 머리. 앱의 지침은 Claude Code 의 도구 이름으로 적혀 있다 (prompt.ts)
 fn tool_note(engine: Engine) -> &'static str {
 	match engine {
-		Engine::Codex => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean reading, listing and searching files (you may use the shell only for that, and only inside the current folder). Edit and Write mean changing and creating files: use apply_patch. Never install anything, never use the network, and never touch files outside the current folder.",
+		Engine::Codex => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean reading, listing and searching files (you may use the shell only for that, and only inside the current folder). Edit and Write mean changing and creating files: use apply_patch. Never install anything, never use the network from the shell, and never touch files outside the current folder. When these instructions name the app's slide tools (look, measure, pptx, icon, fonts), they are the tools of the MCP server decko.",
 		_ => "# Tools\nThese instructions name Claude Code's tools. Read, Glob and Grep mean your tools for reading, listing and searching files; Edit and Write mean your tools for replacing text in a file and writing a whole file. Use them only inside the current folder.",
 	}
 }
@@ -161,7 +190,7 @@ pub fn system_text(engine: Engine, system: &str) -> String {
 	if engine == Engine::Claude { system.to_string() } else { format!("{system}\n\n{}", tool_note(engine)) }
 }
 
-/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 덱의 .claudeppt/run 에 써 둔 지침 파일이다
+/// 띄울 인자 · 환경 · 표준 입력. sys_file 은 claude.rs execute 가 덱의 .decko/run 에 써 둔 지침 파일이다
 pub struct Prepared {
 	pub args: Vec<String>,
 	pub envs: Vec<(String, String)>,
@@ -179,6 +208,39 @@ pub struct Ask<'a> {
 	pub mode: crate::claude::Mode,
 	/// 사용자 설정을 쓰는 쪽 고치기 (claude.rs execute 의 open)
 	pub open: bool,
+	/// 턴 도구 다리 (mcp.rs): 쪽 고치기에서 Codex 만 붙인다
+	pub agent: Option<AgentServer>,
+	/// 쪽 고치기의 웹 찾기
+	pub web: bool,
+}
+
+/// 턴 도구 다리를 띄울 명령과 열쇠 (claude.rs agent_command · control.rs agent_open)
+pub struct AgentServer {
+	pub command: String,
+	pub args: Vec<String>,
+	pub port: u16,
+	pub token: String,
+}
+
+/// TOML 글: JSON 의 따옴표 글(\\ · \" · \uXXXX)은 TOML 기본 글로도 맞다
+fn toml_str(s: &str) -> String {
+	serde_json::to_string(s).unwrap_or_default()
+}
+
+/// Codex 에 턴 도구 서버를 붙이는 -c 덮어쓰기. 2026.12.03 codex-cli 0.164 실측: 서버 단위로 승인해 두지 않으면
+/// 「approval policy is never」로 호출이 막힌다. --ignore-user-config 여도 -c 는 받는다 (조사 보고서)
+fn codex_agent(a: &AgentServer) -> Vec<String> {
+	let args = format!("[{}]", a.args.iter().map(|x| toml_str(x)).collect::<Vec<_>>().join(", "));
+	[
+		format!("mcp_servers.decko.command={}", toml_str(&a.command)),
+		format!("mcp_servers.decko.args={args}"),
+		format!("mcp_servers.decko.env.DECKO_AGENT_PORT={}", toml_str(&a.port.to_string())),
+		format!("mcp_servers.decko.env.DECKO_AGENT_TOKEN={}", toml_str(&a.token)),
+		"mcp_servers.decko.default_tools_approval_mode=\"approve\"".into(),
+	]
+	.into_iter()
+	.flat_map(|c| ["-c".to_string(), c])
+	.collect()
 }
 
 pub fn prepare(a: &Ask, sys_file: &Path) -> Prepared {
@@ -196,8 +258,11 @@ pub fn prepare(a: &Ask, sys_file: &Path) -> Prepared {
 				Mode::Edit => args.extend(["--sandbox", "workspace-write"].map(s)),
 				Mode::Review | Mode::Fonts => args.extend(["--sandbox", "read-only"].map(s)),
 			}
-			if a.mode == Mode::Fonts {
+			if a.mode == Mode::Fonts || (a.web && a.mode == Mode::Edit) {
 				args.extend(["-c".into(), "web_search=\"live\"".into()]);
+			}
+			if let Some(t) = a.agent.as_ref().filter(|_| a.mode == Mode::Edit) {
+				args.extend(codex_agent(t));
 			}
 			if !model.is_empty() {
 				args.extend(["-m".into(), model.into()]);
@@ -223,7 +288,7 @@ pub fn prepare(a: &Ask, sys_file: &Path) -> Prepared {
 			if !a.open {
 				args.extend(["-e", "none"].map(s));
 			}
-			if a.mode == Mode::Fonts {
+			if a.mode == Mode::Fonts || (a.web && a.mode == Mode::Edit) {
 				args.extend(["--allowed-tools", "google_web_search,web_fetch"].map(s));
 			}
 			if !model.is_empty() {
@@ -469,7 +534,8 @@ impl Tr {
 				}
 			}
 			"mcp_tool_call" => {
-				let name = format!("{}.{}", it["server"].as_str().unwrap_or("mcp"), it["tool"].as_str().unwrap_or("tool"));
+				// Claude Code 와 같은 이름 꼴(mcp__<서버>__<도구>)로: 화면이 턴 도구를 「봄 · 잼」으로 그린다 (trail.ts)
+				let name = format!("mcp__{}__{}", it["server"].as_str().unwrap_or("mcp"), it["tool"].as_str().unwrap_or("tool"));
 				self.tool(id, &name, it["arguments"].clone(), out);
 				if completed {
 					self.tool_done(id, failed, out);
@@ -594,6 +660,20 @@ mod tests {
 	}
 
 	#[test]
+	fn codex_models_keep_listed_ones_in_priority_order() {
+		let text = r#"{"models":[
+			{"slug":"b","display_name":"B","visibility":"list","priority":3,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},
+			{"slug":"hidden","display_name":"H","visibility":"hide","priority":1},
+			{"slug":"a","visibility":"list","priority":2}
+		]}"#;
+		let v = codex_models(text);
+		assert_eq!(v.iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b"]);
+		assert_eq!(v[0]["name"], "a", "이름이 없으면 slug");
+		assert_eq!(v[1]["efforts"], serde_json::json!(["low", "high"]));
+		assert!(codex_models("").is_empty());
+	}
+
+	#[test]
 	fn codex_failure_and_crash_end_as_errors() {
 		let (v, _) = lines(Engine::Codex, &[r#"{"type":"thread.started","thread_id":"abc-1"}"#, r#"{"type":"turn.failed","error":{"message":"usage limit"}}"#], 1);
 		let res: Vec<&Value> = v.iter().filter(|m| m["type"] == "result").collect();
@@ -663,7 +743,7 @@ mod tests {
 	fn codex_args_follow_mode_and_isolation() {
 		use crate::claude::Mode;
 		let sys = Path::new("sys.md");
-		let ask = |mode, open, resume| Ask { engine: Engine::Codex, prompt: "do it", system: "SYSTEM", model: "gpt-x", effort: "max", resume, mode, open };
+		let ask = |mode, open, resume| Ask { engine: Engine::Codex, prompt: "do it", system: "SYSTEM", model: "gpt-x", effort: "max", resume, mode, open, agent: None, web: false };
 		let p = prepare(&ask(Mode::Edit, false, None), sys);
 		let a = p.args.join(" ");
 		assert!(a.starts_with("exec --json"));
@@ -684,20 +764,38 @@ mod tests {
 	}
 
 	#[test]
+	fn codex_gets_the_agent_server_only_when_editing() {
+		use crate::claude::Mode;
+		let sys = Path::new("sys.md");
+		let server = || AgentServer { command: r"C:\Program Files\Decko\decko.exe".into(), args: vec!["mcp".into(), "--deck".into(), r"C:\w\s1".into()], port: 4321, token: "tok".into() };
+		let ask = |mode, web| Ask { engine: Engine::Codex, prompt: "p", system: "S", model: "", effort: "", resume: None, mode, open: false, agent: Some(server()), web };
+		let a = prepare(&ask(Mode::Edit, false), sys).args;
+		// 역슬래시는 TOML 기본 글로 두 번
+		assert!(a.contains(&r#"mcp_servers.decko.command="C:\\Program Files\\Decko\\decko.exe""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.args=["mcp", "--deck", "C:\\w\\s1"]"#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.env.DECKO_AGENT_TOKEN="tok""#.to_string()));
+		assert!(a.contains(&r#"mcp_servers.decko.default_tools_approval_mode="approve""#.to_string()));
+		assert!(!a.join(" ").contains("web_search"), "웹 찾기는 켤 때만");
+		assert!(prepare(&ask(Mode::Edit, true), sys).args.join(" ").contains("web_search=\"live\""));
+		// 점검 검토에는 붙지 않는다
+		assert!(!prepare(&ask(Mode::Review, false), sys).args.join(" ").contains("mcp_servers"));
+	}
+
+	#[test]
 	fn gemini_args_and_system_file() {
 		use crate::claude::Mode;
-		let sys = Path::new("C:/d/.claudeppt/run/system.md");
-		let ask = |mode, resume| Ask { engine: Engine::Gemini, prompt: "do it", system: "S", model: "", effort: "high", resume, mode, open: false };
+		let sys = Path::new("C:/d/.decko/run/system.md");
+		let ask = |mode, resume| Ask { engine: Engine::Gemini, prompt: "do it", system: "S", model: "", effort: "high", resume, mode, open: false, agent: None, web: false };
 		let p = prepare(&ask(Mode::Edit, Some("0f8c2a6e-1b2c-4d5e-8f90-123456789abc")), sys);
 		assert_eq!(p.args.join(" "), "--output-format stream-json --approval-mode auto_edit -e none --resume 0f8c2a6e-1b2c-4d5e-8f90-123456789abc");
-		assert_eq!(p.envs, [("GEMINI_SYSTEM_MD".to_string(), "C:/d/.claudeppt/run/system.md".to_string())]);
+		assert_eq!(p.envs, [("GEMINI_SYSTEM_MD".to_string(), "C:/d/.decko/run/system.md".to_string())]);
 		assert_eq!(p.input, "do it", "지침은 파일로 가고 요청에 붙지 않는다");
 		assert!(prepare(&ask(Mode::Fonts, None), sys).args.join(" ").contains("--approval-mode default -e none --allowed-tools google_web_search,web_fetch"));
 	}
 
 	#[test]
 	fn npm_shim_runs_its_script_with_node() {
-		let d = std::env::temp_dir().join(format!("cppt-engine-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-engine-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		let js = d.join("node_modules").join("@google").join("gemini-cli").join("dist").join("index.js");
 		std::fs::create_dir_all(js.parent().unwrap()).unwrap();

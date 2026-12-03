@@ -8,21 +8,26 @@
 //              메인에서는 목록으로 늘 보인다. 우클릭 메뉴는 그대로 둔다
 // 2026.11.27 : 판 목록(목록뿐, 본 줄만)을 이것으로 바꿨다 — 가지 · 보류 · 사람이 섞이면 목록으로는 어느 줄의 일인지 보이지 않는다.
 //              「판」은 이제 사용자가 내는 확정본(PPTX)만 뜻한다. 고칠 때마다 쌓이는 것은 「변경」이다
+// 2026.12.02 : 「버전 저장」을 내보내기 상자에서 여기로 옮겼다 (VersionForm). 버전은 지금 변경에 이름 · 설명을 붙이는 일이고 PPTX 를 만들지 않는다.
+//              이름 · 설명은 열 때 연결된 엔진에 물어 제안을 받는다 (suggest.ts)
+// 2026.12.02 : 버전 저장을 내보내기 상자 첫 단계로 되돌렸다(DeckActions VersionStep). 여기 단추는 그 상자를 연다 — 저장 뒤 파일 형식 제안까지 한 흐름이다
 import { open as pickDir, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Commit, type GraphHead, type GraphNode } from "../lib/api";
+import { api, type Commit, type GraphHead, type GraphNode, join } from "../lib/api";
 import { lanes } from "../lib/graph";
 import { useT } from "../lib/i18n";
 import { useDeck, verOf } from "../lib/store";
+import { appCmd } from "../lib/appCmd";
+import { useCanVersion } from "./DeckActions";
 import { remote } from "../lib/transport";
 import { openMenu } from "./ContextMenu";
 import { TrustLine } from "./Trust";
 
 const ROW = 30;
 const COL = 14;
-/** 사람 색 — 밝은 바탕 · 어두운 바탕 모두에서 점으로 읽히는 중간 밝기, 서로 헷갈리지 않는 색만. 이름 없는 변경(ClaudePPT · 바깥 CLI)은 흐린 색 */
+/** 사람 색 — 밝은 바탕 · 어두운 바탕 모두에서 점으로 읽히는 중간 밝기, 서로 헷갈리지 않는 색만. 이름 없는 변경(Decko · 바깥 CLI)은 흐린 색 */
 const PEOPLE = ["#3b82f6", "#e5484d", "#12a594", "#e5a000", "#8e4ec6", "#d6409f", "#8d6e4f", "#5b6b7f"];
-const NOBODY = "ClaudePPT";
+const NOBODY = "Decko";
 
 type Graph = { nodes: GraphNode[]; heads: GraphHead[] };
 type Ask = { kind: "sian"; from?: string } | { kind: "send" } | { kind: "fetch"; from: string };
@@ -47,6 +52,8 @@ export function History({ onClose }: { onClose: () => void }) {
 	const [clash, setClash] = useState<Clash | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [dropSure, setDropSure] = useState<string | null>(null);
+	const canVersion = useCanVersion();
+	const releases = useDeck((s) => s.releases);
 	const ref = useRef<HTMLDivElement>(null);
 	const main = line?.main ?? dir;
 	const head = versions[0];
@@ -54,7 +61,7 @@ export function History({ onClose }: { onClose: () => void }) {
 
 	useEffect(() => {
 		let live = true;
-		// 공유 덱 창(팀원)은 그래프를 읽지 못한다 — 덱 주인이 올려 준 줄기의 변경 목록으로 한 줄만 그린다
+		// 공유 덱 창(팀원)은 그래프를 읽지 못한다 — 소유자가 올려 준 줄기의 변경 목록으로 한 줄만 그린다
 		const flat = (): Graph => ({
 			nodes: versions.map((c, i) => ({ hash: c.hash, short: c.short, parents: versions[i + 1] ? [versions[i + 1].hash] : [], author: c.author, date: c.date, subject: c.subject, tags: c.tags })),
 			heads: head ? [{ kind: "main", id: "main", name: "main", hash: head.hash }] : [],
@@ -111,6 +118,8 @@ export function History({ onClose }: { onClose: () => void }) {
 	const menu = (e: React.MouseEvent, n: GraphNode) => {
 		const c = onLine(n.hash);
 		const hs = headsAt.get(n.hash) ?? [];
+		// 예전 버전은 PPTX 를 함께 만들었다 — 그 파일이 있는 폴더
+		const relFile = releases.find((r) => n.tags.includes(r.tag))?.file;
 		openMenu(e, [
 			{ label: t("viewVersion"), run: () => pick(n), disabled: n.hash === head?.hash },
 			{ label: t("compareWith"), run: () => { onClose(); st.startCompare(asCommit(n)); }, disabled: n.hash === head?.hash },
@@ -118,6 +127,7 @@ export function History({ onClose }: { onClose: () => void }) {
 				{ label: t("restore"), run: () => st.restore(c), disabled: c === head || !!running || remote },
 				{ label: t("mentionVersion"), run: () => { onClose(); st.mentionVersion(c.n); }, disabled: c === head },
 			] : []),
+			...(relFile && !remote ? [{ label: t("versionFile"), run: () => void api.reveal(join(dir, relFile)) }] : []),
 			...(remote ? [] : ["-" as const, { label: t("sianFromHere"), run: () => { setName(""); setAsk({ kind: "sian", from: n.hash }); } }]),
 			...(remote ? [] : hs.flatMap((h) => h.kind === "sian" ? ["-" as const,
 				{ label: t("sianOpen").replace("{name}", h.name), run: () => { onClose(); st.openSian(h.id); }, disabled: line?.sian === h.id },
@@ -164,7 +174,9 @@ export function History({ onClose }: { onClose: () => void }) {
 				</div>
 				{/* 직전 변경과 지금 — 2026.11.30 : 무대 위에 늘 떠 있던 「비교」를 여기로 옮겼다. 다른 시점은 행 우클릭 「지금과 비교」 */}
 				<button className="cmp" disabled={st.versions.length < 2 || !!st.busy} onClick={() => { onClose(); st.startCompare(); }} title={`${t("compareHint")} (C)`}>{t("compareLast")}<kbd>C</kbd></button>
-				{!remote && <button className="send" disabled={busy} onClick={() => { setName(""); setAsk({ kind: "sian" }); }} title={t("sianNewHint")}>{t("sianNew")}</button>}
+				{/* 버전 저장 — 브랜치 만들기 앞. 지금 변경에 이름을 붙이는 일이라 가장 자주 쓴다 */}
+				{canVersion && <button className="send" disabled={busy || !!st.busy || !head} onClick={() => { onClose(); appCmd("versionSave"); }} title={t("versionSaveHint")}>{t("versionSave")}</button>}
+				{!remote && <button className="cmp" disabled={busy} onClick={() => { setName(""); setAsk({ kind: "sian" }); }} title={t("sianNewHint")}>{t("sianNew")}</button>}
 				{!remote && <button className="more" disabled={busy} onClick={more} aria-label={t("forkMenu")} title={t("forkMenu")}>⋯</button>}
 			</div>
 

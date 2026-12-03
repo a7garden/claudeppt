@@ -173,7 +173,7 @@ export function SketchBoard({ slideId, w, h, scale, room = 0 }: { slideId: strin
 	);
 }
 
-/** 스케치를 1:1 크기 PNG 로 구워 .claudeppt/attach 에 두고 상대 경로를 돌려준다 */
+/** 스케치를 1:1 크기 PNG 로 구워 .decko/attach 에 두고 상대 경로를 돌려준다 */
 async function bake(dir: string, id: string, slideId: string, b: Board, w: number, h: number): Promise<string> {
 	const c = document.createElement("canvas");
 	c.width = w;
@@ -207,7 +207,7 @@ async function bake(dir: string, id: string, slideId: string, b: Board, w: numbe
 		if (s.kind === "text") g.fillText(s.text || "", s.pts[0], s.pts[1]);
 		else g.stroke(new Path2D(strokePath(s)));
 	}
-	const rel = `.claudeppt/attach/sketch-${slideId}-${Date.now().toString(36)}.png`;
+	const rel = `.decko/attach/sketch-${slideId}-${Date.now().toString(36)}.png`;
 	await api.writeB64(dir, rel, c.toDataURL("image/png").split(",")[1]);
 	return rel;
 }

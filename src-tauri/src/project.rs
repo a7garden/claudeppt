@@ -1,7 +1,7 @@
-// 앱 설정 · 프로젝트 열고 닫기 · 저장 폴더(덱 폴더 모음) · 한 파일 묶음(.cppt) 내보내기와 풀기.
+// 앱 설정 · 프로젝트 열고 닫기 · 저장 폴더(덱 폴더 모음) · 한 파일 묶음(.decko) 내보내기와 풀기.
 //
 // 프로젝트 = deck.json 이 있는 폴더 하나. 파일 꼴은 화면 쪽 src/lib/deck.ts 머리말에 적었다.
-// .cppt 는 그 폴더를 zip 으로 묶은 것 — 주고받거나 보관할 때 쓴다. 판 이력(.git)까지 함께 담긴다.
+// .decko 는 그 폴더를 zip 으로 묶은 것 — 주고받거나 보관할 때 쓴다. 판 이력(.git)까지 함께 담긴다.
 
 use crate::{AppState, Res, err, watch};
 use serde::Serialize;
@@ -24,7 +24,7 @@ fn data_dir(app: &AppHandle) -> Res<PathBuf> {
 
 #[tauri::command]
 pub fn app_paths(app: AppHandle) -> Res<Paths> {
-	let lib = dirs::document_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()).join("ClaudePPT");
+	let lib = crate::legacy::library(&dirs::document_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()));
 	Ok(Paths { data: data_dir(&app)?.to_string_lossy().into(), library: lib.to_string_lossy().into() })
 }
 
@@ -61,15 +61,25 @@ pub fn project_open(app: AppHandle, state: State<AppState>, dir: String) -> Res<
 		}
 	};
 	let mut ws = state.watchers.lock().unwrap();
-	if !ws.contains_key(&id) {
-		ws.insert(id.clone(), watch::start(app, id.clone(), root)?);
+	match ws.get_mut(&id) {
+		Some((_, n)) => *n += 1,
+		None => {
+			ws.insert(id.clone(), (watch::start(app, id.clone(), root)?, 1));
+		}
 	}
 	Ok(id)
 }
 
+/// 연 수를 하나 뺀다 — 같은 폴더를 연 다른 곳(화면 · 처음 화면 카드 · CLI)이 남아 있으면 감시를 그대로 둔다
 #[tauri::command]
 pub fn project_close(state: State<AppState>, id: String) -> Res<()> {
-	state.watchers.lock().unwrap().remove(&id);
+	let mut ws = state.watchers.lock().unwrap();
+	if let Some((_, n)) = ws.get_mut(&id) {
+		*n = n.saturating_sub(1);
+		if *n == 0 {
+			ws.remove(&id);
+		}
+	}
 	Ok(())
 }
 
@@ -97,7 +107,7 @@ pub fn library_list(dir: String) -> Res<Vec<LibItem>> {
 	Ok(out)
 }
 
-/// 프로젝트 폴더를 .cppt 한 파일로 묶는다. 앱이 쓰는 임시 상태(.claudeppt/run) 는 뺀다.
+/// 프로젝트 폴더를 .decko 한 파일로 묶는다. 앱이 쓰는 임시 상태(.decko/run) 는 뺀다.
 #[tauri::command(async)]
 pub fn pack_deck(dir: String, out: String) -> Res<()> {
 	let root = PathBuf::from(&dir);
@@ -109,7 +119,7 @@ pub fn pack_deck(dir: String, out: String) -> Res<()> {
 		for e in std::fs::read_dir(&d).map_err(err)?.flatten() {
 			let p = e.path();
 			let rel = p.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-			if rel.starts_with(".claudeppt/run") {
+			if rel.starts_with(".decko/run") {
 				continue;
 			}
 			if p.is_dir() {
@@ -127,7 +137,7 @@ pub fn pack_deck(dir: String, out: String) -> Res<()> {
 	Ok(())
 }
 
-/// .cppt 를 dest 폴더에 푼다. dest 가 이미 있으면 뒤에 번호를 붙인다. 푼 폴더 경로를 돌려준다.
+/// .decko 를 dest 폴더에 푼다. dest 가 이미 있으면 뒤에 번호를 붙인다. 푼 폴더 경로를 돌려준다.
 #[tauri::command(async)]
 pub fn unpack_deck(file: String, dest: String) -> Res<String> {
 	let mut target = PathBuf::from(&dest);
@@ -156,55 +166,17 @@ pub fn unpack_deck(file: String, dest: String) -> Res<String> {
 		return Err("묶음 안에 deck.json 이 없다".into());
 	}
 	// 풀어 낸 덱은 원본과 다른 덱이다 : 원본의 서명 기록 · 명부를 걷어, 첫 판에서 이 PC 를 승인자로 둔 새 기록을 시작하게 한다.
-	// 그대로 두면 같은 덱 id 로 원본 자리를 차지해 팀원에게 이 사본을 내줄 수 있다 (sync.rs register). 팀원과 함께 쓰는 덱은 .cpptb 로 받는다
+	// 그대로 두면 같은 덱 id 로 원본 자리를 차지해 팀원에게 이 사본을 내줄 수 있다 (sync.rs register). 팀원과 함께 쓰는 덱은 .deckob 로 받는다
 	if target.join(".git").is_dir() {
-		let refs = crate::vcs::run(&target, &["for-each-ref", "--format=%(refname)", "refs/cppt/chain", "refs/cppt/trunk", "refs/cppt/pending", "refs/cppt/props", "refs/cppt/join", "refs/cppt/sent", "refs/cppt/sent-file", "refs/cppt/given", "refs/cppt/peers"]).unwrap_or_default();
+		let refs = crate::vcs::run(&target, &["for-each-ref", "--format=%(refname)", "refs/decko/chain", "refs/decko/trunk", "refs/decko/pending", "refs/decko/props", "refs/decko/join", "refs/decko/sent", "refs/decko/sent-file", "refs/decko/given", "refs/decko/peers"]).unwrap_or_default();
 		for r in refs.lines().filter(|l| !l.is_empty()) {
 			let _ = crate::vcs::run(&target, &["update-ref", "-d", r]);
 		}
-		for f in ["claudeppt-chain.json", "claudeppt-sent.json", "claudeppt-mailbox-seen.json"] {
+		for f in ["decko-chain.json", "decko-sent.json", "decko-mailbox-seen.json"] {
 			let _ = std::fs::remove_file(target.join(".git").join(f));
 		}
 	}
 	Ok(target.to_string_lossy().into())
-}
-
-/// 덱 폴더를 휴지통으로 보낸다 (2026.11.27 홈 「최근 덱」 관리). 바로 지우지 않는 것은 잘못 눌러도 휴지통에서 판 이력째 되살리게.
-/// deck.json 이 있는 폴더만 받는다 — 화면이 다른 경로를 넘겨도 아무 폴더나 지우지 못하게
-#[tauri::command(async)]
-pub fn deck_trash(app: AppHandle, dir: String) -> Res<()> {
-	let root = PathBuf::from(&dir);
-	if !root.is_dir() || !root.join("deck.json").is_file() {
-		return Err("deck.json 이 없는 폴더다".into());
-	}
-	// 감시를 먼저 끈다 — 감시가 폴더 핸들을 쥐고 있으면 옮기기가 「사용 중」으로 막힌다 (미리보기 카드가 잠깐 연 덱도 id 는 남는다)
-	let state = app.state::<AppState>();
-	let ids: Vec<String> = state.projects.lock().unwrap().iter().filter(|(_, p)| **p == root).map(|(id, _)| id.clone()).collect();
-	{
-		let mut ws = state.watchers.lock().unwrap();
-		for id in &ids {
-			ws.remove(id);
-		}
-	}
-	trash(&root)
-}
-
-#[cfg(windows)]
-fn trash(root: &Path) -> Res<()> {
-	// 경로는 환경 변수로 넘긴다 — 명령 글에 끼워 넣으면 폴더 이름의 따옴표 · $ 가 PowerShell 글로 읽힌다
-	let ps = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:CPPT_TRASH, 'OnlyErrorDialogs', 'SendToRecycleBin')";
-	let mut c = std::process::Command::new("powershell");
-	crate::hidden(&mut c);
-	let out = c.args(["-NoProfile", "-NonInteractive", "-Command", ps]).env("CPPT_TRASH", root).output().map_err(|e| format!("PowerShell 을 띄우지 못했다: {e}"))?;
-	if out.status.success() && !root.exists() {
-		return Ok(());
-	}
-	Err(crate::fonts::decode(&out.stderr).lines().find(|l| !l.trim().is_empty()).unwrap_or("휴지통으로 옮기지 못했다").to_string())
-}
-
-#[cfg(not(windows))]
-fn trash(_root: &Path) -> Res<()> {
-	Err("휴지통 보내기는 Windows 에서만 된다".into())
 }
 
 /// 탐색기에서 폴더를 연다.

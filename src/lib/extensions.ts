@@ -4,7 +4,7 @@
 // 목차
 //   꼴            Manifest · checkManifest(검사 · 문제 목록) · validOrigin · grantsOf · cspFor (순수 함수 · extensions.test.ts)
 //   목록 · 상태    useExt: 깔린 것 · 켜고 끈 것 · 승인한 권한. 상태는 <extensions>/state.json 한 파일 (설정 파일과 나눈다: 설정 꼴을 바꾸지 않는다)
-//   받기          installFile: .cppx 를 풀어 검사(Rust) → 권한 승인 창 → 깔기. 거절하면 버린다
+//   받기          installFile: .deckox 를 풀어 검사(Rust) → 권한 승인 창 → 깔기. 거절하면 버린다
 //   승인          ensureGranted: 판이 올라 권한이 늘었으면 다시 묻는다. 승인하지 않은 권한으로는 돌지 않는다
 //   Claude 로 만들기 createWithClaude · reviseWithClaude: 추가 기능 폴더 하나만 읽고 쓰는 Claude 턴 (docs/extensions.md 가 지침)
 //   창            useExtDialog: 승인 · 입력 창 · 만들기 창을 띄우는 자리 (그리는 것은 components/Extensions.tsx)
@@ -19,8 +19,8 @@ import { tNow } from "./i18n";
 import { engineRun, useSettings } from "./settings";
 import { remote } from "./transport";
 
-export const EXT_FORMAT = "claudeppt-extension/1";
-export const EXT_FILE = "cppx";
+export const EXT_FORMAT = "decko-extension/1";
+export const EXT_FILE = "deckox";
 export const PERMS = ["deck.read", "deck.write", "claude"] as const;
 export type Perm = (typeof PERMS)[number];
 
@@ -176,7 +176,7 @@ export const askForm = (ext: string, spec: FormSpec) => new Promise<Record<strin
 
 // ── 받기 · 승인 ──
 
-/** .cppx 하나를 깐다. 승인하면 깐 manifest, 거절하면 null */
+/** .deckox 하나를 깐다. 승인하면 깐 manifest, 거절하면 null */
 export async function installFile(path: string): Promise<Manifest | null> {
 	const staged = await api.extStage(path);
 	const { m, problems } = checkManifest(staged.manifest);

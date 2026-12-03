@@ -74,22 +74,35 @@ function pickColor(current: string | null, onPick: (c: string) => void) {
 	input.click();
 }
 
+/** 테마 변수의 실제 색 — 앱 화면에는 덱 변수가 없어 var(--accent) 로는 칸을 칠할 수 없다.
+ *  값 안의 var(--x) 를 모두 풀어 넣는다 — 「흐린 색」은 color-mix(in srgb, var(--ink) 60%, var(--paper)) 꼴이고,
+ *  그대로 두면 앱 화면의 같은 이름 변수(--accent 등)로 칠해진다 */
+export function varColor(vars: Record<string, string>, v: string) {
+	let x = vars[v] ?? "";
+	for (let n = 0; n < 4 && x.includes("var("); n++) x = x.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (_, k: string, fb?: string) => vars[k] ?? fb?.trim() ?? "transparent");
+	return x.includes("var(") || !x ? "transparent" : x;
+}
+
+/** 색 하위 메뉴 — 리본 색 판과 같은 묶음(테마 색 · 표준 색)을 색 칸 격자로. 2026.12.03 : 전에는 「#C00000」 같은 색 코드 글자 줄이었다 */
 function colors(t: T, send: Send, vars: Record<string, string>, current: string | null, cmd: "color" | "highlight"): MenuItem[] {
 	const cur = (current || "").replace("#", "").toUpperCase();
-	const theme = THEME.filter(([v]) => vars[v]).map(([v, k]): MenuItem => ({ label: t(k), run: () => send(cmd, `var(${v})`) }));
+	const theme = cmd === "highlight" ? [] : THEME.filter(([v]) => vars[v]).map(([v, k]): MenuItem => ({ label: t(k), swatch: varColor(vars, v), run: () => send(cmd, `var(${v})`) }));
 	const std = (cmd === "highlight" ? MARKS : STD).map((c): MenuItem => ({
-		label: c, checked: c.slice(1).toUpperCase() === cur, run: () => send(cmd, c),
+		label: c, swatch: c, checked: c.slice(1).toUpperCase() === cur, run: () => send(cmd, c),
 	}));
 	return [
 		...(cmd === "highlight" ? [{ label: t("rbNone"), run: () => send(cmd, "transparent") } as MenuItem, "-" as const] : []),
-		...(theme.length ? [...theme, "-" as const] : []),
+		...(theme.length ? [{ label: t("rbTheme"), head: true } as MenuItem, ...theme] : []),
+		{ label: t("rbStd"), head: true },
 		...std,
 		"-",
 		{ label: t("rbMore"), run: () => pickColor(current, (c) => send(cmd, c)) },
 	];
 }
 
-/** 고른 글자의 우클릭 항목. onLink 는 앱의 링크 창을 연다 */
+/** 고른 글자의 우클릭 항목. onLink 는 앱의 링크 창을 연다.
+ *  2026.12.03 : 21줄 → 12줄. 굵게 · 기울임 · 밑줄 · 취소선 · 첨자 · 그림자 · 대/소문자를 「글자 효과」 하나로 모으고 「모두 선택」을 뺐다 —
+ *  메뉴가 화면 높이를 거의 채워 어지러웠다. 굵게 같은 것은 리본 · 단축키가 더 빠르다 (PowerPoint 도 메뉴가 아니라 작은 도구 막대에 둔다) */
 export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars: Record<string, string>, fonts: string[], onLink: () => void): MenuItem[] {
 	const pt = ptOf(info);
 	const sp = info?.ls ?? 0;
@@ -102,8 +115,16 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 			label: t("rbPaste"), kbd: "Ctrl+V",
 			run: () => api.clipText().then((s) => send("pasteText", s), () => useDeck.getState().notify(t("clipFail"), "err")),
 		},
-		{ label: t("selectAll"), kbd: "Ctrl+A", run: () => send("selectText") },
 		"-",
+		// 글꼴 → 크기 차례 (PowerPoint 글꼴 칸 · 리본과 같다)
+		{
+			label: t("rbFont"),
+			sub: [
+				{ label: t("rbFontTheme"), checked: !info?.font, run: () => send("font", "") },
+				"-",
+				...fonts.map((f): MenuItem => ({ label: f, checked: f === info?.font, run: () => send("font", `'${f.replace(/'/g, "")}', sans-serif`) })),
+			],
+		},
 		{
 			label: t("rbFontSize"),
 			sub: [
@@ -111,14 +132,6 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 				{ label: t("rbShrink"), kbd: "Ctrl+[", run: () => stepSize(info, -1, send) },
 				"-",
 				...SIZES.map((s): MenuItem => ({ label: String(s), checked: pt != null && Math.abs(s - pt) < 0.05, run: () => send("size", s) })),
-			],
-		},
-		{
-			label: t("rbFont"),
-			sub: [
-				{ label: t("rbFontTheme"), checked: !info?.font, run: () => send("font", "") },
-				"-",
-				...fonts.map((f): MenuItem => ({ label: f, checked: f === info?.font, run: () => send("font", `'${f.replace(/'/g, "")}', sans-serif`) })),
 			],
 		},
 		{
@@ -134,20 +147,22 @@ export function textMenuItems(t: T, info: TextMenuInfo | null, send: Send, vars:
 				})),
 			],
 		},
-		"-",
-		{ label: t("rbBold"), kbd: "Ctrl+B", checked: !!info?.bold, run: () => send("toggle", "bold") },
-		{ label: t("rbItalic"), kbd: "Ctrl+I", checked: !!info?.italic, run: () => send("toggle", "italic") },
-		{ label: t("rbUnderline"), kbd: "Ctrl+U", checked: !!info?.underline, run: () => send("toggle", "underline") },
-		{ label: t("rbStrike"), checked: !!info?.strike, run: () => send("toggle", "strike") },
-		{ label: t("rbSuper"), checked: info?.script === "sup", run: () => send("script", "sup") },
-		{ label: t("rbSub"), checked: info?.script === "sub", run: () => send("script", "sub") },
-		{ label: t("rbTextShadow"), checked: !!info?.tshadow, run: () => send("tshadow", !info?.tshadow) },
 		{
-			label: t("rbCase"),
-			sub: ([["uppercase", "rbUpper"], ["lowercase", "rbLower"], ["capitalize", "rbCap"], ["none", "rbCaseNone"]] as const).map(([v, k]): MenuItem => ({
-				label: t(k), checked: (info?.tt || "none") === v, run: () => send("case", v),
-			})),
+			label: t("rbTextFx"),
+			sub: [
+				{ label: t("rbBold"), kbd: "Ctrl+B", checked: !!info?.bold, run: () => send("toggle", "bold") },
+				{ label: t("rbItalic"), kbd: "Ctrl+I", checked: !!info?.italic, run: () => send("toggle", "italic") },
+				{ label: t("rbUnderline"), kbd: "Ctrl+U", checked: !!info?.underline, run: () => send("toggle", "underline") },
+				{ label: t("rbStrike"), checked: !!info?.strike, run: () => send("toggle", "strike") },
+				"-",
+				{ label: t("rbSuper"), checked: info?.script === "sup", run: () => send("script", "sup") },
+				{ label: t("rbSub"), checked: info?.script === "sub", run: () => send("script", "sub") },
+				{ label: t("rbTextShadow"), checked: !!info?.tshadow, run: () => send("tshadow", !info?.tshadow) },
+				// 대/소문자 바꾸기는 우클릭에 두지 않는다 — 하위 메뉴 안에 제목 없이 펼치면 「입력한 그대로」가 무슨 뜻인지 모르고,
+				// 한국어 문서에서는 드물다. 리본 홈 › 글꼴에 있다 (2026.12.03)
+			],
 		},
+		"-",
 		{ label: t("rbFontColor"), sub: colors(t, send, vars, info?.color ?? null, "color") },
 		{ label: t("rbHighlight"), sub: colors(t, send, vars, null, "highlight") },
 		"-",

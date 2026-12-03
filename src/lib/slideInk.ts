@@ -27,7 +27,7 @@ export const HL_WIDTHS = [8, 13, 20, 28];
 export const PEN_COLORS = ["#000000", "#ffffff", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96"];
 export const HL_COLORS = ["#ffeb3b", "#69f0ae", "#40c4ff", "#ff80ab", "#ffab40"];
 
-const KEY = "claudeppt.ink";
+const KEY = "decko.ink";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } })();
 
 export const useInk = create<{
