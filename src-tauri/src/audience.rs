@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window};
 
 pub const LABEL: &str = "audience";
 
-/// 보는 사람 화면을 띄운 창 (2026.12.02 · 프레젠테이션 창이 여럿) — 그 창이 닫히면 함께 닫는다. 다른 창이 닫힐 때 닫으면 남의 쇼가 꺼진다
+/// 보는 사람 화면을 띄운 창 (2026.12.02 · 덱 창이 여럿) — 그 창이 닫히면 함께 닫는다. 다른 창이 닫힐 때 닫으면 남의 쇼가 꺼진다
 static OWNER: Mutex<Option<String>> = Mutex::new(None);
 
 /// 앱 창이 닫힌다 — 그 창이 띄운 보는 사람 화면이면 닫는다 (windows.rs on_event)
@@ -51,7 +51,7 @@ pub fn pick(screens: &[Screen], choice: &str) -> Option<usize> {
 	if screens[i].main { None } else { Some(i) }
 }
 
-/// 모니터 목록 — main 은 쇼를 띄운 창(프레젠테이션 창이 여럿이면 그 창)이 있는 모니터
+/// 모니터 목록 — main 은 쇼를 띄운 창(덱 창이 여럿이면 그 창)이 있는 모니터
 fn screens(app: &AppHandle, from: &Window) -> Res<Vec<Screen>> {
 	let primary = app.primary_monitor().map_err(err)?;
 	let main = from.current_monitor().ok().flatten();
@@ -89,8 +89,8 @@ pub fn audience_open(app: AppHandle, window: Window, choice: String) -> Res<bool
 	}
 	// 앱 화면(index.html)을 그대로 쓰되 처음 스크립트가 「보는 사람 화면」이라고 알린다 — main.tsx 가 그 화면만 그린다
 	let w = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
-		.title("ClaudePPT 슬라이드 쇼")
-		.initialization_script("window.__CPPT_AUDIENCE__ = true;")
+		.title("Decko 슬라이드 쇼")
+		.initialization_script("window.__DECKO_AUDIENCE__ = true;")
 		.decorations(false)
 		.skip_taskbar(true)
 		.focused(false)

@@ -1,15 +1,15 @@
-// 갈래 — 가지(줄기에 손대지 않고 따로 해 보는 줄) · 사본(프레젠테이션을 통째로 떼어 간 것) · 변경 그래프.
+// 갈래 — 가지(줄기에 손대지 않고 따로 해 보는 줄) · 사본(덱을 통째로 떼어 간 것) · 변경 그래프.
 // git 을 몰라도 되는 말로 git 의 갈래 · clone 을 그대로 쓴다 — 앱 밖 git 으로 열어도 같은 것이 보인다 (2026.11.27).
 //
-//   줄기    프레젠테이션의 본 줄 (git main). 모두가 보는 프레젠테이션이다
+//   줄기    덱의 본 줄 (git main). 모두가 보는 덱이다
 //   변경    줄기 · 가지에 쌓이는 하나하나 (git 커밋). 2026.11.27 전에는 「판 v<n>」이라 불렀다 — 고칠 때마다 판이 올라가 판이 뜻을 잃었다
-//   가지    git 갈래 cppt/sian/<id> 와 그 작업 폴더(앱 데이터 sian/<프레젠테이션 지문>/<id>). 작업 폴더는 그대로 프레젠테이션이라
-//           앱에서 열어 Claude 에 요청하고 손으로 고친다. 이름 · 만든 이는 갈래 설명(git config branch.<갈래>.description · cpptBy)
+//   가지    git 갈래 decko/sian/<id> 와 그 작업 폴더(앱 데이터 sian/<덱 지문>/<id>). 작업 폴더는 그대로 덱이라
+//           앱에서 열어 Claude 에 요청하고 손으로 고친다. 이름 · 만든 이는 갈래 설명(git config branch.<갈래>.description · deckoBy)
 //   넣기    가지를 줄기에 합친다 (git merge --no-ff). 겹치면 줄기는 그대로 두고 겹친 파일을 알린다.
 //           「줄기 받기」는 거꾸로 줄기의 변경을 가지에 합친다 — 오래 해 온 가지를 넣기 전에 맞춰 본다
-//   치우기  가지 · 보류를 버리면 지우지 않고 cppt/old/ 로 옮긴다 — 목록에서 사라질 뿐 git 으로 되살린다
-//   사본    프레젠테이션을 통째로 떼어 간 다른 프레젠테이션 (git clone). 원본과 이력이 이어져 있어 사본의 변경을 원본의 가지로 보내고(push),
-//           원본에서 사본 폴더(다른 PC 에서 받은 .cppt 를 푼 것도)를 가지로 가져온다(fetch)
+//   치우기  가지 · 보류를 버리면 지우지 않고 decko/old/ 로 옮긴다 — 목록에서 사라질 뿐 git 으로 되살린다
+//   사본    덱을 통째로 떼어 간 다른 덱 (git clone). 원본과 이력이 이어져 있어 사본의 변경을 원본의 가지로 보내고(push),
+//           원본에서 사본 폴더(다른 PC 에서 받은 .decko 를 푼 것도)를 가지로 가져온다(fetch)
 //   그래프  줄기 · 가지 · 보류의 변경을 한 그림에 — 누가 어느 줄에서 무엇을 했는지 (화면 VersionGraph)
 
 use crate::vcs::{OLD, Commit, commit_all, git, git_dir, head, lock, plain, run, vcs_init};
@@ -17,14 +17,14 @@ use crate::{Res, err};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-const SIAN: &str = "cppt/sian/";
-const HOLD: &str = "cppt/hold/";
+const SIAN: &str = "decko/sian/";
+const HOLD: &str = "decko/hold/";
 
 fn new_id() -> String {
 	uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
 }
 
-/// 줄기 갈래 — 프레젠테이션 폴더(본 작업 폴더)가 쥔 갈래. 보통 main
+/// 줄기 갈래 — 덱 폴더(본 작업 폴더)가 쥔 갈래. 보통 main
 fn main_branch(main: &Path) -> String {
 	run(main, &["symbolic-ref", "--short", "-q", "HEAD"]).unwrap_or_else(|_| "main".into())
 }
@@ -45,21 +45,21 @@ fn conf(main: &Path, id: &str, key: &str) -> Option<String> {
 
 #[derive(Serialize)]
 pub struct Where {
-	/// 본 프레젠테이션 폴더 — 가지 폴더면 그 가지가 나온 프레젠테이션
+	/// 본 덱 폴더 — 가지 폴더면 그 가지가 나온 덱
 	main: String,
 	/// 이 폴더가 가지면 그 id · 이름
 	sian: Option<String>,
 	name: Option<String>,
-	/// 사본이면 원본 프레젠테이션 폴더 (git remote origin)
+	/// 사본이면 원본 덱 폴더 (git remote origin)
 	origin: Option<String>,
 }
 
-/// 이 폴더는 어느 프레젠테이션의 어느 줄인가
+/// 이 폴더는 어느 덱의 어느 줄인가
 #[tauri::command(async)]
 pub fn vcs_where(dir: String) -> Res<Where> {
 	let d = Path::new(&dir);
 	let common = run(d, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-	let main = Path::new(common.trim()).parent().ok_or("프레젠테이션 폴더를 찾지 못했다")?.to_path_buf();
+	let main = Path::new(common.trim()).parent().ok_or("덱 폴더를 찾지 못했다")?.to_path_buf();
 	let sian = run(d, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().and_then(|b| b.strip_prefix(SIAN).map(String::from));
 	let name = sian.as_deref().and_then(|id| conf(&main, id, "description"));
 	let origin = run(&main, &["remote", "get-url", "origin"]).ok().filter(|s| !s.is_empty());
@@ -80,7 +80,7 @@ pub struct Sian {
 	behind: u32,
 	/// 열어 둔 작업 폴더 — 없으면 아직 열지 않았다(사본에서 보내 온 가지)
 	path: Option<String>,
-	/// 사본에서 가져온 때만: 사본의 서명 기록이 이 프레젠테이션의 것과 어떤 사이인가 (trust.rs compare_copy)
+	/// 사본에서 가져온 때만: 사본의 서명 기록이 이 덱의 것과 어떤 사이인가 (trust.rs compare_copy)
 	#[serde(skip_serializing_if = "Option::is_none")]
 	chain: Option<&'static str>,
 }
@@ -109,7 +109,7 @@ fn sian_of(main: &Path, id: &str, wt: &[(String, String)]) -> Res<Sian> {
 	Ok(Sian {
 		id: id.to_string(),
 		name: conf(main, id, "description").unwrap_or_else(|| id.to_string()),
-		by: conf(main, id, "cpptBy").unwrap_or_default(),
+		by: conf(main, id, "deckoBy").unwrap_or_default(),
 		hash: hash.to_string(),
 		date: date.get(..16).unwrap_or("").to_string(),
 		ahead,
@@ -151,7 +151,7 @@ pub fn vcs_sian_new(dir: String, name: String, by: Option<String>, from: Option<
 	let name = clean(&name);
 	run(d, &["config", &format!("branch.{b}.description"), if name.is_empty() { &id } else { &name }])?;
 	if let Some(by) = by.map(|x| clean(&x)).filter(|x| !x.is_empty()) {
-		run(d, &["config", &format!("branch.{b}.cpptBy"), &by])?;
+		run(d, &["config", &format!("branch.{b}.deckoBy"), &by])?;
 	}
 	vcs_sian_open(dir.clone(), id.clone())?;
 	sian_of(d, &id, &worktrees(d))
@@ -184,7 +184,7 @@ pub struct Merged {
 }
 
 /// 겹친 곳을 어느 쪽 것으로 — "ours"(받는 쪽) · "theirs"(들어오는 쪽). 사람이 겹친 것을 보고 고른 때만 준다
-fn prefer_arg(prefer: Option<&str>) -> Res<Option<&'static str>> {
+pub(crate) fn prefer_arg(prefer: Option<&str>) -> Res<Option<&'static str>> {
 	match prefer {
 		None => Ok(None),
 		Some("ours") => Ok(Some("-Xours")),
@@ -202,7 +202,7 @@ pub(crate) fn merge_into(into: &Path, other: &str, message: &str, author: Option
 	let before = run(into, &["rev-parse", "HEAD"])?;
 	let mut c = git(into);
 	if let Some(a) = author.map(clean).filter(|a| !a.is_empty()) {
-		c.env("GIT_AUTHOR_NAME", a.replace(['<', '>'], "")).env("GIT_AUTHOR_EMAIL", "member@claudeppt");
+		c.env("GIT_AUTHOR_NAME", a.replace(['<', '>'], "")).env("GIT_AUTHOR_EMAIL", "member@decko");
 	}
 	c.args(["merge", "--no-ff", "--no-edit", "-m", message]);
 	if let Some(x) = x {
@@ -234,7 +234,7 @@ pub fn vcs_sian_merge(dir: String, id: String, message: String, author: Option<S
 		commit_all(p, "가지에 남아 있던 변경", None)?;
 	}
 	let r = merge_into(d, &b, &message, author.as_deref(), prefer.as_deref());
-	// 프레젠테이션 폴더(내 줄)에 넣었으니 봉한다. 제안 승인(sync.rs)은 제안을 적어 봉해야 해서 merge_into 안에서 봉하지 않는다
+	// 덱 폴더(내 줄)에 넣었으니 봉한다. 제안 승인(sync.rs)은 제안을 적어 봉해야 해서 merge_into 안에서 봉하지 않는다
 	let _l = lock(d)?;
 	crate::vcs::sealed(d, r)
 }
@@ -247,7 +247,7 @@ pub fn vcs_sian_update(dir: String, id: String, author: Option<String>, prefer: 
 	merge_into(&p, &main_branch(d), "줄기의 변경을 받음", author.as_deref(), prefer.as_deref())
 }
 
-/// 가지를 치운다 — 작업 폴더를 닫고 갈래를 cppt/old/ 로 옮긴다 (지우지 않는다)
+/// 가지를 치운다 — 작업 폴더를 닫고 갈래를 decko/old/ 로 옮긴다 (지우지 않는다)
 #[tauri::command(async)]
 pub fn vcs_sian_drop(dir: String, id: String) -> Res<()> {
 	let d = Path::new(&dir);
@@ -295,7 +295,7 @@ pub struct Graph {
 	heads: Vec<Head>,
 }
 
-/// 줄기 · 가지 · 보류의 변경 그래프 — 치운 것(cppt/old)과 턴의 작업 사본(떠 있는 HEAD)은 뺀다
+/// 줄기 · 가지 · 보류의 변경 그래프 — 치운 것(decko/old)과 턴의 작업 사본(떠 있는 HEAD)은 뺀다
 #[tauri::command(async)]
 pub fn vcs_graph(dir: String, limit: Option<u32>) -> Res<Graph> {
 	let d = Path::new(&dir);
@@ -304,7 +304,7 @@ pub fn vcs_graph(dir: String, limit: Option<u32>) -> Res<Graph> {
 	}
 	let main = main_branch(d);
 	let mut heads = vec![Head { kind: "main", id: main.clone(), name: main.clone(), hash: run(d, &["rev-parse", &main])? }];
-	for line in run(d, &["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads/cppt/"])?.lines() {
+	for line in run(d, &["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads/decko/"])?.lines() {
 		let Some((r, h)) = line.split_once('\t') else { continue };
 		if let Some(id) = r.strip_prefix(SIAN) {
 			heads.push(Head { kind: "sian", id: id.into(), name: conf(d, id, "description").unwrap_or_else(|| id.into()), hash: h.into() });
@@ -331,7 +331,7 @@ pub fn vcs_graph(dir: String, limit: Option<u32>) -> Res<Graph> {
 			Some(Node {
 				short: p.next()?.to_string(),
 				parents: p.next()?.split_whitespace().map(String::from).collect(),
-				author: p.next()?.to_string(),
+				author: crate::legacy::author(p.next()?),
 				date: p.next()?.get(..16)?.to_string(),
 				subject: p.next().unwrap_or("").to_string(),
 				tags: tags.remove(&hash).unwrap_or_default(),
@@ -344,7 +344,7 @@ pub fn vcs_graph(dir: String, limit: Option<u32>) -> Res<Graph> {
 
 // ── 사본 ──
 
-/// 프레젠테이션을 사본으로 떼어 간다 — dest 는 없거나 빈 폴더. 판으로 남지 않은 것이 있으면 먼저 남긴다(사본에 들게)
+/// 덱을 사본으로 떼어 간다 — dest 는 없거나 빈 폴더. 판으로 남지 않은 것이 있으면 먼저 남긴다(사본에 들게)
 #[tauri::command(async)]
 pub fn vcs_fork(dir: String, dest: String) -> Res<()> {
 	let d = Path::new(&dir);
@@ -362,19 +362,19 @@ pub fn vcs_fork(dir: String, dest: String) -> Res<()> {
 	let src = src.strip_prefix(r"\\?\").unwrap_or(&src).to_string();
 	let parent = to.parent().ok_or("사본 자리가 맞지 않다")?;
 	std::fs::create_dir_all(parent).map_err(err)?;
-	// 서명 기록은 따라가지 않는다(clone 은 refs/cppt 를 받지 않는다) : 사본은 첫 판에서 이 PC 를 승인자로 둔 새 기록을 시작하는 다른 프레젠테이션이다.
-	// 2026.11.27 : 잠깐 기록을 함께 떼어 갔다. 사본도 같은 열쇠로 승인자라 원본과 따로 봉해 늘 「갈라짐」이 되고, 프레젠테이션 id 가 같아 팀원에게 사본을 내줄 수 있었다
+	// 서명 기록은 따라가지 않는다(clone 은 refs/decko 를 받지 않는다) : 사본은 첫 판에서 이 PC 를 승인자로 둔 새 기록을 시작하는 다른 덱이다.
+	// 2026.11.27 : 잠깐 기록을 함께 떼어 갔다. 사본도 같은 열쇠로 승인자라 원본과 따로 봉해 늘 「갈라짐」이 되고, 덱 id 가 같아 팀원에게 사본을 내줄 수 있었다
 	run(parent, &["clone", "-q", "--no-hardlinks", &src, &to.to_string_lossy()]).map(|_| ())
 }
 
-/// 사본의 변경을 원본 프레젠테이션의 가지로 보낸다 — 같은 PC 에 원본 프레젠테이션이 있을 때. 없으면 CPPT 로 보내 원본에서 가져온다
+/// 사본의 변경을 원본 덱의 가지로 보낸다 — 같은 PC 에 원본 덱이 있을 때. 없으면 Decko 파일로 보내 원본에서 가져온다
 #[tauri::command(async)]
 pub fn vcs_fork_send(dir: String, name: String, by: Option<String>) -> Res<String> {
 	let d = Path::new(&dir);
-	let origin = run(d, &["remote", "get-url", "origin"]).map_err(|_| "원본을 모르는 프레젠테이션이다 (사본이 아니다)".to_string())?;
+	let origin = run(d, &["remote", "get-url", "origin"]).map_err(|_| "원본을 모르는 덱이다 (사본이 아니다)".to_string())?;
 	let o = Path::new(origin.trim());
 	if !o.join(".git").exists() {
-		return Err("원본 프레젠테이션을 이 PC 에서 찾지 못했다. CPPT 로 보내 원본에서 「사본에서 가져오기」로 받는다".into());
+		return Err("원본 덱을 이 PC 에서 찾지 못했다. Decko 파일로 보내 원본에서 「사본에서 가져오기」로 받는다".into());
 	}
 	{
 		let _l = lock(d)?;
@@ -391,25 +391,25 @@ fn name_sian(main: &Path, b: &str, name: &str, by: Option<&str>, id: &str) -> Re
 	let name = clean(name);
 	run(main, &["config", &format!("branch.{b}.description"), if name.is_empty() { id } else { &name }])?;
 	if let Some(by) = by.map(clean).filter(|x| !x.is_empty()) {
-		run(main, &["config", &format!("branch.{b}.cpptBy"), &by])?;
+		run(main, &["config", &format!("branch.{b}.deckoBy"), &by])?;
 	}
 	Ok(())
 }
 
-/// 사본 폴더의 변경을 이 프레젠테이션의 가지로 가져온다 — 이력이 이어지지 않은 프레젠테이션(사본이 아닌 프레젠테이션)이면 받지 않는다
+/// 사본 폴더의 변경을 이 덱의 가지로 가져온다 — 이력이 이어지지 않은 덱(사본이 아닌 덱)이면 받지 않는다
 #[tauri::command(async)]
 pub fn vcs_fork_fetch(dir: String, from: String, name: String, by: Option<String>) -> Res<Sian> {
 	let d = Path::new(&dir);
 	let f = Path::new(&from);
 	if !f.join(".git").exists() || !f.join("deck.json").is_file() {
-		return Err("프레젠테이션 폴더가 아니다".into());
+		return Err("덱 폴더가 아니다".into());
 	}
 	let id = new_id();
 	let b = format!("{SIAN}{id}");
 	run(d, &["fetch", "-q", "--no-tags", &f.to_string_lossy(), &format!("HEAD:refs/heads/{b}")])?;
 	if run(d, &["merge-base", &main_branch(d), &b]).is_err() {
 		let _ = run(d, &["branch", "-D", &b]);
-		return Err("이력이 이어지지 않은 프레젠테이션이다 — 이 프레젠테이션에서 떼어 간 사본만 가져온다".into());
+		return Err("이력이 이어지지 않은 덱이다 — 이 덱에서 떼어 간 사본만 가져온다".into());
 	}
 	name_sian(d, &b, &name, by.as_deref(), &id)?;
 	let mut s = sian_of(d, &id, &worktrees(d))?;
@@ -423,7 +423,7 @@ mod tests {
 	use crate::vcs::vcs_commit;
 
 	fn deck(name: &str) -> String {
-		let d = std::env::temp_dir().join(format!("cppt-branch-{name}-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-branch-{name}-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		std::fs::create_dir_all(d.join("slides")).unwrap();
 		std::fs::write(d.join("deck.json"), "{}").unwrap();
@@ -433,7 +433,7 @@ mod tests {
 		dir
 	}
 	fn wipe(dir: &str, ids: &[&str]) {
-		// 이 시험 프레젠테이션의 가지 자리째 — 앱 데이터에 빈 폴더가 쌓이지 않게
+		// 이 시험 덱의 가지 자리째 — 앱 데이터에 빈 폴더가 쌓이지 않게
 		let _ = ids;
 		let _ = std::fs::remove_dir_all(sian_dir(Path::new(dir), "x").unwrap().parent().unwrap());
 		let _ = std::fs::remove_dir_all(dir);
@@ -451,7 +451,7 @@ mod tests {
 		let s = vcs_sian_new(dir.clone(), " 표지\nA안 ".into(), Some("민수".into()), None).unwrap();
 		assert_eq!((s.name.as_str(), s.by.as_str(), s.ahead, s.behind), ("표지 A안", "민수", 0, 0));
 		let p = s.path.clone().unwrap();
-		// 가지 폴더는 그대로 프레젠테이션 — 판 남기기(잠금 · 커밋)가 된다
+		// 가지 폴더는 그대로 덱 — 판 남기기(잠금 · 커밋)가 된다
 		put(&p, "A1\na2\na3\na4\na5\n");
 		vcs_commit(p.clone(), "가지에서 고침".into(), Some("민수".into())).unwrap().unwrap();
 		let w = vcs_where(p.clone()).unwrap();
@@ -525,7 +525,7 @@ mod tests {
 		let id = vcs_fork_send(fork.clone(), "지호 제안".into(), Some("지호".into())).unwrap();
 		let l = vcs_sians(dir.clone()).unwrap();
 		assert_eq!((l.len(), l[0].id.as_str(), l[0].name.as_str(), l[0].ahead, l[0].path.is_none()), (1, id.as_str(), "지호 제안", 1, true));
-		// 가져오기도 된다 (다른 PC 에서 받은 사본) · 이력이 이어지지 않은 프레젠테이션은 받지 않는다
+		// 가져오기도 된다 (다른 PC 에서 받은 사본) · 이력이 이어지지 않은 덱은 받지 않는다
 		let s2 = vcs_fork_fetch(dir.clone(), fork.clone(), "가져온 것".into(), None).unwrap();
 		assert_eq!(s2.ahead, 1);
 		let stranger = deck("stranger");

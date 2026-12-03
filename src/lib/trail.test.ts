@@ -10,7 +10,7 @@ describe("작업 과정", () => {
 		expect(plain("가".repeat(80), 10)).toHaveLength(10);
 	});
 
-	it("도구 입력을 프레젠테이션 기준 경로 · 찾은 말 · 고친 뒤 글로 바꾼다", () => {
+	it("도구 입력을 덱 기준 경로 · 찾은 말 · 고친 뒤 글로 바꾼다", () => {
 		const rel = (p?: string) => p?.replace("C:/w/", "");
 		expect(toolInfo("Edit", { file_path: "C:/w/slides/a.html", new_string: "<p>새 제목</p>" }, rel)).toEqual({ file: "slides/a.html", note: "새 제목" });
 		expect(toolInfo("Grep", { pattern: "매출", path: "C:/w/slides" }, rel)).toEqual({ file: "slides", query: "매출" });
@@ -27,7 +27,7 @@ describe("작업 과정", () => {
 		const r = rows(tr);
 		expect(r.map((x) => x.k === "tool" ? `${x.verb}:${x.files.join(",")}${x.err ? "!" : ""}${x.end == null ? "…" : ""}` : x.k)).toEqual(["think", "read:slides/a.html,slides/b.html", "edit:slides/a.html!", "edit:slides/a.html…"]);
 		expect(openStep(tr)).toBe(tr[4]);
-		expect(tally(closeAll(tr, 4000))).toEqual({ think: 3000, read: 2, edit: 1, fail: 1 });
+		expect(tally(closeAll(tr, 4000))).toEqual({ think: 3000, read: 2, edit: 1, look: 0, fail: 1 });
 	});
 
 	it("걸린 시간", () => {

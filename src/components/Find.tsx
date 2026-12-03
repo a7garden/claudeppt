@@ -11,7 +11,8 @@ import { ZoomDialog } from "./Zoom";
 import type { SelInfo } from "./Ribbon";
 
 // 2026.12.01 : 링크 · 동작 설정 · 대체 텍스트 창도 이 자리에 뜬다 (LinkDialog.tsx)
-type Mode = "find" | "replace" | "link" | "action" | "alt" | "zoom";
+// 2026.12.03 : 선택 영역 색(Paints.tsx)도 이 자리를 쓴다. 찾기 · 링크 창과 겹치지 않게
+type Mode = "find" | "replace" | "link" | "action" | "alt" | "zoom" | "paints";
 export const useFind = create<{ open: Mode | null; show: (m: Mode) => void; close: () => void }>()((set) => ({
 	open: null,
 	show: (open) => set({ open }),
@@ -62,6 +63,8 @@ export function FindBar({ win, info }: { win: React.MutableRefObject<Window | nu
 	if (open === "action") return <ActionDialog win={win} info={info} />;
 	if (open === "alt") return <AltDialog win={win} info={info} />;
 	if (open === "zoom") return <ZoomDialog win={win} />;
+	// 선택 영역 색은 Workspace 가 띄운다. Paints.tsx 가 리본을 읽어, 여기서 부르면 찾기 막대를 쓰는 곳마다 리본이 딸려 온다
+	if (open === "paints") return null;
 	if (!open || !deck) return null;
 	const total = counts.reduce((a, b) => a + b, 0);
 	const pages = counts.filter(Boolean).length;

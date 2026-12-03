@@ -3,31 +3,33 @@
 //                「브라우저로 들어오게 하기」를 켤 때만 따로 연다(collab_lan) — 켤 때마다 방화벽 창이 뜨고 같은 망 누구나 닿기 때문
 //
 //   화면       같은 React 화면을 브라우저에 내준다 (설치 판: 앱에 담긴 화면 · 개발 실행: Vite 로 넘긴다)
-//   슬라이드    /_/d/<프레젠테이션 열쇠>/<id>[@커밋]/<경로> — deck:// 와 같은 serve() 를 쓴다 (경로 검사 · 런타임 끼우기 그대로).
+//   슬라이드    /_/d/<덱 열쇠>/<id>[@커밋]/<경로> — deck:// 와 같은 serve() 를 쓴다 (경로 검사 · 런타임 끼우기 그대로).
 //              브라우저는 슬라이드를 sandbox iframe(다른 출처)으로 연다 — 슬라이드 안 스크립트가 앱 화면에 손대거나 팀원 이름으로
-//              의도를 보내지 못하게. 그래서 슬라이드는 쿠키가 아니라 주소 안 프레젠테이션 열쇠로 연다(읽기 전용, 화면 열쇠와 다르다).
+//              의도를 보내지 못하게. 그래서 슬라이드는 쿠키가 아니라 주소 안 덱 열쇠로 연다(읽기 전용, 화면 열쇠와 다르다).
 //              슬라이드 HTML 의 CSP 는 런타임 스크립트만 허락하고(script-src nonce) connect-src 는 'none' — 쪽 글의 스크립트는 실행되지 않고, 서버로 요청도 못 한다
 //   캐시 · 압축  지금 파일은 ETag + no-cache(바뀌지 않았으면 304), 판 고정 주소(@커밋)와 해시 붙은 화면 파일은 immutable. gzip
-//   상태       호스트 화면이 프레젠테이션 · 대화 · 세션 · 판을 collab_publish 로 올리면 접속한 모든 브라우저에 /_/ws 로 보낸다.
+//   상태       호스트 화면이 덱 · 대화 · 세션 · 판을 collab_publish 로 올리면 접속한 모든 브라우저에 /_/ws 로 보낸다.
 //              새로 붙거나(다시 붙기 포함) 따라가지 못한 브라우저에는 지금 것을 통째로 다시 보낸다
 //   의도       브라우저가 하려는 일(요청 보내기 · 직접 편집 · 의견)은 호스트 화면에 「collab-intent」 사건으로 넘기고 답을 기다린다.
 //              쓰기는 호스트 한 곳에서만 — 두 화면이 같은 파일 · 대화 기록을 따로 쓰면 하나가 다른 것을 덮는다
 //   접속       누가 붙었고 어느 쪽을 보는지(members). 모든 브라우저와 호스트 화면에 알린다
 //   초대       /j/<링크 열쇠> — 공용 링크는 이름을 한 번 적고, 개인 링크는 정한 이름으로 바로 들어온다. 들어오면 기기 쿠키(HttpOnly)를 받고
-//              그 뒤로는 쿠키로 들어온다. 링크 · 기기 · 잠금은 invite.rs (앱 데이터 collab/<프레젠테이션 지문>.json, 프레젠테이션마다). 내보낸 기기는 그 자리에서 끊긴다.
+//              그 뒤로는 쿠키로 들어온다. 링크 · 기기 · 잠금은 invite.rs (앱 데이터 collab/<덱 지문>.json, 덱마다). 내보낸 기기는 그 자리에서 끊긴다.
 //              그 밖의 모든 요청에 기기 쿠키가 있어야 한다. IP 로 믿지 않는다 — 바깥 길(터널)로 온 요청은 127.0.0.1 로 보인다.
 //              팀원의 이름은 서버가 정한다(기기 이름) — 요청 · 편집 · 판의 보낸 사람이 브라우저가 적어 보낸 이름이 아니다.
 //              /_/ws · /_/rpc 는 같은 출처(Origin)에서 온 것만 — 다른 출처 페이지가 팀원 브라우저의 쿠키로 붙지 못하게
 //   앱끼리     팀원 앱은 iroh 로 이 서버에 닿는다 (p2p.rs) — 소유자 앱의 열쇠가 곧 주소라 설치 · 계정 · 같은 망이 없어도 된다.
 //              그 길로 온 요청도 127.0.0.1 에서 온 것으로 보인다 — 여기서 하는 검사(초대 링크 · 기기 쿠키 · 같은 출처)는 그대로다
-//   읽기       /_/rpc 는 허용 목록뿐 — 열려 있는 프레젠테이션 안 파일 읽기 · 판 목록. 쓰기 · 절대 경로 · 설정 · claude 실행은 없다
-//   프레젠테이션 하나    2026.11.27 : 공유는 켤 때 연 프레젠테이션 하나에 묶인다(Hub.dir). 슬라이드 · 읽기 · 사본은 그 프레젠테이션 폴더만, 장부(링크 · 기기)도 프레젠테이션마다 따로다.
-//              소유자가 다른 프레젠테이션을 열면 그 프레젠테이션 · 대화 대신 「자리 비움」만 보낸다 — 전에는 소유자가 여는 프레젠테이션을 팀원이 따라 보고,
-//              이번 실행에서 연 모든 프레젠테이션(처음 화면 미리보기 카드까지)의 파일을 프레젠테이션 열쇠로 읽을 수 있었다
+//   읽기       /_/rpc 는 허용 목록뿐 — 열려 있는 덱 안 파일 읽기 · 판 목록. 쓰기 · 절대 경로 · 설정 · claude 실행은 없다
+//   덱 하나    2026.11.27 : 공유는 켤 때 연 덱 하나에 묶인다(Hub.dir). 슬라이드 · 읽기 · 사본은 그 덱 폴더만, 장부(링크 · 기기)도 덱마다 따로다.
+//              소유자가 다른 덱을 열면 그 덱 · 대화 대신 「자리 비움」만 보낸다 — 전에는 소유자가 여는 덱을 팀원이 따라 보고,
+//              이번 실행에서 연 모든 덱(처음 화면 미리보기 카드까지)의 파일을 덱 열쇠로 읽을 수 있었다
 //   대화 나눔  2026.11.27 : 세션 공유가 꺼져 있으면 연결마다 그 사람 세션 묶음의 대화(턴)와 세션만 보낸다(pool_view).
 //              화면에서만 가리면 남의 요청 · 답 글이 팀원 PC 로 그대로 건너간다
 //   열람 제한  2026.11.27 : 소유자가 사람마다 「담당 쪽만 보이기」를 켠다(invite.rs Device.limit). 그 사람에게는 맡지 않은 쪽의 자리만 가고(limit_view),
 //              슬라이드 주소는 그 사람 몫 열쇠(member_key)라 맡은 쪽 파일만 열리며, 파일 읽기(rpc) · 「내 Claude」 사본도 같은 범위(Allow)다
+//   권한 원본  2026.12.03 : 명부에 있는 사람의 권한은 명부(trust.rs)가, 명부 밖 손님(브라우저 · 명부에 없는 앱)은 장부가 정한다(Hub::grant · decide).
+//              iroh 로 온 앱의 열쇠를 그 기기에 묶어(p2p.rs peer_of → auth → invite.rs bind) 명부의 사람과 잇는다. 열람 제한은 실시간 공유만의 일이라 늘 장부다
 
 use crate::invite::{self, Book, Why};
 use crate::{AppState, Res, err};
@@ -49,7 +51,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
-const COOKIE: &str = "cppt_d";
+const COOKIE: &str = "decko_d";
 /// 사무실 망 포트 — 처음 해 보는 자리, 쓰이고 있으면 아무 빈 포트
 const DEFAULT_PORT: u16 = 47815;
 /// 의도 하나를 기다리는 가장 긴 시간 — Claude 턴이 오래 돈다
@@ -60,7 +62,8 @@ const BEAT: Duration = Duration::from_secs(20);
 /// 브라우저가 받는 「살아 있다」 — 브라우저는 이것도 못 받으면 스스로 끊고 다시 붙는다 (collab.ts)
 const PING: &str = r#"{"t":"ping"}"#;
 /// 브라우저가 부를 수 있는 의도. 호스트 화면(collab.ts)도 같은 목록만 받는다 — 둘 다 지켜야 넘어간다
-const INTENTS: &[&str] = &["send", "stop", "newTalk", "direct", "undo", "redo", "pinAdd", "pinUpdate", "pinRemove", "pinResolve", "pinSend", "upload", "release"];
+/// 2026.12.03 : vote — 쪽 안 투표 상자에 표 하나 (polls.ts). 앱 상태 폴더에만 쓰고 덱 파일은 바꾸지 않는다
+const INTENTS: &[&str] = &["send", "stop", "newTalk", "direct", "undo", "redo", "pinAdd", "pinUpdate", "pinRemove", "pinResolve", "pinSend", "upload", "release", "vote"];
 
 #[derive(Default)]
 pub struct Collab {
@@ -72,7 +75,7 @@ pub struct Hub {
 	app: AppHandle,
 	book: Mutex<Book>,
 	book_path: PathBuf,
-	/// 앱끼리 잇는 주소 (p2p.rs) — claudeppt://<열쇠>
+	/// 앱끼리 잇는 주소 (p2p.rs) — decko://<열쇠>
 	app_base: Option<String>,
 	/// 사무실 망에 연 두 번째 입구 — (포트, 닫기). 브라우저 팀원용, 켤 때만
 	lan: Mutex<Option<(u16, oneshot::Sender<()>)>>,
@@ -81,9 +84,9 @@ pub struct Hub {
 	public: Mutex<Option<(String, &'static str)>>,
 	/// 연결 → (기기 id, 그 연결에 보내는 길) — 내보낼 때 끊는다
 	conns: Mutex<HashMap<u64, (String, mpsc::UnboundedSender<String>)>>,
-	/// 슬라이드 주소 안의 열쇠 — 공유한 프레젠테이션 파일 읽기만 된다
+	/// 슬라이드 주소 안의 열쇠 — 공유한 덱 파일 읽기만 된다
 	deck_key: Mutex<String>,
-	/// 공유한 프레젠테이션 폴더 · 제목 — 켤 때 정하고 바꾸지 않는다. 다른 프레젠테이션을 나누려면 끄고 다시 켠다
+	/// 공유한 덱 폴더 · 제목 — 켤 때 정하고 바꾸지 않는다. 다른 덱을 나누려면 끄고 다시 켠다
 	dir: PathBuf,
 	title: String,
 	port: u16,
@@ -100,6 +103,8 @@ pub struct Hub {
 	transcript_at: Mutex<HashMap<String, (String, usize)>>,
 	/// 파일 지문 캐시 — 경로 → (크기, 고친 시각, 지문)
 	hashes: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime, String)>>,
+	/// 공유한 덱의 명부와 읽은 때 (2026.12.03) — 의도마다 git 을 띄우지 않게 잠깐(ROSTER_TTL) 둔다. 명부를 고치면 collab_roster_changed 가 비운다
+	roster: Mutex<Option<(std::time::Instant, Option<crate::trust::Roster>)>>,
 }
 
 /// 호스트가 올린 상태. turns 는 따로 — 글자가 흐르는 동안 바뀐 턴만 오간다
@@ -135,7 +140,7 @@ pub struct Member {
 	since: i64,
 	/// 이 기기가 「내 PC 의 Claude」를 붙여 두었나 — 요청칸이 고르기를 보인다
 	runner: bool,
-	/// 앱의 공유 프레젠테이션 창으로 들어왔나 (2026.11.27) — 화면이 알려 온 것이라 믿을 것은 아니다. 소유자 화면이 Claude · 세션을 고르는 데만 쓴다:
+	/// 앱의 공유 덱 창으로 들어왔나 (2026.11.27) — 화면이 알려 온 것이라 믿을 것은 아니다. 소유자 화면이 Claude · 세션을 고르는 데만 쓴다:
 	/// 앱 팀원은 자기 PC 의 Claude · 자기 세션, 브라우저 팀원은 소유자의 것 (collab.ts 「send」). 브라우저인 척해도 얻는 것은 브라우저 팀원 몫뿐이다.
 	/// 알려 오기 전(None)에는 아무 대화도 보내지 않는다 — 앱 팀원에게 소유자 대화가 잠깐 건너가지 않게
 	app: Option<bool>,
@@ -148,7 +153,7 @@ pub struct Member {
 #[derive(Serialize, Clone)]
 pub struct Info {
 	port: u16,
-	/// 앱끼리 잇는 주소 — claudeppt://<이 앱의 열쇠>. 팀원은 앱의 「공유 프레젠테이션 열기」에 이 꼴의 링크를 넣는다 (p2p.rs). 못 열었으면 없다
+	/// 앱끼리 잇는 주소 — decko://<이 앱의 열쇠>. 팀원은 앱의 「공유 덱 열기」에 이 꼴의 링크를 넣는다 (p2p.rs). 못 열었으면 없다
 	app: Option<String>,
 	/// 이 서버에 닿는 주소들 — 바깥 길(있으면 맨 앞) · 사무실 망(열었으면) · 이 PC
 	bases: Vec<String>,
@@ -160,7 +165,7 @@ pub struct Info {
 	devices: Vec<DeviceView>,
 	locked: bool,
 	members: Vec<Member>,
-	/// 공유한 프레젠테이션 — 소유자 화면이 다른 프레젠테이션을 보고 있으면 「○○ 를 공유하는 중」으로 알린다
+	/// 공유한 덱 — 소유자 화면이 다른 덱을 보고 있으면 「○○ 를 공유하는 중」으로 알린다
 	deck: DeckView,
 }
 
@@ -179,7 +184,7 @@ struct TunnelView {
 #[derive(Serialize, Clone)]
 struct LinkView {
 	id: String,
-	/// 앱으로 여는 링크(claudeppt://…) — 앱끼리 잇는 길이 없으면 없다
+	/// 앱으로 여는 링크(decko://…) — 앱끼리 잇는 길이 없으면 없다
 	app: Option<String>,
 	/// 브라우저로 여는 링크 — 바깥 길(있으면) · 사무실 망 주소
 	url: String,
@@ -196,6 +201,8 @@ struct DeviceView {
 	online: bool,
 	role: invite::Role,
 	limit: bool,
+	/// 권한을 명부가 정한다 — 공유 창은 권한 고르기를 잠그고 「명부에서 정함」을 보인다
+	roster: bool,
 }
 
 /// 요청을 보낸 기기 — auth 가 쿠키(또는 「내 Claude」 열쇠)로 찾아 요청에 붙인다. key 면 열쇠로 들어왔다
@@ -206,8 +213,39 @@ struct Who {
 	key: bool,
 }
 
+/// 한 기기가 받는 권한 (2026.12.03) — 앱 열쇠가 묶여 있고 그 열쇠가 명부에 있으면 명부가, 아니면 장부가 정한다(Hub::grant)
+struct Grant {
+	role: invite::Role,
+	/// 담당 쪽만 보이기 — 사본이 있으면 지킬 수 없는 실시간 공유만의 일이라 늘 장부가 정한다
+	limit: bool,
+	/// 명부의 그 사람 이름 — 명부가 정한 권한이면 있다. 담당 · 의견 · 되돌리기가 이름으로 가르므로 기기 이름을 이것으로 맞춘다
+	person: Option<String>,
+}
+
+/// 명부를 다시 읽기 전까지 둘 시간 — 명부를 이 앱에서 고치면 바로 비우고(collab_roster_changed), 받은 변경 파일로 바뀐 것은 이만큼 뒤에 따른다
+const ROSTER_TTL: Duration = Duration::from_secs(5);
+
+/// 권한 고르기 : 묶인 앱 열쇠가 명부에 있으면 명부, 아니면 장부. 열람 제한은 늘 장부 (Hub::grant_in)
+fn decide(key: Option<&str>, ledger: invite::Role, limit: bool, roster: Option<&crate::trust::Roster>) -> Grant {
+	match key.and_then(|k| roster?.person_of(k)) {
+		Some(p) => Grant { role: from_roster(p.role), limit, person: Some(p.name.clone()) },
+		None => Grant { role: ledger, limit, person: None },
+	}
+}
+
+/// 명부의 권한을 장부의 권한으로 : 승인은 편집을 품는다
+fn from_roster(r: crate::trust::Role) -> invite::Role {
+	use crate::trust::Role as R;
+	match r {
+		R::Approve | R::Edit => invite::Role::Edit,
+		R::Assigned => invite::Role::Assigned,
+		R::Comment => invite::Role::Comment,
+		R::View => invite::Role::View,
+	}
+}
+
 /// 「내 Claude」 전용 열쇠를 싣는 머리글 (runner.rs)
-const RUNNER_KEY: &str = "x-cppt-runner";
+const RUNNER_KEY: &str = "x-decko-runner";
 
 fn now() -> i64 {
 	chrono::Utc::now().timestamp_millis()
@@ -215,8 +253,8 @@ fn now() -> i64 {
 
 use invite::same;
 
-/// 프레젠테이션마다 따로 둔 장부 (2026.11.27) — 한 프레젠테이션에 준 링크 · 들어온 기기가 다른 프레젠테이션 공유에 들어오지 못하게. 이름은 프레젠테이션 폴더 경로의 지문.
-/// 옛 collab.json(앱 하나에 하나)은 읽지 않는다 — 어느 프레젠테이션 것인지 몰라 아무 프레젠테이션에나 붙이면 지금 고친 구멍 그대로다
+/// 덱마다 따로 둔 장부 (2026.11.27) — 한 덱에 준 링크 · 들어온 기기가 다른 덱 공유에 들어오지 못하게. 이름은 덱 폴더 경로의 지문.
+/// 옛 collab.json(앱 하나에 하나)은 읽지 않는다 — 어느 덱 것인지 몰라 아무 덱에나 붙이면 지금 고친 구멍 그대로다
 fn book_file(dir: &Path) -> PathBuf {
 	let key = invite::hash(&dir.to_string_lossy().to_lowercase());
 	crate::control::data_dir().join("collab").join(format!("{}.json", &key[..16]))
@@ -243,6 +281,9 @@ impl Hub {
 		}
 		bases.push(format!("http://localhost:{}", self.port));
 		let members: Vec<Member> = self.members.lock().unwrap().values().cloned().collect();
+		let roster = self.roster();
+		let ids: Vec<String> = self.book.lock().unwrap().devices.iter().map(|d| d.id.clone()).collect();
+		let grants: HashMap<String, Grant> = ids.into_iter().map(|id| { let g = self.grant_in(roster.as_ref(), &id); (id, g) }).collect();
 		let b = self.book.lock().unwrap();
 		let t = now();
 		Info {
@@ -250,7 +291,7 @@ impl Hub {
 			app: self.app_base.clone(),
 			lan: lan.is_some(),
 			links: b.links.iter().map(|l| LinkView { id: l.id.clone(), app: self.app_base.as_ref().map(|a| format!("{a}/j/{}", l.token)), url: format!("{}/j/{}", bases[0], l.token), name: l.name.clone(), expires: l.expires, expired: l.expires.is_some_and(|e| e <= t) }).collect(),
-			devices: b.devices.iter().rev().map(|d| DeviceView { id: d.id.clone(), name: d.name.clone(), seen: d.seen, online: members.iter().any(|m| m.device == d.id), role: d.role, limit: d.limit }).collect(),
+			devices: b.devices.iter().rev().map(|d| DeviceView { id: d.id.clone(), name: d.name.clone(), seen: d.seen, online: members.iter().any(|m| m.device == d.id), role: grants.get(&d.id).map_or(d.role, |g| g.role), limit: d.limit, roster: grants.get(&d.id).is_some_and(|g| g.person.is_some()) }).collect(),
 			locked: b.locked,
 			tunnel: public.map(|(url, kind)| TunnelView { url, kind }),
 			bases,
@@ -292,10 +333,12 @@ impl Hub {
 			p => pool_view(patch, p.as_ref().and_then(|x| x.as_deref()), s),
 		};
 		let _ = conn;
-		match lim {
+		let mut p = match lim {
 			Some(name) => limit_view(&p, &name, s),
 			None => p,
-		}
+		};
+		mask_dir(&mut p);
+		p
 	}
 
 	/// 그 연결이 담당 쪽만 보면 그 사람 이름
@@ -320,7 +363,7 @@ impl Hub {
 		json!({ "t": "state", "seq": seq, "patch": patch }).to_string()
 	}
 
-	/// 담당 쪽만 보는 사람 몫 프레젠테이션 열쇠 — 프레젠테이션 열쇠와 기기에서 나온다(따로 두지 않는다). 남의 몫 열쇠는 알 수 없다
+	/// 담당 쪽만 보는 사람 몫 덱 열쇠 — 덱 열쇠와 기기에서 나온다(따로 두지 않는다). 남의 몫 열쇠는 알 수 없다
 	fn member_key(&self, device: &str) -> String {
 		invite::hash(&format!("{}:{device}", self.deck_key()))[..32].to_string()
 	}
@@ -329,7 +372,7 @@ impl Hub {
 		self.deck_key.lock().unwrap().clone()
 	}
 
-	/// 그 기기가 담당 쪽만 보면 읽어도 되는 범위 — 아니면 None(프레젠테이션 전부)
+	/// 그 기기가 담당 쪽만 보면 읽어도 되는 범위 — 아니면 None(덱 전부)
 	fn allow_for(&self, device: &str) -> Option<Allow> {
 		let name = self.book.lock().unwrap().limited(device)?;
 		Some(Allow::of(&name, &self.shared.lock().unwrap()))
@@ -337,12 +380,12 @@ impl Hub {
 
 	/// 호스트가 올린 바뀐 것을 쌓고 모두에게 보낸다
 	fn publish(&self, patch: Value) {
-		// 공유한 프레젠테이션이 아니면 그 프레젠테이션 · 대화 대신 「자리 비움」만 (소유자 화면 flush 가 먼저 막고 여기서 한 번 더)
+		// 공유한 덱이 아니면 그 덱 · 대화 대신 「자리 비움」만 (소유자 화면 flush 가 먼저 막고 여기서 한 번 더)
 		let was_away = self.shared.lock().unwrap().set.get("away").and_then(Value::as_bool) == Some(true);
 		let patch = match patch.pointer("/set/dir").and_then(Value::as_str) {
 			_ if patch.get("away").and_then(Value::as_bool) == Some(true) => away(),
 			Some(d) if Path::new(d) != self.dir => away(),
-			// 자리 비움 뒤에는 공유한 프레젠테이션을 통째로 다시 올릴 때까지(dir 이 든 것) 받지 않는다 — 다른 프레젠테이션의 턴 · 핀이 건너가지 않게
+			// 자리 비움 뒤에는 공유한 덱을 통째로 다시 올릴 때까지(dir 이 든 것) 받지 않는다 — 다른 덱의 턴 · 핀이 건너가지 않게
 			None if was_away => return,
 			_ => patch,
 		};
@@ -383,6 +426,67 @@ impl Hub {
 	}
 
 	/// 호스트 이름 — 공용 링크로 들어오는 이름이 이것과 겹치지 않게
+	/// 공유한 덱의 명부 — 서명 사슬에서 읽는다(trust::load 는 캐시를 쓴다). 사슬이 없거나 못 읽으면 None : 그러면 모두 장부를 따른다
+	fn roster(&self) -> Option<crate::trust::Roster> {
+		if let Some((at, r)) = self.roster.lock().unwrap().as_ref() {
+			if at.elapsed() < ROSTER_TTL {
+				return r.clone();
+			}
+		}
+		let r = crate::trust::load(&self.dir).ok().flatten().map(|s| s.roster);
+		*self.roster.lock().unwrap() = Some((std::time::Instant::now(), r.clone()));
+		r
+	}
+
+	/// 그 기기의 권한 (2026.12.03) — 권한의 원본은 하나다: 명부에 있는 사람은 명부, 명부 밖 손님(브라우저 · 명부에 없는 앱)은 장부.
+	/// 전에는 늘 장부였다. 명부에서 「보기만」인 사람도 링크로 들어오면 장부의 「편집」으로 고쳤고, 그 편집이 소유자 열쇠로 승인되어 메인에 들어갔다
+	fn grant(&self, device: &str) -> Grant {
+		let roster = self.roster();
+		self.grant_in(roster.as_ref(), device)
+	}
+
+	fn grant_in(&self, roster: Option<&crate::trust::Roster>, device: &str) -> Grant {
+		let (key, role, limit) = {
+			let b = self.book.lock().unwrap();
+			(b.devices.iter().find(|d| d.id == device).and_then(|d| d.key.clone()), b.role_of(device), b.limited(device).is_some())
+		};
+		decide(key.as_deref(), role, limit, roster)
+	}
+
+	/// 명부에 있는 사람의 기기 이름을 명부 이름으로 맞춘다. 바뀐 이름을 돌려준다
+	fn name_from_roster(&self, device: &str, g: &Grant) -> Option<String> {
+		let want = g.person.as_deref()?;
+		let host = self.host_name();
+		let mut b = self.book.lock().unwrap();
+		let before = b.devices.iter().find(|d| d.id == device)?.name.clone();
+		let after = b.rename(device, want, &host)?;
+		drop(b);
+		if after != before {
+			self.book_changed();
+		}
+		Some(after)
+	}
+
+	/// 붙어 있는 사람마다 권한 · 이름을 다시 정해 알린다. 장부를 먼저 읽고 놓은 뒤 접속 목록을 잡는다 — 두 자물쇠를 함께 쥐면 다른 곳의 잡는 차례와 엇갈려 멈출 수 있다
+	fn refresh_grants(&self) {
+		let roster = self.roster();
+		let devices: Vec<String> = self.members.lock().unwrap().values().filter(|m| !m.host).map(|m| m.device.clone()).collect();
+		let now: HashMap<String, (invite::Role, Option<String>)> = devices.into_iter().map(|d| {
+			let g = self.grant_in(roster.as_ref(), &d);
+			let name = self.name_from_roster(&d, &g);
+			(d, (g.role, name))
+		}).collect();
+		for m in self.members.lock().unwrap().values_mut().filter(|m| !m.host) {
+			if let Some((role, name)) = now.get(&m.device) {
+				m.role = *role;
+				if let Some(n) = name {
+					m.name = n.clone();
+				}
+			}
+		}
+		self.members_changed();
+	}
+
 	fn host_name(&self) -> Vec<String> {
 		self.members.lock().unwrap().get(&0).map(|m| m.name.clone()).into_iter().collect()
 	}
@@ -398,12 +502,12 @@ fn hub(app: &AppHandle) -> Option<Arc<Hub>> {
 	app.state::<Collab>().hub.lock().unwrap().clone()
 }
 
-/// 공유한 프레젠테이션을 소유자가 닫았을 때(다른 프레젠테이션 · 처음 화면) 보내는 상태 — 프레젠테이션 · 대화 · 세션 · 판 · 의견을 비운다. 그 프레젠테이션을 다시 열면 통째로 다시 온다(flush full)
+/// 공유한 덱을 소유자가 닫았을 때(다른 덱 · 처음 화면) 보내는 상태 — 덱 · 대화 · 세션 · 판 · 의견을 비운다. 그 덱을 다시 열면 통째로 다시 온다(flush full)
 fn away() -> Value {
 	json!({ "reset": true, "set": { "away": true, "dir": "", "id": "", "deck": null, "rev": {}, "pins": [], "sessions": [], "bind": {}, "talkKey": null, "running": null, "runs": {}, "versions": [], "releases": [], "histBy": {}, "editing": {} }, "turns": { "order": [], "put": [] } })
 }
 
-/// 담당 쪽만 보는 사람이 읽어도 되는 파일 — 맡은 쪽 HTML · 테마 · 그림 · 글꼴 · 첨부. 프레젠테이션 목차(deck.json) · 남의 쪽 · 판 기록은 아니다
+/// 담당 쪽만 보는 사람이 읽어도 되는 파일 — 맡은 쪽 HTML · 테마 · 그림 · 글꼴 · 첨부. 덱 목차(deck.json) · 남의 쪽 · 판 기록은 아니다
 pub(crate) struct Allow {
 	slides: std::collections::HashSet<String>,
 	/// 맡은 쪽 id — 핀 표시 · 스케치 그림(marks-<쪽>- · sketch-<쪽>-)을 가린다
@@ -437,12 +541,12 @@ impl Allow {
 		}
 		// 2026.12.02 : 첨부는 그 사람이 올린 것과 맡은 쪽의 핀 표시 · 스케치 그림만. 첨부 폴더를 통째로 열면
 		// 남의 쪽을 구운 핀 표시 그림(marks-<쪽>-…)과 남의 첨부가 「내 Claude」 사본으로 내려간다
-		if let Some(f) = rel.strip_prefix(".claudeppt/attach/") {
+		if let Some(f) = rel.strip_prefix(".decko/attach/") {
 			let drawn = |p: &str| f.strip_prefix(p).is_some_and(|r| self.ids.iter().any(|id| r.starts_with(&format!("{id}-"))));
 			return !f.contains('/') && (f.starts_with(&self.up) || drawn("marks-") || drawn("sketch-"));
 		}
 		// 라이브 요소(live/)는 그림처럼 쪽이 끌어 쓰는 파일이다 — 맡은 쪽만 보는 사람에게도 열어야 그 쪽의 장면이 돈다.
-		// _lib/ 는 프레젠테이션 파일이 아니라 앱이 실은 라이브러리다 (lib.rs LIBS)
+		// _lib/ 는 덱 파일이 아니라 앱이 실은 라이브러리다 (lib.rs LIBS)
 		self.slides.contains(rel) || rel == self.theme || rel.starts_with("assets/") || rel.starts_with("live/") || rel.starts_with("_lib/")
 	}
 }
@@ -492,6 +596,18 @@ fn limit_view(patch: &Value, name: &str, s: &Shared) -> Value {
 	p
 }
 
+/// 팀원에게 가는 상태의 덱 폴더 (2026.12.03) : 소유자 PC 의 절대 경로 대신 폴더 이름만 남긴 표지를 보낸다.
+/// 경로에는 Windows 사용자 이름 · 폴더 구성이 들어 있다. 팀원 화면은 이 값을 「지금 보는 덱」 표지로만 견주고(transport.ts rpc),
+/// 서버에 물을 때는 id 를 보낸다. 제목이 없을 때 보이는 이름은 마지막 조각이라 폴더 이름은 남긴다
+fn mask_dir(p: &mut Value) {
+	if let Some(Value::String(d)) = p.get_mut("set").and_then(|s| s.get_mut("dir")) {
+		if !d.is_empty() {
+			let name = d.rsplit(['/', '\\']).find(|x| !x.is_empty()).unwrap_or("").to_string();
+			*d = format!("shared/{name}");
+		}
+	}
+}
+
 /// 그 묶음 사람이 볼 몫 — 남의 세션 대화(턴) · 세션을 뺀다. want 가 None 이면(앱인지 브라우저인지 아직 모른다) 대화 · 세션을 모두 뺀다.
 /// 세션 주인은 쌓아 둔 상태(s)에서 읽는다 — 바뀐 것 안에 세션 목록이 없어도 턴이 누구 것인지 안다. 세션이 없는 턴은 소유자 묶음이다(store Session.owner)
 fn pool_view(patch: &Value, want: Option<&str>, s: &Shared) -> Value {
@@ -527,15 +643,15 @@ fn pool_view(patch: &Value, want: Option<&str>, s: &Shared) -> Value {
 
 // ── 명령 (호스트 화면) ──
 
-/// 프레젠테이션 하나(dir)를 공유한다. 이미 그 프레젠테이션을 공유하고 있으면 지금 것을 돌려준다 — 다른 프레젠테이션이면 거절한다(끄고 다시 켠다)
+/// 덱 하나(dir)를 공유한다. 이미 그 덱을 공유하고 있으면 지금 것을 돌려준다 — 다른 덱이면 거절한다(끄고 다시 켠다)
 #[tauri::command]
 pub async fn collab_start(app: AppHandle, dir: String, title: String) -> Res<Info> {
 	let dir = PathBuf::from(dir);
 	if let Some(h) = hub(&app) {
-		return if h.dir == dir { Ok(h.info()) } else { Err(format!("「{}」 프레젠테이션을 공유하고 있다", h.title)) };
+		return if h.dir == dir { Ok(h.info()) } else { Err(format!("「{}」 덱을 공유하고 있다", h.title)) };
 	}
 	if dir.as_os_str().is_empty() || !app.state::<AppState>().projects.lock().unwrap().values().any(|p| *p == dir) {
-		return Err("공유할 프레젠테이션을 먼저 연다".into());
+		return Err("공유할 덱을 먼저 연다".into());
 	}
 	let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(err)?;
 	let port = listener.local_addr().map_err(err)?.port();
@@ -568,11 +684,13 @@ pub async fn collab_start(app: AppHandle, dir: String, title: String) -> Res<Inf
 		remote_runs: Mutex::new(HashMap::new()),
 		transcript_at: Mutex::new(HashMap::new()),
 		hashes: Mutex::new(HashMap::new()),
+		roster: Mutex::new(None),
 	});
 	let (stop_tx, stop_rx) = oneshot::channel::<()>();
 	let router = routes(h.clone());
 	tauri::async_runtime::spawn(async move {
-		let _ = axum::serve(listener, router).with_graceful_shutdown(async { let _ = stop_rx.await; }).await;
+		// 연결 정보(상대 주소)를 붙인다 : iroh 로 넘긴 연결의 상대 포트로 그 앱의 열쇠를 찾는다 (peer)
+		let _ = axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(async { let _ = stop_rx.await; }).await;
 	});
 	let c = app.state::<Collab>();
 	*c.hub.lock().unwrap() = Some(h.clone());
@@ -612,7 +730,7 @@ pub fn collab_link_remove(app: AppHandle, id: String) -> Res<Info> {
 }
 
 /// 사람을 내보낸다 — 같은 이름의 기기 모두(권한 · 열람 제한처럼 사람 단위). 붙어 있으면 그 자리에서 끊고, 기기 열쇠를 지워 다시 들어오려면 새 링크가 있어야 한다.
-/// 2026.12.02 : 프레젠테이션 열쇠도 바꾼다 — 슬라이드 주소의 프레젠테이션 열쇠는 쿠키 없이 프레젠테이션 파일을 열어, 그대로 두면 내보낸 사람이 공유를 끌 때까지 계속 읽는다.
+/// 2026.12.02 : 덱 열쇠도 바꾼다 — 슬라이드 주소의 덱 열쇠는 쿠키 없이 덱 파일을 열어, 그대로 두면 내보낸 사람이 공유를 끌 때까지 계속 읽는다.
 /// 남은 사람은 다시 붙으며 새 열쇠를 받는다(화면은 잠깐 「연결 중」). 그 사람 몫 개인 링크도 지운다 — 같은 링크로 바로 돌아오지 못하게
 #[tauri::command]
 pub fn collab_kick(app: AppHandle, device: String) -> Res<Info> {
@@ -648,21 +766,29 @@ pub fn collab_kick(app: AppHandle, device: String) -> Res<Info> {
 #[tauri::command]
 pub fn collab_role(app: AppHandle, device: String, role: invite::Role) -> Res<Info> {
 	let h = hub(&app).ok_or("협업이 꺼져 있다")?;
+	// 명부에 있는 사람의 권한은 명부에서 바꾼다 (2026.12.03) — 장부를 바꿔도 따르지 않으니 바뀐 척하지 않는다
+	if h.grant(&device).person.is_some() {
+		return Err("명부에 있는 사람의 권한은 변경 기록 창 위 명부에서 바꿉니다".into());
+	}
 	if !h.book.lock().unwrap().set_role(&device, role) {
 		return Err("그 기기가 장부에 없다".into());
 	}
-	// 장부를 먼저 읽고 놓은 뒤 접속 목록을 잡는다 — 두 자물쇠를 함께 쥐면 다른 곳의 잡는 차례와 엇갈려 멈출 수 있다
-	let roles: HashMap<String, invite::Role> = h.book.lock().unwrap().devices.iter().map(|d| (d.id.clone(), d.role)).collect();
-	for m in h.members.lock().unwrap().values_mut().filter(|m| !m.host) {
-		m.role = roles.get(&m.device).copied().unwrap_or_default();
-	}
-	h.members_changed();
+	h.refresh_grants();
 	h.book_changed();
 	Ok(h.info())
 }
 
+/// 명부가 바뀌었다 (2026.12.03) — 소유자 화면이 명부를 고치거나 받은 뒤 부른다. 다시 읽고 붙어 있는 사람의 권한 · 이름을 맞춘다
+#[tauri::command]
+pub fn collab_roster_changed(app: AppHandle) -> Option<Info> {
+	let h = hub(&app)?;
+	*h.roster.lock().unwrap() = None;
+	h.refresh_grants();
+	Some(h.info())
+}
+
 /// 담당 쪽만 보이게 한다 (2026.11.27) — 그 사람(같은 이름의 기기 모두)에게. 붙어 있는 연결 · 「내 Claude」를 끊어 다시 붙게 한다 —
-/// 프레젠테이션 열쇠 · 받은 상태 · 사본을 새 범위로 다시 받는다 (이미 본 것은 그 화면에 남아 있다). 켤 때는 프레젠테이션 전체 열쇠도 바꾼다
+/// 덱 열쇠 · 받은 상태 · 사본을 새 범위로 다시 받는다 (이미 본 것은 그 화면에 남아 있다). 켤 때는 덱 전체 열쇠도 바꾼다
 #[tauri::command]
 pub fn collab_limit(app: AppHandle, device: String, on: bool) -> Res<Info> {
 	let h = hub(&app).ok_or("협업이 꺼져 있다")?;
@@ -677,7 +803,7 @@ pub fn collab_limit(app: AppHandle, device: String, on: bool) -> Res<Info> {
 	for m in h.members.lock().unwrap().values_mut().filter(|m| ids.contains(&m.device)) {
 		m.limit = on;
 	}
-	// 켤 때는 프레젠테이션 전체 열쇠를 바꾸고 모두 다시 붙게 한다 — 프레젠테이션 열쇠는 모두에게 같아, 제한 전에 받아 둔 열쇠로 남의 쪽 파일을 계속 열 수 있다.
+	// 켤 때는 덱 전체 열쇠를 바꾸고 모두 다시 붙게 한다 — 덱 열쇠는 모두에게 같아, 제한 전에 받아 둔 열쇠로 남의 쪽 파일을 계속 열 수 있다.
 	// 다른 사람은 다시 붙으며 새 열쇠를 받는다(화면은 잠깐 「연결 중」). 끌 때는 그 사람만
 	if on {
 		*h.deck_key.lock().unwrap() = uuid::Uuid::new_v4().simple().to_string();
@@ -753,10 +879,10 @@ pub async fn collab_tunnel(app: AppHandle, on: bool) -> Res<Info> {
 	Ok(h.info())
 }
 
-/// 다른 사람의 공유 프레젠테이션에 이 앱으로 들어간다 (2026.11.26) — 초대 링크나 들어간 적 있는 주소를 이 앱의 새 창으로 연다.
-/// 앱 링크(claudeppt://<열쇠>/…)면 이 PC 안 출입구를 열어 소유자 앱에 잇고(p2p.rs) 창은 그 출입구를 연다.
-/// 돌려주는 것은 소유자 이름(p2p::canon) — 공유 프레젠테이션 목록 · 「내 Claude」가 이것으로 소유자를 가린다
-/// 창 안은 호스트가 내준 화면이라 협업 브라우저와 똑같이 돈다(__CPPT_REMOTE__ → transport.ts 의 remote).
+/// 다른 사람의 공유 덱에 이 앱으로 들어간다 (2026.11.26) — 초대 링크나 들어간 적 있는 주소를 이 앱의 새 창으로 연다.
+/// 앱 링크(decko://<열쇠>/…)면 이 PC 안 출입구를 열어 소유자 앱에 잇고(p2p.rs) 창은 그 출입구를 연다.
+/// 돌려주는 것은 소유자 이름(p2p::canon) — 공유 덱 목록 · 「내 Claude」가 이것으로 소유자를 가린다
+/// 창 안은 호스트가 내준 화면이라 협업 브라우저와 똑같이 돈다(__DECKO_REMOTE__ → transport.ts 의 remote).
 /// 권한(capabilities/default.json)은 main 창에만 있다 — 남의 PC 가 내준 스크립트가 이 PC 의 파일 · claude · 설정을 부르지 못하게.
 /// 기기 쿠키는 앱의 웹뷰 저장소에 남아, 다음에는 주소만으로 다시 들어온다. 같은 호스트는 창 하나 (다시 열면 그 창으로)
 #[tauri::command]
@@ -764,7 +890,7 @@ pub async fn collab_join(app: AppHandle, url: String) -> Res<String> {
 	let canon = crate::p2p::canon(&url)?;
 	let origin = crate::p2p::reach(&app, &canon).await?;
 	let u = tauri::Url::parse(&format!("{origin}{}", path_of(&url))).map_err(|_| "링크가 올바르지 않다".to_string())?;
-	let host = if crate::p2p::id_of(&canon).is_some() { "공유 프레젠테이션".to_string() } else { u.host_str().unwrap_or("").to_string() };
+	let host = if crate::p2p::id_of(&canon).is_some() { "공유 덱".to_string() } else { u.host_str().unwrap_or("").to_string() };
 	let label = join_label(&canon);
 	if let Some(w) = app.get_webview_window(&label) {
 		let _ = w.unminimize();
@@ -793,7 +919,7 @@ pub async fn collab_join(app: AppHandle, url: String) -> Res<String> {
 	);
 	tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(u))
 		.on_navigation(move |to| to.origin().ascii_serialization() == allow)
-		.title(format!("ClaudePPT · {host}"))
+		.title(format!("Decko · {host}"))
 		.inner_size(1440.0, 900.0)
 		.min_inner_size(900.0, 600.0)
 		.decorations(false)
@@ -801,7 +927,7 @@ pub async fn collab_join(app: AppHandle, url: String) -> Res<String> {
 		.center()
 		// 파일 · 쪽 끌어 놓기를 화면(HTML)이 받게 — Tauri 가 가로채면 첨부 · 쪽 끌어 놓기가 먹지 않는다
 		.disable_drag_drop_handler()
-		.initialization_script("window.__CPPT_REMOTE__ = true;")
+		.initialization_script("window.__DECKO_REMOTE__ = true;")
 		.build()
 		.map_err(err)?;
 	Ok(canon)
@@ -817,14 +943,14 @@ fn path_of(url: &str) -> String {
 	if rest.is_empty() { "/".into() } else { rest }
 }
 
-/// 공유 프레젠테이션 창의 이름 — 소유자(p2p::canon)마다 하나. 내 PC 의 Claude(runner.rs)가 이 창에서 기기 쿠키를 읽는다
+/// 공유 덱 창의 이름 — 소유자(p2p::canon)마다 하나. 내 PC 의 Claude(runner.rs)가 이 창에서 기기 쿠키를 읽는다
 pub fn join_label(origin: &str) -> String {
 	format!("join-{}", etag(origin.as_bytes()).trim_matches('"'))
 }
 
-/// 눌린 초대 링크 (2026.11.27) — 메신저 · 브라우저에서 claudeppt://… 를 누르면 Windows 가 이 앱을 그 링크와 함께 켠다.
+/// 눌린 초대 링크 (2026.11.27) — 메신저 · 브라우저에서 decko://… 를 누르면 Windows 가 이 앱을 그 링크와 함께 켠다.
 /// 앱이 떠 있으면 단일 실행(lib.rs)이 새로 켜지 않고 떠 있는 앱에 넘긴다. 들어가기는 주 창 화면이 한다(Home joinShared) —
-/// 들어간 프레젠테이션을 「공유 프레젠테이션」에 남기는 것도 거기라서. 화면이 아직 뜨기 전에 온 링크는 여기 쌓아 두었다가 화면이 가져간다
+/// 들어간 덱을 「공유 덱」에 남기는 것도 거기라서. 화면이 아직 뜨기 전에 온 링크는 여기 쌓아 두었다가 화면이 가져간다
 #[derive(Default)]
 pub struct JoinLinks(Mutex<Vec<String>>);
 
@@ -835,7 +961,7 @@ pub fn links_opened(app: &AppHandle, urls: impl IntoIterator<Item = String>) {
 	}
 	app.state::<JoinLinks>().0.lock().unwrap().extend(urls);
 	if let Some(w) = app.get_webview_window("main") {
-		// 프레젠테이션 창이 남아 main 을 숨겼으면 다시 보인다 — 들어가기 대화 상자는 main 화면이 띄운다 (windows.rs)
+		// 덱 창이 남아 main 을 숨겼으면 다시 보인다 — 들어가기 대화 상자는 main 화면이 띄운다 (windows.rs)
 		let _ = w.show();
 		let _ = w.unminimize();
 		let _ = w.set_focus();
@@ -859,6 +985,17 @@ pub async fn collab_tools() -> crate::tunnel::Tools {
 const CLOSE: &str = "\u{0}close";
 
 /// 끈다 — 붙어 있던 브라우저는 모두 끊긴다
+/// 앱이 꺼진다 (2026.12.03) — 공유 중이면 참여자에게 「공유를 껐다」를 보내고 잠깐 기다린다. 소유자 화면이 끄지 못하고 꺼지는 길
+/// (업데이트 뒤 다시 켜기 · 창 없이 끄기)에서도 참여자가 「다시 연결하는 중」만 보지 않게. 프로세스가 바로 끝나 보낼 틈을 준다
+pub fn farewell(app: &AppHandle) {
+	let state = app.state::<Collab>();
+	if state.hub.lock().unwrap().is_none() {
+		return;
+	}
+	collab_stop(state);
+	std::thread::sleep(Duration::from_millis(500));
+}
+
 #[tauri::command]
 pub fn collab_stop(state: State<Collab>) {
 	if let Some(tx) = state.stop.lock().unwrap().take() {
@@ -906,8 +1043,8 @@ pub struct BookSeen {
 	at: i64,
 }
 
-/// 처음 화면 「내가 공유함」 (2026.12.03): 프레젠테이션마다 장부(collab/<지문>.json)가 있으면 그 공유 흔적. 없으면 null.
-/// 처음 화면이 따로 남기는 기록(catalog hosted)보다 먼저 공유한 프레젠테이션도 표시하려고 읽는다. 읽기만 하고 링크 · 기기 열쇠는 내주지 않는다
+/// 처음 화면 「내가 공유함」 (2026.12.03): 덱마다 장부(collab/<지문>.json)가 있으면 그 공유 흔적. 없으면 null.
+/// 처음 화면이 따로 남기는 기록(catalog hosted)보다 먼저 공유한 덱도 표시하려고 읽는다. 읽기만 하고 링크 · 기기 열쇠는 내주지 않는다
 #[tauri::command]
 pub fn collab_books(dirs: Vec<String>) -> Vec<Option<BookSeen>> {
 	dirs.iter()
@@ -986,7 +1123,7 @@ fn cookie_of(headers: &HeaderMap) -> Option<String> {
 /// 기기 쿠키 검사. 찾은 기기를 요청에 붙인다(Who). 초대 링크 · 슬라이드 · 런타임은 저마다 따로 본다
 async fn auth(Ax(h): Ax<Arc<Hub>>, mut req: Request, next: Next) -> Response {
 	let path = req.uri().path();
-	// 슬라이드는 주소 안 프레젠테이션 열쇠로(처리기가 본다), 런타임은 누구에게나 같은 코드라 열쇠 없이, 초대 링크는 링크 열쇠로
+	// 슬라이드는 주소 안 덱 열쇠로(처리기가 본다), 런타임은 누구에게나 같은 코드라 열쇠 없이, 초대 링크는 링크 열쇠로
 	if path.starts_with("/_/d/") || path == "/__rt.js" || path.starts_with("/j/") {
 		return next.run(req).await;
 	}
@@ -995,6 +1132,12 @@ async fn auth(Ax(h): Ax<Arc<Hub>>, mut req: Request, next: Next) -> Response {
 		return StatusCode::FORBIDDEN.into_response();
 	}
 	let mut who = cookie_of(req.headers()).and_then(|c| h.book.lock().unwrap().device(&c, now())).map(|d| Who { device: d.id, name: d.name, key: false });
+	// iroh 로 온 연결이면 상대 앱의 열쇠를 기기에 묶는다(처음 한 번). 명부에 있는 사람인지는 이 열쇠로 가린다 (Hub::grant)
+	if let (Some(w), Some(k)) = (&who, peer(&req)) {
+		if h.book.lock().unwrap().bind(&w.device, &k) {
+			h.book_changed();
+		}
+	}
 	// 「내 Claude」(runner.rs)는 전용 열쇠로도 붙는다 — /_/runner 밖에서는 받지 않는다(화면 · 의도에는 못 쓴다)
 	if who.is_none() && path.starts_with("/_/runner") {
 		let key = req.headers().get(RUNNER_KEY).and_then(|v| v.to_str().ok()).map(String::from);
@@ -1007,6 +1150,13 @@ async fn auth(Ax(h): Ax<Arc<Hub>>, mut req: Request, next: Next) -> Response {
 		}
 		None => page(StatusCode::UNAUTHORIZED, DENIED),
 	}
+}
+
+/// 이 요청이 iroh 로 온 앱에서 왔으면 그 앱의 열쇠 — 협업 서버(127.0.0.1)로 넘긴 TCP 의 상대 포트로 찾는다 (p2p.rs peer_of).
+/// 사무실 망 서버는 연결 정보를 붙이지 않아 늘 None 이다
+fn peer(req: &Request) -> Option<String> {
+	let c = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()?;
+	c.0.ip().is_loopback().then(|| crate::p2p::peer_of(c.0.port())).flatten()
 }
 
 fn page(status: StatusCode, html: &str) -> Response {
@@ -1031,7 +1181,7 @@ fn refused(headers: &HeaderMap, why: Why) -> Response {
 	page(StatusCode::FORBIDDEN, &format!("{HEAD}<p>{msg}</p>"))
 }
 
-const HEAD: &str = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>ClaudePPT</title><style>body{font:15px system-ui,sans-serif;padding:48px;max-width:420px;margin:auto;color:#222}input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #bbb}button{background:#222;color:#fff;border:0;margin-left:6px}</style><h2 style=\"font-size:18px\">ClaudePPT</h2>";
+const HEAD: &str = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Decko</title><style>body{font:15px system-ui,sans-serif;padding:48px;max-width:420px;margin:auto;color:#222}input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #bbb}button{background:#222;color:#fff;border:0;margin-left:6px}</style><h2 style=\"font-size:18px\">Decko</h2>";
 
 /// 터널(Cloudflare · Tailscale)은 TLS 를 끊고 이 서버에는 HTTP 로 넣으면서 X-Forwarded-Proto · CF-Visitor 에 https 를 남긴다.
 /// 그때만 Secure — 사무실 HTTP 에서는 Secure 쿠키가 저장되지 않아 입장이 막힌다.
@@ -1094,7 +1244,7 @@ async fn join(Ax(h): Ax<Arc<Hub>>, axum::extract::Path(token): axum::extract::Pa
 	signed_in(&secret, &headers)
 }
 
-const DENIED: &str = "<!doctype html><meta charset=utf-8><title>ClaudePPT</title><body style=\"font:15px system-ui;padding:40px\"><p>초대 링크로 들어와 주세요. 호스트에게 링크를 받아 주세요.</p><p>Please open the invite link. Ask the host for one.</p>";
+const DENIED: &str = "<!doctype html><meta charset=utf-8><title>Decko</title><body style=\"font:15px system-ui;padding:40px\"><p>초대 링크로 들어와 주세요. 호스트에게 링크를 받아 주세요.</p><p>Please open the invite link. Ask the host for one.</p>";
 
 /// 요청을 보낸 페이지가 이 서버에서 온 것인가 — Origin 의 호스트:포트가 Host 와 같아야 한다.
 /// 브라우저는 WebSocket 연결과 POST fetch 에 늘 Origin 을 붙인다. sandbox 슬라이드는 「null」이라 걸린다
@@ -1126,7 +1276,7 @@ fn cached(mut r: Response, immutable: bool) -> Response {
 }
 
 async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract::Path<(String, String)>, headers: HeaderMap, uri: Uri) -> Response {
-	// 프레젠테이션 열쇠면 프레젠테이션 전부, 담당 쪽만 보는 사람 몫 열쇠면 그 사람이 읽어도 되는 파일만
+	// 덱 열쇠면 덱 전부, 담당 쪽만 보는 사람 몫 열쇠면 그 사람이 읽어도 되는 파일만
 	let allow = if same(&key, &h.deck_key()) {
 		None
 	} else {
@@ -1137,7 +1287,7 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 		}
 	};
 	let rest = uri.path()["/_/d/".len() + key.len()..].to_string();
-	// 공유한 프레젠테이션의 id 만 — serve() 는 이 앱이 연 모든 프레젠테이션(처음 화면 미리보기 카드까지)을 내준다
+	// 공유한 덱의 id 만 — serve() 는 이 앱이 연 모든 덱(처음 화면 미리보기 카드까지)을 내준다
 	let head = rest.trim_start_matches('/').split('/').next().unwrap_or("");
 	let Some(dir) = h.shared_dir(head.split('@').next().unwrap_or("")) else {
 		return StatusCode::NOT_FOUND.into_response();
@@ -1152,7 +1302,7 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 	if private(&dir, &rel) {
 		return StatusCode::NOT_FOUND.into_response();
 	}
-	// 비디오 · 오디오의 조각 요청(Range)도 넘긴다 — 공유 프레젠테이션 창에서도 건너뛰기가 된다
+	// 비디오 · 오디오의 조각 요청(Range)도 넘긴다 — 공유 덱 창에서도 건너뛰기가 된다
 	let r = crate::serve(&h.app, &rest, headers.get(header::RANGE).and_then(|v| v.to_str().ok()));
 	if r.status() != StatusCode::OK {
 		return r.map(Body::from);
@@ -1169,7 +1319,7 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 	}
 	let mut r = r.map(Body::from);
 	let hd = r.headers_mut();
-	// sandbox 슬라이드(출처 없음)가 글꼴 · 그림을 읽으려면 필요하다. 프레젠테이션 열쇠가 곧 허락이라 쿠키를 쓰지 않는다
+	// sandbox 슬라이드(출처 없음)가 글꼴 · 그림을 읽으려면 필요하다. 덱 열쇠가 곧 허락이라 쿠키를 쓰지 않는다
 	hd.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
 	hd.insert(header::ETAG, HeaderValue::from_str(&tag).unwrap());
 	if html {
@@ -1216,12 +1366,12 @@ async fn front(Ax(h): Ax<Arc<Hub>>, uri: Uri) -> Response {
 	}
 }
 
-/// 읽기만 — 열려 있는 프레젠테이션(id) 안
+/// 읽기만 — 열려 있는 덱(id) 안
 async fn rpc(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<Who>, axum::Json(q): axum::Json<Value>) -> Response {
 	let cmd = q["cmd"].as_str().unwrap_or("");
 	let a = &q["args"];
 	let dir = a["id"].as_str().and_then(|id| h.shared_dir(id));
-	let Some(dir) = dir else { return (StatusCode::NOT_FOUND, "프레젠테이션이 열려 있지 않다").into_response() };
+	let Some(dir) = dir else { return (StatusCode::NOT_FOUND, "덱이 열려 있지 않다").into_response() };
 	let rel = a["rel"].as_str().unwrap_or("");
 	// 담당 쪽만 보는 사람 — 읽어도 되는 파일만, 변경 기록은 빈 것
 	if let Some(al) = h.allow_for(&who.device) {
@@ -1262,10 +1412,13 @@ async fn conn(h: Arc<Hub>, who: Who, mut socket: WebSocket) {
 	let (direct, mut inbox) = mpsc::unbounded_channel::<String>();
 	let mut rx = h.tx.subscribe();
 	h.conns.lock().unwrap().insert(id, (who.device.clone(), direct.clone()));
-	let (role, limit) = { let b = h.book.lock().unwrap(); (b.role_of(&who.device), b.limited(&who.device).is_some()) };
+	let g = h.grant(&who.device);
+	let name = h.name_from_roster(&who.device, &g).unwrap_or_else(|| who.name.clone());
+	let (role, limit) = (g.role, g.limit);
+	let who = Who { name, ..who };
 	h.members.lock().unwrap().insert(id, Member { conn: id, device: who.device.clone(), name: who.name.clone(), slide: None, host: false, since: now(), runner: h.runners.lock().unwrap().contains_key(&who.device), app: None, role, limit });
 	h.members_changed();
-	// 담당 쪽만 보는 사람은 그 사람 몫 프레젠테이션 열쇠 — 맡은 쪽 파일만 열린다
+	// 담당 쪽만 보는 사람은 그 사람 몫 덱 열쇠 — 맡은 쪽 파일만 열린다
 	let key = if limit { h.member_key(&who.device) } else { h.deck_key() };
 	let hello = json!({ "t": "hello", "conn": id, "deckKey": key, "name": who.name }).to_string();
 	// 지금 상태는 화면이 앱인지 브라우저인지 알려 온 뒤에 준다(on_message 「hello」 → SNAP) — 볼 세션 묶음이 그것으로 정해진다
@@ -1342,8 +1495,8 @@ fn on_message(h: &Arc<Hub>, conn: u64, direct: &mpsc::UnboundedSender<String>, t
 				return;
 			}
 			let (who, device) = h.members.lock().unwrap().get(&conn).map(|x| (x.name.clone(), x.device.clone())).unwrap_or_default();
-			// 권한은 장부에서 그때 읽는다 — 소유자가 방금 바꿨으면 바로 따른다 (접속 목록의 role 은 화면에 보이는 몫)
-			let (role, limit) = { let b = h.book.lock().unwrap(); (b.role_of(&device), b.limited(&device).is_some()) };
+			// 권한은 그때 읽는다(명부 · 장부, Hub::grant) — 소유자가 방금 바꿨으면 바로 따른다 (접속 목록의 role 은 화면에 보이는 몫)
+			let Grant { role, limit, .. } = h.grant(&device);
 			if !role.allows(&name) {
 				let _ = direct.send(json!({ "t": "reply", "id": cid, "ok": false, "error": "denied" }).to_string());
 				return;
@@ -1379,13 +1532,13 @@ fn on_message(h: &Arc<Hub>, conn: u64, direct: &mpsc::UnboundedSender<String>, t
 // 2026.11.26 : 팀원이 「내 PC 의 Claude」로 보낸 턴도 소유자 앱이 지금처럼 지휘한다(줄 세우기 · 대화 · 판 · 그림 채우기).
 // claude 프로세스만 팀원 PC 의 사본 폴더에서 돈다. 그래서 겪는 것이 소유자 Claude 와 같다:
 //   출력 줄      팀원 PC 가 보낸 줄을 이 PC 의 「claude」 사건으로 그대로 낸다 — 대화칸 · 도구 목록 · 세션 id 가 같은 코드로 돈다
-//   파일 쓰기    Claude 가 사본에 쓰는 즉시 그 파일을 보낸다(put). 여기서는 프레젠테이션이 아니라 그 턴의 작업 사본(vcs.rs)에 쓰고,
-//                턴이 끝나면 소유자 화면이 묶음 하나로 프레젠테이션 위에 얹는다 (2026.11.27 — 전에는 프레젠테이션에 바로 써서 그 사이 고친 것을 덮었다)
-//   사본 맞추기  /_/runner/manifest · file 로 받고, 프레젠테이션이 바뀌면 바뀐 경로를 알린다(files_changed) — Claude 는 늘 최신 파일을 읽는다
-//   대화 기록    이어 쓸 세션이면 기록 글을 함께 보내고, 끝나면 늘어난 뒷부분을 받아 프레젠테이션에 남긴다 — 누가 어느 PC 에서 이어 써도 맥락이 같다.
+//   파일 쓰기    Claude 가 사본에 쓰는 즉시 그 파일을 보낸다(put). 여기서는 덱이 아니라 그 턴의 작업 사본(vcs.rs)에 쓰고,
+//                턴이 끝나면 소유자 화면이 묶음 하나로 덱 위에 얹는다 (2026.11.27 — 전에는 덱에 바로 써서 그 사이 고친 것을 덮었다)
+//   사본 맞추기  /_/runner/manifest · file 로 받고, 덱이 바뀌면 바뀐 경로를 알린다(files_changed) — Claude 는 늘 최신 파일을 읽는다
+//   대화 기록    이어 쓸 세션이면 기록 글을 함께 보내고, 끝나면 늘어난 뒷부분을 받아 덱에 남긴다 — 누가 어느 PC 에서 이어 써도 맥락이 같다.
 //                그 PC 가 마지막으로 이어 쓴 뒤 아무도 이어 쓰지 않았으면 기록을 다시 보내지 않는다 (기록은 수 MB 까지 커진다 — 바깥 길에서 시작이 늦었다)
-//   경로        출력 줄 안의 사본 경로는 팀원 PC 가 표시(DECK_MARK)로 바꿔 보내고 여기서 프레젠테이션 경로로 채운다 — 서로의 PC 경로(사용자 이름)가 건너가지 않는다
-// 받는 쓰기는 그 기기의 턴이 도는 동안, 그 턴의 작업 사본 안, .git · .claudeppt 밖만. 팀원 PC 가 소유자 PC 의 다른 곳을 건드리지 못하게
+//   경로        출력 줄 안의 사본 경로는 팀원 PC 가 표시(DECK_MARK)로 바꿔 보내고 여기서 덱 경로로 채운다 — 서로의 PC 경로(사용자 이름)가 건너가지 않는다
+// 받는 쓰기는 그 기기의 턴이 도는 동안, 그 턴의 작업 사본 안, .git · .decko 밖만. 팀원 PC 가 소유자 PC 의 다른 곳을 건드리지 못하게
 
 /// 팀원 PC 의 Claude 연결 하나
 struct Runner {
@@ -1394,36 +1547,36 @@ struct Runner {
 }
 
 /// 출력 줄 안에서 사본 폴더 자리를 가리키는 표시 — runner.rs 와 같아야 한다. JSON 글 안에서 역슬래시로 쓴 경로 · 빗금으로 쓴 경로
-pub const DECK_MARK: &str = "@@CPPT_DECK@@";
-pub const DECK_MARK_FWD: &str = "@@CPPT_DECK_FWD@@";
+pub const DECK_MARK: &str = "@@DECKO_DECK@@";
+pub const DECK_MARK_FWD: &str = "@@DECKO_DECK_FWD@@";
 
 /// 팀원 PC 에서 도는 턴
 struct RemoteRun {
 	device: String,
-	/// 프레젠테이션 폴더 — 세션 기록을 남기는 곳
+	/// 덱 폴더 — 세션 기록을 남기는 곳
 	dir: PathBuf,
-	/// 이 턴의 작업 사본 (vcs.rs 「작업 사본」) — 팀원 PC 가 보낸 파일은 프레젠테이션이 아니라 여기에 쓴다. 끝나면 소유자 화면이 프레젠테이션 위에 얹는다
+	/// 이 턴의 작업 사본 (vcs.rs 「작업 사본」) — 팀원 PC 가 보낸 파일은 덱이 아니라 여기에 쓴다. 끝나면 소유자 화면이 덱 위에 얹는다
 	work: PathBuf,
 	done: Option<oneshot::Sender<Value>>,
 }
 
 /// 사본에 넣는 파일인가 — 판 이력 · 앱 상태는 빼고, 턴이 읽는 첨부 · 판 펼침은 넣는다
 fn mirrored(rel: &str) -> bool {
-	// Windows 는 대소문자를 가리지 않는다 — .GIT/config · .CLAUDEPPT/talk.json 도 같은 파일이다
+	// Windows 는 대소문자를 가리지 않는다 — .GIT/config · .DECKO/talk.json 도 같은 파일이다
 	let rel = &rel.to_lowercase();
 	!rel.is_empty()
 		&& !rel.starts_with(".git")
 		&& !rel.starts_with("releases/")
-		&& (!rel.starts_with(".claudeppt/") || rel.starts_with(".claudeppt/attach/") || rel.starts_with(".claudeppt/versions/"))
+		&& (!rel.starts_with(".decko/") || rel.starts_with(".decko/attach/") || rel.starts_with(".decko/versions/"))
 }
 
-/// 팀원 PC 가 써도 되는 파일인가 — Claude 가 고치는 프레젠테이션 파일만
+/// 팀원 PC 가 써도 되는 파일인가 — Claude 가 고치는 덱 파일만
 fn writable(rel: &str) -> bool {
 	let rel = &rel.to_lowercase();
-	!rel.contains(':') && !rel.is_empty() && !rel.starts_with(".git") && !rel.starts_with(".claudeppt") && !rel.starts_with("releases/") && !rel.contains("..") && !rel.starts_with('/')
+	!rel.contains(':') && !rel.is_empty() && !rel.starts_with(".git") && !rel.starts_with(".decko") && !rel.starts_with("releases/") && !rel.contains("..") && !rel.starts_with('/')
 }
 
-/// 프레젠테이션 안 경로를 디스크의 실제 이름으로 푼 칸들 — 소문자, 끝의 점 · 빈칸을 뗀다. 프레젠테이션 밖이거나 이름에 「:」(NTFS 대체 흐름)가 있으면 None.
+/// 덱 안 경로를 디스크의 실제 이름으로 푼 칸들 — 소문자, 끝의 점 · 빈칸을 뗀다. 덱 밖이거나 이름에 「:」(NTFS 대체 흐름)가 있으면 None.
 /// 글자만 견주면 Windows 가 같은 파일로 여는 .GIT · 「.git.」 · 8.3 짧은 이름(GIT~1)이 지나간다. 있는 칸까지는 canonicalize 가 실제 이름을 준다
 fn real_parts(dir: &Path, rel: &str) -> Option<Vec<String>> {
 	if rel.contains(':') {
@@ -1438,21 +1591,21 @@ fn real_parts(dir: &Path, rel: &str) -> Option<Vec<String>> {
 /// 팀원이 열어 보는 앱 상태 폴더 — 첨부 · 판 사본(@#N) · 점검 결과
 const SHOWN: [&str; 4] = ["attach", "versions", "check", "audit"];
 
-/// 팀원에게 내주지 않는 파일인가 (2026.12.02) — git 저장소와, 앱 상태(.claudeppt) 가운데 SHOWN 밖(대화 · Claude 세션 기록 · 핀 · 실행 파일).
-/// 프레젠테이션 전부를 보는 사람도 그렇다: 대화는 사람마다 나눠 보내는데(pool_view) 파일로 읽으면 그 나눔이 무너진다
+/// 팀원에게 내주지 않는 파일인가 (2026.12.02) — git 저장소와, 앱 상태(.decko) 가운데 SHOWN 밖(대화 · Claude 세션 기록 · 핀 · 실행 파일).
+/// 덱 전부를 보는 사람도 그렇다: 대화는 사람마다 나눠 보내는데(pool_view) 파일로 읽으면 그 나눔이 무너진다
 fn private(dir: &Path, rel: &str) -> bool {
 	let Some(p) = real_parts(dir, rel) else { return true };
-	p.iter().any(|x| x == ".git") || (p.first().is_some_and(|x| x == ".claudeppt") && !p.get(1).is_some_and(|x| SHOWN.contains(&x.as_str())))
+	p.iter().any(|x| x == ".git") || (p.first().is_some_and(|x| x == ".decko") && !p.get(1).is_some_and(|x| SHOWN.contains(&x.as_str())))
 }
 
 /// 팀원 PC 가 써도 되는 곳인가 — writable 을 지난 뒤 실제 이름으로 한 번 더. 작업 사본(git worktree)의 .git 은 파일이라,
 /// 덮으면 git 폴더를 남이 쓴 곳으로 돌려 그 설정(filter · 훅)이 소유자 PC 에서 돈다
 fn writable_at(dir: &Path, rel: &str) -> bool {
-	writable(rel) && real_parts(dir, rel).is_some_and(|p| !p.iter().any(|x| x == ".git" || x == ".gitattributes" || x == ".gitmodules") && !matches!(p.first().map(String::as_str), Some(".claudeppt" | "releases")))
+	writable(rel) && real_parts(dir, rel).is_some_and(|p| !p.iter().any(|x| x == ".git" || x == ".gitattributes" || x == ".gitmodules") && !matches!(p.first().map(String::as_str), Some(".decko" | "releases")))
 }
 
 impl Hub {
-	/// 지금 내준 프레젠테이션 폴더 — 호스트 화면이 올린 상태의 dir. 열린 프로젝트일 때만
+	/// 지금 내준 덱 폴더 — 호스트 화면이 올린 상태의 dir. 열린 프로젝트일 때만
 	fn deck_dir(&self) -> Option<(String, PathBuf)> {
 		let (dir, id) = {
 			let s = self.shared.lock().unwrap();
@@ -1462,7 +1615,7 @@ impl Hub {
 		(open == PathBuf::from(&dir)).then_some((id, open))
 	}
 
-	/// 프레젠테이션 id 가 공유한 프레젠테이션이면 그 폴더 — 다른 프레젠테이션 id 로는 읽기 · 슬라이드 · 사본이 하나도 안 된다
+	/// 덱 id 가 공유한 덱이면 그 폴더 — 다른 덱 id 로는 읽기 · 슬라이드 · 사본이 하나도 안 된다
 	fn shared_dir(&self, id: &str) -> Option<PathBuf> {
 		let open = self.app.state::<AppState>().projects.lock().unwrap().get(id).cloned()?;
 		(open == self.dir).then_some(open)
@@ -1478,7 +1631,7 @@ impl Hub {
 	}
 }
 
-/// 프레젠테이션이 바뀌었다 (watch.rs) — 붙어 있는 팀원 PC 들이 사본을 맞춘다. 경로마다 내용 지문(없어졌으면 null)을 함께 보낸다 —
+/// 덱이 바뀌었다 (watch.rs) — 붙어 있는 팀원 PC 들이 사본을 맞춘다. 경로마다 내용 지문(없어졌으면 null)을 함께 보낸다 —
 /// 팀원 PC 가 방금 보낸 파일이면 지문이 같아 다시 받지 않는다
 pub fn files_changed(app: &AppHandle, paths: &[String]) {
 	let Some(h) = hub(app) else { return };
@@ -1525,7 +1678,7 @@ async fn runner_key(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<W
 	}
 }
 
-/// 파일 내용 지문 — 크기 · 고친 시각이 그대로면 지난번 값을 쓴다. 가져온 PPTX 프레젠테이션은 원본 쪽 그림이 많아 턴마다 다시 읽으면 늦다
+/// 파일 내용 지문 — 크기 · 고친 시각이 그대로면 지난번 값을 쓴다. 가져온 PPTX 덱은 원본 쪽 그림이 많아 턴마다 다시 읽으면 늦다
 fn hash_of(cache: &Mutex<HashMap<PathBuf, (u64, std::time::SystemTime, String)>>, p: &Path) -> Option<String> {
 	let m = std::fs::metadata(p).ok()?;
 	let (len, at) = (m.len(), m.modified().ok()?);
@@ -1541,7 +1694,7 @@ fn hash_of(cache: &Mutex<HashMap<PathBuf, (u64, std::time::SystemTime, String)>>
 
 /// 사본에 넣을 파일 목록과 내용 지문
 async fn runner_manifest(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extension<Who>) -> Response {
-	let Some((id, dir)) = h.deck_dir() else { return (StatusCode::NOT_FOUND, "프레젠테이션이 열려 있지 않다").into_response() };
+	let Some((id, dir)) = h.deck_dir() else { return (StatusCode::NOT_FOUND, "덱이 열려 있지 않다").into_response() };
 	let h2 = h.clone();
 	let allow = h.allow_for(&who.device);
 	let files = tokio::task::spawn_blocking(move || {
@@ -1566,7 +1719,7 @@ async fn runner_manifest(Ax(h): Ax<Arc<Hub>>, axum::Extension(who): axum::Extens
 	})
 	.await
 	.unwrap_or_default();
-	// 프레젠테이션 제목 — 팀원 앱의 「공유 프레젠테이션」 목록이 주소 대신 보인다
+	// 덱 제목 — 팀원 앱의 「공유 덱」 목록이 주소 대신 보인다
 	let title = h.shared.lock().unwrap().set.get("deck").and_then(|d| d["title"].as_str()).unwrap_or("").to_string();
 	axum::Json(json!({ "id": id, "title": title, "files": files })).into_response()
 }
@@ -1633,7 +1786,7 @@ async fn runner_conn(h: Arc<Hub>, who: Who, mut socket: WebSocket) {
 	};
 	if mine {
 		h.set_runner_flag(&who.device, false);
-		// 그 PC 에서 돌던 턴은 끝낸다 — 그때까지 보낸 파일은 프레젠테이션에 남는다(이 PC 에서 멈춘 턴과 같다)
+		// 그 PC 에서 돌던 턴은 끝낸다 — 그때까지 보낸 파일은 덱에 남는다(이 PC 에서 멈춘 턴과 같다)
 		fail_runs(&h, &who.device, "팀원 PC 와 연결이 끊겼다");
 	}
 }
@@ -1646,13 +1799,13 @@ fn fail_runs(h: &Hub, device: &str, why: &str) {
 	}
 }
 
-/// 출력 줄 안의 사본 자리 표시를 프레젠테이션 경로로 — JSON 글 안이라 역슬래시는 둘이다
+/// 출력 줄 안의 사본 자리 표시를 덱 경로로 — JSON 글 안이라 역슬래시는 둘이다
 fn rewrite(line: &str, dir: &Path) -> String {
 	let host = dir.to_string_lossy().to_string();
 	line.replace(DECK_MARK, &host.replace('\\', "\\\\")).replace(DECK_MARK_FWD, &host.replace('\\', "/"))
 }
 
-/// 팀원 PC 가 보낸 기록 뒷부분을 프레젠테이션의 기록에 잇는다 — base 0 이면 통째(새 세션). 아니면 프레젠테이션 기록의 길이 · 내용 지문(prefix)이
+/// 팀원 PC 가 보낸 기록 뒷부분을 덱의 기록에 잇는다 — base 0 이면 통째(새 세션). 아니면 덱 기록의 길이 · 내용 지문(prefix)이
 /// 그 PC 가 이어 쓰기 시작한 앞부분과 같을 때만. 다르면 None — 섞인 기록으로 덮지 않는다
 fn join_transcript(have: &str, base: usize, prefix: Option<&str>, tail: &str) -> Option<String> {
 	if base == 0 {
@@ -1691,7 +1844,7 @@ fn on_runner_message(h: &Arc<Hub>, device: &str, text: &str) {
 		}
 		"exit" => {
 			let Some(dir) = run_dir() else { return };
-			// 기록은 덧붙기만 한다 — 팀원 PC 는 받은(또는 이미 있던) 길이 base 뒤의 것만 보낸다. 프레젠테이션의 기록 길이가 base 와 같을 때만 잇는다
+			// 기록은 덧붙기만 한다 — 팀원 PC 는 받은(또는 이미 있던) 길이 base 뒤의 것만 보낸다. 덱의 기록 길이가 base 와 같을 때만 잇는다
 			if let (Some(sid), Some(tail)) = (m["sid"].as_str(), m["tail"].as_str()) {
 				let base = m["base"].as_u64().unwrap_or(0) as usize;
 				let have = crate::claude::saved_transcript(&dir, sid).unwrap_or_default();
@@ -1719,7 +1872,7 @@ fn on_runner_message(h: &Arc<Hub>, device: &str, text: &str) {
 pub struct RemoteSpec {
 	turn: String,
 	dir: String,
-	/// 이 턴의 작업 사본 — 없으면 프레젠테이션 폴더
+	/// 이 턴의 작업 사본 — 없으면 덱 폴더
 	work: Option<String>,
 	device: String,
 	prompt: String,
@@ -1736,7 +1889,7 @@ pub async fn claude_run_remote(app: AppHandle, spec: RemoteSpec) -> Res<Value> {
 	let dir = PathBuf::from(&spec.dir);
 	let work = spec.work.as_deref().map(PathBuf::from).unwrap_or_else(|| dir.clone());
 	let resume = spec.resume.clone().filter(|s| !s.is_empty());
-	// 이어 쓸 기록 — 프레젠테이션에 남겨 두고(끝나면 뒷부분을 여기에 잇는다), 그 PC 가 이미 같은 기록을 쥐고 있으면 보내지 않는다
+	// 이어 쓸 기록 — 덱에 남겨 두고(끝나면 뒷부분을 여기에 잇는다), 그 PC 가 이미 같은 기록을 쥐고 있으면 보내지 않는다
 	let mut transcript = None;
 	let mut transcript_len = 0usize;
 	if let Some(sid) = resume.as_deref() {
@@ -1807,7 +1960,7 @@ mod tests {
 	#[test]
 	fn reads_cookie() {
 		let mut h = HeaderMap::new();
-		h.insert(header::COOKIE, HeaderValue::from_static("a=1; cppt_d=tok; b=2"));
+		h.insert(header::COOKIE, HeaderValue::from_static("a=1; decko_d=tok; b=2"));
 		assert_eq!(cookie_of(&h).as_deref(), Some("tok"));
 	}
 
@@ -1845,40 +1998,40 @@ mod tests {
 
 	#[test]
 	fn runner_reads_and_writes_only_deck_files() {
-		for ok in ["slides/s1.html", "theme.css", "assets/a.png", ".claudeppt/attach/x.png", ".claudeppt/versions/v3/slides/s1.html", "deck.json"] {
+		for ok in ["slides/s1.html", "theme.css", "assets/a.png", ".decko/attach/x.png", ".decko/versions/v3/slides/s1.html", "deck.json"] {
 			assert!(mirrored(ok), "{ok}");
 		}
-		for no in [".git/config", ".claudeppt/talk.json", ".claudeppt/sessions/a.jsonl", "releases/r1.pptx", ""] {
+		for no in [".git/config", ".decko/talk.json", ".decko/sessions/a.jsonl", "releases/r1.pptx", ""] {
 			assert!(!mirrored(no), "{no}");
 		}
 		for ok in ["slides/s1.html", "theme.css", "assets/new.svg", "deck.json"] {
 			assert!(writable(ok), "{ok}");
 		}
-		for no in [".git/hooks/post-commit", ".claudeppt/talk.json", "../x", "/etc/x", "slides/../../x", "releases/r.pptx", ".GIT", ".Git/config", ".CLAUDEPPT/talk.json", "slides/a.html:x"] {
+		for no in [".git/hooks/post-commit", ".decko/talk.json", "../x", "/etc/x", "slides/../../x", "releases/r.pptx", ".GIT", ".Git/config", ".DECKO/talk.json", "slides/a.html:x"] {
 			assert!(!writable(no), "{no}");
 		}
-		for no in [".GIT/config", ".Claudeppt/talk.json", "Releases/r1.pptx"] {
+		for no in [".GIT/config", ".Decko/talk.json", "Releases/r1.pptx"] {
 			assert!(!mirrored(no), "{no}");
 		}
 	}
 
 	#[test]
 	fn members_never_reach_git_or_talk_files() {
-		let d = std::env::temp_dir().join(format!("cppt-private-{}", uuid::Uuid::new_v4().simple()));
-		for f in [".git/config", ".claudeppt/talk.json", ".claudeppt/sessions/a.jsonl", ".claudeppt/attach/x.png", ".claudeppt/versions/v1/deck.json", "slides/a.html", "deck.json"] {
+		let d = std::env::temp_dir().join(format!("decko-private-{}", uuid::Uuid::new_v4().simple()));
+		for f in [".git/config", ".decko/talk.json", ".decko/sessions/a.jsonl", ".decko/attach/x.png", ".decko/versions/v1/deck.json", "slides/a.html", "deck.json"] {
 			std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
 			std::fs::write(d.join(f), "x").unwrap();
 		}
-		for ok in ["slides/a.html", "deck.json", "theme.css", ".claudeppt/attach/x.png", ".claudeppt/versions/v1/deck.json", "./slides/a.html"] {
+		for ok in ["slides/a.html", "deck.json", "theme.css", ".decko/attach/x.png", ".decko/versions/v1/deck.json", "./slides/a.html"] {
 			assert!(!private(&d, ok), "{ok}");
 		}
-		for no in [".git/config", ".GIT/config", ".git./config", ".claudeppt/talk.json", ".CLAUDEPPT/Talk.json", ".claudeppt/sessions/a.jsonl", ".claudeppt", "slides/../.git/config", "deck.json:x", "assets/x/.git/config"] {
+		for no in [".git/config", ".GIT/config", ".git./config", ".decko/talk.json", ".DECKO/Talk.json", ".decko/sessions/a.jsonl", ".decko", "slides/../.git/config", "deck.json:x", "assets/x/.git/config"] {
 			assert!(private(&d, no), "{no}");
 		}
 		// 작업 사본의 .git 은 파일이다 — 어떤 글자로 적어도 덮지 못한다
 		std::fs::remove_dir_all(d.join(".git")).unwrap();
 		std::fs::write(d.join(".git"), "gitdir: x").unwrap();
-		for no in [".git", ".GIT", ".Git.", ".gitattributes", ".GITATTRIBUTES", ".claudeppt/attach/y.png", "releases/r.pptx"] {
+		for no in [".git", ".GIT", ".Git.", ".gitattributes", ".GITATTRIBUTES", ".decko/attach/y.png", "releases/r.pptx"] {
 			assert!(!writable_at(&d, no), "{no}");
 		}
 		assert!(writable_at(&d, "slides/b.html") && writable_at(&d, "assets/new.svg"));
@@ -1888,9 +2041,9 @@ mod tests {
 	#[test]
 	fn fills_deck_marks_in_json_lines() {
 		// 출력 줄은 JSON 이라 경로의 역슬래시가 둘이다. 팀원 PC 는 사본 자리를 표시로 바꿔 보낸다
-		let line = r#"{"file_path":"@@CPPT_DECK@@\\slides\\s1.html","p":"@@CPPT_DECK_FWD@@/theme.css"}"#;
-		let out = rewrite(line, Path::new(r"D:\d\프레젠테이션"));
-		assert_eq!(out, r#"{"file_path":"D:\\d\\프레젠테이션\\slides\\s1.html","p":"D:/d/프레젠테이션/theme.css"}"#);
+		let line = r#"{"file_path":"@@DECKO_DECK@@\\slides\\s1.html","p":"@@DECKO_DECK_FWD@@/theme.css"}"#;
+		let out = rewrite(line, Path::new(r"D:\d\덱"));
+		assert_eq!(out, r#"{"file_path":"D:\\d\\덱\\slides\\s1.html","p":"D:/d/덱/theme.css"}"#);
 		assert!(serde_json::from_str::<Value>(&out).is_ok());
 	}
 
@@ -1913,8 +2066,8 @@ mod tests {
 
 	#[test]
 	fn join_keeps_the_path_after_the_host() {
-		assert_eq!(path_of("claudeppt://abc/j/tok"), "/j/tok");
-		assert_eq!(path_of("claudeppt://abc"), "/");
+		assert_eq!(path_of("decko://abc/j/tok"), "/j/tok");
+		assert_eq!(path_of("decko://abc"), "/");
 		assert_eq!(path_of("http://10.0.0.5:47815/j/tok?x=1"), "/j/tok?x=1");
 		assert_eq!(path_of("http://10.0.0.5:47815"), "/");
 	}
@@ -1928,6 +2081,36 @@ mod tests {
 		for bad in ["exportTo", "openProject", "settingsSave", "restore", "claudeRun"] {
 			assert!(!INTENTS.contains(&bad));
 		}
+	}
+
+	/// 권한의 원본은 하나다 (2026.12.03) : 명부에 있는 앱은 장부가 「편집」이어도 명부의 권한을 받는다
+	#[test]
+	fn roster_decides_for_people_on_it_and_the_ledger_for_guests() {
+		use crate::trust::{Person, Role as R, Roster};
+		let p = |id: &str, key: &str, role: R| Person { id: id.into(), name: format!("{id} 이름"), keys: vec![key.into()], role, slides: vec![], replica: true };
+		let roster = Roster { people: vec![p("a", "ka", R::Approve), p("v", "kv", R::View), p("s", "ks", R::Assigned)], review: false };
+		let g = decide(Some("kv"), invite::Role::Edit, false, Some(&roster));
+		assert_eq!((g.role, g.person.as_deref()), (invite::Role::View, Some("v 이름")), "명부에서 보기만이면 장부가 편집이어도 보기만");
+		assert_eq!(decide(Some("ka"), invite::Role::View, false, Some(&roster)).role, invite::Role::Edit, "승인은 편집을 품는다");
+		assert_eq!(decide(Some("ks"), invite::Role::Edit, true, Some(&roster)).role, invite::Role::Assigned);
+		assert!(decide(Some("ks"), invite::Role::Edit, true, Some(&roster)).limit, "열람 제한은 장부가 정한다");
+		let guest = decide(Some("남의 열쇠"), invite::Role::Comment, false, Some(&roster));
+		assert_eq!((guest.role, guest.person), (invite::Role::Comment, None), "명부 밖 앱은 장부");
+		assert_eq!(decide(None, invite::Role::Comment, false, Some(&roster)).role, invite::Role::Comment, "브라우저(열쇠 없음)는 장부");
+		assert_eq!(decide(Some("kv"), invite::Role::Edit, false, None).role, invite::Role::Edit, "명부가 없는 덱은 장부");
+	}
+
+	#[test]
+	fn guests_get_folder_name_not_owner_path() {
+		let mut p = json!({ "set": { "dir": "C:\\Users\\홍길동\\Documents\\Decko\\분기 보고", "id": "x" } });
+		mask_dir(&mut p);
+		assert_eq!(p["set"]["dir"], "shared/분기 보고", "사용자 이름이 든 경로는 건너가지 않는다");
+		let mut away = away();
+		mask_dir(&mut away);
+		assert_eq!(away["set"]["dir"], "", "비운 값은 그대로 (덱을 닫았다는 뜻)");
+		let mut none = json!({ "set": { "deck": 1 } });
+		mask_dir(&mut none);
+		assert!(none["set"].get("dir").is_none());
 	}
 
 	#[test]
@@ -1944,7 +2127,7 @@ mod tests {
 		assert_eq!(app["turns"]["order"], json!(["t2"]));
 		assert_eq!(app["set"]["sessions"], json!([{ "key": "s2", "owner": "dev1" }]));
 		assert!(app["set"].get("talkKey").is_none(), "소유자가 보는 대화도 건너가지 않는다");
-		assert_eq!(app["set"]["deck"], 1, "프레젠테이션은 모두에게");
+		assert_eq!(app["set"]["deck"], 1, "덱은 모두에게");
 		let web = pool_view(&patch, Some(""), &s);
 		assert_eq!(ids(&web), ["t1"], "브라우저 팀원은 소유자 묶음");
 		assert_eq!(web["set"]["talkKey"], "s1");
@@ -1971,7 +2154,7 @@ mod tests {
 	#[test]
 	fn limited_viewer_gets_only_their_slides() {
 		let mut s = Shared::default();
-		s.set.insert("deck".into(), json!({ "title": "프레젠테이션", "theme": "theme.css", "slides": [{ "id": "a", "file": "slides/a.html", "title": "표지" }, { "id": "b", "file": "slides/b.html", "title": "남의 비밀 쪽" }] }));
+		s.set.insert("deck".into(), json!({ "title": "덱", "theme": "theme.css", "slides": [{ "id": "a", "file": "slides/a.html", "title": "표지" }, { "id": "b", "file": "slides/b.html", "title": "남의 비밀 쪽" }] }));
 		s.set.insert("assign".into(), json!({ "a": ["민수"], "b": ["은지"] }));
 		s.turns.insert("t1".into(), json!({ "id": "t1", "by": "민수" }));
 		s.turns.insert("t2".into(), json!({ "id": "t2", "by": "은지" }));
@@ -1990,10 +2173,10 @@ mod tests {
 		assert_eq!(v["turns"]["order"], json!(["t1"]));
 		let al = Allow::of("민수", &s);
 		let up = uploader("민수");
-		assert!(al.ok("slides/a.html") && al.ok("theme.css") && al.ok("assets/x.png") && al.ok(&format!(".claudeppt/attach/{up}abc-x.png")));
-		assert!(al.ok(".claudeppt/attach/marks-a-k1.png") && al.ok(".claudeppt/attach/sketch-a-k1.png"), "맡은 쪽의 핀 표시 · 스케치 그림");
-		assert!(!al.ok("slides/b.html") && !al.ok("deck.json") && !al.ok("assets/../slides/b.html") && !al.ok(".claudeppt/versions/v1/slides/b.html"));
-		assert!(!al.ok(".claudeppt/attach/marks-b-k1.png") && !al.ok(".claudeppt/attach/abc-x.png") && !al.ok(&format!(".claudeppt/attach/{}abc-x.png", uploader("은지"))), "남의 쪽 그림 · 남의 첨부는 아니다");
+		assert!(al.ok("slides/a.html") && al.ok("theme.css") && al.ok("assets/x.png") && al.ok(&format!(".decko/attach/{up}abc-x.png")));
+		assert!(al.ok(".decko/attach/marks-a-k1.png") && al.ok(".decko/attach/sketch-a-k1.png"), "맡은 쪽의 핀 표시 · 스케치 그림");
+		assert!(!al.ok("slides/b.html") && !al.ok("deck.json") && !al.ok("assets/../slides/b.html") && !al.ok(".decko/versions/v1/slides/b.html"));
+		assert!(!al.ok(".decko/attach/marks-b-k1.png") && !al.ok(".decko/attach/abc-x.png") && !al.ok(&format!(".decko/attach/{}abc-x.png", uploader("은지"))), "남의 쪽 그림 · 남의 첨부는 아니다");
 	}
 
 	#[test]
@@ -2006,7 +2189,7 @@ mod tests {
 
 	#[test]
 	fn books_are_per_deck() {
-		assert_ne!(book_file(Path::new("C:/a/프레젠테이션1")), book_file(Path::new("C:/a/프레젠테이션2")));
-		assert_eq!(book_file(Path::new("C:/A/프레젠테이션1")), book_file(Path::new("c:/a/프레젠테이션1")), "윈도 경로는 대소문자를 가리지 않는다");
+		assert_ne!(book_file(Path::new("C:/a/덱1")), book_file(Path::new("C:/a/덱2")));
+		assert_eq!(book_file(Path::new("C:/A/덱1")), book_file(Path::new("c:/a/덱1")), "윈도 경로는 대소문자를 가리지 않는다");
 	}
 }

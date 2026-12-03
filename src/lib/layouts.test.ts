@@ -58,7 +58,7 @@ describe("다른 틀로", () => {
 	});
 });
 
-describe("프레젠테이션 레이아웃 (마스터 보기)", () => {
+describe("덱 레이아웃 (마스터 보기)", () => {
 	const pg = (section: string) => `<!doctype html>\n<html><head></head><body>\n${section}\n</body></html>\n`;
 	const base = layoutList({});
 	const read = async (l: DeckLayout) => layoutHtml(l.id as LayoutId, prompt);
@@ -106,7 +106,7 @@ describe("프레젠테이션 레이아웃 (마스터 보기)", () => {
 		expect(phsOf(sec.replace("</section>", body + "</section>")).map((p) => p.name)).toEqual(["title", "body", "body2"]);
 		expect(phsOf(`<section class="slide"><div data-ph="title" style="position:absolute;left:128px;top:72px;width:50%;height:10%"></div></section>`)[0]).toEqual({ name: "title", x: 10, y: 10, w: 50, h: 10 });
 	});
-	it("프레젠테이션 틀로 바꾸기 — 그 틀의 개체 틀(자리 · 서식)로 옮기고, 번호 붙은 개체 틀도 같은 갈래로 찾는다", () => {
+	it("덱 틀로 바꾸기 — 그 틀의 개체 틀(자리 · 서식)로 옮기고, 번호 붙은 개체 틀도 같은 갈래로 찾는다", () => {
 		const target = `<section class="slide" data-layout="Lx"><div class="t-title" data-ph="title" data-ph-text="t" style="position:absolute;left:1%;top:2%;width:3%;height:4%"></div><div class="t-body" data-ph="body2" style="position:absolute;left:50%"></div></section>`;
 		const src = page(layoutHtml("titleContent", prompt).replace(/(data-ph="title"[^>]*>)/, "$1분기 실적").replace(/(data-ph="body"[^>]*>)/, "$1<p>본문</p>"));
 		const out = relayout(src, "Lx", prompt, target)!;
@@ -115,5 +115,15 @@ describe("프레젠테이션 레이아웃 (마스터 보기)", () => {
 		expect(out).toContain("left:1%;top:2%");
 		expect(sectionOf(out)).toContain(`data-layout="Lx"`);
 		expect(withLayoutId(`<section class="slide" data-layout="a">`, "b")).toBe(`<section data-layout="b" class="slide">`);
+	});
+});
+
+// 원본 그대로 템플릿 — 가져온 쪽을 틀로 (2026.12.03)
+describe("markTextPlaceholders", () => {
+	it("제목 글은 title, 나머지 글은 text · text2, 글 없는 도형 · 그림은 그대로 둔다", async () => {
+		const { markTextPlaceholders } = await import("./layouts");
+		const out = markTextPlaceholders(`<section class="slide"><div>회사 소개서 표지</div><div><svg></svg></div><div>부제 글</div><div><img src="a.png"></div><p>셋째 글</p></section>`, "회사 소개서 표지");
+		const sec = new DOMParser().parseFromString(out, "text/html").querySelector("section")!;
+		expect([...sec.children].map((c) => c.getAttribute("data-ph"))).toEqual(["title", null, "text", null, "text2"]);
 	});
 });

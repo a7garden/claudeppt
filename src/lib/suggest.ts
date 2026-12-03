@@ -1,5 +1,5 @@
 // 이름 · 설명 제안 — 버전을 남길 때 그동안의 요청 · 슬라이드 제목을 연결된 엔진(Claude Code · Codex · Gemini)에 보여 이름 한 줄과 설명 몇 줄을 받는다.
-// 부르는 길은 색 제안(colorAsk.ts)과 같은 claude_run 이다. 읽기 전용(review) 모드 · 앱 데이터 폴더에서 돌려 프레젠테이션 파일 · 대화 기록에 닿지 않는다.
+// 부르는 길은 색 제안(colorAsk.ts)과 같은 claude_run 이다. 읽기 전용(review) 모드 · 앱 데이터 폴더에서 돌려 덱 파일 · 대화 기록에 닿지 않는다.
 // 제안은 칸을 채우지 않고 자리 글(placeholder)로 먼저 보인다 — 사용자가 Tab 이나 「제안 넣기」로 받는다 (History.tsx VersionForm).
 // 2026.12.02 : 처음 만들었다.
 import { listen } from "@tauri-apps/api/event";
@@ -22,7 +22,7 @@ let current: string | null = null;
 /** 묻는 중인 것을 멈춘다 — 상자를 닫거나 다시 물을 때 */
 export const stopSuggest = () => { if (current) api.claudeStop(current).catch(() => {}); current = null; };
 
-/** 프레젠테이션 제목 · 슬라이드 제목 · 지난 버전 이름 · 그동안의 요청 → 이름 · 설명 */
+/** 덱 제목 · 슬라이드 제목 · 지난 버전 이름 · 그동안의 요청 → 이름 · 설명 */
 export async function suggestVersion(input: { title: string; slides: string[]; requests: string[]; prev: string[] }): Promise<NameSuggestion> {
 	const s = useSettings.getState().s;
 	const { data } = await api.paths();

@@ -1,4 +1,4 @@
-// 「홈 › 편집 › 바꾸기 › 글꼴 바꾸기」 창 — PowerPoint 의 같은 창: 바꿀 글꼴(프레젠테이션에서 쓰는 것) · 새 글꼴 · 바꾸기 (2026.12.01).
+// 「홈 › 편집 › 바꾸기 › 글꼴 바꾸기」 창 — PowerPoint 의 같은 창: 바꿀 글꼴(덱에서 쓰는 것) · 새 글꼴 · 바꾸기 (2026.12.01).
 // theme.css 와 모든 쪽 HTML 의 글꼴 선언을 한 걸음으로 바꾼다 (store.writeFiles — Ctrl+Z 한 번에 돌아간다). 글꼴을 고르고 찾는 일은 lib/fontReplace.ts
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
@@ -14,7 +14,7 @@ export function FontReplaceDialog() {
 	return open ? <Form onClose={() => setOpen(false)} /> : null;
 }
 
-/** 프레젠테이션의 글꼴 선언이 든 파일 — theme.css · 쪽 HTML (파일 이름 → 글) */
+/** 덱의 글꼴 선언이 든 파일 — theme.css · 쪽 HTML (파일 이름 → 글) */
 async function deckFiles() {
 	const { dir, deck } = useDeck.getState();
 	if (!deck) return [];

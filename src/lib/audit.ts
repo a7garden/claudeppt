@@ -1,19 +1,20 @@
 // 점검(audit) — 쪽마다 서식(템플릿) · 배치 · 표현에서 규칙에 걸린 곳을 짚는다. 고치지는 않는다: 「Claude 에게 고치기」가 따로 보낸다.
-// 앱의 「점검」 단추와 바깥 CLI 의 audit 가 같은 함수다. 결과는 .claudeppt/audit/report.json 에도 남는다.
+// 앱의 「점검」 단추와 바깥 CLI 의 audit 가 같은 함수다. 결과는 .decko/audit/report.json 에도 남는다.
 // 2026.11.26 : 화면 이름을 「감사」에서 「점검」으로, 갈래 「AI 티」를 「표현」으로 바꿨다 (감사는 「고맙다」로도 읽힌다). 코드 안 이름(audit · slop)은 그대로다.
 //              걸린 요소의 자리(boxes)를 함께 남겨 무대에 표시하고, 사람이 적은 추가 지시(note.md)를 고치기 요청에 싣는다
 //
 // 목차
 //   재기          런타임(rt.js)의 audit 이 보이는 요소마다 자리 · 계산된 서식을 준다 (굽지 않아 빠르다)
-//   템플릿        글꼴 · 색 · 글자 위계 · 모서리 · 그림자 · 여백 — 프레젠테이션의 템플릿 값과 견준다. 가져온 PPTX 프레젠테이션은 템플릿이 없어 건너뛴다
+//   템플릿        글꼴 · 색 · 글자 위계 · 모서리 · 그림자 · 여백 — 덱의 템플릿 값과 견준다. 가져온 PPTX 덱은 템플릿이 없어 건너뛴다
 //   표현          긴 대시 · 장식 이모지 · 그라데이션 · 글자 그림자
-//   배치          쪽 밖으로 넘친 것 · 읽기 어려운 명도 대비 · 쪽 제목 자리가 쪽마다 조금씩 다른 것 (프레젠테이션 전체를 보고 정한다)
+//   배치          쪽 밖으로 넘친 것 · 읽기 어려운 명도 대비 · 쪽 제목 자리가 쪽마다 조금씩 다른 것 (덱 전체를 보고 정한다)
 //   Claude 검토   고르면 쪽 그림을 함께 찍어 review.ts 에 넘긴다 — 규칙이 못 보는 것을 짚고, 규칙 결과 가운데 의도한 것을 가린다
+//   고친 뒤 점검  selfCheck · selfCheckPrompt: Claude 가 고친 쪽만 고치기 전 판과 견줘 새로 생긴 문제를 같은 턴에 돌려준다
 //
 // 짚는 기준은 prompt.ts templateRules 가 Claude 에게 말한 규칙과 같아야 한다 — 말하지 않은 것으로 짚으면 고쳐도 다시 걸린다.
-// 2026.11.26 : 처음 만들었다. 문턱(크기 4가지 · 제목 자리 12~80px)은 실제 프레젠테이션을 돌려 보며 조정한다
+// 2026.11.26 : 처음 만들었다. 문턱(크기 4가지 · 제목 자리 12~80px)은 실제 덱을 돌려 보며 조정한다
 // 2026.11.30 : 규칙에는 <잰 값이 사실인 것>만 둔다. 상투어 목록 · 글 300자 · 글머리 6줄 · 강조색 3곳 · 같은 꼴 카드 · 영문 대문자 머리표는
-//              기댈 표준이 없는 감이라 Claude 검토(review.ts REVIEW_GUIDE)로 옮겼다 — 개조식 장표처럼 빽빽한 것이 맞는 프레젠테이션에서 쪽마다 걸려 정작 고칠 것이 묻혔다.
+//              기댈 표준이 없는 감이라 Claude 검토(review.ts REVIEW_GUIDE)로 옮겼다 — 개조식 장표처럼 빽빽한 것이 맞는 덱에서 쪽마다 걸려 정작 고칠 것이 묻혔다.
 //              대신 표준(WCAG 2.x 명도 대비)이 있는 대비 검사를 더했다
 import { api, bytesFromB64, join } from "./api";
 import type { Deck, Margins } from "./deck";
@@ -45,13 +46,13 @@ export interface Finding {
 export interface SlideAudit { id: string; no: number; title?: string; findings: Finding[] }
 /** kinds: 고른 갈래 · note: 사람이 적은 추가 지시 · margins: 쪽 여백 */
 /** reviewError: Claude 검토를 골랐는데 돌지 못했을 때 그 까닭 (규칙 점검 결과는 그대로 쓴다)
- *  scope: 범위를 정해 점검했을 때 그 슬라이드 id (없으면 프레젠테이션 전체). 「다시 점검」이 같은 범위를 쓴다 */
+ *  scope: 범위를 정해 점검했을 때 그 슬라이드 id (없으면 덱 전체). 「다시 점검」이 같은 범위를 쓴다 */
 export interface AuditReport { at: string; template: string | null; kinds: AuditKind[]; note: string; margins: Margins | null; slides: SlideAudit[]; reviewError?: string; scope?: string[]; web?: boolean }
 /** 규칙 갈래 — 갈래를 주지 않으면 이것만 본다 (Claude 검토는 시간이 들어 고를 때만) */
 export const AUDIT_KINDS: AuditKind[] = ["template", "layout", "slop"];
 
-/** 추가 지시 — 프레젠테이션 안(.claudeppt/audit/note.md)에 두어 팀원 · 바깥 CLI 도 같은 지시를 쓴다 */
-const NOTE = ".claudeppt/audit/note.md";
+/** 추가 지시 — 덱 안(.decko/audit/note.md)에 두어 팀원 · 바깥 CLI 도 같은 지시를 쓴다 */
+const NOTE = ".decko/audit/note.md";
 export const readAuditNote = (dir: string) => api.readText(dir, NOTE).then((t) => t.trim(), () => "");
 export const writeAuditNote = (dir: string, text: string) => api.writeText(dir, NOTE, text.trim() + "\n");
 
@@ -71,7 +72,7 @@ export interface Node {
 	spill?: boolean; noAlt?: boolean;
 }
 
-const BASE = ".claudeppt/audit";
+const BASE = ".decko/audit";
 /** Claude 검토가 볼 쪽 그림 자리 · 너비 — 쪽이 많아도 그림 값이 커지지 않게 1280px 까지 줄인다 */
 export const SHOTS = `${BASE}/shots`;
 export const SHOT_W = 1280;
@@ -121,8 +122,8 @@ const list = (a: (string | number)[], n = 4) => a.slice(0, n).join(" · ") + (a.
 /** 표시할 자리 — 글은 글이 실제로 놓인 범위(tbox), 아니면 요소 상자. 너무 많으면 앞의 것만 */
 const boxOf = (ns: Node[], text = false): Box[] => ns.slice(0, 24).map((n) => (text && n.tbox ? n.tbox : { x: n.x, y: n.y, w: n.w, h: n.h }));
 
-/** 쪽 하나를 잰다 — 쪽 제목 자리는 프레젠테이션 전체를 본 뒤 audit 끝에서 따로 짚는다. margins 는 여백을 잴 값(없으면 재지 않는다).
- *  web — 만들 방향이 「웹 표현 우선」인 프레젠테이션. PowerPoint 에서 그림으로 굳는다는 까닭뿐인 규칙(그라데이션 · 글자 효과)은 짚지 않는다 */
+/** 쪽 하나를 잰다 — 쪽 제목 자리는 덱 전체를 본 뒤 audit 끝에서 따로 짚는다. margins 는 여백을 잴 값(없으면 재지 않는다).
+ *  web — 만들 방향이 「웹 표현 우선」인 덱. PowerPoint 에서 그림으로 굳는다는 까닭뿐인 규칙(그라데이션 · 글자 효과)은 짚지 않는다 */
 export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | null, margins: Margins | null, web = false): Finding[] {
 	const out: Finding[] = [];
 	const add = (rule: string, kind: AuditKind, msg: string, fix: string, ns: Node[] = [], text = false, detail?: string) => out.push({ rule, kind, msg, fix, boxes: boxOf(ns, text), detail });
@@ -177,8 +178,8 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 		if (tight.length) add("margin", "layout", say("auditMargin", { n: tight.length }), `text inside the page margins (top ${m.t}, right ${m.r}, bottom ${m.b}, left ${m.l}px): ${tight.slice(0, 3).map((n) => quote(n.text)).join(", ")}.`, tight, true, places(tight.length));
 	}
 
-	// 글자 크기 가짓수 · 그라데이션 · 글자 효과는 템플릿으로 만든 프레젠테이션만 본다.
-	// 가져온 PPTX 는 사람이 정한 원본 모양이라, 쪽마다 걸려 정작 고친 뒤 새로 생긴 것이 묻혔다 (2026.11.26 착수보고 26쪽 프레젠테이션에서 25쪽이 걸렸다)
+	// 글자 크기 가짓수 · 그라데이션 · 글자 효과는 템플릿으로 만든 덱만 본다.
+	// 가져온 PPTX 는 사람이 정한 원본 모양이라, 쪽마다 걸려 정작 고친 뒤 새로 생긴 것이 묻혔다 (2026.11.26 착수보고 26쪽 덱에서 25쪽이 걸렸다)
 	const own = !!tpl;
 	const sizes = uniq(texts.map((n) => Math.round(n.size)));
 	if (own && sizes.length > 4) add("levels", "template", say("auditLevels", { n: sizes.length }), `${sizes.length} different font sizes (${sizes.sort((a, b) => b - a).join(", ")}px); use at most 4 levels.`, [], false, list(sizes.map((x) => x + "px"), 6));
@@ -197,7 +198,7 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	const noAlt = nodes.filter((n) => n.noAlt && n.path?.length);
 	if (noAlt.length) out.push({ rule: "alt", kind: "layout", msg: say("auditNoAlt", { n: noAlt.length }), fix: `${noAlt.length} pictures or charts have no alt text (${noAlt.slice(0, 3).map((n) => `<${n.tag}> at x${n.x} y${n.y}`).join(", ")}): add an alt attribute (pictures) or aria-label (charts) that says what they show.`, boxes: boxOf(noAlt), detail: places(noAlt.length), act: { kind: "alt", paths: noAlt.map((n) => n.path!) } });
 
-	// 명도 대비 — WCAG 2.x AA: 글 4.5:1 · 큰 글 3:1. 표준이 있는 몇 안 되는 글 규칙이라 가져온 PPTX 프레젠테이션도 본다.
+	// 명도 대비 — WCAG 2.x AA: 글 4.5:1 · 큰 글 3:1. 표준이 있는 몇 안 되는 글 규칙이라 가져온 PPTX 덱도 본다.
 	// 바탕을 모르는 글(그림 · 그라데이션 위 · 글자 그림자 · 그라데이션 글자)은 재지 않는다
 	// 2026.11.30 : 템플릿의 --muted 를 먹색 55% → 60% 로 올렸다 (기본 템플릿 캡션이 3.95:1 로 모든 쪽에서 걸렸다).
 	//              템플릿 회색(옛 55% · 지금 60%)이 흐린 것은 쪽이 아니라 템플릿 탓이라, 쪽마다 고치게 하지 않고 한 줄로 알린다 (contrastTpl · 고치기 요청에서 뺀다).
@@ -221,7 +222,7 @@ export function auditSlide(nodes: Node[], W: number, H: number, tpl: Template | 
 	const emo = uniq(texts.flatMap((n) => n.text.match(EMOJI) || []));
 	if (emo.length) add("emoji", "slop", say("auditEmoji", { v: emo.slice(0, 6).join(" ") }), `decorative emoji (${emo.join(" ")}); remove them or draw a proper SVG icon.`, texts.filter((n) => new RegExp(EMOJI.source, "u").test(n.text)), true, emo.slice(0, 6).join(" "));
 	// 그라데이션 · 글자 효과는 취향이 아니라 내보내기의 사실이다 — PowerPoint 에서 그림으로 굳어 고칠 수 없게 된다.
-	// 2026.12.02 : 웹 우선 프레젠테이션은 PowerPoint 로 고치지 않으므로 짚지 않는다 — 짚으면 Claude 가 웹 표현을 납작한 색으로 되돌렸다 (prompt.ts targetRules)
+	// 2026.12.02 : 웹 우선 덱은 PowerPoint 로 고치지 않으므로 짚지 않는다 — 짚으면 Claude 가 웹 표현을 납작한 색으로 되돌렸다 (prompt.ts targetRules)
 	const grad = nodes.filter((n) => n.gradient && !n.clip);
 	if (own && !web && grad.length) add("gradient", "slop", say("auditGradient", { n: grad.length }), `gradient backgrounds on ${grad.map((n) => `<${n.tag}>`).slice(0, 3).join(", ")}; use flat template colors (gradients become pictures in PowerPoint).`, grad, false, places(grad.length));
 	const glow = nodes.filter((n) => n.tshadow || n.clip);
@@ -238,8 +239,8 @@ function titleSpots(per: { nodes: Node[]; H: number }[], tpl: Template | null) {
 	});
 }
 
-/** kinds: 볼 갈래(없으면 규칙 갈래 모두) · margins: 쪽 여백(prompt.ts pageMargins) · only: 볼 슬라이드 id(없으면 프레젠테이션 전체).
- *  2026.11.30 : 범위를 더했다 — 긴 프레젠테이션에서 고친 몇 장만 다시 보거나 Claude 검토(몇 분)를 몇 장에만 돌린다. 쪽 설정 없이 템플릿 여백만 있으면 위아래는 머리글 · 쪽 번호 자리라 24px 로 넉넉히 본다.
+/** kinds: 볼 갈래(없으면 규칙 갈래 모두) · margins: 쪽 여백(prompt.ts pageMargins) · only: 볼 슬라이드 id(없으면 덱 전체).
+ *  2026.11.30 : 범위를 더했다 — 긴 덱에서 고친 몇 장만 다시 보거나 Claude 검토(몇 분)를 몇 장에만 돌린다. 쪽 설정 없이 템플릿 여백만 있으면 위아래는 머리글 · 쪽 번호 자리라 24px 로 넉넉히 본다.
  *  step 의 note 는 Claude 검토 중의 한 줄 (그때 i · n 은 쪽 수 그대로) */
 export async function runAudit(dir: string, id: string, deck: Deck, tpl: Template | null, step: (i: number, n: number, note?: string) => void, opt: { kinds?: AuditKind[]; margins?: Margins | null; only?: string[] } = {}): Promise<AuditReport> {
 	const kinds = opt.kinds?.length ? opt.kinds : AUDIT_KINDS;
@@ -293,6 +294,65 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 	}
 	await api.writeText(dir, `${BASE}/report.json`, JSON.stringify(report, null, 1)).catch(() => {});
 	return report;
+}
+
+// ── 고친 뒤 점검 (2026.12.03) ──
+// Claude 는 파일 도구만 있어 자기가 쓴 쪽이 어떻게 그려졌는지 모른다. 턴이 얹힌 뒤 앱이 고친 쪽만 그려 재고,
+// 고치기 전 판에 없던 문제가 생겼으면 같은 세션에 한 번 더 고치게 한다 (store.ts sendTurn). 한 번만 돈다: 다시 걸려도 사람이 점검에서 본다.
+// 고치기 전 판과 견주는 까닭: 가져온 PPTX 처럼 원래 걸리는 쪽에서 낱말 하나 고친 턴이 쪽 전체 정리로 번지지 않게
+
+/** 돌려주지 않는 규칙: 대체 텍스트(앱에 바로 고치기가 있다) · 템플릿 회색(Claude 가 고칠 수 없는 템플릿 구획) · 제목 자리(덱 전체로 정한다) */
+export const SELF_SKIP = new Set(["alt", "contrastTpl", "titlePos"]);
+export interface SelfFinding { id: string; no: number; file: string; findings: Finding[] }
+
+/** 고친 뒤에 새로 생긴 것: 고치기 전에 없던 규칙이거나, 같은 규칙에 걸린 곳이 늘었다. 줄지 않은 옛 문제는 이 턴 탓이 아니라 돌려주지 않는다 */
+export function newFindings(after: Finding[], before: Finding[]) {
+	const count = (f: Finding) => f.boxes?.length || 1;
+	return after.filter((f) => !SELF_SKIP.has(f.rule) && count(f) > before.filter((x) => x.rule === f.rule).reduce((s, x) => s + count(x), 0));
+}
+
+/** 쪽 하나를 잰다. rev 를 주면 그 판의 쪽 (deck://<id>@<커밋>/…) */
+async function measure(id: string, file: string, w: number, h: number, rev?: string) {
+	const { win, dispose } = await offscreen(id, file, w, h, rev);
+	try {
+		const res = await ask(win, { t: "audit", line: false }, 20000);
+		if (res.error) throw new Error(res.error);
+		return res.data as { nodes: Node[]; w: number; h: number };
+	} finally { dispose(); }
+}
+
+/** files: 턴이 고친 파일 (vcs Landed.files) · before: 고치기 전 판의 커밋 (없으면 모두 새것으로 본다) · old: 고치기 전에 있던 쪽 파일 (새 쪽은 견줄 것이 없다).
+ *  한 쪽을 재지 못하면 그 쪽만 건너뛴다. 점검 때문에 턴이 실패하지 않게 */
+export async function selfCheck(id: string, deck: Deck, tpl: Template | null, pm: Margins | null, files: string[], before: string | null, old: Set<string>): Promise<SelfFinding[]> {
+	const margins = deck.page || !pm ? pm : { ...pm, t: 24, b: 24 };
+	const web = deck.target === "web";
+	const { w, h } = deck.size;
+	const touched = new Set(files.map((f) => f.replace(/\\/g, "/")));
+	const out: SelfFinding[] = [];
+	for (const [i, ref] of deck.slides.entries()) {
+		if (!touched.has(ref.file.replace(/\\/g, "/"))) continue;
+		try {
+			const now = await measure(id, ref.file, w, h);
+			const after = auditSlide(now.nodes, now.w, now.h, tpl, margins, web).filter((f) => !SELF_SKIP.has(f.rule));
+			if (!after.length) continue;
+			let was: Finding[] = [];
+			if (before && old.has(ref.file)) {
+				const prev = await measure(id, ref.file, w, h, before).catch(() => null);
+				if (prev) was = auditSlide(prev.nodes, prev.w, prev.h, tpl, margins, web);
+			}
+			const fresh = newFindings(after, was);
+			if (fresh.length) out.push({ id: ref.id, no: i + 1, file: ref.file, findings: fresh });
+		} catch { /* 그리지 못한 쪽은 사람이 점검에서 본다 */ }
+	}
+	return out;
+}
+
+/** 고친 뒤 점검이 Claude 에게 돌려줄 요청. 사람 요청이 아니라 앱의 측정이라는 것과, 다른 쪽은 건드리지 말라는 것을 함께 이른다 */
+export function selfCheckPrompt(found: SelfFinding[]) {
+	return [
+		"The app rendered the slides you just changed and measured them. The problems below are new since your edit. Fix each one in the slide HTML/CSS, keeping the content and what the person asked for. If one is intentional (a full-bleed band, a brand color in a logo), leave it and say so in one line. Do not touch other slides. Reply in one short line.",
+		...found.map((s) => `- slide ${s.no} (${s.file}): ` + s.findings.map((f) => f.fix).join(" ")),
+	].join("\n");
 }
 
 /** Claude 에게 보낼 요청 — 짚은 쪽만, 쪽마다 한 줄씩. kinds 를 주면 그 갈래만. 추가 지시(note)가 있으면 모든 쪽을 그 지시로도 보게 한다.

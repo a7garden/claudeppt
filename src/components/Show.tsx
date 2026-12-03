@@ -39,15 +39,15 @@ import { clearInk, InkLayer, ShowGrid, ShowScreen, ShowToolbar, useShowTools } f
 import { trClass, useMorph } from "./TransitionFx";
 import { SlideFrame } from "./Workspace";
 
-const NOTES_KEY = "claudeppt.notes";
+const NOTES_KEY = "decko.notes";
 /** 확대/축소 — 미리 보기 자리(쪽 px) · 갈래 · 돌아오기 · 기간(data-zoom-dur · 없으면 ZOOM_SEC) (rt.js linkAt) */
 type Zoom = { kind: ZoomKind; ret: boolean; dur?: number | null; x: number; y: number; w: number; h: number };
 /** preview — 「전환 › 미리 보기」: 쇼를 창 안에서만 열어 지금 쪽의 전환을 한 번 보이고 저절로 닫는다 */
 /** badges — 리본 「애니메이션」 탭이 열려 있다: 편집 쪽에 효과 차례 번호를 단다 (PowerPoint 와 같다) */
 /** presenter — 지금 쇼가 발표자 보기다 · usePresenter — 「발표자 보기 사용」(F5 도 발표자 보기로 연다 · 이 PC 에 기억) */
-const PRESENTER_KEY = "claudeppt.presenter";
+const PRESENTER_KEY = "decko.presenter";
 /** 보는 사람 화면을 띄울 모니터 — auto(발표자 보기가 없는 모니터) · primary(주 모니터) · 모니터 순번. 이 PC 에 기억 */
-const MONITOR_KEY = "claudeppt.monitor";
+const MONITOR_KEY = "decko.monitor";
 /** reading — 읽기용 보기: 쇼를 앱 창 안에서(전체 화면 없이) 아래 상태 줄과 함께 (PowerPoint 「보기 › 읽기용 보기」 · 2026.12.01)
  *  tone — 보기의 컬러 · 회색조 · 흑백. 화면에만 걸고 파일은 바꾸지 않는다 (PowerPoint 「보기 › 컬러/회색조」) */
 export type Tone = "color" | "gray" | "bw";

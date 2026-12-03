@@ -10,7 +10,7 @@
 // 왜 쪽 HTML 에 복사하지 않는가: PowerPoint 처럼 마스터 · 레이아웃을 고치면 그 틀을 쓰는 모든 쪽이 따라와야 하고, 쪽에서는 고를 수 없어야 한다.
 // 그래서 원본은 틀 파일 하나에 두고, 화면은 rt.js 가 쪽 바탕 위 · 쪽 내용 아래에 따로 그리며(#deck-layer · 원본에 되쓰지 않는다),
 // PPTX 에는 slideMaster · slideLayout 의 도형으로 낸다 (exportPptx layerParts).
-// 프레젠테이션 파일이 없는 틀(기본 틀 · 템플릿이 준 HTML)은 지금처럼 새 슬라이드에 그대로 들어간다 — 층은 프레젠테이션에서 고친 틀만이다.
+// 덱 파일이 없는 틀(기본 틀 · 템플릿이 준 HTML)은 지금처럼 새 슬라이드에 그대로 들어간다 — 층은 덱에서 고친 틀만이다.
 import { create } from "zustand";
 import type { Deck } from "./deck";
 import { layoutList } from "./layouts";
@@ -35,11 +35,13 @@ export function placeholdersOnly(section: string): string {
 	return sec.outerHTML;
 }
 
-/** 쪽 i 의 층 HTML — 마스터 그림 다음에 레이아웃 그림 (뒤의 것이 위에 그려진다). read 는 프레젠테이션 안 파일을 읽는다 */
+/** 쪽 i 의 층 HTML — 마스터 그림 다음에 레이아웃 그림 (뒤의 것이 위에 그려진다). read 는 덱 안 파일을 읽는다 */
 export async function layerFor(deck: Deck, i: number, read: (rel: string) => Promise<string | null>): Promise<string> {
 	const ref = deck.slides[i];
 	if (!ref || ref.hideBg) return "";
-	const files = [deck.master, layoutList(deck).find((l) => l.id === ref.layout)?.file].filter((f): f is string => !!f);
+	// whole 틀(원본 그대로 들인 쪽)은 쪽이 틀 전체를 이미 담고 있다 — 층으로 또 깔면 두 겹이 된다
+	const lay = layoutList(deck).find((l) => l.id === ref.layout);
+	const files = [deck.master, lay?.whole ? undefined : lay?.file].filter((f): f is string => !!f);
 	const parts = await Promise.all(files.map(async (f) => graphicsOf((await read(f).catch(() => null)) ?? "")));
 	return parts.filter(Boolean).join("\n");
 }

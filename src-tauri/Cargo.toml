@@ -1,5 +1,5 @@
 [package]
-name = "claudeppt"
+name = "decko"
 version = "0.17.0"
 description = "Claude 와 대화하며 웹으로 PPT 를 짓고 PPTX 로 내보내는 작업대"
 authors = ["seesun"]
@@ -9,7 +9,7 @@ rust-version = "1.99"
 
 [lib]
 # Windows 에서 bin 이름과 겹치지 않도록 _lib 를 붙인다 (cargo#8519).
-name = "claudeppt_lib"
+name = "decko_lib"
 # 2026.12.02 : 모바일 틀이 넣어 둔 staticlib · cdylib 를 뺐다. 데스크톱 앱은 exe 가 rlib 만 쓰는데,
 #              둘이 남아 있으면 배포 빌드가 LTO 를 세 번(staticlib · cdylib · exe) 돌려 릴리즈 빌드가 8분 걸렸다.
 #              모바일(iOS · Android)을 들이면 다시 넣는다
@@ -49,13 +49,13 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 sha2 = "0.10"
 # 협업 서버 응답 압축 — 바깥 길(터널)이 느릴 때 화면 · 슬라이드 글을 줄여 보낸다
 tower-http = { version = "0.6", default-features = false, features = ["compression-gzip"] }
-# 내 PC 의 Claude 를 공유 프레젠테이션에 붙이는 연결 (runner.rs). axum 이 이미 쓰는 판. 바깥 길(https)도 되게 rustls
+# 내 PC 의 Claude 를 공유 덱에 붙이는 연결 (runner.rs). axum 이 이미 쓰는 판. 바깥 길(https)도 되게 rustls
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
-# 공유 프레젠테이션을 앱끼리 잇는 길 (p2p.rs) — 주소가 아니라 앱의 열쇠로 직접 잇고, 안 되면 중계를 거친다. 늘 종단 간 암호화.
+# 공유 덱을 앱끼리 잇는 길 (p2p.rs) — 주소가 아니라 앱의 열쇠로 직접 잇고, 안 되면 중계를 거친다. 늘 종단 간 암호화.
 # 설치 · 계정 없이 앱 안에서만 돈다 (PC 전체가 망에 붙지 않는다)
 iroh = { version = "1.5", default-features = false, features = ["tls-ring", "portmapper"] }
-# 초대 링크(claudeppt://…)를 누르면 이 앱이 받는다 (lib.rs join_links). 앱이 떠 있으면 새로 켜지 않고 떠 있는 앱에 넘긴다
+# 초대 링크(decko://…)를 누르면 이 앱이 받는다 (lib.rs join_links). 앱이 떠 있으면 새로 켜지 않고 떠 있는 앱에 넘긴다
 tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 

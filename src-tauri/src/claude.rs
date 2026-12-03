@@ -14,17 +14,23 @@
 //
 // 2026.12.01 : 격리를 끌 수 있다 (화면 「설정 › Claude › 격리」 · 소유자의 대화 요청만). 끄면 --safe-mode · --setting-sources · --strict-mcp-config ·
 //              --disable-slash-commands 를 빼 사용자의 CLAUDE.md · 스킬 · 플러그인 · 훅 · MCP · 슬래시 명령을 그대로 쓰고, 스킬을 부를 수 있게 Skill 도구를 더한다.
-//              시스템 프롬프트 · 셸 · 웹 없음은 그대로다 — 내보내기 규칙이 빠지면 PPTX 가 깨지고, 셸이 있으면 프레젠테이션 폴더 밖을 건드린다.
+//              시스템 프롬프트 · 셸 · 웹 없음은 그대로다 — 내보내기 규칙이 빠지면 PPTX 가 깨지고, 셸이 있으면 덱 폴더 밖을 건드린다.
 //              팀원 PC 실행(runner.rs) · 글꼴 찾기 · 점검 검토는 늘 격리다 — 남의 요청이 내 설정(MCP · 훅)으로 돌거나, 앱이 기대한 답 꼴이 사용자 설정에 흔들리면 안 된다.
 // 2026.12.02 : 「설정 › Claude › 엔진」에서 Codex CLI · Gemini CLI 를 고르면 같은 자리(execute)에서 그 CLI 를 띄운다.
 //              인자 · 출력을 이 꼴(stream-json)로 옮기는 일은 engine.rs 가 한다. 팀원 PC 실행(runner.rs)은 그 PC 의 Claude 로만 돈다.
+// 2026.12.03 : 턴 도구. 쪽 고치기 턴에 앱의 MCP 다리(mcp.rs)를 붙여 슬라이드를 그려 보고 재게 한다 (「설정 › Claude › 작업 중 그려 보기」).
+//              --safe-mode 는 앱이 넘긴 --mcp-config 까지 끄므로(2.1.332 실측) 도구를 줄 때는 --restricted 로 바꾼다.
+//              --restricted 는 셸 · 웹을 빼고, 파일 도구를 작업 폴더 안으로 가두고, .git · 설정 파일 쓰기를 사람만 허락하게 한다.
+//              사용자 CLAUDE.md · 스킬 · MCP 는 그대로 --setting-sources "" · --strict-mcp-config · --disable-slash-commands 가 막는다 (같은 실측).
+//              「웹 찾기」를 켜면 쪽 고치기 턴에 WebSearch · WebFetch 를 준다 (기본 끔: 덱 내용이 검색어로 나가고, 웹 글의 숨은 지시가 섞여 든다).
+//              격리를 끈 턴은 스킬 「decko」를 막는다. 그 스킬은 앱 밖 에이전트가 셸로 CLI 를 부르는 법이라, 셸이 없는 앱 안 턴이 부르면 헛돈다.
 
 use crate::engine::{self, Engine};
 use crate::{AppState, Res, err};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const TOOLS: &str = "Read,Edit,Write,Glob,Grep";
@@ -32,6 +38,32 @@ const FONT_TOOLS: &str = "WebSearch,WebFetch";
 const REVIEW_TOOLS: &str = "Read,Glob,Grep";
 /// 격리를 끈 대화 요청 — 사용자의 스킬을 부를 길을 더한다 (머리말 2026.12.01)
 const OPEN_TOOLS: &str = "Read,Edit,Write,Glob,Grep,Skill";
+/// 쪽 고치기의 웹 찾기 (머리말 2026.12.03)
+const WEB_TOOLS: &str = "WebSearch,WebFetch";
+/// 앱의 턴 도구 서버 이름: Claude 에게는 mcp__decko__look 처럼 보인다 (mcp.rs)
+const AGENT_SERVER: &str = "decko";
+
+/// 턴 도구를 붙일 때 MCP 다리에 넘길 것 (control.rs agent_open)
+#[derive(Clone)]
+pub struct Agent {
+	pub port: u16,
+	pub token: String,
+}
+
+/// MCP 다리를 띄우는 명령: 이 실행 파일의 `mcp --deck <작업 사본>` (mcp.rs)
+pub fn agent_command(dir: &Path) -> (String, Vec<String>) {
+	let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+	(exe, vec!["mcp".into(), "--deck".into(), dir.to_string_lossy().into_owned()])
+}
+
+/// Claude Code 의 --mcp-config 꼴
+fn agent_config(dir: &Path, a: &Agent) -> serde_json::Value {
+	let (command, args) = agent_command(dir);
+	serde_json::json!({ "mcpServers": { AGENT_SERVER: {
+		"type": "stdio", "command": command, "args": args,
+		"env": { "DECKO_AGENT_PORT": a.port.to_string(), "DECKO_AGENT_TOKEN": a.token },
+	} } })
+}
 
 #[derive(Serialize)]
 pub struct Detected {
@@ -108,7 +140,7 @@ pub fn adopt(child: &tokio::process::Child) {
 
 /// 앱이 띄운 claude 를 앱의 job 에 넣는다. job 은 「손잡이가 닫히면 안의 프로세스를 모두 끈다」로 만들고 손잡이를 끝까지 쥐므로,
 /// 앱이 어떻게 꺼지든(창 닫기 · 업데이트 설치가 앱을 끝냄 · 강제 종료 · 죽음) OS 가 claude 와 그 자식까지 끈다.
-/// 전에는 앱을 닫아도 돌던 claude 가 남아 프레젠테이션 파일을 계속 고치고 구독 사용량을 썼다
+/// 전에는 앱을 닫아도 돌던 claude 가 남아 덱 파일을 계속 고치고 구독 사용량을 썼다
 #[cfg(windows)]
 mod job {
 	use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -183,7 +215,7 @@ pub fn engine_models(engine: Option<String>) -> Vec<serde_json::Value> {
 pub struct RunSpec {
 	turn: String,
 	dir: String,
-	/// 돌 자리 — 프레젠테이션의 작업 사본 (vcs_work_prepare). 없으면 프레젠테이션 폴더 (글꼴 찾기)
+	/// 돌 자리 — 덱의 작업 사본 (vcs_work_prepare). 없으면 덱 폴더 (글꼴 찾기)
 	cwd: Option<String>,
 	prompt: String,
 	system: String,
@@ -199,13 +231,17 @@ pub struct RunSpec {
 	isolated: Option<bool>,
 	/// "codex" · "gemini" 면 그 CLI 로 돈다 (engine.rs). 주지 않으면 Claude Code. claude_path 는 고른 엔진의 실행 파일 경로다
 	engine: Option<String>,
+	/// 쪽 고치기에 턴 도구(그려 보기 · 재기)를 붙인다 (머리말 2026.12.03). Gemini 는 붙이지 않는다
+	tools: Option<bool>,
+	/// 쪽 고치기에 웹 찾기를 준다
+	web: Option<bool>,
 }
 
 // ── 세션 기록 지키기 ──
 // Claude Code 는 세션 기록을 <설정 폴더>/projects/<작업 폴더 이름>/<세션 id>.jsonl 에 둔다. --resume 은 거기서만 찾는다.
-// 프레젠테이션 폴더를 옮기거나(.cppt 로 다른 PC 에 풀거나) 기록을 지우면 「No conversation found」로 이어 쓰지 못하고, 장표에 붙은 세션의 맥락이 끊긴다.
-// 그래서 턴이 끝날 때마다 프레젠테이션의 .claudeppt/sessions/<id>.jsonl 로 복사해 두고, 이어 쓰기 전에 claude 쪽에 없으면 되돌려 놓는다.
-// (.claudeppt 는 판에 들지 않고 .cppt 에는 든다 — 대화 기록 talk.json 과 같은 자리)
+// 덱 폴더를 옮기거나(.decko 로 다른 PC 에 풀거나) 기록을 지우면 「No conversation found」로 이어 쓰지 못하고, 장표에 붙은 세션의 맥락이 끊긴다.
+// 그래서 턴이 끝날 때마다 덱의 .decko/sessions/<id>.jsonl 로 복사해 두고, 이어 쓰기 전에 claude 쪽에 없으면 되돌려 놓는다.
+// (.decko 는 판에 들지 않고 .decko 에는 든다 — 대화 기록 talk.json 과 같은 자리)
 
 /// 세션 id 는 화면에서 온다 — 경로에 쓰므로 uuid 꼴만 받는다
 pub fn valid_sid(s: &str) -> bool {
@@ -217,16 +253,16 @@ fn projects_root() -> Option<PathBuf> {
 }
 
 /// 작업 폴더 → projects 아래 폴더 이름. 영문 · 숫자가 아닌 글자는 UTF-16 한 단위마다 「-」 (「문서」 → 「--」).
-/// 2026.11.25 CLI 2.1.x 실측: C:\Users\me\OneDrive\문서\ClaudePPT\제목 없음 → C--Users-me-OneDrive----ClaudePPT------
+/// 2026.11.25 CLI 2.1.x 실측: C:\Users\me\OneDrive\문서\Decko\제목 없음 → C--Users-me-OneDrive----Decko------
 fn project_key(dir: &Path) -> String {
 	dir.to_string_lossy().encode_utf16().map(|u| if u < 128 && (u as u8).is_ascii_alphanumeric() { u as u8 as char } else { '-' }).collect()
 }
 
 fn backup_path(dir: &Path, sid: &str) -> PathBuf {
-	dir.join(".claudeppt").join("sessions").join(format!("{sid}.jsonl"))
+	dir.join(".decko").join("sessions").join(format!("{sid}.jsonl"))
 }
 
-/// claude 쪽의 그 세션 기록 — 이 작업 폴더 자리에 없으면 다른 폴더(프레젠테이션을 옮기기 전 자리)에서도 찾는다
+/// claude 쪽의 그 세션 기록 — 이 작업 폴더 자리에 없으면 다른 폴더(덱을 옮기기 전 자리)에서도 찾는다
 fn live_transcript(root: &Path, dir: &Path, sid: &str) -> Option<PathBuf> {
 	let here = root.join(project_key(dir)).join(format!("{sid}.jsonl"));
 	if here.is_file() {
@@ -235,8 +271,8 @@ fn live_transcript(root: &Path, dir: &Path, sid: &str) -> Option<PathBuf> {
 	std::fs::read_dir(root).ok()?.flatten().map(|e| e.path().join(format!("{sid}.jsonl"))).find(|p| p.is_file())
 }
 
-/// 이어 쓰기 전에 — 이 작업 폴더(cwd) 자리에 기록이 없으면 다른 자리의 것이나 프레젠테이션(deck)에 남긴 것을 놓는다.
-/// 작업 폴더와 프레젠테이션은 다르다 — 턴은 프레젠테이션의 작업 사본(vcs.rs 「작업 사본」)에서 돌고, 기록은 프레젠테이션에 남는다
+/// 이어 쓰기 전에 — 이 작업 폴더(cwd) 자리에 기록이 없으면 다른 자리의 것이나 덱(deck)에 남긴 것을 놓는다.
+/// 작업 폴더와 덱은 다르다 — 턴은 덱의 작업 사본(vcs.rs 「작업 사본」)에서 돌고, 기록은 덱에 남는다
 fn restore_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	let key = project_key(cwd);
 	// 아주 긴 경로는 Claude Code 가 이름을 줄이고 해시를 붙인다 — 그 이름을 모르므로 놓지 않는다 (claude 가 못 찾으면 화면이 요약으로 새로 잇는다)
@@ -245,7 +281,7 @@ fn restore_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	}
 	let here = root.join(&key).join(format!("{sid}.jsonl"));
 	let backup = backup_path(deck, sid);
-	// 2026.11.26 : 프레젠테이션에 남긴 기록이 더 길면 그것으로 — 팀원 PC 에서 이어 쓴 턴(collab.rs)은 프레젠테이션의 기록에만 붙는다. 기록은 뒤에 덧붙기만 한다
+	// 2026.11.26 : 덱에 남긴 기록이 더 길면 그것으로 — 팀원 PC 에서 이어 쓴 턴(collab.rs)은 덱의 기록에만 붙는다. 기록은 뒤에 덧붙기만 한다
 	let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
 	if here.is_file() {
 		if backup.is_file() && len(&backup) > len(&here) {
@@ -260,7 +296,7 @@ fn restore_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	}
 }
 
-/// 턴이 끝난 뒤 — 작업 폴더(cwd)에서 돈 claude 쪽 기록을 프레젠테이션에 남긴다
+/// 턴이 끝난 뒤 — 작업 폴더(cwd)에서 돈 claude 쪽 기록을 덱에 남긴다
 fn backup_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	if !valid_sid(sid) {
 		return;
@@ -272,7 +308,7 @@ fn backup_transcript(root: &Path, cwd: &Path, deck: &Path, sid: &str) {
 	}
 }
 
-/// 그 세션의 기록 글 — claude 쪽 것과 프레젠테이션에 남긴 것 중 긴 것. 팀원 PC 에 이어 쓸 기록을 보낼 때 쓴다
+/// 그 세션의 기록 글 — claude 쪽 것과 덱에 남긴 것 중 긴 것. 팀원 PC 에 이어 쓸 기록을 보낼 때 쓴다
 pub fn transcript_text(dir: &Path, sid: &str) -> Option<String> {
 	if !valid_sid(sid) {
 		return None;
@@ -297,12 +333,12 @@ pub fn place_transcript(dir: &Path, sid: &str, text: &str) {
 	let _ = std::fs::write(here, text);
 }
 
-/// 프레젠테이션에 남긴 기록 글
+/// 덱에 남긴 기록 글
 pub fn saved_transcript(dir: &Path, sid: &str) -> Option<String> {
 	valid_sid(sid).then(|| std::fs::read_to_string(backup_path(dir, sid)).ok()).flatten()
 }
 
-/// 프레젠테이션에 기록을 남긴다 — 팀원 PC 에서 이어 쓴 턴의 기록을 받았을 때. 다음에 누가 이어 쓰든 이것을 놓는다(restore_transcript)
+/// 덱에 기록을 남긴다 — 팀원 PC 에서 이어 쓴 턴의 기록을 받았을 때. 다음에 누가 이어 쓰든 이것을 놓는다(restore_transcript)
 pub fn save_transcript(dir: &Path, sid: &str, text: &str) {
 	if !valid_sid(sid) {
 		return;
@@ -341,6 +377,10 @@ pub struct Job<'a> {
 	pub mode: Mode,
 	/// 사용자 Claude 설정과 떼어 돌린다 (머리말). Mode::Edit 에서만 false 가 먹는다
 	pub isolated: bool,
+	/// 턴 도구: Mode::Edit 에서만 붙는다 (머리말 2026.12.03)
+	pub agent: Option<Agent>,
+	/// 웹 찾기: Mode::Edit 에서만
+	pub web: bool,
 }
 
 /// 무엇을 하러 띄우는가 — 줄 도구가 갈린다 (머리말)
@@ -361,18 +401,26 @@ pub struct Ended {
 /// claude 를 띄워 끝날 때까지 출력 줄을 넘긴다. 격리 인자는 여기 한 곳에 — 어디서 돌든 같은 울타리 안이다 (머리말).
 /// on_pid 로 프로세스 번호를 알린다 — 멈출 때 트리째 끈다(kill_tree)
 pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pid: impl FnOnce(u32) + Send) -> Res<Ended> {
-	let run_dir = job.dir.join(".claudeppt/run");
+	let run_dir = job.dir.join(".decko/run");
 	std::fs::create_dir_all(&run_dir).map_err(err)?;
 	let sys_file = run_dir.join("system.md");
 	std::fs::write(&sys_file, engine::system_text(job.engine, job.system)).map_err(err)?;
 
 	// 격리를 끄는 것은 쪽 고치기만 — 글꼴 찾기 · 검토는 앱이 답 꼴을 기대한다 (머리말)
 	let open = !job.isolated && job.mode == Mode::Edit;
+	// 턴 도구 · 웹 찾기도 쪽 고치기만. Gemini 는 앱이 넘긴 MCP 서버를 받는 길을 확인하지 못해 붙이지 않는다 (조사 보고서)
+	let agent = job.agent.clone().filter(|_| job.mode == Mode::Edit && job.engine != Engine::Gemini);
+	let web = job.web && job.mode == Mode::Edit;
+	let mcp_file = run_dir.join("mcp.json");
+	if let (Some(a), Engine::Claude) = (&agent, job.engine) {
+		std::fs::write(&mcp_file, agent_config(job.dir, a).to_string()).map_err(err)?;
+	}
 	// 다른 엔진은 인자 · 표준 입력을 engine.rs 가 만들고, 출력 줄을 이 꼴로 옮긴다(tr)
 	let (args, envs, input) = if job.engine == Engine::Claude {
-		(claude_args(&job, open, &sys_file), vec![], job.prompt.to_string())
+		(claude_args(&job, open, &sys_file, agent.is_some().then_some(mcp_file.as_path()), web), vec![], job.prompt.to_string())
 	} else {
-		let ask = engine::Ask { engine: job.engine, prompt: job.prompt, system: job.system, model: job.model, effort: job.effort, resume: job.resume, mode: job.mode, open };
+		let tools = agent.as_ref().map(|a| { let (command, args) = agent_command(job.dir); engine::AgentServer { command, args, port: a.port, token: a.token.clone() } });
+		let ask = engine::Ask { engine: job.engine, prompt: job.prompt, system: job.system, model: job.model, effort: job.effort, resume: job.resume, mode: job.mode, open, agent: tools, web };
 		let p = engine::prepare(&ask, &sys_file);
 		(p.args, p.envs, p.input)
 	};
@@ -431,27 +479,38 @@ pub async fn execute(job: Job<'_>, mut on_line: impl FnMut(String) + Send, on_pi
 			engine::remember_system(job.engine, id, job.system);
 		}
 	}
-	// 시스템 프롬프트를 프레젠테이션 폴더에 남기지 않는다 — claude 는 시작할 때 한 번 읽고 끝이다
+	// 시스템 프롬프트를 덱 폴더에 남기지 않는다: claude 는 시작할 때 한 번 읽고 끝이다. 턴 도구 설정은 열쇠가 들어 있어 남기지 않는다
 	let _ = std::fs::remove_file(&sys_file);
+	let _ = std::fs::remove_file(&mcp_file);
 	Ok(Ended { code, stderr, sid })
 }
 
-/// Claude Code 인자 (머리말의 격리 인자)
-fn claude_args(job: &Job, open: bool, sys_file: &Path) -> Vec<String> {
+/// Claude Code 인자 (머리말의 격리 인자). mcp 는 턴 도구 설정 파일 (있으면 붙인다) · web 은 쪽 고치기의 웹 찾기
+fn claude_args(job: &Job, open: bool, sys_file: &Path, mcp: Option<&Path>, web: bool) -> Vec<String> {
 	let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"].map(String::from).to_vec();
 	if !open {
-		args.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"].map(String::from));
+		// --safe-mode 는 --mcp-config 까지 끈다. 턴 도구를 붙일 때는 --restricted 로 (머리말 2026.12.03)
+		let guard = if mcp.is_some() { "--restricted" } else { "--safe-mode" };
+		args.extend([guard, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands"].map(String::from));
 	}
-	args.extend(
-		[
-			"--tools", match job.mode { Mode::Edit if open => OPEN_TOOLS, Mode::Edit => TOOLS, Mode::Fonts => FONT_TOOLS, Mode::Review => REVIEW_TOOLS },
-			"--permission-mode", "acceptEdits", "--permission-prompts", "none",
-		]
-		.map(String::from),
-	);
-	if job.mode == Mode::Fonts {
-		// 웹 도구는 acceptEdits 로 허락되지 않는다 — 물어볼 사람이 없으니 미리 허락해 둔다
-		args.extend(["--allowedTools".into(), FONT_TOOLS.into()]);
+	let base = match job.mode { Mode::Edit if open => OPEN_TOOLS, Mode::Edit => TOOLS, Mode::Fonts => FONT_TOOLS, Mode::Review => REVIEW_TOOLS };
+	let tools = if web && job.mode == Mode::Edit { format!("{base},{WEB_TOOLS}") } else { base.to_string() };
+	args.extend(["--tools".into(), tools, "--permission-mode".into(), "acceptEdits".into(), "--permission-prompts".into(), "none".into()]);
+	// 웹 도구 · MCP 도구는 acceptEdits 로 허락되지 않는다: 물어볼 사람이 없으니 미리 허락해 둔다
+	let mut allow: Vec<&str> = vec![];
+	if job.mode == Mode::Fonts || (web && job.mode == Mode::Edit) {
+		allow.push(WEB_TOOLS);
+	}
+	let server = format!("mcp__{AGENT_SERVER}");
+	if let Some(f) = mcp {
+		allow.push(&server);
+		args.extend(["--mcp-config".into(), f.to_string_lossy().into()]);
+	}
+	if !allow.is_empty() {
+		args.extend(["--allowedTools".into(), allow.join(",")]);
+	}
+	if open {
+		args.extend(["--disallowedTools".into(), "Skill(decko)".into()]);
 	}
 	args.extend(["--system-prompt-file".into(), sys_file.to_string_lossy().into()]);
 	if !job.model.trim().is_empty() {
@@ -489,6 +548,13 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 	let turn = spec.turn.clone();
 	let (app2, turn2) = (app.clone(), turn.clone());
 	let runs = &state.runs;
+	let mode = match spec.mode.as_deref() { Some("fonts") => Mode::Fonts, Some("review") => Mode::Review, _ => Mode::Edit };
+	// 턴 도구: 이 턴이 도는 동안만 그 작업 사본을 연다 (control.rs agent_open)
+	let ctl = app.state::<crate::control::Control>();
+	let agent = (spec.tools == Some(true) && mode == Mode::Edit && eng != Engine::Gemini).then(|| {
+		let (port, token) = ctl.agent_open(&cwd);
+		Agent { port, token }
+	});
 	let job = Job {
 		exe: launch.program,
 		pre: launch.pre,
@@ -500,10 +566,15 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 		effort: &spec.effort,
 		resume,
 		session_id: spec.session_id.as_deref(),
-		mode: match spec.mode.as_deref() { Some("fonts") => Mode::Fonts, Some("review") => Mode::Review, _ => Mode::Edit },
+		mode,
 		isolated: spec.isolated.unwrap_or(true),
+		agent: agent.clone(),
+		web: spec.web == Some(true),
 	};
 	let ended = execute(job, move |line| { let _ = app2.emit("claude", Line { turn: turn2.clone(), line }); }, |pid| { runs.lock().unwrap().insert(turn.clone(), pid); }).await;
+	if agent.is_some() {
+		ctl.agent_close(&cwd);
+	}
 	state.runs.lock().unwrap().remove(&turn);
 	let ended = ended?;
 	if let (Some(r), Some(s)) = (&root, &ended.sid) {
@@ -576,11 +647,47 @@ mod tests {
 		}
 	}
 
+	/// 격리 · 턴 도구 · 웹 찾기에 따라 갈리는 인자 (머리말 2026.12.03)
+	#[test]
+	fn claude_args_follow_tools_web_and_isolation() {
+		let dir = PathBuf::from("C:/w/s1");
+		let job = |mode, isolated| Job { exe: PathBuf::new(), pre: vec![], engine: Engine::Claude, dir: &dir, prompt: "", system: "", model: "", effort: "", resume: None, session_id: None, mode, isolated, agent: None, web: false };
+		let sys = Path::new("sys.md");
+		let mcp = Path::new("mcp.json");
+		let after = |a: &[String], k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
+
+		// 지금까지와 같다: 도구 없이 격리면 safe-mode
+		let a = claude_args(&job(Mode::Edit, true), false, sys, None, false);
+		assert!(a.contains(&"--safe-mode".into()) && !a.contains(&"--restricted".into()));
+		assert_eq!(after(&a, "--tools").unwrap(), TOOLS);
+		assert!(after(&a, "--allowedTools").is_none() && after(&a, "--mcp-config").is_none());
+
+		// 턴 도구: safe-mode 는 --mcp-config 를 끄므로 restricted 로. 서버 단위로 미리 허락
+		let a = claude_args(&job(Mode::Edit, true), false, sys, Some(mcp), false);
+		assert!(a.contains(&"--restricted".into()) && !a.contains(&"--safe-mode".into()));
+		assert!(a.contains(&"--strict-mcp-config".into()) && a.contains(&"--disable-slash-commands".into()));
+		assert_eq!(after(&a, "--setting-sources").unwrap(), "");
+		assert_eq!(after(&a, "--mcp-config").unwrap(), "mcp.json");
+		assert_eq!(after(&a, "--allowedTools").unwrap(), "mcp__decko");
+
+		// 웹 찾기: 쪽 고치기에 웹 도구를 주고 미리 허락. 점검 검토에는 주지 않는다
+		let a = claude_args(&job(Mode::Edit, true), false, sys, Some(mcp), true);
+		assert_eq!(after(&a, "--tools").unwrap(), format!("{TOOLS},{WEB_TOOLS}"));
+		assert_eq!(after(&a, "--allowedTools").unwrap(), format!("{WEB_TOOLS},mcp__decko"));
+		assert_eq!(after(&claude_args(&job(Mode::Review, true), false, sys, None, true), "--tools").unwrap(), REVIEW_TOOLS);
+
+		// 격리를 끈 턴: 사용자 설정을 쓰되 스킬 「decko」(셸로 CLI 를 부르는 법)는 막는다
+		let a = claude_args(&job(Mode::Edit, false), true, sys, Some(mcp), false);
+		assert!(!a.contains(&"--setting-sources".into()) && !a.contains(&"--restricted".into()));
+		assert_eq!(after(&a, "--tools").unwrap(), OPEN_TOOLS);
+		assert_eq!(after(&a, "--disallowedTools").unwrap(), "Skill(decko)");
+	}
+
 	#[test]
 	fn project_key_matches_claude_code() {
 		// ~/.claude/projects 에 실제로 생기는 이름 꼴 (2026.11.25 CLI 2.1.299 에서 확인)
-		assert_eq!(project_key(Path::new(r"C:\Users\me\OneDrive\문서\ClaudePPT\제목 없음")), "C--Users-me-OneDrive----ClaudePPT------");
-		assert_eq!(project_key(Path::new(r"d:\work\claudeppt")), "d--work-claudeppt");
+		assert_eq!(project_key(Path::new(r"C:\Users\me\OneDrive\문서\Decko\제목 없음")), "C--Users-me-OneDrive----Decko------");
+		assert_eq!(project_key(Path::new(r"d:\work\decko")), "d--work-decko");
 		// UTF-16 둘로 된 글자(이모지)는 「-」 둘
 		assert_eq!(project_key(Path::new("a😀b")), "a--b");
 	}
@@ -595,26 +702,26 @@ mod tests {
 
 	#[test]
 	fn transcript_is_backed_up_and_restored() {
-		let t = std::env::temp_dir().join(format!("cppt-claude-{}", std::process::id()));
+		let t = std::env::temp_dir().join(format!("decko-claude-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&t);
 		let root = t.join("projects");
-		let deck = t.join("프레젠테이션 하나");
-		let moved = t.join("옮긴 프레젠테이션");
+		let deck = t.join("덱 하나");
+		let moved = t.join("옮긴 덱");
 		let sid = "0f8c2a6e-1b2c-4d5e-8f90-123456789abc";
 		std::fs::create_dir_all(root.join(project_key(&deck))).unwrap();
 		std::fs::create_dir_all(&deck).unwrap();
 		std::fs::write(root.join(project_key(&deck)).join(format!("{sid}.jsonl")), "{\"a\":1}\n").unwrap();
 
-		// 턴이 끝나면 프레젠테이션에 남는다
+		// 턴이 끝나면 덱에 남는다
 		backup_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(backup_path(&deck, sid)).unwrap(), "{\"a\":1}\n");
 
-		// 프레젠테이션을 옮기면 (같은 PC) 옛 자리의 기록을 새 자리에 놓는다
+		// 덱을 옮기면 (같은 PC) 옛 자리의 기록을 새 자리에 놓는다
 		std::fs::create_dir_all(&moved).unwrap();
 		restore_transcript(&root, &moved, &moved, sid);
 		assert!(root.join(project_key(&moved)).join(format!("{sid}.jsonl")).is_file());
 
-		// claude 쪽 기록이 모두 없어도 (다른 PC · 지움) 프레젠테이션에 남긴 것으로 되돌린다
+		// claude 쪽 기록이 모두 없어도 (다른 PC · 지움) 덱에 남긴 것으로 되돌린다
 		std::fs::remove_dir_all(&root).unwrap();
 		restore_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(root.join(project_key(&deck)).join(format!("{sid}.jsonl"))).unwrap(), "{\"a\":1}\n");
@@ -624,12 +731,12 @@ mod tests {
 		restore_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(root.join(project_key(&deck)).join(format!("{sid}.jsonl"))).unwrap(), "{\"a\":1}\n{\"b\":2}\n");
 
-		// 팀원 PC 에서 이어 써 프레젠테이션의 기록이 더 길면 그것으로 (collab.rs 가 save_transcript 로 남긴다)
+		// 팀원 PC 에서 이어 써 덱의 기록이 더 길면 그것으로 (collab.rs 가 save_transcript 로 남긴다)
 		save_transcript(&deck, sid, "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n");
 		restore_transcript(&root, &deck, &deck, sid);
 		assert_eq!(std::fs::read_to_string(root.join(project_key(&deck)).join(format!("{sid}.jsonl"))).unwrap(), "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n");
 
-		// 프레젠테이션의 작업 사본에서 돈다 — 기록은 사본 자리에 놓이고, 끝나면 늘어난 것이 프레젠테이션에 남는다
+		// 덱의 작업 사본에서 돈다 — 기록은 사본 자리에 놓이고, 끝나면 늘어난 것이 덱에 남는다
 		let work = t.join("사본");
 		std::fs::create_dir_all(&work).unwrap();
 		restore_transcript(&root, &work, &deck, sid);

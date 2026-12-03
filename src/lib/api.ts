@@ -1,15 +1,15 @@
 // 백엔드(src-tauri) 명령을 부르는 얇은 층. 이름은 Rust 명령과 같다. 길(Tauri · 협업 브라우저)은 transport.ts 가 고른다.
 import { call as invoke, remote, remoteDeck } from "./transport";
 
-/** author — 이 판을 시킨 팀원 이름 (직접 편집 · 바깥 CLI 의 판은 ClaudePPT) */
+/** author — 이 판을 시킨 팀원 이름 (직접 편집 · 바깥 CLI 의 판은 Decko) */
 export interface Commit { n: number; hash: string; short: string; date: string; subject: string; tags: string[]; author: string }
-/** 프레젠테이션에 들어가지 못한 변경 묶음 (vcs.rs Hold) — name 은 그 턴 id. conflicts 는 얹으려다 겹친 파일(얹을 때만 안다) */
+/** 덱에 들어가지 못한 변경 묶음 (vcs.rs Hold) — name 은 그 턴 id. conflicts 는 얹으려다 겹친 파일(얹을 때만 안다) */
 export interface Hold { name: string; hash: string; author: string; subject: string; date: string; files: string[]; conflicts: string[] }
-/** 턴의 변경을 프레젠테이션 위에 얹은 결과 (vcs.rs Landed) */
+/** 턴의 변경을 덱 위에 얹은 결과 (vcs.rs Landed) */
 export type Landed = { kind: "none" } | { kind: "applied"; commit: Commit; files: string[] } | { kind: "held"; hold: Hold };
 /** 갈래 (branch.rs) — 가지 하나. ahead 는 줄기에 없는 변경 수 · behind 는 받지 않은 줄기의 변경 수 · path 는 열어 둔 작업 폴더 */
 export interface Sian { id: string; name: string; by: string; hash: string; date: string; ahead: number; behind: number; path: string | null; chain?: ChainRelation }
-/** 사본에서 가져올 때 사본의 서명 기록이 이 프레젠테이션의 것과 어떤 사이인가 (trust.rs compare_copy) */
+/** 사본에서 가져올 때 사본의 서명 기록이 이 덱의 것과 어떤 사이인가 (trust.rs compare_copy) */
 export type ChainRelation = "none" | "same" | "ahead" | "behind" | "diverged" | "foreign" | "invalid";
 /** 명부 · 승인 기록 (trust.rs View) */
 export type TrustRole = "approve" | "edit" | "assigned" | "comment" | "view";
@@ -34,7 +34,7 @@ export interface PeerRan { asked: number; reached: number; received: number; con
 /** 서명 대기 명부 판 (trust.rs PendingView) : changes 의 kind 는 add · remove · role · keys · rename · slides · review */
 export interface TrustPending { hash: string; signed: string[]; mine: boolean; changes: { kind: "add" | "remove" | "role" | "keys" | "rename" | "slides" | "review"; name: string; from: string | null; to: string | null }[] }
 export interface TrustView { deck: string; n: number; sealed: boolean; people: TrustPerson[]; review: boolean; me: string; approver: boolean; fragile: boolean; pending: TrustPending[] }
-/** 이 폴더는 어느 프레젠테이션의 어느 줄인가 — sian 이 있으면 가지 폴더, main 은 본 프레젠테이션 폴더 */
+/** 이 폴더는 어느 덱의 어느 줄인가 — sian 이 있으면 가지 폴더, main 은 본 덱 폴더 */
 export interface Where { main: string; sian: string | null; name: string | null; origin: string | null }
 /** 합친 결과 — ok 가 아니면 겹친 파일 */
 export interface Merged { ok: boolean; commit: Commit | null; conflicts: string[] }
@@ -42,6 +42,9 @@ export interface Merged { ok: boolean; commit: Commit | null; conflicts: string[
 export interface GraphNode { hash: string; short: string; parents: string[]; author: string; date: string; subject: string; tags: string[] }
 export interface GraphHead { kind: "main" | "sian" | "hold"; id: string; name: string; hash: string }
 export interface LibItem { dir: string; deck: any; modified: number }
+/** 앱 휴지통의 덱 (trash.rs): dir 은 원래 경로, path 는 휴지통 안 경로, at 은 지운 때. keep 은 지울 때 화면이 맡긴 폴더 · 즐겨찾기 · 최근 목록 자리 */
+export interface TrashItem { id: string; dir: string; path: string; deck: any; at: number; keep: TrashKeep | null }
+export interface TrashKeep { folder?: string | null; starred?: boolean; recent?: number }
 /** 설정 「바깥 연결」 — 통로 · 최근 바깥 명령 · 스킬 상태 (control.rs remote_info) */
 export interface RemoteInfo {
 	enabled: boolean;
@@ -86,6 +89,8 @@ export const api = {
 	settingsLoad: () => invoke<any>("settings_load"),
 	settingsSave: (value: unknown) => invoke<void>("settings_save", { value }),
 	open: (dir: string) => invoke<string>("project_open", { dir }),
+	/** 옛 이름(ClaudePPT)으로 남은 덱을 옮긴다 (legacy.rs). 덱을 읽기 전에 부른다 */
+	upgrade: (dir: string) => invoke<void>("deck_upgrade", { dir }),
 	close: (id: string) => invoke<void>("project_close", { id }),
 	library: (dir: string) => invoke<LibItem[]>("library_list", { dir }),
 	pack: (dir: string, out: string) => invoke<void>("pack_deck", { dir, out }),
@@ -97,19 +102,22 @@ export const api = {
 	monitorsList: () => invoke<{ name: string; x: number; y: number; w: number; h: number; primary: boolean; main: boolean }[]>("monitors_list"),
 	audienceOpen: (choice: string) => invoke<boolean>("audience_open", { choice }),
 	audienceClose: () => invoke<void>("audience_close"),
-	/** 프레젠테이션 창 여러 개 (windows.rs) — 새 창 · 다른 창이 쥔 프레젠테이션(그 창을 앞으로) · 이 창이 연 프레젠테이션 · 남은 창 수 · 다른 창들의 프레젠테이션 */
+	/** 덱 창 여러 개 (windows.rs) — 새 창 · 다른 창이 쥔 덱(그 창을 앞으로) · 이 창이 연 덱 · 남은 창 수 · 다른 창들의 덱 */
 	windowOpen: (dir: string | null) => invoke<string>("window_open", { dir }),
 	windowHolder: (dir: string) => invoke<string | null>("window_holder", { dir }),
 	windowClaim: (dir: string | null) => invoke<void>("window_claim", { dir }),
 	windowOthers: () => invoke<number>("window_others"),
 	windowDecks: () => invoke<string[]>("window_decks"),
-	/** 프레젠테이션 폴더를 휴지통으로 — deck.json 이 있는 폴더만 받는다 */
-	trashDeck: (dir: string) => invoke<void>("deck_trash", { dir }),
+	/** 앱 휴지통 (trash.rs): 보내기는 deck.json 이 있는 폴더만 받는다. 복원은 되돌린 경로를 돌려준다 (원래 자리를 못 쓰면 fallback 아래) */
+	trashDeck: (dir: string, keep: TrashKeep) => invoke<TrashItem>("deck_trash", { dir, keep }),
+	trashList: () => invoke<TrashItem[]>("trash_list"),
+	trashRestore: (id: string, fallback: string) => invoke<string>("trash_restore", { id, fallback }),
+	trashPurge: (id: string) => invoke<void>("trash_purge", { id }),
 
 	vcsInit: (dir: string) => invoke<void>("vcs_init", { dir }),
 	/** author — 이 판을 시킨 팀원 이름. 주면 git 작성자로 남는다 */
 	commit: (dir: string, message: string, author?: string) => invoke<Commit | null>("vcs_commit", { dir, message, author: author || null }),
-	/** 작업 사본 (vcs.rs) — Claude 턴은 세션마다 둔 사본에서 돌고, 끝나면 묶음 하나로 프레젠테이션 위에 얹는다. 겹치면 보류 갈래로 남는다 */
+	/** 작업 사본 (vcs.rs) — Claude 턴은 세션마다 둔 사본에서 돌고, 끝나면 묶음 하나로 덱 위에 얹는다. 겹치면 보류 갈래로 남는다 */
 	workPrepare: (dir: string, key: string) => invoke<{ path: string; base: string }>("vcs_work_prepare", { dir, key }),
 	workBring: (dir: string, key: string, paths: string[]) => invoke<void>("vcs_work_bring", { dir, key, paths }),
 	workFinish: (dir: string, key: string, turn: string, message: string, author?: string) => invoke<Landed>("vcs_work_finish", { dir, key, turn, message, author: author || null }),
@@ -117,7 +125,7 @@ export const api = {
 	holdRetry: (dir: string, name: string) => invoke<Landed>("vcs_hold_retry", { dir, name }),
 	holdTake: (dir: string, name: string, message: string, author?: string) => invoke<Commit | null>("vcs_hold_take", { dir, name, message, author: author || null }),
 	holdDrop: (dir: string, name: string) => invoke<void>("vcs_hold_drop", { dir, name }),
-	/** 갈래 (branch.rs) — 가지 · 사본 · 그래프. dir 은 본 프레젠테이션 폴더 (가지 폴더에서는 where().main) */
+	/** 갈래 (branch.rs) — 가지 · 사본 · 그래프. dir 은 본 덱 폴더 (가지 폴더에서는 where().main) */
 	where: (dir: string) => invoke<Where>("vcs_where", { dir }),
 	sians: (dir: string) => invoke<Sian[]>("vcs_sians", { dir }),
 	sianNew: (dir: string, name: string, by?: string, from?: string) => invoke<Sian>("vcs_sian_new", { dir, name, by: by || null, from: from || null }),
@@ -131,6 +139,8 @@ export const api = {
 	forkSend: (dir: string, name: string, by?: string) => invoke<string>("vcs_fork_send", { dir, name, by: by || null }),
 	forkFetch: (dir: string, from: string, name: string, by?: string) => invoke<Sian>("vcs_fork_fetch", { dir, from, name, by: by || null }),
 	trustState: (dir: string) => invoke<TrustView | null>("trust_state", { dir }),
+	/** 명부가 바뀌었다 : 공유 중이면 붙어 있는 사람의 권한 · 이름을 다시 맞춘다 (collab.rs). 공유 중이 아니면 아무것도 안 한다 */
+	collabRosterChanged: () => invoke<unknown>("collab_roster_changed"),
 	trustRename: (dir: string, name: string) => invoke<TrustView>("trust_rename", { dir, name }),
 	trustEdit: (dir: string, edit: TrustEdit) => invoke<TrustView>("trust_edit", { dir, edit }),
 	trustRecovery: (dir: string) => invoke<{ secret: string; pending: boolean }>("trust_recovery", { dir }),
@@ -140,7 +150,10 @@ export const api = {
 	syncStatus: (dir: string) => invoke<SyncStatus | null>("sync_status", { dir }),
 	syncExport: (dir: string, out: string, full: boolean) => invoke<string | null>("sync_export", { dir, out, full }),
 	syncImport: (dir: string, file: string) => invoke<SyncImported>("sync_import", { dir, file }),
-	syncApprove: (dir: string, key: string, id: string) => invoke<string[]>("sync_approve", { dir, key, id }),
+	/** prefer : 겹친 것을 보고 고른 쪽 (theirs 제안 것 · ours 지금 메인 것) */
+	syncApprove: (dir: string, key: string, id: string, prefer?: "ours" | "theirs") => invoke<string[]>("sync_approve", { dir, key, id, prefer: prefer ?? null }),
+	/** 승인된 메인을 내 브랜치에 다시 병합한다. prefer : theirs 받은 메인 것 · ours 내 것. 겹친 파일이 남으면 돌려준다 */
+	syncCatchUp: (dir: string, prefer?: "ours" | "theirs") => invoke<string[]>("sync_catch_up", { dir, prefer: prefer ?? null }),
 	syncJoin: (dir: string, name: string) => invoke<void>("sync_join", { dir, name }),
 	syncAdmit: (dir: string, key: string, role: TrustRole) => invoke<void>("sync_admit", { dir, key, role }),
 	syncMailboxSet: (dir: string, folder: string | null) => invoke<void>("sync_mailbox_set", { dir, folder }),
@@ -155,8 +168,9 @@ export const api = {
 	claudeDetect: (path: string, engine?: string) => invoke<Detected | null>("claude_detect", { path, engine: engine ?? null }),
 	/** 「설정 › 에이전트 › 모델」 드롭다운에 놓을 모델 (engine.rs models) */
 	engineModels: (engine: string) => invoke<EngineModel[]>("engine_models", { engine }),
-	/** engine — 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다 */
-	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
+	/** engine: 이 요청을 돌릴 CLI (settings.ts engineRun). claudePath · model 은 그 엔진의 것이다.
+	 *  tools: 쪽 고치기에 턴 도구(그려 보기 · 재기, mcp.rs)를 붙인다 · web: 쪽 고치기에 웹 찾기를 준다 (claude.rs 머리말 2026.12.03) */
+	claudeRun: (spec: { turn: string; dir: string; cwd?: string; prompt: string; system: string; claudePath: string; model: string; effort: string; resume?: string | null; sessionId?: string | null; mode?: "fonts" | "review"; isolated?: boolean; engine?: string; tools?: boolean; web?: boolean }) => invoke<{ code: number; stderr: string }>("claude_run", { spec }),
 	claudeStop: (turn: string) => invoke<void>("claude_stop", { turn }),
 	/** force 가 아니면 1분 안의 지난 답을 준다 */
 	claudeUsage: (force = false) => invoke<ClaudeUsage>("claude_usage", { force }),
@@ -178,7 +192,7 @@ export const api = {
 	/** PPTX → PDF (PowerPoint). 없으면 오류 */
 	pptPdf: (pptx: string, pdf: string) => invoke<void>("ppt_pdf", { pptx, pdf }),
 
-	/** 추가 기능 (extension.rs): 받은 .cppx 는 stage 로 풀어 검사만 하고, 사용자가 승인하면 accept 로 깐다 */
+	/** 추가 기능 (extension.rs): 받은 .deckox 는 stage 로 풀어 검사만 하고, 사용자가 승인하면 accept 로 깐다 */
 	extRoot: () => invoke<string>("ext_root"),
 	extList: () => invoke<ExtItem[]>("ext_list"),
 	extStage: (file: string) => invoke<{ token: string; manifest: any; installed: any | null }>("ext_stage", { file }),
@@ -188,7 +202,7 @@ export const api = {
 	extPack: (id: string, out: string) => invoke<void>("ext_pack", { id, out }),
 };
 
-/** 슬라이드 주소. Windows WebView2 는 사용자 프로토콜을 http://<이름>.localhost 로 연다. 협업 브라우저는 호스트 서버의 /_/d/<프레젠테이션 열쇠> */
+/** 슬라이드 주소. Windows WebView2 는 사용자 프로토콜을 http://<이름>.localhost 로 연다. 협업 브라우저는 호스트 서버의 /_/d/<덱 열쇠> */
 export const deckUrl = (id: string, rel: string, rev?: string) => {
 	const base = remote ? `${location.origin}/_/d/${remoteDeck.key}` : navigator.userAgent.includes("Windows") ? "http://deck.localhost" : "deck://localhost";
 	return `${base}/${id}${rev ? "@" + rev : ""}/${rel.split("/").map(encodeURIComponent).join("/")}`;

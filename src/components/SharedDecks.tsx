@@ -1,17 +1,19 @@
-// 처음 화면 「공유 프레젠테이션」 (2026.11.30) — 팀원이 공유한 프레젠테이션에 참여하고, 참여했던 것을 다시 여는 곳.
-//   전에는 「최근 프레젠테이션」 머리의 「공유 프레젠테이션 열기」 단추가 링크 칸을 폈고, 참여했던 곳은 주소 글자 칩 한 줄이었다.
+// 처음 화면 「공유 덱」 (2026.11.30) — 팀원이 공유한 덱에 참여하고, 참여했던 것을 다시 여는 곳.
+//   전에는 「최근 덱」 머리의 「공유 덱 열기」 단추가 링크 칸을 폈고, 참여했던 곳은 주소 글자 칩 한 줄이었다.
 //   칩은 소유자 PC 주소(mono 글자)로 읽혀 무엇을 여는지 몰랐고, 복사해 둔 링크는 단추 글자 색만 바뀌어 지나치기 쉬웠다.
 // 2026.12.02 : 초대 링크 넣기를 카드 줄에서 떼어 가운데 대화 상자(JoinDialog)로 옮겼다. 머리 단추를 누르면 카드 줄이 새로 펴지며
 //   아래 최근 목록을 밀어냈고, 펴진 칸을 닫는 단추가 없었다. 복사해 둔 링크도 카드로 끼어들지 않고 머리 단추의 점 · 대화 상자 안 제안으로 알린다.
-//   카드 줄은 참여했던 프레젠테이션만 보인다 (없으면 숨긴다).
+//   카드 줄은 참여했던 덱만 보인다 (없으면 숨긴다).
 //
-//   SharedDecks   참여했던 프레젠테이션 카드 줄 (처음 화면 「공유 프레젠테이션」 보기 · 2026.12.02)
-//   JoinDialog    초대 링크로 참여 — 입력칸 · 복사한 링크 제안 · 실패 까닭. Esc · 바깥 누르기 · × 로 닫는다
+//   SharedDecks   참여했던 덱 카드 줄 (처음 화면 「공유 덱」 보기 · 2026.12.02)
+//   JoinDialog    초대 링크로 참여 — 입력칸 · 복사한 링크 제안 · 실패 까닭 · 받은 변경 파일(.deckob)로 참여. Esc · 바깥 누르기 · × 로 닫는다
 //   useInviteClip 클립보드의 초대 링크 (무시 · 참여한 것은 뺀다) · useInvitePaste 입력칸 밖 Ctrl+V
-//   SharedCard    참여했던 프레젠테이션 한 장 · 관리 메뉴
+//   SharedCard    참여했던 덱 한 장 · 관리 메뉴
 //   MineToggle    내 PC 의 Claude 붙이기
+import { open } from "@tauri-apps/plugin-dialog";
 import { memo, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { openAny } from "../lib/flows";
 import { useT } from "../lib/i18n";
 import { inviteInClip, isInvite, sharedOf, tryJoin } from "../lib/join";
 import { originOf, type RunnerState, setMine, useRunners } from "../lib/runner";
@@ -34,7 +36,7 @@ export function useInviteClip(): string | null {
 	return clip && clip !== skip ? clip : null;
 }
 
-/** 입력칸 밖에서 붙여 넣은 초대 링크 — 프레젠테이션 이름 · 요청 칸에 붙여 넣은 것은 그 칸의 글이다 */
+/** 입력칸 밖에서 붙여 넣은 초대 링크 — 덱 이름 · 요청 칸에 붙여 넣은 것은 그 칸의 글이다 */
 export function useInvitePaste(on: (link: string) => void) {
 	const ref = useRef(on);
 	ref.current = on;
@@ -69,7 +71,7 @@ function useJoin(onDone?: () => void) {
 // 2026.11.30 : memo — 처음 화면의 주제 칸은 Home 상태라, 글자 하나 칠 때마다 이 줄 전체와 카드가 다시 그려졌다
 export default memo(SharedDecks);
 
-/** 2026.12.02 : 처음 화면 왼쪽 「공유 프레젠테이션」 보기 안으로 옮겼다(Library.tsx). 제목 · 수는 그 보기의 머리가 단다 */
+/** 2026.12.02 : 처음 화면 왼쪽 「공유 덱」 보기 안으로 옮겼다(Library.tsx). 제목 · 수는 그 보기의 머리가 단다 */
 function SharedDecks() {
 	const t = useT();
 	const shared = useSettings((x) => x.s.shared);
@@ -105,6 +107,14 @@ export function JoinDialog({ initial = "", onClose }: { initial?: string; onClos
 	const again = clip ? sharedOf(clip) : undefined;
 	const typed = link.trim();
 	const busy = !!entering;
+	// 링크 대신 받은 변경 파일 — 서명 기록을 검증한 뒤 팀의 덱으로 연다 (flows.ts openAny · sync.rs sync_open).
+	// 2026.12.03 : 처음 화면 「Decko 파일 열기」에 있던 것을 옮겼다. 사본을 들이는 .decko 와 달리 팀에 들어가는 일이라 참여 쪽에 둔다
+	const fromFile = async () => {
+		const p = await open({ filters: [{ name: t("deckobName"), extensions: ["deckob"] }] });
+		if (typeof p !== "string") return;
+		onClose();
+		await openAny(p);
+	};
 	return (
 		<div className="xd-back" onMouseDown={(e) => { if (!box.current?.contains(e.target as Node)) onClose(); }}>
 			<div className="xd join-dlg" role="dialog" aria-modal="true" aria-labelledby="join-h" ref={box}>
@@ -137,13 +147,17 @@ export function JoinDialog({ initial = "", onClose }: { initial?: string; onClos
 							: <button className="send" disabled={busy || !typed}>{t("joinGo")}</button>}
 					</div>
 				</form>
+				<div className="join-file">
+					<span>{t("joinFileNote")}</span>
+					<button type="button" className="ghost" disabled={busy} onClick={fromFile}>{t("joinFile")}</button>
+				</div>
 			</div>
 		</div>
 	);
 }
 
 /** 소유자 — 앱 링크는 열쇠 대신 「앱끼리 연결」, 브라우저 링크는 주소 */
-const where = (u: string, t: ReturnType<typeof useT>) => (u.startsWith("claudeppt:") ? t("sharedViaApp") : u.replace(/^https?:\/\//, "").replace(/\/$/, ""));
+const where = (u: string, t: ReturnType<typeof useT>) => (u.startsWith("decko:") ? t("sharedViaApp") : u.replace(/^https?:\/\//, "").replace(/\/$/, ""));
 
 /** 「오늘 · 어제 · 3일 전」 — 날짜보다 언제 들어갔는지가 빨리 읽힌다. 일주일이 넘으면 날짜 */
 function ago(at: number, lang: string) {
@@ -165,12 +179,12 @@ function SharedCard({ x, busy, disabled, fail, onOpen }: { x: SharedDeck; busy: 
 	]);
 	return (
 		<div className={"shared-card" + (fail ? " failed" : "")} onContextMenu={menu}>
-			{/* 프레젠테이션 제목은 「내 Claude」가 붙었을 때 소유자가 알려 준다 — 모르면 소유자 PC 주소 */}
+			{/* 덱 제목은 「내 Claude」가 붙었을 때 소유자가 알려 준다 — 모르면 소유자 PC 주소 */}
 			<button className="body" onClick={onOpen} disabled={disabled} title={x.url}>
 				{/* 제목을 모르면 제목 자리에 주소가 서므로 위 줄은 비운다 (같은 주소가 두 번 보였다) */}
 				{x.title && <span className="from">{where(x.url, t)}</span>}
 				<b className={"t" + (x.title ? "" : " addr")}>{x.title || where(x.url, t)}</b>
-				{/* 참여하는 동안에도 제목은 둔다 — 어느 프레젠테이션을 여는 중인지 보이게 */}
+				{/* 참여하는 동안에도 제목은 둔다 — 어느 덱을 여는 중인지 보이게 */}
 				<span className="meta">{busy ? t("joinBusy") : t("sharedJoinedAt").replace("{when}", ago(x.at, lang))}</span>
 			</button>
 			{fail && <p className="err" role="alert">{fail}</p>}

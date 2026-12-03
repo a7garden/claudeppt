@@ -6,7 +6,7 @@ import { transitionXml } from "./exportPptx";
 import { custShowLstXml, fmtTime, putCustShows, putShowPr, showOrder, showPrXml } from "./showSetup";
 
 const deck = (p: Partial<Deck> = {}): Deck => ({
-	format: "claudeppt/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css",
+	format: "decko/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css",
 	slides: [{ id: "a", file: "a" }, { id: "b", file: "b", skip: true }, { id: "c", file: "c" }, { id: "d", file: "d" }],
 	...p,
 } as Deck);

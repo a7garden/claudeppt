@@ -14,6 +14,8 @@ import { api } from "./api";
 import { type Deck, FORMAT, embedFont, escapeHtml, newId, slideHtml, themeCss, writeDeck } from "./deck";
 import { readGuides } from "./grid";
 import { normalize, readSections } from "./sections";
+import { tNow } from "./i18n";
+import { type DeckLayout, layoutFile, markTextPlaceholders, withLayoutId } from "./layouts";
 import { faceResolver } from "./fonts";
 import { normalizeTemplate, type Settings, type Template, templateId, templateOf } from "./settings";
 
@@ -386,11 +388,11 @@ function textHtml(txBody: El, ctx: Ctx, inh: TextDefaults[]): { html: string; an
 			blank.splice(k, e - k + drop, 0);
 		}
 		const gap = (g?: Spacing) => (g?.pts != null ? (g.pts / 100) * PT * ctx.k : g?.pct != null ? (g.pct / 100000) * 1.2 * pxSize : 0);
-		// 문단 글자 크기를 첫 조각 크기로 준다. 안 주면 문단이 프레젠테이션 기본 크기(24px)를 물려받아, 글이 작아도 줄마다 24px × 줄 간격 높이를 차지한다
+		// 문단 글자 크기를 첫 조각 크기로 준다. 안 주면 문단이 덱 기본 크기(24px)를 물려받아, 글이 작아도 줄마다 24px × 줄 간격 높이를 차지한다
 		// (2026.11.18 16px 글이 줄마다 29px 씩 벌어져 칸을 넘쳤다)
 		const pst = [`text-align:${align}`, `margin:0`, `padding-left:${r1(marL)}px`, `text-indent:${r1(indent)}px`, `font-size:${r1(pxSize)}px`];
 		if (lnRatio != null) pst.push(`line-height:${r1(lnRatio * 1.2 * 1000) / 1000}`);
-		// 문단의 바탕 글꼴을 첫 조각 글꼴로 — 안 주면 프레젠테이션 기본 글꼴의 위아래 높이가 줄마다 섞여 줄 거리가 조금씩 벌어진다
+		// 문단의 바탕 글꼴을 첫 조각 글꼴로 — 안 주면 덱 기본 글꼴의 위아래 높이가 줄마다 섞여 줄 거리가 조금씩 벌어진다
 		const pFam = firstFam.length ? firstFam : base.font ? [`'${fontName(base.font, ctx)}'`] : [];
 		if (pFam.length) pst.push(`font-family:${pFam.join(",")},var(--font)`);
 		const g = lineGeo(firstName || fontName(base.font, ctx), lnRatio ?? 1, pxSize, ctx, exact);
@@ -764,7 +766,7 @@ async function shapeHtml(el: El, ctx: Ctx, rel: Record<string, string>, tx: Tx, 
 					// PowerPoint 는 칸 선을 경계 위에 그릴 뿐 행 높이에 넣지 않는다. 웹(border-collapse)은 선 두께 절반씩을 칸 크기에 넣으므로
 					// 그만큼 여백에서 뺀다 — 안 빼면 행마다 선 두께만큼 길어져 표 아래쪽이 10px 넘게 밀린다 (2026.11.18 9쪽 표)
 					const mar = (a: string, d: number, e: [string, number]) => r1(Math.max(0, num(tcPr?.getAttribute(a), d) * ctx.k - e[1] / 2));
-					// 줄 간격 1.2 = PowerPoint 의 「한 줄」. 안 주면 프레젠테이션 기본(.slide 1.45)을 물려받아 칸 글이 넘친다
+					// 줄 간격 1.2 = PowerPoint 의 「한 줄」. 안 주면 덱 기본(.slide 1.45)을 물려받아 칸 글이 넘친다
 					// 문단을 flex 세로 줄에 담는다 — 칸(블록) 안에서는 문단 사이 여백이 겹쳐(collapse) 줄 자리 고침(lineGeo)이 먹지 않는다
 					return `<td${span} style="${border};padding:${mar("marT", 45720, eT)}px ${mar("marR", 91440, eR)}px ${mar("marB", 45720, eB)}px ${mar("marL", 91440, eL)}px;vertical-align:${va};line-height:1.2${f && f !== "none" ? `;background:${f}` : ""}"><div style="display:flex;flex-direction:column">${t}</div></td>`;
 				});
@@ -815,9 +817,9 @@ async function readTheme(zip: JSZip, masterPath: string): Promise<Theme> {
 }
 
 // ── 템플릿 뽑기 ──
-// PPTX · POTX 의 첫 마스터에서 템플릿 한 벌(settings.Template)을 뽑는다. 「템플릿으로 추가」와 가져온 프레젠테이션의 theme.css 가 같이 쓴다.
+// PPTX · POTX 의 첫 마스터에서 템플릿 한 벌(settings.Template)을 뽑는다. 「템플릿으로 추가」와 가져온 덱의 theme.css 가 같이 쓴다.
 //   테마 색 tx1 · bg1 · accent1~6   → 글자 · 바탕 · 강조 · 보조 색 (마스터 바탕색이 있으면 그것이 바탕)
-//   테마 글꼴 major · minor          → 제목 · 본문 글꼴 (동아시아 글꼴이 있으면 그것 · 한글 프레젠테이션이 대부분 그쪽을 쓴다)
+//   테마 글꼴 major · minor          → 제목 · 본문 글꼴 (동아시아 글꼴이 있으면 그것 · 한글 덱이 대부분 그쪽을 쓴다)
 //   마스터 글자 서식 · 표지 레이아웃 → 글자 위계 다섯 단계
 //   마스터 제목 자리                 → 여백 · 스타일 지침의 제목 자리
 // 모서리는 레이아웃 · 앞쪽 쪽들에 둥근 사각형이 네모보다 많을 때만 둥글게 둔다.
@@ -854,7 +856,7 @@ async function templateFromZip(zip: JSZip, name: string, lang: "ko" | "en"): Pro
 	let font = theme.minorEa || theme.minor || "Malgun Gothic";
 	let head = theme.majorEa || theme.major || "";
 
-	// 글자 크기 — pt 를 프레젠테이션 픽셀로 (가로 1280px 에 맞춘 배율)
+	// 글자 크기 — pt 를 덱 픽셀로 (가로 1280px 에 맞춘 배율)
 	const px = (pt: number | undefined) => (pt ? Math.round(pt * PT * k) : undefined);
 	const txStyles = master?.getElementsByTagName("p:txStyles")[0];
 	const lvl = (st: string, n: number) => textDefaultsOf(kid(kid(txStyles, st), `a:lvl${n}pPr`), ctx);
@@ -894,9 +896,9 @@ async function templateFromZip(zip: JSZip, name: string, lang: "ko" | "en"): Pro
 	let tw = t1.bold ? 700 : 400;
 	let display = px(ctr.size) || 0, subtitle = px(sub.size) || 0, caption = px(b3.size) || 0;
 
-	// 쪽에서 실제로 쓴 것 — 마스터는 Office 기본 그대로 두고 쪽마다 손으로 꾸민 프레젠테이션이 많다(글상자 · 직접 서식).
-	// 그런 프레젠테이션에서 마스터만 읽으면 Calibri · 파란 강조 · 44pt 제목이 나와 원본과 딴판이다. 앞쪽 30장의 글자 조각 · 도형 채우기를 세어
-	// 뚜렷하면(글자 50자 넘게) 마스터 값 대신 쓴다. 2026.11.26 : 시험한 프레젠테이션 둘이 모두 이런 프레젠테이션이었다
+	// 쪽에서 실제로 쓴 것 — 마스터는 Office 기본 그대로 두고 쪽마다 손으로 꾸민 덱이 많다(글상자 · 직접 서식).
+	// 그런 덱에서 마스터만 읽으면 Calibri · 파란 강조 · 44pt 제목이 나와 원본과 딴판이다. 앞쪽 30장의 글자 조각 · 도형 채우기를 세어
+	// 뚜렷하면(글자 50자 넘게) 마스터 값 대신 쓴다. 2026.11.26 : 시험한 덱 둘이 모두 이런 덱이었다
 	const H = num(pres.getElementsByTagName("p:sldSz")[0]?.getAttribute("cy"), 6858000) * k;
 	const use = sampleUsage(await Promise.all(order.map((p) => xml(zip, p))), ctx, px, H);
 	const fromUse: string[] = [];
@@ -1012,7 +1014,10 @@ function sampleUsage(docs: (Document | null)[], ctx: Ctx, px: (pt: number | unde
 
 export interface ImportResult { deck: Deck; warnings: string[] }
 
-export async function importPptx(bytes: Uint8Array, src: string, dir: string, title: string, s: Settings, progress: (i: number, n: number) => void): Promise<ImportResult> {
+/** asLayouts — 원본 그대로 들인 템플릿으로 새로 만들 때 (deck.ts createDeck · 사용자 · 2026.12.03): 쪽마다 레이아웃 틀(layouts/<id>.html)이 되고,
+ *  쪽 목록에는 첫 쪽(표지)만 그 틀로 둔다. 원본 쪽이 모두 왼쪽 목록에 깔리면 템플릿이 아니라 복사본이었다. 틀 이름은 번호 — 사용자가 고친다 */
+export async function importPptx(bytes: Uint8Array, src: string, dir: string, title: string, s: Settings, progress: (i: number, n: number) => void, opts?: { asLayouts?: boolean }): Promise<ImportResult> {
+	const layouts: DeckLayout[] = [];
 	const zip = await JSZip.loadAsync(bytes);
 	const pres = await xml(zip, "ppt/presentation.xml");
 	if (!pres) throw new Error("PPTX 파일이 아닙니다 (presentation.xml 이 없습니다)");
@@ -1109,7 +1114,7 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 			const k2 = phKey(spEl);
 			if (k2 && (k2.type === "title" || k2.type === "ctrTitle")) { stitle = (spEl.textContent || "").replace(/\s+/g, " ").trim(); break; }
 		}
-		// 제목 자리 표시자 없이 글상자로 제목을 단 프레젠테이션이 많다 — 그때는 가장 큰 글자(같으면 위쪽)의 첫 문단을 제목으로 삼는다.
+		// 제목 자리 표시자 없이 글상자로 제목을 단 덱이 많다 — 그때는 가장 큰 글자(같으면 위쪽)의 첫 문단을 제목으로 삼는다.
 		// 제목이 비면 쪽 목록 · @쪽 고르기 창에 「제목 없음」만 늘어서 쪽을 가려 고를 수 없다
 		if (!stitle) {
 			let best = { sz: 0, y: Infinity, text: "" };
@@ -1134,16 +1139,29 @@ export async function importPptx(bytes: Uint8Array, src: string, dir: string, ti
 
 		const sid = newId();
 		const body = `<section class="slide" style="background:${bgCss}">\n${parts.filter(Boolean).join("\n")}\n</section>`;
+		if (opts?.asLayouts) {
+			// 첫 쪽은 표지 틀 그대로. 틀은 whole — 새 쪽이 원본 쪽 전체를 복사한다
+			const lid = "L" + sid;
+			const lay = withLayoutId(markTextPlaceholders(body, stitle), lid);
+			await api.writeText(dir, layoutFile(lid), slideHtml(lay, s.lang));
+			layouts.push({ id: lid, name: tNow("layoutN").replace("{n}", String(layouts.length + 1)), file: layoutFile(lid), whole: true });
+			if (i === 0) {
+				await api.writeText(dir, `slides/${sid}.html`, slideHtml(lay, s.lang));
+				deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, layout: lid });
+			}
+			continue;
+		}
 		await api.writeText(dir, `slides/${sid}.html`, slideHtml(body, s.lang));
 		deck.slides.push({ id: sid, file: `slides/${sid}.html`, title: stitle.slice(0, 60) || undefined, notes: notes || undefined });
 		ourId.set(sldIds[i].getAttribute("id") || "", sid);
 	}
 	// 안내선 (2026.12.01) — 원본 쪽 크기를 1280 너비로 줄인 비율(k)을 그대로 쓴다
 	deck.guides = readGuides(pres, k);
+	if (layouts.length) deck.layouts = layouts;
 	deck.sections = normalize(deck.slides, pptSecs.flatMap((s) => { const first = s.ids.map((x) => ourId.get(x)).find(Boolean); return first ? [{ name: s.name, start: first }] : []; }));
 	progress(order.length, order.length);
-	// 테마 변수도 원본 테마에서 — 새로 더하는 쪽이 원본 색 · 글꼴 · 위계를 따르고, 「이 프레젠테이션으로 새 템플릿」이 원본 모양을 그대로 남긴다.
-	// 2026.11.26 : 전에는 글꼴만 원본이고 색은 설정의 기본 템플릿 것이라, 가져온 프레젠테이션에서 만든 템플릿의 색이 원본과 달랐다
+	// 테마 변수도 원본 테마에서 — 새로 더하는 쪽이 원본 색 · 글꼴 · 위계를 따르고, 「이 덱으로 새 템플릿」이 원본 모양을 그대로 남긴다.
+	// 2026.11.26 : 전에는 글꼴만 원본이고 색은 설정의 기본 템플릿 것이라, 가져온 덱에서 만든 템플릿의 색이 원본과 달랐다
 	const tpl = await templateFromZip(zip, title, s.lang).catch(() => templateOf(s));
 	// overflow-wrap — 칸보다 긴 한 낱말은 PowerPoint 처럼 글자 사이에서 꺾는다. 2026.11.24 : keep-all 만 두어 「시스템명칭」이 좁은 칸 밖으로 넘쳤다
 	const css = themeCss({ ...tpl, font: themeFont || tpl.font }, deck.size) + `\n/* 가져온 PPTX 의 글자 틀 */\n.slide p { white-space: pre-wrap; overflow-wrap: anywhere; }\n`;

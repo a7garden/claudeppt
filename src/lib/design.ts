@@ -144,7 +144,7 @@ export function colorVariants(v: { ink?: string; paper?: string; accent?: string
 	];
 }
 
-/** 글꼴 짝 — 제목 · 본문. Pretendard 는 프레젠테이션에 들어 있다(assets/fonts). 다른 글꼴은 이 PC 에 깔려 있을 때만 보인다 */
+/** 글꼴 짝 — 제목 · 본문. Pretendard 는 덱에 들어 있다(assets/fonts). 다른 글꼴은 이 PC 에 깔려 있을 때만 보인다 */
 export const FONT_PAIRS: { id: string; head: string; body: string }[] = [
 	{ id: "pretendard", head: "Pretendard", body: "Pretendard" },
 	{ id: "serifHead", head: "Noto Serif KR", body: "Pretendard" },

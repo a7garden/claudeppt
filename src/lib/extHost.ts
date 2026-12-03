@@ -5,10 +5,10 @@
 //   그 안의 CSP                       스크립트는 앱이 넣은 부팅 글과 그 글이 만든 blob 만 · 연결은 승인한 출처만 (extensions.ts cspFor)
 //   그 안의 작업자(Web Worker)        추가 기능 코드는 여기서만 돈다. 작업자는 문서가 없어 제 iframe 을 다른 주소로 옮길 수 없다
 //                                    (iframe 에서 바로 돌리면 location 을 바꿔 CSP 없는 쪽으로 값을 실어 보낼 수 있다)
-//   앱 쪽 cppt 함수                   postMessage 로 온 부름을 권한(manifest permissions)을 보고 받는다 · 값은 구조화 복제로만 오간다
+//   앱 쪽 decko 함수                   postMessage 로 온 부름을 권한(manifest permissions)을 보고 받는다 · 값은 구조화 복제로만 오간다
 //
 // 목차
-//   PRELUDE · BOOT     작업자 안 cppt 객체 · iframe 의 부팅 글
+//   PRELUDE · BOOT     작업자 안 decko 객체 · iframe 의 부팅 글
 //   runCommand         명령 하나: prompt 명령은 Claude 에게 보내고, 코드 명령은 격리 공간에서 돌린다
 //   부름 처리           CALLS: 이름 → 권한 · 처리. 쓰기는 store.extWrite 로(되돌리기 한 걸음씩), 끝나면 extCommit 으로 변경 하나
 //   slides.update      선택자로 고르고 고치기 (작업자에는 DOMParser 가 없다: 앱이 대신 읽고 고친다 · applyChanges 순수 함수)
@@ -22,9 +22,9 @@ import { useSettings } from "./settings";
 import { extCommit, extWrite, useDeck } from "./store";
 import { remote } from "./transport";
 
-/** 작업자 안: 추가 기능 코드 앞에 붙는다. cppt 의 모든 함수는 앱에 부름을 보내고 답을 기다린다 (docs/extensions.md 「cppt API」) */
+/** 작업자 안: 추가 기능 코드 앞에 붙는다. decko 의 모든 함수는 앱에 부름을 보내고 답을 기다린다 (docs/extensions.md 「decko API」) */
 const PRELUDE = `"use strict";
-const cppt = (() => {
+const decko = (() => {
 	let seq = 0;
 	const wait = new Map(), cmds = new Map();
 	const call = (method, ...args) => new Promise((res, rej) => { const id = ++seq; wait.set(id, [res, rej]); postMessage({ t: "call", id, method, args }); });
@@ -34,7 +34,7 @@ const cppt = (() => {
 		if (d.t === "ret") { const w = wait.get(d.id); if (!w) return; wait.delete(d.id); d.ok ? w[0](d.value) : w[1](new Error(d.error)); return; }
 		if (d.t === "run") {
 			const f = cmds.get(d.cmd);
-			if (!f) return fail("cppt.command(\\"" + d.cmd + "\\", …) is not registered");
+			if (!f) return fail("decko.command(\\"" + d.cmd + "\\", …) is not registered");
 			try { await f(); postMessage({ t: "done" }); } catch (err) { fail(err); }
 		}
 	};
@@ -54,7 +54,7 @@ const cppt = (() => {
 		storage: Object.freeze({ get: (key) => call("storage.get", key), set: (key, value) => call("storage.set", key, value) }),
 	});
 })();
-self.cppt = cppt;
+self.decko = decko;
 `;
 
 /** iframe 의 부팅 글: 부모가 준 코드로 작업자를 띄우고 말을 양쪽으로 넘기기만 한다. 부모 말고 다른 곳의 말은 받지 않는다 */
@@ -339,7 +339,7 @@ const CALLS: Record<string, Call> = {
 
 async function handle(c: Ctx, method: string, args: unknown[]) {
 	const call = Object.hasOwn(CALLS, method) ? CALLS[method] : null;
-	if (!call) throw new Error(`unknown function: cppt.${method}`);
+	if (!call) throw new Error(`unknown function: decko.${method}`);
 	if (call.perm && !c.m.permissions.includes(call.perm)) throw new Error(`${tNow("extNoPerm")}: ${call.perm}`);
 	return call.run(c, ...args);
 }

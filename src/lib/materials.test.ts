@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isPdf, isPdfText, materialOf, materialsOf } from "./materials";
 import { joinPage } from "./pdfText";
 
-const A = ".claudeppt/attach/";
+const A = ".decko/attach/";
 
 describe("자료함", () => {
 	it("PDF 와 그 글자만 짝을 한 자료로 본다", () => {

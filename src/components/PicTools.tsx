@@ -23,7 +23,7 @@ const MAX_SIDE = 3000;
 /** 배경 제거 창의 미리 보기 크기 — 붓질마다 다시 세므로 작게 */
 const PREVIEW_SIDE = 560;
 
-/** 쪽 파일에서 본 그림 주소 → 프레젠테이션 안 경로 (slides/a.html 에서 ../assets/x.png → assets/x.png) */
+/** 쪽 파일에서 본 그림 주소 → 덱 안 경로 (slides/a.html 에서 ../assets/x.png → assets/x.png) */
 const relOf = (src: string, slideFile: string) => decodeURIComponent(new URL(src, `http://deck/${slideFile}`).pathname.slice(1));
 const srcOf = (rel: string) => "../" + rel.split("/").map(encodeURIComponent).join("/");
 

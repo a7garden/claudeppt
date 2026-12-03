@@ -28,10 +28,13 @@
 //   회전 · 대칭            옮길 수 있는 요소면 흐름 배치도 돌리고 뒤집는다 (turnOf · 회전 손잡이 · rotate · rotateTo · flip)
 //   선택 창               쪽의 개체 목록(objs) · 고르기 · 숨기기(data-hide) · 이름(data-name) · 겹침 순서 · Tab 으로 다음 개체
 //                         · 계층 경로(trailOf · 상태 표시줄 경로 막대) · 누른 자리에 겹친 덩이(stackAt · 우클릭 「선택」) · 앱에서 올린 개체에 테(paneHover)
+//   같은 것 · 선택 영역 색  지문(sigOf)이 같은 덩이를 모두 고르기(selectSame · Ctrl+Alt+A) · 고른 것(없으면 쪽)에 쓰인 색 목록(paintList)과
+//                         한 색을 한꺼번에 바꾸기(swapPaint: 글자는 같은 색을 물려준 윗 요소에 · currentColor 그림은 그 SVG 의 글자 색에) · 2026.12.03
 //   흐름 배치 · 자동 레이아웃  flex · grid 틀 안의 덩이를 끌면 놓은 틈으로 차례를 바꾼다(flowSlot · slotAt · dropSlot)
 //                         · 고른 것을 가로 줄 · 세로 줄 · 격자 틀로 묶기(frameSel · Shift+A) · 틀의 방향 · 간격 · 맞춤 · 열 수(frameSet) · 풀기(unframeKids)
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh) · 「확대/축소」 서식 탭(zoomSet: 돌아가기 · 전환 시간 · 그림)
+//   컴포넌트              인스턴스(data-comp)는 보라 테로 고르고, 고른 것이 든 인스턴스 id 를 서식 알림(sel.comp)에 싣는다. Ctrl+Alt+K 는 앱에 compKey (components.ts · 2026.12.03)
 //   라이브 요소           슬라이드 안 <iframe src="../live/…"> (live.js 가 도는 웹 문서) — 썸네일에서 멈추기(pace) · 편집 중 누름 막기 · 굽기 때 지금 모습(liveShot)
 //                         · HTML 내보내기용 그려진 문서(pageHtml)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
@@ -46,6 +49,9 @@
 //   settle {req}        다 그려지면 답         settled {req}             글꼴 · 자동 맞춤까지 끝났다 (앱이 옛 쪽 창을 걷는다)
 //   html {req}          그려진 문서 (HTML 내보내기)  htmled {req, data: {html, base}}
 //   liveRects {req}     라이브 요소 자리 (쇼)     liveRects {req, rects: [{x,y,w,h}]}
+//   paints {req, whole} 선택 영역 색 목록         paints {req?, scope, picked, list: [{hex,alpha,n,kinds}], theme}   바꾼 뒤에는 req 없이 다시 보낸다
+//   paintHover {key, whole}  그 색을 쓴 곳에 점선 테 (key 가 없으면 걷는다)
+//   cmd selectSame · paintSwap {pairs: [{from, to}], whole}      sameFound {n}             같은 것을 몇 개 더 골랐는지
 //                                              remove {path}             지웠다
 //                                              extracted {req, data}
 //                                              wheel {dy} · key {key}    휠 · 쪽 넘김 키 (무대가 쪽을 넘긴다)
@@ -63,7 +69,7 @@
 //   badges {on}         편집 화면에 효과 차례 번호 (리본 「애니메이션」 탭)
 //   tblGrid {on}        편집 화면에 표 눈금선 (리본 「레이아웃 › 눈금선 보기」 · mode 에도 tblGrid 로 온다)
 //   cmd chart {insert|spec}  차트 넣기 · 고치기                                       attr {path, attrs}    data-chart 를 바꿨다
-//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 프레젠테이션의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
+//   hf {date,num,footer}  머리글/바닥글 글 (없으면 지운다) — 앱이 덱의 값으로 쪽마다 정해 보낸다 (headerFooter.ts hfOf)
 //   layer {req?, html}  마스터 · 레이아웃 층 HTML (빈 글이면 걷는다) — 그림을 다 읽으면 layered {req} (layer.ts)
 //   snap {grid, guides} 끌기가 붙을 눈금 간격(px · 0 이면 끄기)과 안내선 {x, y} (리본 「보기 › 표시」 · grid.ts)
 //   bleed {left, top}   무대 창만: 쪽 둘레 작업 영역 — 창 안에서 쪽을 그만큼 안쪽에 둔다. 주고받는 자리(hit · menu · selHit)는 그대로 쪽 기준
@@ -165,6 +171,12 @@
 	style.textContent = `
 		[data-deck-edit] .slide *:hover { cursor: default }
 		[data-deck-edit] [data-deck-sel] { outline: calc(1.5px / var(--deck-z, 1)) solid #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
+		/* 컴포넌트 인스턴스는 보라 테로 — 고친 것이 원본과 이어진 부품이라는 것이 보이게 (Figma 와 같은 색 · 2026.12.03) */
+		[data-deck-edit] [data-comp][data-deck-sel] { outline-color: #9747ff !important }
+		/* 선택 영역 색 판의 줄에 올린 동안 — 그 색을 쓴 곳 (paintMark) */
+		[data-deck-edit] [data-deck-paint] { outline: calc(1.5px / var(--deck-z, 1)) dashed #2b6cb0 !important; outline-offset: calc(2px / var(--deck-z, 1)) }
+		/* 같은 것 n 칩에 올린 동안 — 함께 고를 것들 (sameShow) */
+		[data-deck-edit] [data-deck-same] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
 		[data-deck-edit] [data-deck-tsel] { background-image: linear-gradient(rgba(229,72,45,.18), rgba(229,72,45,.18)) !important }
 		[data-deck-edit] [contenteditable=true] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; cursor: text }
 		[data-deck-edit] [data-deck-ebox] { outline: calc(1.5px / var(--deck-z, 1)) dashed #e5482d !important; outline-offset: calc(1px / var(--deck-z, 1)) }
@@ -433,6 +445,145 @@
 		return !!color(s.backgroundColor) || s.backgroundImage !== "none" || s.boxShadow !== "none" || ["Top", "Right", "Bottom", "Left"].some((k) => s["border" + k + "Style"] !== "none" && parseFloat(s["border" + k + "Width"]) > 0);
 	};
 	const selectAll = () => { const all = topItems(); if (all.length) select(all[0], all.slice(1)); };
+
+	// ── 같은 것 모두 선택 · 선택 영역 색 ── (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
+	/** 같은 것의 지문. 클래스가 있으면 태그 + 클래스다: Claude 가 짓는 쪽은 같은 부품(카드 · 배지 · 제목)에 같은 클래스를 단다.
+	 *  클래스가 없으면(가져온 PPTX · 손으로 넣은 상자) 그려진 서식으로 가른다: 상자는 바탕 · 테두리 · 모서리, 글은 첫 글자의 글꼴 · 크기 · 굵기 · 색 */
+	const sigOf = (el) => {
+		const cls = typeof el.className === "string" ? el.className.split(/\s+/).filter(Boolean).sort().join(".") : "";
+		if (cls) return el.tagName + "." + cls;
+		if (el.tagName === "IMG" || el.tagName.toLowerCase() === "svg") return el.tagName + (el.hasAttribute("data-icon") ? ":icon" : "");
+		const s = css(el), rn = firstRun(el), ts = rn ? css(rn) : null;
+		const side = (k) => (s.getPropertyValue(`border-${k}-style`) === "none" ? "" : s.getPropertyValue(`border-${k}-width`) + color(s.getPropertyValue(`border-${k}-color`))?.hex);
+		return [el.tagName, color(s.backgroundColor)?.hex, s.backgroundImage === "none" ? "" : "img", side("top"), side("left"), s.borderTopLeftRadius, el.getAttribute("data-shape") || "",
+			ts ? [ts.fontFamily, ts.fontSize, ts.fontWeight, color(ts.color)?.hex].join(",") : ""].join("|");
+	};
+	/** 고를 수 있는 덩이인가 — 앱이 그린 것 · 층 · 숨긴 것 · 차트 안(차트가 다시 그린다)은 빼고 */
+	const pickable = (x) => x !== root && !x.closest("#deck-ui, #" + LAYER + ", [data-deck-gen], [data-hide], [data-chart] *") && (canMove(x) || x.tagName === "IMG" || x.matches("svg[data-icon]")) && visible(x);
+	/** 고른 것과 지문이 같은 덩이들 — 고른 것 안팎의 요소 · 이미 찾은 것 안의 요소는 빼, 같은 단계의 것만 남는다.
+	 *  2026.12.03 : 미니 도구 모음의 「같은 것 n」 칩이 고를 때마다 수를 묻는다 — 고른 것 · 쪽이 그대로면 잠깐 지난 값을 쓴다 (쪽의 요소마다 서식을 잰다) */
+	let sameMemo = null;
+	const sameOf = (base) => {
+		if (sameMemo && sameMemo.at > performance.now() - 400 && sameMemo.base.length === base.length && sameMemo.base.every((x, i) => x === base[i])) return sameMemo.v;
+		const sigs = new Set(base.map(sigOf));
+		const hits = [...root.querySelectorAll("*")].filter((x) => !base.some((b) => b === x || b.contains(x) || x.contains(b)) && sigs.has(sigOf(x)) && pickable(x));
+		const v = hits.filter((x) => !hits.some((y) => y !== x && y.contains(x)));
+		sameMemo = { at: performance.now(), base: [...base], v };
+		return v;
+	};
+	/** 같은 것 모두 선택 — 더 고를 것이 없으면 앱이 「같은 것이 없습니다」를 알린다 (칩은 있을 때만 서니 키로 부른 때다) */
+	const selectSame = () => {
+		const base = picks();
+		if (!base.length) return;
+		if (edit) edit.el.blur();
+		sameShow(false);
+		const add = sameOf(base);
+		if (!add.length) return post({ t: "sameFound", n: 0 });
+		select(base[0], [...base.slice(1), ...add]);
+	};
+	/** 칩에 마우스를 올린 동안 더 고를 것들에 점선 테 — 누르기 전에 범위가 보이게 */
+	const sameShow = (on) => {
+		for (const x of root.querySelectorAll("[data-deck-same]")) x.removeAttribute("data-deck-same");
+		if (on && sel && !edit) for (const x of sameOf(picks())) x.setAttribute("data-deck-same", "");
+	};
+
+	/** 색을 쓰는 자리 — 범위 안 요소마다 글자 · 바탕 · 테두리 · SVG 채우기 · 윤곽선. 그라데이션 · 그림자 색은 세지 않는다.
+	 *  글자 색은 제 글을 가진 요소에서만 센다: 물려받은 색까지 세면 감싸는 상자마다 한 번씩 더 세어진다 */
+	const PAINTED = /^(path|rect|circle|ellipse|line|polyline|polygon|text|tspan)$/;
+	const paintUses = (scope) => {
+		const out = [];
+		// color() 는 못 읽는 값(url(#그라데이션) 같은 것)을 검정으로 읽는다 — 색 값만 넘긴다
+		const col = (v) => (/^(rgb|#|color\(|oklch|hsl|lab|lch)/.test(v || "") ? color(v) : null);
+		for (const top of scope) for (const x of [top, ...top.querySelectorAll("*")]) {
+			if (x.closest("#deck-ui, #" + LAYER + ", [data-deck-gen], [data-chart], script, style") || !visible(x)) continue;
+			const s = css(x);
+			if (x.namespaceURI === "http://www.w3.org/2000/svg") {
+				if (!PAINTED.test(x.tagName)) continue;
+				const f = col(s.fill), k = col(s.stroke);
+				if (f) out.push({ el: x, k: "fill", c: f });
+				if (k && parseFloat(s.strokeWidth) > 0) out.push({ el: x, k: "stroke", c: k });
+				continue;
+			}
+			if (ownText(x)) { const c = col(s.color); if (c) out.push({ el: x, k: "color", c }); }
+			const bg = col(s.backgroundColor);
+			if (bg) out.push({ el: x, k: "background-color", c: bg });
+			for (const side of ["top", "right", "bottom", "left"]) {
+				if (s.getPropertyValue(`border-${side}-style`) === "none" || !(parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0)) continue;
+				const c = col(s.getPropertyValue(`border-${side}-color`));
+				if (c) out.push({ el: x, k: `border-${side}-color`, c });
+			}
+		}
+		return out;
+	};
+	/** 색 범위 — 고른 것, 없거나 whole 이면 쪽 전체 (판의 「고른 것 · 이 슬라이드」 · 2026.12.03) */
+	let paintWhole = false;
+	const paintScope = () => (sel && !paintWhole ? picks() : [root]);
+	const ckey = (c) => c.hex + (c.alpha < 1 ? "/" + c.alpha : "");
+	/** 테마 색 — 변수 이름 → 그려지는 색(hex). color-mix 로 지은 --muted · --line · --soft 도 그려진 값으로 견준다 */
+	const THEME_VARS = ["--ink", "--paper", "--accent", "--muted", "--line", "--soft", "--c1", "--c2", "--c3", "--c4", "--c5", "--c6"];
+	const themeHex = () => {
+		const out = {}, rs = getComputedStyle(document.documentElement);
+		for (const v of THEME_VARS) {
+			if (!rs.getPropertyValue(v).trim()) continue;
+			const c = color(rgbOf(`var(${v})`));
+			if (c && c.alpha === 1) out[v] = c.hex;
+		}
+		return out;
+	};
+	/** 범위에 쓰인 색 목록 — 많이 쓴 것부터. kinds 는 어디에 쓰였는지 (글자 · 바탕 · 테두리 · 그림). theme 은 테마 색 (판이 테마 밖 색을 가린다) */
+	const paintList = () => {
+		const m = new Map();
+		for (const u of paintUses(paintScope())) {
+			const key = ckey(u.c), it = m.get(key) || { hex: u.c.hex, alpha: u.c.alpha, n: 0, kinds: [] };
+			it.n++;
+			const kind = u.k === "color" ? "text" : u.k === "background-color" ? "fill" : u.k.startsWith("border") ? "line" : "svg";
+			if (!it.kinds.includes(kind)) it.kinds.push(kind);
+			m.set(key, it);
+		}
+		return { scope: sel && !paintWhole ? "sel" : "slide", picked: sel ? picks().length : 0, list: [...m.values()].sort((a, b) => b.n - a.n), theme: themeHex() };
+	};
+	/** 판의 줄에 올린 색을 쓰는 곳에 점선 테 — key 가 없으면 걷는다 */
+	const paintMark = (key) => {
+		for (const x of root.querySelectorAll("[data-deck-paint]")) x.removeAttribute("data-deck-paint");
+		if (!key) return;
+		for (const u of paintUses(paintScope())) if (ckey(u.c) === key) (u.el.namespaceURI === "http://www.w3.org/2000/svg" ? u.el.ownerSVGElement || u.el : u.el).setAttribute("data-deck-paint", "");
+	};
+	/** SVG 채우기 · 윤곽선이 currentColor 에서 오는가 — 그러면 그 SVG 의 글자 색을 바꾼다 (아이콘마다 길 수십 개에 fill 을 박지 않게) */
+	const fromCurrent = (el, k) => {
+		for (let x = el; x && x.namespaceURI === "http://www.w3.org/2000/svg"; x = x.parentElement) {
+			const v = x.style.getPropertyValue(k) || x.getAttribute(k);
+			if (v) return /^currentcolor$/i.test(v.trim()) ? el.ownerSVGElement || el.closest("svg") : null;
+		}
+		return null;
+	};
+	/** 범위 안에서 색을 바꾼다 — pairs 는 [{from, to}]. 여럿이어도 한 걸음으로 쓴다(판의 「테마 밖 색 모두 바꾸기」). 반투명 색은 그 투명도를 지킨다 */
+	const swapPaint = (pairs) => {
+		pairs = (Array.isArray(pairs) ? pairs : []).filter((p) => p && p.from && typeof p.to === "string" && p.to);
+		if (!pairs.length) return;
+		if (edit) edit.el.blur();
+		paintMark(null);
+		const scope = paintScope(), want = new Map(pairs.map((p) => [ckey(p.from), p]));
+		const put = new Map();
+		const set = (el, k, val) => put.set(el, { ...(put.get(el) || {}), [k]: val });
+		const inScope = (x) => scope.some((s) => s === x || s.contains(x));
+		for (const u of paintUses(scope)) {
+			const key = ckey(u.c), p = want.get(key);
+			if (!p) continue;
+			const val = p.from.alpha < 1 ? `color-mix(in srgb, ${p.to} ${Math.round(p.from.alpha * 100)}%, transparent)` : p.to;
+			if (u.k === "color") {
+				// 같은 색을 물려준 윗 요소까지 오른다 — 목록 항목마다가 아니라 목록 하나에 쓴다. 쪽 뿌리와 범위 밖은 넘지 않는다
+				let o = u.el;
+				while (o.parentElement && o.parentElement !== root && inScope(o.parentElement) && ckey(color(css(o.parentElement).color) || { hex: "", alpha: 1 }) === key) o = o.parentElement;
+				set(o, "color", val);
+			} else if (u.k === "fill" || u.k === "stroke") {
+				const svg = fromCurrent(u.el, u.k);
+				if (svg) set(svg, "color", val); else set(u.el, u.k, val);
+			} else set(u.el, u.k, val);
+		}
+		if (!put.size) return;
+		together(() => { for (const [el, st] of put) setStyle(el, st); });
+		post({ t: "paints", ...paintList() });
+	};
 	/** 요소가 든 묶음 중 가장 바깥 묶음 (묶음 안 요소를 누르면 묶음째 고른다) */
 	const groupOf = (el) => { let g = el; for (let e = el; e && e !== root; e = e.parentElement) if (e.hasAttribute?.("data-group")) g = e; return g; };
 	const movable = (el) => !!el && el !== root && el.nodeType === 1 && ["absolute", "fixed"].includes(css(el).position);
@@ -494,7 +645,7 @@
 	/** 원본에 쓸 HTML — 런타임이 붙인 표시(고름 · 고치는 중)를 걷는다 */
 	const clean = (el) => {
 		const c = el.cloneNode(true);
-		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("data-deck-ebox"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
+		for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-deck-sel"); x.removeAttribute("data-deck-ebox"); x.removeAttribute("contenteditable"); x.removeAttribute("data-deck-anim-hide"); x.removeAttribute("data-deck-tsel"); x.removeAttribute("data-deck-fit"); x.removeAttribute("data-deck-geo"); x.removeAttribute("data-deck-mine"); x.style?.removeProperty("--deck-fit"); x.style?.removeProperty("--deck-fit-fs"); if (x.getAttribute("style") === "") x.removeAttribute("style"); }
 		// 차트 그림은 런타임이 그린 것이다 — 원본에는 값(data-chart)만 남긴다
 		for (const g of c.querySelectorAll("[data-deck-gen]")) g.remove();
 		// 점 지우개가 긋는 동안 씌운 가림 — 화면에서만 쓴다 (eraseMask)
@@ -614,6 +765,13 @@
 			// 자동 레이아웃 — 묶을 수 있는가 · 고른 상자의 틀 값(flex · grid) · 우리가 만든 틀인가
 			framable: !edit && canFrame(), layout: !edit && !more.length ? layoutOf(sel) : null, frame: !edit && !more.length && sel?.getAttribute?.("data-group") === "frame",
 			count: edit ? 1 : picks().length, inks: edit ? 0 : picks().filter((x) => x.matches?.("svg[data-ink]")).length, groupable: !edit && canGroup(), grouped: !edit && !more.length && canUngroup(sel),
+			// 같은 것 — 이 쪽에서 더 고를 수 있는 같은 부품 수 (미니 도구 모음 「같은 것 n」 칩 · 2026.12.03). 글을 고치는 동안은 재지 않는다
+			same: edit ? 0 : sameOf(picks()).length,
+			// 컴포넌트 — 고른 것이 든 인스턴스의 id (components.ts · 2026.12.03). 우클릭 메뉴가 반영 · 되돌리기 · 분리를, 아니면 「컴포넌트 만들기」를 단다
+			comp: !more.length && root.contains(el.closest?.("[data-comp]")) ? el.closest("[data-comp]").getAttribute("data-comp") : null,
+			// 투표 상자 — 고른 것이 든 투표의 id (우클릭 「투표 결과 지우기」 · 2026.12.03)
+			poll: !more.length && root.contains(el.closest?.("[data-poll]")) ? el.closest("[data-poll]").getAttribute("data-poll") : null,
+			pollHide: !more.length && !!el.closest?.("[data-poll]")?.hasAttribute("data-poll-hide"),
 			// 돌리기 · 뒤집기 — 옮길 수 있는 요소면 흐름 배치도 (turnOf). turn 이 거짓이면 서식 띠의 회전 단추 · 각도 칸이 잠긴다
 			x: Math.round(br.x), y: Math.round(br.y), turn: !!tb, rot: rotOf(tb || b), flipH: flipOf(tb || b, "x"), flipV: flipOf(tb || b, "y"),
 			size: parseFloat(ts.fontSize), lh: Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100 || null, bold: +ts.fontWeight >= 600, italic: ts.fontStyle === "italic", underline: ts.textDecorationLine.includes("underline"),
@@ -2584,6 +2742,10 @@
 			return b?.tagName === "IMG" ? picCmd(cmd, v, b) : undefined;
 		}
 		if (cmd === "selectAll") return selectAll();
+		if (cmd === "selectSame") return selectSame();
+		if (cmd === "pollHide") return pollHideCmd(!!v);
+		// 판이 고른 범위(whole: 이 슬라이드)로 바꾼다 · v 는 {pairs, whole} (2026.12.03 · 전에는 {from, to} 하나)
+		if (cmd === "paintSwap") { paintWhole = !!v?.whole; return swapPaint(v?.pairs); }
 		if (cmd === "group") return groupSel();
 		if (cmd === "ungroup") return ungroupSel();
 		if (cmd === "frame") return frameSel(v);
@@ -3875,10 +4037,14 @@
 		if (ctrl && !e.shiftKey && k === "c") { command("copy"); e.preventDefault(); }
 		else if (ctrl && !e.shiftKey && k === "x") { command("cut"); e.preventDefault(); }
 		else if (ctrl && !e.shiftKey && k === "d") { command("dup"); e.preventDefault(); }
+		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (Figma 와 같은 키 · 2026.12.03). 앱이 쪽 파일 · 원본 파일 · 목차를 쓴다 (store compMake)
+		else if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyK" && !more.length) { flushNudge(); post({ t: "compKey" }); e.preventDefault(); }
 		// 묶기 · 묶음 풀기 (Ctrl+G · Ctrl+Shift+G)
 		else if (ctrl && k === "g") { flushNudge(); command(e.shiftKey ? "ungroup" : "group"); e.preventDefault(); }
 		// Shift+A — 고른 것을 자동 레이아웃 틀로 (Figma 와 같다). 넓게 퍼진 쪽으로 가로 줄 · 세로 줄을 고른다. 둘 이상 골랐을 때만이라 글상자 하나에 대문자 A 를 치는 것과 겹치지 않는다. 한글 입력 중에는 key 가 ㅁ 이라 code 를 본다
 		else if (!ctrl && !e.altKey && e.shiftKey && e.code === "KeyA" && canFrame()) { flushNudge(); command("frame", "auto"); e.preventDefault(); }
+		// Ctrl+Alt+A — 같은 것 모두 선택 (Figma 「Select matching layers」와 같은 키). 한글 입력 중에도 되게 code 를 본다
+		else if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyA") { flushNudge(); selectSame(); e.preventDefault(); }
 		else if (ctrl && ["b", "i", "u"].includes(k)) { command("toggle", { b: "bold", i: "italic", u: "underline" }[k]); e.preventDefault(); }
 		else if (ctrl && hotkey(e)) e.preventDefault();
 		// Alt+← → 로 15° 씩 돌린다 (PowerPoint 와 같다)
@@ -4093,7 +4259,7 @@
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
 	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset", "picFile"]);
-	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 프레젠테이션 테마 색. 없으면 Office 기본 색
+	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 덱 테마 색. 없으면 Office 기본 색
 	const RECOLOR_VARS = ["--accent", "--c1", "--c2", "--c3", "--c4", "--c5"];
 	const OFFICE_ACCENTS = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
 	const RECOLOR = /url\(\s*["']?#recolor-(accent[1-6])-(dark|light)["']?\s*\)/;
@@ -6097,6 +6263,8 @@
 			setBleed(m.left, m.top);
 		} else if (m.t === "mode") {
 			mode = m.mode;
+			// 숨긴 투표는 편집 화면에서만 수가 보인다 — 모드가 바뀌면 다시 그린다
+			pollSoon();
 			if (m.ink) setInk(mode === "edit" ? m.ink : null);
 			if (typeof m.badges === "boolean") { badges = m.badges; drawBadges(); }
 			if (typeof m.tblGrid === "boolean") tblGridOn = m.tblGrid;
@@ -6208,6 +6376,13 @@
 			if (edit) edit.el.blur();
 			if (m.add && sel) togglePick(el); else select(el);
 			picked = Date.now();
+		} else if (m.t === "sameHover") {
+			// 미니 도구 모음 「같은 것 n」 칩에 올렸다 · 내렸다 (2026.12.03)
+			if (mode === "edit") sameShow(!!m.on);
+		} else if (m.t === "compHtml") {
+			// 고른 것이 든 인스턴스의 지금 HTML — 앱이 원본과 견주어 「원본과 다름」을 보인다 (CompMenu.tsx · components.ts drifted)
+			const inst = (sel || edit?.el)?.closest?.("[data-comp]");
+			post({ t: "compHtml", req: m.req, html: inst && root.contains(inst) ? clean(inst).outerHTML : null });
 		} else if (m.t === "paneHover") {
 			// 선택 창 줄 · 경로 막대 · 우클릭 「선택」 메뉴에 마우스를 올렸다 — 쪽에서 그 개체에 옅은 테 (2026.12.03). path 가 없으면 걷는다
 			const el = mode === "edit" && Array.isArray(m.path) ? atPath(m.path) : null;
@@ -6246,7 +6421,8 @@
 			if (!el || el === root) post({ t: "selHit", req: m.req, none: true });
 			else {
 				const r = el.getBoundingClientRect();
-				post({ t: "selHit", req: m.req, path: pathOf(el), tag: el.tagName.toLowerCase(), text: label(el), x: r.left + r.width / 2 - bleed.l, y: r.top + r.height / 2 - bleed.t });
+				// w · h · name — 「컴포넌트 만들기」가 크기 · 이름으로 쓴다 (2026.12.03)
+				post({ t: "selHit", req: m.req, path: pathOf(el), tag: el.tagName.toLowerCase(), text: label(el), x: r.left + r.width / 2 - bleed.l, y: r.top + r.height / 2 - bleed.t, w: r.width, h: r.height, name: el.getAttribute("data-name") || "" });
 			}
 		} else if (m.t === "snapshot") {
 			// 비교 검사용 — 슬라이드 전체를 1:1 로 굽는다
@@ -6256,8 +6432,14 @@
 				// clear — 쪽 바탕을 비우고 굽는다 (확대/축소 「확대/축소 배경」: 미리 보기가 놓인 쪽의 바탕에 녹아든다). 이 창은 미리 보기용으로 띄운 창이라 되돌리지 않아도 되지만 되돌린다
 				const bg0 = root.style.getPropertyValue("background"), pr0 = root.style.getPropertyPriority("background");
 				if (m.clear) root.style.setProperty("background", "transparent", "important");
-				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) }); }
-				finally { if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); } }
+				// live: 앱이 기억해 둔 라이브 요소 그림. 실어 보낸 굽기만 기억에서 쓰고 새로 찍은 것을 돌려준다 (liveShot)
+				const fresh = m.live ? {} : null;
+				if (m.live) { liveKnown = m.live; liveFresh = fresh; }
+				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1), live: fresh }); }
+				finally {
+					if (m.live) liveKnown = liveFresh = null;
+					if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); }
+				}
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
 			// 층은 마스터 · 레이아웃 도형으로 따로 나간다(exportPptx layerParts) — 쪽 도형에 겹쳐 넣지 않게 떼고 잰다
@@ -6274,10 +6456,24 @@
 		} else if (m.t === "html") {
 			try { await within(document.fonts.ready, 3000); post({ t: "htmled", req: m.req, data: pageHtml() }); }
 			catch (err) { post({ t: "htmled", req: m.req, error: String(err) }); }
+		} else if (m.t === "paints") {
+			// 선택 영역 색 — 고른 것(없으면 쪽 전체)에 쓰인 색 목록 (리본 「홈 › 편집 › 선택 영역 색」)
+			paintWhole = !!m.whole;
+			post({ t: "paints", req: m.req, ...(mode === "edit" ? paintList() : { scope: "slide", picked: 0, list: [], theme: {} }) });
+		} else if (m.t === "paintHover") {
+			// 판의 줄에 올린 색 · 내렸다 — 그 색을 쓴 곳에 점선 테 (2026.12.03)
+			if (mode === "edit") { paintWhole = !!m.whole; paintMark(typeof m.key === "string" ? m.key : null); }
 		} else if (m.t === "liveRects") {
-			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes)
+			// 쇼 — 라이브 요소 자리(쪽 픽셀). 쇼가 덮개에 그 자리만 구멍을 내어 장면을 만지게 한다 (Show.tsx holes). 투표 상자도 — 쇼에서 보기를 눌러 표를 넣는다 (2026.12.03)
 			const S = root.getBoundingClientRect();
-			post({ t: "liveRects", req: m.req, rects: liveFrames().map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height })) });
+			post({ t: "liveRects", req: m.req, rects: [...liveFrames(), ...root.querySelectorAll("[data-poll]")].map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ x: r.left - S.left, y: r.top - S.top, w: r.width, h: r.height })) });
+		} else if (m.t === "polls") {
+			// 투표 수 — 앱이 보낸다 (polls.ts). mine 은 이 화면 사람이 고른 보기
+			pollData = m.data && typeof m.data === "object" ? m.data : {};
+			myVotes = m.mine && typeof m.mine === "object" ? m.mine : {};
+			pollHost = !!m.host;
+			if (m.labels && typeof m.labels === "object") pollLabels = { ...pollLabels, ...m.labels };
+			drawPolls();
 		}
 	});
 
@@ -6483,6 +6679,90 @@
 	const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 	const hasInlineOnly = (el) => [...el.children].every((c) => isMark(c) || INLINE.has(c.tagName) && !css(c).display.includes("block"));
 
+	// ── 투표 ── (2026.12.03 · Figma Slides 「라이브 상호작용」)
+	// 쪽 안의 투표 상자: <div data-poll="v…"><p>질문</p><ol><li>보기</li>…</ol></div>. 질문 · 보기는 보통 글이라 고치고 PPTX 로 그대로 나간다.
+	// 막대 · 표 수는 여기서 그린다(data-deck-gen · 원본에 되쓰지 않는다). 수는 앱이 보낸다(polls) — 소유자 앱이 사람마다 한 표로 센다 (polls.ts)
+	//   누름   보기 모드(공유 참여자의 무대 · 슬라이드 쇼)에서 보기를 누르면 vote {poll, opt} 를 앱에 올린다. 쇼는 덮개에 이 자리 구멍을 낸다 (liveRects)
+	//   숨김   data-poll-hide 면 편집 화면 밖에서는 막대 · 수를 감추고 응답 수만 보인다 — 먼저 나온 결과에 표가 쏠리지 않게 (Figma 「결과 숨기기」 · 2026.12.03).
+	//          소유자 앱의 보기 · 쇼에는 「결과 공개」 단추가 서고, 누르면 pollReveal 로 앱이 속성을 걷는다 (polls.ts)
+	//   응답   상자 끝에 「응답 n」 — 참여가 오는 것이 보이게. 글은 앱이 보낸다(labels · 이 창에는 말 사전이 없다)
+	let pollData = {}, myVotes = {}, pollTick = 0, pollHost = false, pollLabels = { total: "{n}", hidden: "", hiddenTag: "", reveal: "" };
+	const pollStyle = document.createElement("style");
+	pollStyle.textContent = `[data-poll] li{position:relative;isolation:isolate}
+[data-poll] li>.deck-poll-bar{position:absolute;left:0;top:0;bottom:0;z-index:-1;border-radius:inherit;background:color-mix(in srgb,var(--accent,#e5482d) 22%,transparent);transition:width .4s ease}
+[data-poll] li>.deck-poll-n{float:right;margin-left:.6em;font-variant-numeric:tabular-nums;opacity:.75}
+[data-poll] li[data-deck-mine]>.deck-poll-n::before{content:"✓ "}
+[contenteditable] .deck-poll-n,[contenteditable] .deck-poll-bar{display:none}
+:root:not([data-deck-edit]) [data-poll] li{cursor:pointer}
+[data-poll]>.deck-poll-total{display:flex;align-items:center;gap:.6em;margin-top:.7em;font-size:.72em;opacity:.7;font-variant-numeric:tabular-nums}
+[data-poll]>.deck-poll-total button{font:inherit;padding:.2em .7em;border:1px solid currentColor;border-radius:999px;background:none;color:inherit;cursor:pointer;opacity:1}`;
+	document.head.appendChild(pollStyle);
+	/** 투표 상자의 보기들 — 그 상자 바로 안의 목록 항목만 (안에 든 다른 투표 상자의 것은 빼고) */
+	const pollOpts = (el) => [...el.querySelectorAll("li")].filter((li) => li.closest("[data-poll]") === el);
+	const drawPolls = () => {
+		for (const el of root.querySelectorAll("[data-poll]")) {
+			const id = el.getAttribute("data-poll"), counts = Array.isArray(pollData[id]) ? pollData[id] : [];
+			const total = counts.reduce((a, b) => a + (+b || 0), 0);
+			// 숨긴 투표 — 편집 화면 밖에서는 막대 · 수를 비운다. 내가 고른 표시(✓)는 남는다
+			const hide = el.hasAttribute("data-poll-hide") && mode !== "edit";
+			pollOpts(el).forEach((li, i) => {
+				let bar = li.querySelector(":scope > .deck-poll-bar"), n = li.querySelector(":scope > .deck-poll-n");
+				if (!bar) { bar = document.createElement("span"); bar.className = "deck-poll-bar"; bar.setAttribute("data-deck-gen", ""); li.prepend(bar); }
+				if (!n) { n = document.createElement("span"); n.className = "deck-poll-n"; n.setAttribute("data-deck-gen", ""); li.appendChild(n); }
+				const c = +counts[i] || 0, p = total ? Math.round((c / total) * 100) : 0;
+				bar.style.width = hide ? "0" : p + "%";
+				n.textContent = hide ? "" : total ? `${c} · ${p}%` : "0";
+				li.toggleAttribute("data-deck-mine", myVotes[id] === i);
+			});
+			// 응답 수 줄 — 상자 끝. 숨긴 투표면 「결과는 발표자가 공개합니다」, 소유자 앱의 보기 · 쇼면 「결과 공개」 단추
+			let tl = el.querySelector(":scope > .deck-poll-total");
+			if (!tl) { tl = document.createElement("div"); tl.className = "deck-poll-total"; tl.setAttribute("data-deck-gen", ""); el.appendChild(tl); }
+			// 편집 화면에서는 숨겨 둔 투표인지를 적는다 (발표 때 결과가 안 보이는 까닭을 알게)
+			const tag = hide ? (!pollHost && pollLabels.hidden) : mode === "edit" && el.hasAttribute("data-poll-hide") && pollLabels.hiddenTag;
+			tl.textContent = pollLabels.total.replace("{n}", String(total)) + (tag ? " · " + tag : "");
+			if (hide && pollHost && pollLabels.reveal) {
+				const b = document.createElement("button");
+				b.type = "button";
+				b.textContent = pollLabels.reveal;
+				b.setAttribute("data-poll-reveal", "");
+				tl.appendChild(b);
+			}
+		}
+	};
+	const pollSoon = () => { if (!pollTick) pollTick = requestAnimationFrame(() => { pollTick = 0; drawPolls(); }); };
+	// 보기를 더하거나 Claude 가 쪽을 고쳐 새 항목이 생기면 다시 그린다. 내가 넣은 표시(그 안의 「결과 공개」 단추까지)는 세지 않는다 — 세면 그릴 때마다 다시 그려 멈추지 않는다
+	new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && !n.closest?.("[data-deck-gen]") && (n.closest?.("[data-poll]") || n.querySelector?.("[data-poll]"))))) pollSoon(); })
+		.observe(root, { childList: true, subtree: true });
+	addEventListener("click", (e) => {
+		if (mode !== "view") return;
+		const li = e.target.closest?.("[data-poll] li"), el = li?.closest("[data-poll]");
+		if (!li || !el || !root.contains(el)) return;
+		const opt = pollOpts(el).indexOf(li);
+		if (opt < 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		post({ t: "vote", poll: el.getAttribute("data-poll"), opt });
+	}, true);
+	// 「결과 공개」 — 소유자 앱의 보기 · 쇼에서만 선다. 앱이 이 쪽 파일에서 data-poll-hide 를 걷는다 (polls.ts)
+	addEventListener("click", (e) => {
+		const b = e.target.closest?.("[data-poll-reveal]"), el = b?.closest("[data-poll]");
+		if (!b || !el || !root.contains(el)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		el.removeAttribute("data-poll-hide");
+		drawPolls();
+		post({ t: "pollReveal", path: pathOf(el), file: decodeURIComponent(location.pathname) });
+	}, true);
+	/** 편집 화면의 「결과 숨기기」 — 고른 것이 든 투표 상자에 속성을 달고 걷는다 (우클릭 메뉴) */
+	const pollHideCmd = (on) => {
+		const el = (sel || edit?.el)?.closest?.("[data-poll]");
+		if (!el || !root.contains(el)) return;
+		if (on) el.setAttribute("data-poll-hide", ""); else el.removeAttribute("data-poll-hide");
+		post({ t: "attr", path: pathOf(el), attrs: { "data-poll-hide": on ? "" : null } });
+		drawPolls();
+		announce();
+	};
+
 	// ── 라이브 요소 ── (2026.12.02)
 	// 슬라이드 안 <iframe src="../live/<이름>.html">. 그 문서는 스크립트 · 캔버스 · WebGL 이 도는 웹 페이지이고 live.js 가 함께 돈다 (lib.rs is_live).
 	// 이 창(슬라이드)은 그 창과만 말하고, 앱 창은 이 창이 아닌 곳에서 온 말을 버린다 (frames.ts).
@@ -6511,17 +6791,28 @@
 			post({ t: "key", key: m.key });
 		}
 	});
+	// 앱이 기억해 둔 라이브 요소 그림 (2026.12.03). 쪽 목록 · 처음 화면 카드 그림은 구울 때마다 새 창을 띄우므로, 라이브 문서도 매번 새로 떠서
+	// 라이브러리(three.js · d3)를 읽고 「떴다」고 답할 때까지 기다렸다. 쪽마다 0.1~0.3초가 더 들고, 라이브러리를 읽는 동안 앱이 60ms 남짓 멈췄다.
+	// 앱이 굽기(snapshot)에 아는 그림(liveKnown)을 실어 보내면 기다리지 않고 쓰고, 새로 찍은 그림은 답에 실어 돌려준다(liveFresh).
+	// 열쇠는 문서 주소 · 상자 크기 · 배율. 라이브 문서는 틀 크기에 맞춰 그리므로 크기가 다르면 다른 그림이다.
+	// 앱은 live/ · assets/ 의 파일이 바뀌거나 덱을 닫으면 버린다 (thumbs.ts). PPTX 내보내기 · 비교 검사는 싣지 않아 늘 지금 모습을 찍는다
+	let liveKnown = null, liveFresh = null;
+	const liveKey = (f, scale) => { const r = f.getBoundingClientRect(); return `${f.src}|${Math.round(r.width)}x${Math.round(r.height)}|${scale}`; };
 	/** 라이브 요소의 지금 모습 (data: PNG). 그 창이 아직 뜨지 않았으면 5초까지 기다린다. 끝내 답이 없으면 null — 빈 자리로 둔다 */
 	async function liveShot(f, scale = 2) {
 		const poster = f.getAttribute("data-poster");
 		if (poster) return toData(new URL(poster, location.href).href);
+		const key = liveKey(f, scale), fresh = liveFresh;
+		if (liveKnown?.[key]) return liveKnown[key];
 		for (let i = 0; i < 50 && !liveHello.has(f); i++) await new Promise((r) => setTimeout(r, 100));
 		const win = f.contentWindow;
 		if (!win || !liveHello.has(f)) return null;
 		const req = Math.random().toString(36).slice(2);
 		const m = await within(new Promise((r) => { liveWait.set(req, r); win.postMessage({ __live: 1, t: "snap", req, scale }, "*"); }), 10000);
 		liveWait.delete(req);
-		return m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+		const data = m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+		if (data && fresh) fresh[key] = data;
+		return data;
 	}
 	/** 그려진 문서 — 차트 · 머리글/바닥글 · 층 · 모양 도형처럼 이 런타임이 그린 것까지 담고, 편집 틀 · 스크립트는 뺀다.
 	 *  주소는 상대 주소 그대로다. 내보내는 쪽(exportHtml.ts)이 base 기준으로 그림 · 서식 · 라이브 문서를 읽어 한 파일에 담는다 */
@@ -6546,6 +6837,37 @@
 		}
 		return dataCache.get(url);
 	};
+	// <img> 를 그려질 크기로 줄여 넣는다 (2026.12.03). 원본을 통째로 base64 로 넣으면 사진 한 장(수 MB)이 쪽 목록 240px 그림에도 그대로 들어가
+	// SVG 를 만들고 · 읽고 · 그리는 일이 모두 그만큼 커진다. 원본 크기(naturalWidth)를 이미 아니까 줄일 때만 받아 한 번에 줄인다(createImageBitmap resize).
+	// 줄일 크기는 상자 크기 × 굽는 배율을 덮는 쪽(max)으로 잡고 가로세로 비율을 지켜 object-fit cover · contain · fill 모두 모자라지 않다.
+	// 1.5배 넘게 클 때만 줄인다. PPTX 내보내기(배율 2)는 대개 원본 그대로 들어간다.
+	// 원본 크기에 따라 그려지는 크기가 바뀌는 것(object-fit none · scale-down · 자르기 object-view-box)은 줄이지 않는다
+	const sizedCache = new Map();
+	const RASTER = /^image\/(png|jpeg|webp|gif|bmp)$/;
+	const imgData = (s, scale) => {
+		const url = s.currentSrc || s.src, nw = s.naturalWidth, nh = s.naturalHeight;
+		if (!url || url.startsWith("data:") || !nw || !nh) return toData(url);
+		const cs = getComputedStyle(s);
+		if (cs.objectFit === "none" || cs.objectFit === "scale-down" || (cs.objectViewBox && cs.objectViewBox !== "none")) return toData(url);
+		const r = s.getBoundingClientRect();
+		const f = Math.max((r.width * scale) / nw, (r.height * scale) / nh);
+		if (!(f > 0) || f > 1 / 1.5) return toData(url);
+		// 32px 단위로 올린다. 같은 그림을 비슷한 크기로 여러 번 구울 때 다시 쓴다
+		const w = Math.min(nw, Math.ceil((nw * f) / 32) * 32), h = Math.max(1, Math.round((nh * w) / nw)), key = `${url}|${w}`;
+		if (!sizedCache.has(key)) {
+			sizedCache.set(key, (async () => {
+				const b = await (await fetch(url)).blob();
+				if (!RASTER.test(b.type)) return toData(url);
+				const bm = await createImageBitmap(b, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
+				const c = document.createElement("canvas");
+				c.width = w; c.height = h;
+				c.getContext("2d").drawImage(bm, 0, 0);
+				bm.close();
+				return b.type === "image/jpeg" ? c.toDataURL("image/jpeg", 0.92) : c.toDataURL("image/png");
+			})().catch(() => toData(url)));
+		}
+		return sizedCache.get(key);
+	};
 	const URLS = /url\(\s*["']?([^"')]+)["']?\s*\)/g;
 	const inlineUrls = async (v, base = location.href) => {
 		let out = v;
@@ -6557,7 +6879,7 @@
 		return out;
 	};
 	// 글꼴 — 문서의 @font-face 를 가족 이름별로 모아 두고, 굽는 요소 안 글자가 쓰는 가족만 넣는다. data: 로 바꾸는 것은 처음 쓸 때 한 번.
-	// 2026.11.25 : 전에는 굽기마다 모든 글꼴(프레젠테이션에 든 Pretendard 만 2MB 넘음)을 통째로 넣어, 글자 없는 그림 · 도형 · 바탕을 구울 때도 SVG 가 몇 MB 였다
+	// 2026.11.25 : 전에는 굽기마다 모든 글꼴(덱에 든 Pretendard 만 2MB 넘음)을 통째로 넣어, 글자 없는 그림 · 도형 · 바탕을 구울 때도 SVG 가 몇 MB 였다
 	const famKey = (f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase();
 	let faceList = null;
 	const faces = () => (faceList ||= (() => {
@@ -6603,18 +6925,95 @@
 		}
 		return t;
 	};
+	// 서식 줄이기 (2026.12.03). 계산 값을 모두(속성 400개 남짓) 적으면 요소 하나가 10KB 가까이 되어, 요소 200개 쪽의 SVG 가 2MB 를 넘었다.
+	// 그 글을 만들고(200ms) · 직렬화하고 · 읽는(180ms) 일이 쪽 하나 굽기의 절반이었다(그림 많은 가져온 덱 실측).
+	// 값이 「부모 값 = 초기값」과 같으면 적지 않는다. 상속되는 속성이면 부모에게서, 아니면 초기값으로 복제본도 같은 값이 된다.
+	// 다만 브라우저 기본 서식이 그 태그에 정한 속성(p 여백 · h1 글자 크기 · ul 들여쓰기 …)은 적지 않으면 기본 서식이 들어오므로 늘 적는다.
+	// 기본 서식은 태그마다 탐침(all: revert)을 만들어 기본 서식 없는 span 과 견주어 알아낸다. 링크 · 입력 요소 · 표현 속성(align · width …)이 있는 요소는 모두 적는다
+	const FULL_TAG =/^(a|input|button|select|textarea|option|optgroup|details|summary|dialog|fieldset|legend|progress|meter|iframe|canvas|video|audio|object|embed)$/i;
+	const HINT_ATTR = /^(align|valign|bgcolor|background|border|bordercolor|cellpadding|cellspacing|color|face|size|width|height|hspace|vspace|nowrap|frame|rules|type|start|clear|noshade|char|charoff)$/i;
+	let probeBox = null, probeSvg = null, probeUsers = 0, initVals = null, baseVals = null;
+	const uaCache = new Map();
+	const valsOf = (cs) => { const o = {}; for (let i = 0; i < cs.length; i++) o[cs[i]] = cs.getPropertyValue(cs[i]); return o; };
+	/** 탐침 자리를 편다. 굽는 동안만 문서 끝(쪽 밖)에 두고 마지막 굽기가 걷는다(probeDone). 그려진 문서(pageHtml)에 섞이지 않게.
+	 *  PPTX 뽑기는 한 창에서 여러 요소를 겹쳐 굽는다. 먼저 끝난 쪽이 걷으면 남은 쪽의 탐침 값이 빈다 */
+	const probeDone = () => { if (--probeUsers <= 0) { probeUsers = 0; probeBox?.remove(); } };
+	function probeOpen() {
+		probeUsers++;
+		if (!probeBox) {
+			probeBox = document.createElement("div");
+			probeBox.setAttribute("style", "all:initial;position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none");
+			probeBox.setAttribute("aria-hidden", "true");
+			probeSvg = document.createElementNS(SVGNS, "svg");
+			probeSvg.setAttribute("style", "all:revert");
+			probeBox.append(probeSvg);
+		}
+		document.documentElement.append(probeBox);
+		if (initVals) return;
+		const init = document.createElement("span"), base = document.createElement("span");
+		init.setAttribute("style", "all:initial");
+		base.setAttribute("style", "all:revert");
+		probeBox.append(init, base);
+		initVals = valsOf(getComputedStyle(init));
+		baseVals = valsOf(getComputedStyle(base));
+		init.remove();
+		base.remove();
+	}
+	/** 브라우저 기본 서식이 이 태그에 정한 속성. 탐침을 못 만드는 태그면 null (모두 적는다) */
+	function uaOf(s) {
+		const svg = s.namespaceURI === SVGNS, key = (svg ? "svg:" : "") + s.localName;
+		if (!uaCache.has(key)) {
+			let set = null;
+			try {
+				const p = svg ? document.createElementNS(SVGNS, s.localName) : document.createElement(s.localName);
+				p.setAttribute("style", "all:revert");
+				(svg ? probeSvg : probeBox).append(p);
+				const v = valsOf(getComputedStyle(p));
+				p.remove();
+				set = new Set(Object.keys(v).filter((k) => v[k] !== baseVals[k]));
+			} catch { /* 모두 적는다 */ }
+			uaCache.set(key, set);
+		}
+		return uaCache.get(key);
+	}
+	/** 요소의 서식 글. up 은 복제본에서 부모가 될 요소의 값(뿌리면 null: 복제본은 초기값만 물려받는다). 이 요소의 값도 돌려준다 */
+	async function ownStyle(s, cs, up) {
+		const svg = s.namespaceURI === SVGNS;
+		const ua = FULL_TAG.test(s.localName) || (!svg && [...s.attributes].some((a) => HINT_ATTR.test(a.name))) ? null : uaOf(s);
+		const full = !ua;
+		const mine = {};
+		let t = "";
+		for (let i = 0; i < cs.length; i++) {
+			const k = cs[i];
+			let v = cs.getPropertyValue(k);
+			mine[k] = v;
+			if (LOGICAL.test(k)) continue;
+			// SVG 는 같은 이름의 속성값(fill="…")이 복제본에 남는다. 그 속성은 계산 값으로 늘 덮는다
+			if (!full && v === initVals[k] && (up ? up[k] : initVals[k]) === v && !ua.has(k) && !(svg && s.hasAttribute(k))) continue;
+			if (v.includes("url(")) v = await inlineUrls(v);
+			t += `${k}:${v};`;
+		}
+		return [t, mine];
+	}
 	const unquote = (c) => (/^["'].*["']$/.test(c) ? c.slice(1, -1).replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, "$1") : "");
-	async function styledClone(el, deep) {
+	async function styledClone(el, deep, scale) {
+		probeOpen();
+		const vals = new Map();
 		const clone = el.cloneNode(deep);
 		const srcs = deep ? [el, ...el.querySelectorAll("*")] : [el];
 		const dsts = deep ? [clone, ...clone.querySelectorAll("*")] : [clone];
+		// 요소가 수백 개면 서식 옮기기가 한 덩어리로 수백 ms 돈다. 슬라이드 창은 앱 화면과 한 스레드라 그동안 앱이 멈춘다. 12ms 마다 한 번 비켜 준다 (2026.12.03)
+		let slice = performance.now();
 		for (let i = 0; i < srcs.length; i++) {
+			if (performance.now() - slice > 12) { await new Promise((r) => setTimeout(r)); slice = performance.now(); }
 			const s = srcs[i], d = dsts[i];
 			d.removeAttribute("data-deck-sel");
 			d.removeAttribute("contenteditable");
 			// 보이는 그대로 굽는다 — 모양 도형(data-deck-geo)은 css() 가 원래 값(깎기 · 네모 테두리)을 주므로 화면에 그린 계산 값을 쓴다
-			d.setAttribute("style", await styleText(getComputedStyle(s)));
-			if (s.tagName === "IMG") d.setAttribute("src", await toData(s.currentSrc || s.src));
+			const [st, mine] = await ownStyle(s, getComputedStyle(s), i === 0 ? null : vals.get(s.parentElement) ?? null);
+			d.setAttribute("style", st);
+			vals.set(s, mine);
+			if (s.tagName === "IMG") d.setAttribute("src", await imgData(s, scale));
 			if (s.tagName === "image" || s.tagName === "use") {
 				const h = s.getAttribute("href") || s.getAttribute("xlink:href");
 				if (h && !h.startsWith("#")) d.setAttribute("href", await toData(new URL(h, location.href).href));
@@ -6622,7 +7021,8 @@
 			// 라이브 요소 — 복제본 안의 iframe 은 빈 칸으로 그려진다. 그 창이 준 지금 모습으로 바꾼다
 			if (s.tagName === "IFRAME") {
 				const im = document.createElement("img");
-				const data = await liveShot(s);
+				// 작게 굽는 쪽 그림(배율 1 미만)은 라이브 요소도 그만큼만 찍는다. 앱이 기억해 두는 그림이 작아진다 (liveKnown). 내보내기 · 비교 검사는 전처럼 2배
+				const data = await liveShot(s, scale >= 1 ? 2 : Math.min(2, Math.max(0.5, scale * 2)));
 				if (data) im.src = data;
 				im.setAttribute("style", d.getAttribute("style"));
 				d.replaceWith(im);
@@ -6657,7 +7057,7 @@
 		if (tf !== "none") el.style.transform = "none";
 		const L = el.getBoundingClientRect();
 		if (tf !== "none") el.style.transform = old;
-		const clone = await styledClone(el, deep);
+		const clone = await styledClone(el, deep, scale).finally(probeDone);
 		if (el !== root) {
 			clone.style.position = "absolute";
 			clone.style.left = L.left - S.left + "px";
@@ -6865,10 +7265,17 @@
 	//   단을 나눈 글(up · 제 단)은 다음 단 머리에서 줄이 위로 돌아간다 — 그것도 줄 바꿈이다
 	function runsOf(el, noMark, up) {
 		const runs = [];
-		const line = { top: null };
+		// 지금 줄이 차지한 자리 — 줄이 나아가는 쪽 좌표의 시작(top) · 끝(bottom). 가로 글은 위 · 아래, 세로 글은 옆
+		const line = { top: null, bottom: null };
 		const range = document.createRange();
 		const es = css(el), v = vertOf(es), wrapUp = !!up || !!textCols(es);
-		const topAt = (n, i) => { range.setStart(n, i); range.setEnd(n, i + 1); const r = range.getClientRects()[0]; return r ? Math.round(v ? (v === "vert270" || v === "wordArtVert" ? r.left : -r.left) : r.top) : null; };
+		const spanAt = (n, i) => {
+			range.setStart(n, i); range.setEnd(n, i + 1);
+			const r = range.getClientRects()[0];
+			if (!r) return null;
+			if (!v) return [r.top, r.bottom];
+			return v === "vert270" || v === "wordArtVert" ? [r.left, r.right] : [-r.right, -r.left];
+		};
 		const walk = (node) => {
 			for (const n of node.childNodes) {
 				if (n.nodeType === 3) {
@@ -6894,19 +7301,26 @@
 					// 첨자 글자는 위 · 아래로 비켜 앉아 줄이 바뀐 것처럼 보인다 — 줄 바뀜 판정에서 뺀다 (2026.12.01 : H₂O 의 ₂ 앞에 줄바꿈이 끼었다)
 					for (let i = 0; i < raw.length && !style.script; i++) {
 						if (/\s/.test(raw[i])) continue;
-						const top = topAt(n, i);
-						if (top == null) continue;
-						if (line.top != null && (top > line.top + 2 || (wrapUp && top < line.top - 2))) {
+						const at = spanAt(n, i);
+						if (!at) continue;
+						const [top, bottom] = at, half = (bottom - top) / 2;
+						// 2026.12.03 : 윗변이 내려간 것만으로 줄 바꿈을 보지 않는다. 「4<span>건</span>」처럼 큰 숫자 옆 작은 단위는 바닥선이 같아
+						//   윗변만 수십 px 아래다 — 그것을 줄 바꿈으로 보아 PPT 에서 단위가 한 줄 아래로 떨어졌다.
+						//   지금 줄의 아랫변 가까이(글자 높이의 절반 안)까지 내려와야 다음 줄이다. 줄 높이가 글자보다 좁아 줄끼리 겹쳐도 가른다
+						const down = line.top != null && top > line.top + 2 && top > line.bottom - half;
+						const back = wrapUp && line.top != null && top < line.top - 2 && bottom < line.top + half;
+						if (down || back) {
 							if (i > start) runs.push({ ...style, text: raw.slice(start, i).replace(/\s+/g, " "), soft });
 							else if (!runs.length || runs[runs.length - 1].br) { /* 앞에 조각이 없으면 줄 바꿈만 */ }
 							start = i;
 							soft = true;
-						}
-						line.top = top;
+							line.top = top; line.bottom = bottom;
+						} else if (line.top == null) { line.top = top; line.bottom = bottom; }
+						else { line.top = Math.min(line.top, top); line.bottom = Math.max(line.bottom, bottom); }
 					}
 					runs.push({ ...style, text: raw.slice(start).replace(/\s+/g, " "), soft });
 				} else if (n.nodeType === 1) {
-					if (n.tagName === "BR") { runs.push({ text: "\n", br: true }); line.top = null; }
+					if (n.tagName === "BR") { runs.push({ text: "\n", br: true }); line.top = line.bottom = null; }
 					else if (noMark && isMark(n)) { /* 글머리 표지는 문단의 글머리로 넘긴다 */ }
 					else if (visible(n)) walk(n);
 				}
@@ -7271,7 +7685,7 @@
 	}
 
 	// ── CSS 움직임 ── 쪽 HTML 의 @keyframes · transition 가운데 끝이 있는 것(등장 · 한 번 돌기). 끝없이 도는 것(배경 흐름)은 건드리지 않는다.
-	// 2026.12.02 : 웹 우선 프레젠테이션에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
+	// 2026.12.02 : 웹 우선 덱에서 Claude 가 opacity 0 에서 시작하는 등장 움직임을 쓰자, 쪽 그림 · 썸네일 · PPTX 가 움직임 첫 순간을 떠 빈 쪽이 되었다.
 	//              PowerPoint 처럼 편집 · 그림 뜨기는 끝난 모습, 슬라이드 쇼는 들어올 때 재생으로 나눈다
 	const finiteMotion = () => (document.getAnimations?.() ?? []).filter((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.effect?.getComputedTiming().endTime !== Infinity);
 	function restMotion() { for (const a of finiteMotion()) try { a.finish(); } catch {} }
@@ -7286,6 +7700,8 @@
 	window.__rt = { bake, extract, styledClone };
 	// 차트는 준비를 알리기 전에 그린다 — 쪽 그림(목록 · PDF · 비교)이 곧바로 굽는다. 여기서야 color() 등이 다 섰다
 	drawCharts();
+	// 투표 막대 자리도 — 수는 ready 를 받은 앱이 보낸다 (polls.ts)
+	drawPolls();
 	// 이 런타임보다 먼저 뜬 라이브 창은 인사(hello)를 놓쳤다 — 다시 묻는다
 	for (const f of liveFrames()) f.contentWindow?.postMessage({ __live: 1, t: "ask" }, "*");
 	// 한 번 도는 CSS 움직임(등장)은 끝난 모습으로 연다 — 편집 화면 · 쪽 목록 · 쪽 그림 · PPTX · PDF 가 그 모습을 본다. 슬라이드 쇼는 들어올 때 다시 튼다(anim enter)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { childrenOf, EMPTY_CATALOG, flatTree, folderOf, forgetDirs, hideHosted, hostedOf, isStarred, moveFolder, newFolder, normCatalog, noteHosted, pathOf, place, removeFolder, renameFolder, star, within } from "./catalog";
+import { childrenOf, EMPTY_CATALOG, flatTree, folderOf, forgetDirs, hideHosted, hostedOf, isStarred, moveFolder, newFolder, normCatalog, noteHosted, pathOf, place, removeFolder, renameFolder, setFolderIcon, star, within } from "./catalog";
 import { merge } from "./settings";
 
 /** 보고 ─ 2026 ─ 상반기 · 강의 */
@@ -38,7 +38,7 @@ describe("catalog", () => {
 		expect(moveFolder(c, "b", null).folders.find((f) => f.id === "b")!.parent).toBe(null);
 	});
 
-	it("프레젠테이션 넣기 · 빼기는 경로 대소문자를 가리지 않는다", () => {
+	it("덱 넣기 · 빼기는 경로 대소문자를 가리지 않는다", () => {
 		let c = place(tree(), ["C:\\Decks\\A", "C:\\Decks\\B"], "b");
 		expect(folderOf(c, "c:\\decks\\a")).toBe("b");
 		c = place(c, ["c:\\decks\\a"], "d");
@@ -48,7 +48,7 @@ describe("catalog", () => {
 		expect(folderOf(c, "C:\\Decks\\B")).toBe(null);
 	});
 
-	it("폴더를 지우면 안의 프레젠테이션 · 하위 폴더는 한 칸 위로 간다", () => {
+	it("폴더를 지우면 안의 덱 · 하위 폴더는 한 칸 위로 간다", () => {
 		let c = place(tree(), ["D1"], "b");
 		c = newFolder(c, "a", "상반기", "g"); // 하위 「상반기」가 올라오면 겹친다
 		c = removeFolder(c, "b");
@@ -59,7 +59,7 @@ describe("catalog", () => {
 		expect(c.folders.every((f) => f.parent === null)).toBe(true);
 	});
 
-	it("즐겨찾기 · 휴지통으로 보낸 프레젠테이션 잊기", () => {
+	it("즐겨찾기 · 휴지통으로 보낸 덱 잊기", () => {
 		let c = star(place(tree(), ["X"], "a"), ["X", "Y"], true);
 		expect(isStarred(c, "x")).toBe(true);
 		c = star(c, ["y"], false);
@@ -77,7 +77,7 @@ describe("catalog", () => {
 			starred: ["S", "s", 1],
 			sort: "weird",
 		});
-		// 서로를 부모로 삼은 고리는 끊고, 없는 부모 · 없는 폴더를 가리키는 프레젠테이션은 맨 위 · 미분류로
+		// 서로를 부모로 삼은 고리는 끊고, 없는 부모 · 없는 폴더를 가리키는 덱은 맨 위 · 미분류로
 		expect(c.folders.some((f) => f.parent === null && (f.id === "a" || f.id === "b"))).toBe(true);
 		expect(c.folders.find((f) => f.id === "c")!.parent).toBe(null);
 		expect(c.placed).toEqual({ D1: "a" });
@@ -114,5 +114,18 @@ describe("catalog", () => {
 	it("옛 설정 · 틀린 공유 기록을 걸러 낸다", () => {
 		expect(normCatalog({ hosted: { A: { at: 1, people: ["x", "x", 3, " "] }, B: { people: [] }, C: 5, D: { at: 2, people: [], off: true } } }).hosted)
 			.toEqual({ A: { at: 1, people: ["x"] }, D: { at: 2, people: [], off: true } });
+	});
+
+	it("폴더 아이콘은 이모지 한 개만 받는다", () => {
+		let c = setFolderIcon(tree(), "a", "📊");
+		expect(c.folders.find((f) => f.id === "a")!.icon).toBe("📊");
+		expect(setFolderIcon(c, "a", "보고")).toBe(c);
+		expect(setFolderIcon(c, "a", "📊")).toBe(c);
+		c = setFolderIcon(c, "a", "🇰🇷");
+		expect(c.folders.find((f) => f.id === "a")!.icon).toBe("🇰🇷");
+		c = setFolderIcon(c, "a", null);
+		expect("icon" in c.folders.find((f) => f.id === "a")!).toBe(false);
+		const n = normCatalog({ folders: [{ id: "a", name: "A", parent: null, icon: "🌱" }, { id: "b", name: "B", parent: null, icon: "abc" }, { id: "c", name: "C", parent: null, icon: 5 }] });
+		expect(n.folders.map((f) => f.icon)).toEqual(["🌱", undefined, undefined]);
 	});
 });

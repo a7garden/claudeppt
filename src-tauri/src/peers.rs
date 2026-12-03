@@ -1,9 +1,9 @@
 // 앱끼리 바로 주고받기 (2026.11.27) : 분산 협업 3단계 (design/분산 협업).
 // 켜져 있는 명부 사람에게 iroh 로 묻고, 그 사람이 가진 것 중 내가 없는 것만 묶음으로 받는다. 서로 묻기만 한다(남의 사본에 밀어 넣지 않는다).
 //
-//   잇기     공유(collab)와 같은 끝점 · 같은 열쇠. 길(ALPN)만 claudeppt/sync/1 로 따로다 : p2p.rs serve 가 길을 보고 여기로 넘긴다
+//   잇기     공유(collab)와 같은 끝점 · 같은 열쇠. 길(ALPN)만 decko/sync/1 로 따로다 : p2p.rs serve 가 길을 보고 여기로 넘긴다
 //   묻기     {deck, haves} JSON 하나 → 답 첫 바이트 0(줄 것 없음) · 1(묶음이 뒤따른다) · 2(거절, 까닭이 뒤따른다)
-//   가리기   상대 열쇠는 iroh 가 TLS 로 확인한 것(remote_id)이다. 그 열쇠가 그 프레젠테이션 명부에서 사본을 받는 사람일 때만 준다
+//   가리기   상대 열쇠는 iroh 가 TLS 로 확인한 것(remote_id)이다. 그 열쇠가 그 덱 명부에서 사본을 받는 사람일 때만 준다
 //   들이기   받은 묶음은 파일로 받은 것과 같은 sync::import 를 지난다 : 통로가 늘어도 검증은 하나다
 //   찾기     명부의 열쇠가 곧 iroh 주소다. iroh 가 열쇠로 주소를 찾아(주소록) 바로 잇고, 안 되면 중계를 거친다
 //
@@ -18,11 +18,11 @@ use std::time::Duration;
 use tauri::AppHandle;
 use tokio::io::AsyncWriteExt;
 
-pub const ALPN: &[u8] = b"claudeppt/sync/1";
-/// 한 사람에게 닿아 묶음을 다 받기까지 기다리는 가장 긴 시간 : 처음 찾기 · 구멍 뚫기 · 큰 프레젠테이션의 첫 묶음을 합쳐
+pub const ALPN: &[u8] = b"decko/sync/1";
+/// 한 사람에게 닿아 묶음을 다 받기까지 기다리는 가장 긴 시간 : 처음 찾기 · 구멍 뚫기 · 큰 덱의 첫 묶음을 합쳐
 const PULL: Duration = Duration::from_secs(600);
 const DIAL: Duration = Duration::from_secs(20);
-/// 묶음 하나의 상한 : 가져온 PPTX 프레젠테이션의 전 이력이 수백 MB 다
+/// 묶음 하나의 상한 : 가져온 PPTX 덱의 전 이력이 수백 MB 다
 const MAX: u64 = 4 << 30;
 
 #[derive(Serialize, Deserialize)]
@@ -35,7 +35,7 @@ struct Ask {
 }
 
 fn temp(name: &str) -> PathBuf {
-	crate::control::data_dir().join("sync-tmp").join(format!("{name}-{}.cpptb", uuid::Uuid::new_v4().simple()))
+	crate::control::data_dir().join("sync-tmp").join(format!("{name}-{}.deckob", uuid::Uuid::new_v4().simple()))
 }
 
 // ── 주는 쪽 ──
@@ -52,7 +52,7 @@ pub async fn serve(conn: Connection) {
 			let made = {
 				let out = out.clone();
 				tauri::async_runtime::spawn_blocking(move || {
-					let d = sync::deck_dir(&ask.deck).ok_or("이 PC 에 없는 프레젠테이션")?;
+					let d = sync::deck_dir(&ask.deck).ok_or("이 PC 에 없는 덱")?;
 					if ask.ack {
 						return sync::acknowledge(&d, &who, &ask.haves).map(|_| false);
 					}
@@ -161,7 +161,7 @@ pub async fn sync_peers_run(app: AppHandle, dir: String) -> Res<PeerRan> {
 	}
 	let Some(_b) = sync::busy(&d) else { return Ok(ran) };
 	let ep = crate::p2p::endpoint(&app).await?;
-	// 한 사람씩 : 같은 프레젠테이션 폴더에 묶음을 둘 이상 동시에 들이지 않게 (들이는 동안 잠그지만 받기까지는 차례로 하는 편이 간단하다)
+	// 한 사람씩 : 같은 덱 폴더에 묶음을 둘 이상 동시에 들이지 않게 (들이는 동안 잠그지만 받기까지는 차례로 하는 편이 간단하다)
 	for p in peers {
 		ran.asked += 1;
 		let Ok(id) = iroh::EndpointId::from_z32(&p) else { continue };
@@ -192,7 +192,7 @@ mod tests {
 	use iroh::SecretKey;
 
 	fn tmp(name: &str) -> PathBuf {
-		let d = std::env::temp_dir().join(format!("cppt-peers-{name}-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-peers-{name}-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		d
 	}
@@ -213,10 +213,10 @@ mod tests {
 		b.bind().await.unwrap()
 	}
 
-	/// 가(1)의 프레젠테이션을 나(2)가 iroh 로 묻고 받는다 · 명부에 없는 열쇠는 거절된다
+	/// 가(1)의 덱을 나(2)가 iroh 로 묻고 받는다 · 명부에 없는 열쇠는 거절된다
 	#[tokio::test]
 	async fn members_pull_and_strangers_are_refused() {
-		let (a, b, f) = (tmp("a"), tmp("b"), tmp("f").join("first.cpptb"));
+		let (a, b, f) = (tmp("a"), tmp("b"), tmp("f").join("first.deckob"));
 		std::fs::create_dir_all(&a).unwrap();
 		TEST_KEY.with(|k| k.replace(SecretKey::from_bytes(&[1; 32])));
 		put(&a, "deck.json", "{}");

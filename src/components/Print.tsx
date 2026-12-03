@@ -15,11 +15,11 @@ import { parseRange } from "../lib/range";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 
-const OPTS_KEY = "claudeppt.print";
+const OPTS_KEY = "decko.print";
 const DEFAULT: PrintOpts = { kind: "full", per: 3, landscape: false, frame: true, hidden: false, range: null };
 type Which = "all" | "current" | "custom";
 
-/** 「내보내기 › 인쇄」 · Ctrl+P 로 연다. 공유 프레젠테이션 창(남의 PC)에서는 열지 않는다 — 파일을 쓰고 여는 일이 호스트 PC 의 일이다 */
+/** 「내보내기 › 인쇄」 · Ctrl+P 로 연다. 공유 덱 창(남의 PC)에서는 열지 않는다 — 파일을 쓰고 여는 일이 호스트 PC 의 일이다 */
 export function PrintHost() {
 	const [open, setOpen] = useState(false);
 	useEffect(() => onAppCmd("print", () => { if (!remote) setOpen(true); }), []);
@@ -82,8 +82,8 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
 				notify(p.split(/[\\/]/).pop()!, "ok", { action: { label: tNow("showInFolder"), run: () => void api.reveal(p).catch(() => {}) }, sticky: false });
 			} else {
 				// 앱 상태 자리에 두고 연다 — 판(git)에 들지 않고 다음 인쇄가 덮어쓴다
-				await api.writeBytes(dir, ".claudeppt/run/print.pdf", await make());
-				await api.openPdf(join(dir, ".claudeppt", "run", "print.pdf"));
+				await api.writeBytes(dir, ".decko/run/print.pdf", await make());
+				await api.openPdf(join(dir, ".decko", "run", "print.pdf"));
 			}
 			onClose();
 		} catch (e) {

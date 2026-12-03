@@ -22,7 +22,7 @@ const NOTE_H = 22;
 /** 쪽지 두 줄에 드는 글자 수 — 한글 한 자가 12px 글씨에서 11px 남짓. 영문은 더 들어가 한 줄 반쯤에서 끝난다 */
 const perNote = (w: number) => Math.max(16, Math.floor(((w - 32) / 11) * 2));
 
-/** 이 쪽에 걸친 표시 — 이 쪽 파일을 만지는 것과 프레젠테이션 전체 꾸밈(theme.css)을 만지는 것 */
+/** 이 쪽에 걸친 표시 — 이 쪽 파일을 만지는 것과 덱 전체 꾸밈(theme.css)을 만지는 것 */
 const onFile = (m: Mark, file: string) => m.file === file || isTheme(m.file);
 const isEdit = (m: Mark) => m.verb !== "read";
 

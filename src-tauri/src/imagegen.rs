@@ -170,7 +170,7 @@ async fn gemini_api(s: &GenSpec) -> Res<Vec<u8>> {
 async fn cli(s: GenSpec) -> Res<String> {
 	tokio::task::spawn_blocking(move || {
 		let out = PathBuf::from(&s.out);
-		let work = std::env::temp_dir().join(format!("claudeppt-gen-{}", uuid::Uuid::new_v4().simple()));
+		let work = std::env::temp_dir().join(format!("decko-gen-{}", uuid::Uuid::new_v4().simple()));
 		std::fs::create_dir_all(&work).map_err(err)?;
 		let request = format!(
 			"Generate one raster image with your image generation tool and save it as the PNG file `image.png` in the current directory.\n\

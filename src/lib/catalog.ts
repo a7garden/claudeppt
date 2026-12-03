@@ -1,30 +1,31 @@
 // 처음 화면의 폴더 · 즐겨찾기 (2026.12.02).
-//   폴더는 앱 안의 분류다 — 디스크의 프레젠테이션 폴더는 옮기지 않는다. 프레젠테이션 폴더는 git 저장소이고 다른 창 · 공유 · 최근 목록이 그 경로를 쥐고 있어,
-//   끌 때마다 폴더를 옮기면 열린 창이 길을 잃는다. 저장 폴더 밖의 프레젠테이션(최근에 연 것)도 같은 폴더에 넣을 수 있다.
+//   폴더는 앱 안의 분류다 — 디스크의 덱 폴더는 옮기지 않는다. 덱 폴더는 git 저장소이고 다른 창 · 공유 · 최근 목록이 그 경로를 쥐고 있어,
+//   끌 때마다 폴더를 옮기면 열린 창이 길을 잃는다. 저장 폴더 밖의 덱(최근에 연 것)도 같은 폴더에 넣을 수 있다.
 //   설정(settings.json)에 담아 창끼리 맞춘다 (settings.ts 의 settings-changed). 경로는 대소문자를 가리지 않고 견준다 (Windows).
 //
-//   Catalog       폴더 목록 · 프레젠테이션 → 폴더 · 즐겨찾기 · 정렬
+//   Catalog       폴더 목록 · 덱 → 폴더 · 즐겨찾기 · 정렬
 //   normCatalog   옛 설정 · 틀린 값 걸러 내기 (settings merge)
 //   폴더 나무      childrenOf · pathOf · within · flatTree
-//   바꾸기         newFolder · renameFolder · removeFolder · moveFolder · place · star  — 모두 새 Catalog 를 돌려준다 (시험이 부른다)
+//   바꾸기         newFolder · renameFolder · setFolderIcon · removeFolder · moveFolder · place · star  — 모두 새 Catalog 를 돌려준다 (시험이 부른다)
 //   공유 기록      hostedOf · noteHosted · hideHosted (2026.12.03)
-// 2026.12.03 : 이 PC 에서 공유한 프레젠테이션 · 함께 쓴 사람을 남긴다 (hosted): 처음 화면 카드의 사람 표시 · 「내가 공유함」.
-//   채우는 곳은 둘이다. 공유를 켜고 사람이 들어올 때(collab.ts noteShared), 처음 화면을 열 때 프레젠테이션마다 둔 초대 장부(collab.rs collab_books).
+// 2026.12.03 : 이 PC 에서 공유한 덱 · 함께 쓴 사람을 남긴다 (hosted): 처음 화면 카드의 사람 표시 · 「내가 공유함」.
+//   채우는 곳은 둘이다. 공유를 켜고 사람이 들어올 때(collab.ts noteShared), 처음 화면을 열 때 덱마다 둔 초대 장부(collab.rs collab_books).
 //   장부만 읽지 않는 까닭: 장부는 내보낸 기기를 지우고, 아무도 안 들어온 공유는 파일로 남지 않을 수 있다.
 //   「공유 표시 지우기」는 지우지 않고 숨긴다(off): 지우면 다음에 처음 화면을 열 때 장부에서 다시 채워진다. 다시 공유를 켜면 다시 보인다
+// 2026.12.03 : 폴더마다 아이콘(이모지 한 개)을 단다. 없으면 폴더 그림이다. 노션의 페이지 아이콘처럼 나무 · 타일 · 제목에서 폴더를 눈으로 가린다.
 
-export interface Folder { id: string; name: string; parent: string | null }
+export interface Folder { id: string; name: string; parent: string | null; icon?: string }
 export type Sort = "opened" | "modified" | "name";
 /** 공유한 기록. at: 마지막으로 공유한 때 · people: 함께 쓴 사람 이름(먼저 온 차례) · off: 카드 메뉴로 표시를 지웠다 */
 export interface Hosted { at: number; people: string[]; off?: boolean }
 export interface Catalog {
 	folders: Folder[];
-	/** 프레젠테이션 폴더 경로 → 폴더 id. 없으면 미분류 */
+	/** 덱 폴더 경로 → 폴더 id. 없으면 미분류 */
 	placed: Record<string, string>;
-	/** 즐겨찾기한 프레젠테이션 폴더 경로 */
+	/** 즐겨찾기한 덱 폴더 경로 */
 	starred: string[];
 	sort: Sort;
-	/** 프레젠테이션 폴더 경로 → 이 PC 에서 공유한 기록 */
+	/** 덱 폴더 경로 → 이 PC 에서 공유한 기록 */
 	hosted: Record<string, Hosted>;
 }
 
@@ -37,7 +38,7 @@ export const keyOf = (dir: string) => dir.toLowerCase();
 
 export function normCatalog(v: any): Catalog {
 	const folders: Folder[] = Array.isArray(v?.folders)
-		? v.folders.filter((f: any) => typeof f?.id === "string" && typeof f?.name === "string").map((f: any) => ({ id: f.id, name: f.name.slice(0, 80), parent: typeof f.parent === "string" ? f.parent : null }))
+		? v.folders.filter((f: any) => typeof f?.id === "string" && typeof f?.name === "string").map((f: any) => ({ id: f.id, name: f.name.slice(0, 80), parent: typeof f.parent === "string" ? f.parent : null, ...(okIcon(f.icon) ? { icon: f.icon } : {}) }))
 		: [];
 	const ids = new Set(folders.map((f) => f.id));
 	// 지워진 부모를 가리키면 맨 위로 — 고리(서로를 부모로)도 끊는다
@@ -55,6 +56,9 @@ export function normCatalog(v: any): Catalog {
 	}
 	return { folders, placed, starred, sort: SORTS.includes(v?.sort) ? v.sort : "opened", hosted };
 }
+
+/** 아이콘은 이모지 한 개. 이어 붙인 이모지(사람 + 노트북 · 국기)도 한 개라 길이는 넉넉히 본다. 글자가 섞이면 이름과 헷갈려 받지 않는다 */
+export const okIcon = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x) && !/[\p{L}\s]/u.test(x);
 
 function loops(all: Folder[], f: Folder) {
 	const seen = new Set<string>([f.id]);
@@ -91,7 +95,7 @@ export const folderOf = (c: Catalog, dir: string): string | null => {
 };
 export const isStarred = (c: Catalog, dir: string) => c.starred.some((d) => keyOf(d) === keyOf(dir));
 
-/** 폴더 · 즐겨찾기에 든 프레젠테이션 경로 — 저장 폴더 밖에 있어도 목록에 읽어 온다 */
+/** 폴더 · 즐겨찾기에 든 덱 경로 — 저장 폴더 밖에 있어도 목록에 읽어 온다 */
 export const knownDirs = (c: Catalog) => [...Object.keys(c.placed), ...c.starred];
 
 /** 같은 자리에 같은 이름이 있으면 「이름 2」 */
@@ -114,7 +118,14 @@ export function renameFolder(c: Catalog, id: string, name: string): Catalog {
 	return { ...c, folders: c.folders.map((x) => (x.id === id ? { ...x, name: freeName(c, x.parent, nm, id) } : x)) };
 }
 
-/** 폴더를 지운다 — 안의 프레젠테이션 · 하위 폴더는 지우지 않고 한 칸 위로 올린다. 폴더는 분류일 뿐이라 프레젠테이션을 잃지 않게 */
+/** 아이콘을 바꾼다 (null 이면 떼어 내 폴더 그림으로) */
+export function setFolderIcon(c: Catalog, id: string, icon: string | null): Catalog {
+	const f = c.folders.find((x) => x.id === id);
+	if (!f || (icon ?? undefined) === f.icon || (icon && !okIcon(icon))) return c;
+	return { ...c, folders: c.folders.map((x) => { if (x.id !== id) return x; const { icon: _, ...rest } = x; return icon ? { ...rest, icon } : rest; }) };
+}
+
+/** 폴더를 지운다 — 안의 덱 · 하위 폴더는 지우지 않고 한 칸 위로 올린다. 폴더는 분류일 뿐이라 덱을 잃지 않게 */
 export function removeFolder(c: Catalog, id: string): Catalog {
 	const f = c.folders.find((x) => x.id === id);
 	if (!f) return c;
@@ -134,7 +145,7 @@ export function moveFolder(c: Catalog, id: string, parent: string | null): Catal
 	return { ...c, folders: c.folders.map((x) => (x.id === id ? { ...x, parent, name: freeName(c, parent, x.name, id) } : x)) };
 }
 
-/** 프레젠테이션들을 폴더에 넣는다 (null 이면 미분류로) */
+/** 덱들을 폴더에 넣는다 (null 이면 미분류로) */
 export function place(c: Catalog, dirs: string[], folder: string | null): Catalog {
 	const ks = new Set(dirs.map(keyOf));
 	const placed = Object.fromEntries(Object.entries(c.placed).filter(([d]) => !ks.has(keyOf(d))));
@@ -185,5 +196,5 @@ function unhost(c: Catalog, dirs: string[]): Catalog {
 	return { ...c, hosted: Object.fromEntries(Object.entries(c.hosted).filter(([d]) => !ks.has(keyOf(d)))) };
 }
 
-/** 휴지통으로 보낸 프레젠테이션: 폴더 · 즐겨찾기 · 공유 기록에서 뺀다. 남겨 두면 다음 실행에 없는 폴더를 읽으려 한다 */
+/** 휴지통으로 보낸 덱: 폴더 · 즐겨찾기 · 공유 기록에서 뺀다. 남겨 두면 다음 실행에 없는 폴더를 읽으려 한다 */
 export const forgetDirs = (c: Catalog, dirs: string[]): Catalog => unhost(star(place(c, dirs, null), dirs, false), dirs);

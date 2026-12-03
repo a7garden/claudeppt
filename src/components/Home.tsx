@@ -1,30 +1,33 @@
-// 처음 화면 — 위에 주제 한 줄(쓰면 바로 Claude 가 짓기 시작) · 가져오기 · 열기, 그 아래 최근 프레젠테이션을 첫 쪽 미리보기 카드로 깐다.
+// 처음 화면 — 위에 주제 한 줄(쓰면 바로 Claude 가 짓기 시작) · 가져오기 · 열기, 그 아래 최근 덱을 첫 쪽 미리보기 카드로 깐다.
 // 창에 끌어 놓기는 DropZone(App 에 하나)이 받는다.
-// 2026.11.18 : 최근 목록을 오른쪽 글자 줄에서 화면 대부분을 쓰는 카드로 바꿨다 — 가장 잦은 일이 지난 프레젠테이션을 여는 것이고, 프레젠테이션은 모양으로 알아본다.
-// 2026.11.26 : 「공유 프레젠테이션 열기」 — 팀원이 보낸 초대 링크를 브라우저 대신 이 앱의 새 창으로 연다 (collab.rs collab_join). 들어간 곳은 아래 「공유 프레젠테이션」에 남는다.
-// 2026.11.27 : 최근 프레젠테이션 카드에 관리 메뉴(우클릭 · 카드 위 「⋯」) — 이름 바꾸기 · 탐색기 · CPPT 내보내기 · 목록에서 빼기 · 휴지통. 전에는 열기밖에 없어 지우려면 탐색기로 가야 했다.
+// 2026.11.18 : 최근 목록을 오른쪽 글자 줄에서 화면 대부분을 쓰는 카드로 바꿨다 — 가장 잦은 일이 지난 덱을 여는 것이고, 덱은 모양으로 알아본다.
+// 2026.11.26 : 「공유 덱 열기」 — 팀원이 보낸 초대 링크를 브라우저 대신 이 앱의 새 창으로 연다 (collab.rs collab_join). 들어간 곳은 아래 「공유 덱」에 남는다.
+// 2026.11.27 : 최근 덱 카드에 관리 메뉴(우클릭 · 카드 위 「⋯」) — 이름 바꾸기 · 탐색기 · Decko 파일 내보내기 · 목록에서 빼기 · 휴지통. 전에는 열기밖에 없어 지우려면 탐색기로 가야 했다.
 // 2026.11.30 : 화면을 「새로 만들기」(위)와 「열기」(아래) 두 덩어리로 나눴다. 가져오기 · 열기 · 공유 단추가 주제 칸 밑 템플릿 고르기와 한 줄에 섞여 있었다.
 //   템플릿은 드롭다운 대신 표지 그림으로 고른다 (TplPick.tsx).
 // 2026.11.30 : 템플릿 표지 줄을 접어 둔다. 늘 펼쳐 두니 만들지 않을 때도 최근 목록을 300px 가까이 밀어냈다.
 //   주제를 적기 시작하면 펴지고(템플릿은 만드는 그 순간에만 필요하다) · 지우면 접힌다. 칩을 누르거나 Esc 로 직접 펴고 접는다.
 // 2026.12.02 : 「초대 링크로 참여」를 가운데 대화 상자로(SharedDecks.tsx JoinDialog). 카드 줄을 새로 펴 최근 목록을 밀었고 닫을 길이 없었다.
-//   「PPTX 가져오기」를 「가져오기」 메뉴로 넓혔다 — PowerPoint · PDF · HTML · 문서 (flows.ts importAny). 「프레젠테이션 열기」는 무엇을 여는지 몰라 「ClaudePPT 파일 열기」.
+//   「PPTX 가져오기」를 「가져오기」 메뉴로 넓혔다 — PowerPoint · PDF · HTML · 문서 (flows.ts importAny). 「덱 열기」는 무엇을 여는지 몰라 「Decko 파일 열기」.
 // 2026.11.30 : 주제 칸에 자료(그림 · PDF · 글 · Word · 엑셀 · PowerPoint · 한글)를 넣는다 — 「자료 넣기」 단추 · 붙여 넣기 · 창에 끌어 놓기.
-//   프레젠테이션 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
-// 2026.12.02 : 카드 메뉴 「새 창에서 열기」 · 가운데 단추로 누르기 — 이 창의 프레젠테이션 · 도는 Claude 는 그대로 두고 다른 프레젠테이션을 새 창에 연다 (windows.ts)
+//   덱 폴더가 아직 없어 attach.ts 의 staged 에 모아 두고, 만들 때 첫 요청에 붙인다 (flows.ts startNew). 주제 없이 자료만 넣어도 시작한다.
+// 2026.12.02 : 카드 메뉴 「새 창에서 열기」 · 가운데 단추로 누르기 — 이 창의 덱 · 도는 Claude 는 그대로 두고 다른 덱을 새 창에 연다 (windows.ts)
 // 2026.12.02 : 목록을 왼쪽 탐색 + 오른쪽 카드로 다시 짰다 (Library.tsx) — 폴더 · 즐겨찾기 · 정렬 · 찾기 · 여럿 고르기 · 끌어 옮기기 · 카드 메뉴 「내보내기 ›」 모든 형식.
-//   가져오기 · 파일 열기 · 초대 링크는 왼쪽 맨 위로 옮겼다(바깥에서 프레젠테이션을 들여오는 일). 오른쪽 머리는 보고 있는 목록의 일(찾기 · 정렬)만 둔다.
+//   가져오기 · 파일 열기 · 초대 링크는 왼쪽 맨 위로 옮겼다(바깥에서 덱을 들여오는 일). 오른쪽 머리는 보고 있는 목록의 일(찾기 · 정렬)만 둔다.
 //   주제 칸을 Composer 로 떼었다 — 글자를 칠 때마다 목록 전체가 다시 그려지지 않게.
+// 2026.12.03 : 「Decko 파일 열기」(Ctrl+Shift+O)를 없앴다. .decko 는 가져오기 메뉴의 한 갈래로(저장 폴더에 사본을 푸는 일이 가져오기와 같다),
+//   팀원이 보낸 .deckob 는 「초대 링크로 참여」 창의 「파일로 참여」로 옮겼다. 저장 폴더 밖 덱 폴더는 창에 끌어 놓아 연다.
 //
-//   Home         엔진 확인 · 목록 읽기 · 가져오기 · 열기 · 초대 링크 · 화면 틀
+//   Home         엔진 확인 · 목록 읽기 · 가져오기 · 초대 링크 · 화면 틀
 //   Composer     새로 만들기(주제 · 자료 · 템플릿)
-//   OpenActs     왼쪽 맨 위 — 가져오기 · ClaudePPT 파일 열기 · 초대 링크로 참여
+//   OpenActs     왼쪽 맨 위 — 가져오기 · 초대 링크로 참여
 //   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { IMPORT_EXT, type ImportKind, importAny, openAny, startNew } from "../lib/flows";
+import { IMPORT_EXT, type ImportKind, importAny, startNew } from "../lib/flows";
+import { withOld } from "../lib/legacy";
 import { useT } from "../lib/i18n";
 import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
@@ -47,14 +50,14 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	}, [claudePath, engine]);
 	const busy = useDeck((x) => x.busy);
 	const { items, inLib, reload } = useLibItems();
-	// 이번에 만들 프레젠테이션의 템플릿 — 처음엔 설정의 「새 프레젠테이션」 템플릿. 여기서 바꿔도 설정은 그대로 둔다
+	// 이번에 만들 덱의 템플릿 — 처음엔 설정의 「새 덱」 템플릿. 여기서 바꿔도 설정은 그대로 둔다
 	const [tpl, setTpl] = useState(s.template);
 	// 지운 템플릿을 골라 두었으면 설정의 것으로
 	const pick = s.templates.some((x) => x.id === tpl) ? tpl : s.template;
 	// 초대 링크 대화 상자 — null 이면 닫힘, 글이 있으면 그 링크로 바로 참여 (입력칸 밖 Ctrl+V)
 	const [join, setJoin] = useState<string | null>(null);
 	useInvitePaste(setJoin);
-	// 템플릿마다 쓰는 프레젠테이션 수 — 표지 밑에 적어, 늘 쓰던 것을 알아보게 한다
+	// 템플릿마다 쓰는 덱 수 — 표지 밑에 적어, 늘 쓰던 것을 알아보게 한다
 	const used = useMemo(() => {
 		const m = new Map<string, number>();
 		for (const it of items ?? []) if (it.deck?.template) m.set(it.deck.template, (m.get(it.deck.template) || 0) + 1);
@@ -64,17 +67,12 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	// 갈래를 주면 그 파일만, 없으면(Ctrl+O) 가져올 수 있는 것 모두. 엔진이 다시 짓는 갈래는 지금 고른 템플릿으로
 	const pickImport = async (kind?: ImportKind) => {
 		const all = Object.values(IMPORT_EXT).flat();
-		const p = await open({ filters: kind ? [{ name: t(IMPORT_LABEL[kind]), extensions: [...IMPORT_EXT[kind]] }] : [{ name: t("importAll"), extensions: all }] });
+		const p = await open({ filters: kind ? [{ name: t(IMPORT_LABEL[kind]), extensions: withOld(IMPORT_EXT[kind]) }] : [{ name: t("importAll"), extensions: withOld(all) }] });
 		if (typeof p === "string") importAny(p, pick);
-	};
-	const pickDeck = async () => {
-		const p = await open({ filters: [{ name: "ClaudePPT", extensions: ["cppt", "cpptb", "json"] }], defaultPath: s.library });
-		if (typeof p === "string") openAny(p);
 	};
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
-			if (!e.ctrlKey) return;
-			if (e.key.toLowerCase() === "o") { e.preventDefault(); e.shiftKey ? pickDeck() : pickImport(); }
+			if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); pickImport(); }
 		};
 		addEventListener("keydown", k);
 		return () => removeEventListener("keydown", k);
@@ -84,10 +82,10 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		<main className="home">
 			{busy && <div className="progress-line" />}
 			<Library items={items} inLib={inLib} reload={reload}
-				side={<OpenActs engine={ENGINE_NAME[engine].split(" ")[0]} onImport={pickImport} onOpen={pickDeck} onJoin={() => setJoin("")} />}
+				side={<OpenActs engine={ENGINE_NAME[engine].split(" ")[0]} onImport={pickImport} onJoin={() => setJoin("")} />}
 				top={(into) => (
 					<section className="home-top">
-						{/* Claude Code 를 못 찾으면 처음부터 알린다 — 2026.11.27 : 첫 요청을 보내 프레젠테이션이 만들어진 뒤에야 실패로 알았다 */}
+						{/* Claude Code 를 못 찾으면 처음부터 알린다 — 2026.11.27 : 첫 요청을 보내 덱이 만들어진 뒤에야 실패로 알았다 */}
 						{noClaude && (
 							<div className="home-warn" role="alert">
 								<span>{engine === "claude" ? t("claudeMissing") : t("engineMissing").replace("{name}", ENGINE_NAME[engine])}</span>
@@ -179,8 +177,8 @@ function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPi
 	);
 }
 
-/** 왼쪽 맨 위 — 바깥에서 프레젠테이션을 들여오는 일. 복사해 둔 초대 링크가 있으면 점으로 알린다 */
-function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImport: (k?: ImportKind) => void; onOpen: () => void; onJoin: () => void }) {
+/** 왼쪽 맨 위 — 바깥에서 덱을 들여오는 일. 복사해 둔 초대 링크가 있으면 점으로 알린다 */
+function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?: ImportKind) => void; onJoin: () => void }) {
 	const t = useT();
 	const [importOpen, setImportOpen] = useState(false);
 	const clip = useInviteClip();
@@ -193,7 +191,6 @@ function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImpo
 				</button>
 				{importOpen && <ImportMenu engine={engine} onPick={(k) => { setImportOpen(false); onImport(k); }} onClose={() => setImportOpen(false)} />}
 			</span>
-			<button onClick={onOpen} title={`${t("openDeckHint")} (Ctrl+Shift+O)`}><Ico d={ICON.openFile} />{t("openDeck")}</button>
 			<button className={clip ? "has-clip" : undefined} onClick={onJoin} aria-haspopup="dialog" title={clip ? t("joinClipNote") : t("joinClipHint")}>
 				<Ico d={ICON.link} />{t("joinShared")}
 			</button>
@@ -201,8 +198,8 @@ function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImpo
 	);
 }
 
-const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc" } as const;
-const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint" } as const;
+const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc", decko: "importDecko" } as const;
+const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint", decko: "importDeckoHint" } as const;
 
 /** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
  *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.

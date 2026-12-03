@@ -1,12 +1,12 @@
-// 제목 줄의 프레젠테이션 일 — 오른쪽(DeckActions)은 내보내기(점검 상자도 그 아래 뜬다), 프레젠테이션 이름 옆(DeckMenu)은 이름 바꾸기 · 페이지 설정 · 폴더 열기. 누른 단추 아래에 작은 띄움 상자로 편다.
+// 제목 줄의 덱 일 — 오른쪽(DeckActions)은 내보내기(점검 상자도 그 아래 뜬다), 덱 이름 옆(DeckMenu)은 이름 바꾸기 · 페이지 설정 · 폴더 열기. 누른 단추 아래에 작은 띄움 상자로 편다.
 // 2026.11.18 : 내보내기의 「비교」는 무대 도구 띠 오른쪽으로 옮겼다 — 내보내는 일이 아니라 무대에서 보는 일이다.
 // 2026.11.26 : 「점검」(처음 이름은 감사)을 더했다 — 서식 · 배치 · 표현 규칙에 걸린 곳을 쪽마다 짚고, 고르면 Claude 에게 고치게 한다 (audit.ts).
-//              「쪽 설정」을 더했다 — 프레젠테이션의 쪽 여백을 네 변으로 정한다.
+//              「쪽 설정」을 더했다 — 덱의 쪽 여백을 네 변으로 정한다.
 // 2026.11.27 : 점검에 「Claude 검토」 갈래를 더했다 — 규칙 점검이 잰 것과 쪽 그림을 함께 넘겨, 규칙이 못 보는 것을 짚고 규칙 결과 가운데 의도한 것을 가린다 (review.ts).
 // 2026.12.02 : 내보내기 상자에서 버전 만들기를 걷어 변경 기록으로 옮겼다 (아래 ExportPop 머리말).
 // 2026.11.30 : 제목 줄 오른쪽의 단추(페이지 설정 · 점검 · 내보내기 · 버전 만들기)가 같은 무게로 서 있었다.
-//              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 프레젠테이션마다 한 번 정하는 페이지 설정 · 폴더 열기는 프레젠테이션 이름 옆 메뉴로 옮겼다
-// 2026.12.01 : 제목 줄의 「점검」 단추를 걷었다. 제목 줄 오른쪽은 Office · Figma 처럼 프레젠테이션을 밖으로 내는 일(공유 · 내보내기)만 둔다.
+//              「버전 만들기」는 이름을 붙여 PPTX 를 내는 일이라 내보내기 상자 맨 위로 합치고, 덱마다 한 번 정하는 페이지 설정 · 폴더 열기는 덱 이름 옆 메뉴로 옮겼다
+// 2026.12.01 : 제목 줄의 「점검」 단추를 걷었다. 제목 줄 오른쪽은 Office · Figma 처럼 덱을 밖으로 내는 일(공유 · 내보내기)만 둔다.
 //              점검은 PowerPoint 의 접근성 검사처럼 리본 「검토 › 점검」에서, 대화칸에서는 /check 로 연다. 열린 상자는 전처럼 여기(내보내기 아래)에 뜬다
 import { save } from "@tauri-apps/plugin-dialog";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -68,7 +68,7 @@ export default function DeckActions() {
 	);
 }
 
-/** 프레젠테이션 이름 옆 메뉴 — 프레젠테이션마다 한 번 정하는 것. 이름은 제목 칸에서 바로 고치므로 메뉴는 그 칸으로 보낸다 */
+/** 덱 이름 옆 메뉴 — 덱마다 한 번 정하는 것. 이름은 제목 칸에서 바로 고치므로 메뉴는 그 칸으로 보낸다 */
 export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | null> }) {
 	const t = useT();
 	const { open, setOpen, ref, flip } = usePop<"menu" | "page">();
@@ -82,7 +82,7 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
 		try { await st.saveDeck(v ? { ...rest, target: v } : rest); }
 		catch (e) { return st.notify(String(e), "err"); }
 		// 방향은 다음 요청부터의 규칙일 뿐 지금 슬라이드는 그대로다 (2026.12.02) — 바꿀지는 사람이 정한다.
-		// 누르면 그 방향의 변환 요청을 범위 「프레젠테이션 전체」로 보낸다. 대화에 그대로 남아 무엇을 시켰는지 보이고, 변경 하나로 되돌린다
+		// 누르면 그 방향의 변환 요청을 범위 「덱 전체」로 보낸다. 대화에 그대로 남아 무엇을 시켰는지 보이고, 변경 하나로 되돌린다
 		const ask = t(v ? "targetConvertWeb" : "targetConvertPptx");
 		st.notify(t(v ? "targetWebDone" : "targetPptxDone"), "ok", st.deck.slides.length ? { action: { label: t("targetConvert"), run: () => void useDeck.getState().send(ask) } } : {});
 	};
@@ -124,7 +124,7 @@ export function DeckMenu({ titleRef }: { titleRef: RefObject<HTMLInputElement | 
  *              마지막 버전 뒤로 바뀐 것이 없거나, 버전을 남길 수 없는 사람(담당 쪽만 · 의견 · 보기)이면 건너뛴다.
  *    단계 2 파일 — 「파일로도 내보낼까요?」 지난번 형식에 초점이 있어 Enter 한 번이면 같은 형식으로 낸다. Esc · 바깥 누르기 · 「내보내지 않음」은 버전만 남긴다.
  *    PowerPoint · PDF 로 낼 때 멈춘 그림이 되는 것(라이브 요소 · 움직임)은 상자 위 안내 칸이 아니라 그 형식 줄 밑에 흐린 글로 붙인다 — 칸으로 두니 단추로 읽혔다.
- *    공유 프레젠테이션 창 · 협업 브라우저도 같다. 버전은 소유자 PC 에 남고(collab.ts release 의도), 파일은 이 화면이 굽고 내려받는다(store writeOut)
+ *    공유 덱 창 · 협업 브라우저도 같다. 버전은 소유자 PC 에 남고(collab.ts release 의도), 파일은 이 화면이 굽고 내려받는다(store writeOut)
  *  2026.12.02 : 형식 목록을 exportMany.ts 로 옮겼다 — 처음 화면 카드 메뉴 「내보내기 ›」가 같은 목록을 쓴다 */
 
 /** 버전 이름표 — 이름을 비워 저장하면 이름이 곧 v<k> 라 「v2 · v2」로 겹치지 않게 */
@@ -171,15 +171,15 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 	const tail = cur ? verOf(cur.tag) : `#${head?.n ?? 0}`;
 	const base = `${safeName(deck.title)}_${tail}`;
 	const last = lastFmt();
-	// 공유 프레젠테이션 창 · 브라우저에서는 ClaudePPT 파일(프레젠테이션 폴더를 묶는다)을 만들 수 없다
-	const list = FMTS.filter((f) => !(remote && f.k === "cppt"));
+	// 공유 덱 창 · 브라우저에서는 Decko 파일(덱 폴더를 묶는다)을 만들 수 없다
+	const list = FMTS.filter((f) => !(remote && f.k === "decko"));
 	const first = last && list.some((x) => x.k === last) ? last : "pptx";
 	const go = async (f: (typeof FMTS)[number]) => {
 		onDone();
 		rememberFmt(f.k);
 		const { exportTo, exportPdf, exportHtml, notify } = useDeck.getState();
 		const name = fileName(base, f);
-		// 공유 프레젠테이션 창에는 저장 대화 상자가 없다 — 그 이름으로 내려받는다
+		// 공유 덱 창에는 저장 대화 상자가 없다 — 그 이름으로 내려받는다
 		const p = remote ? name : await save({ defaultPath: name, filters: [{ name: t(f.label), extensions: [f.ext] }] });
 		if (!p) return;
 		if (f.k === "pptx" || f.k === "exact") exportTo(p, f.k === "exact");
@@ -243,7 +243,7 @@ function VersionStep({ onSaved }: { onSaved: (label: string) => void }) {
 	const [asking, setAsking] = useState(false);
 	const [saving, setSaving] = useState(false);
 	useEffect(() => {
-		// 공유 프레젠테이션 창은 이 PC 의 엔진을 부르지 못한다
+		// 공유 덱 창은 이 PC 의 엔진을 부르지 못한다
 		const s = useDeck.getState();
 		if (remote || !s.deck) return;
 		setAsking(true);
@@ -300,11 +300,11 @@ const KINDS: { k: AuditKind; label: Key; hint: Key }[] = [
 	{ k: "slop", label: "auditKindSlop", hint: "auditKindSlopHint" },
 	{ k: "review", label: "auditKindReview", hint: "auditKindReviewHint" },
 ];
-/** 고를 수 있는 갈래 — 공유 프레젠테이션 창(브라우저)에서는 이 PC 의 Claude 를 띄울 수 없어 Claude 검토를 뺀다 */
+/** 고를 수 있는 갈래 — 공유 덱 창(브라우저)에서는 이 PC 의 Claude 를 띄울 수 없어 Claude 검토를 뺀다 */
 const PICKABLE = KINDS.filter((x) => !remote || x.k !== "review");
 const kindLabel = (k: AuditKind): Key => KINDS.find((x) => x.k === k)!.label;
 /** 고른 갈래 — 이 PC 에 기억한다 */
-const KINDS_KEY = "cppt.checkKinds";
+const KINDS_KEY = "decko.checkKinds";
 const savedKinds = (): AuditKind[] => {
 	try { const v = JSON.parse(localStorage.getItem(KINDS_KEY) || "null"); if (Array.isArray(v)) { const ok = v.filter((k) => PICKABLE.some((x) => x.k === k)); if (ok.length) return ok; } } catch {}
 	// 처음에는 규칙 갈래만 — Claude 검토는 몇 분 걸리고 사용량을 쓴다
@@ -313,7 +313,7 @@ const savedKinds = (): AuditKind[] => {
 
 /** 점검 — 누르면 먼저 무엇을 볼지(범위 · 갈래 · 추가 지시)를 정하고 「점검 시작」. 결과의 항목을 누르면 그 쪽으로 가서 걸린 요소를 무대에 표시한다.
  *  2026.11.26 : 누르자마자 돌던 것을 시작 화면으로 바꿨다. 규칙 점검은 자동이고, 사람이 적은 지시는 「Claude 에게 고치기」에 함께 실린다
- *  2026.11.30 : 범위를 더했다 — 전체 · 지금 슬라이드 · 지정(3-8, 11). 긴 프레젠테이션에서 고친 몇 장만 다시 보거나, 몇 분 걸리는 Claude 검토를 몇 장에만 돌린다 */
+ *  2026.11.30 : 범위를 더했다 — 전체 · 지금 슬라이드 · 지정(3-8, 11). 긴 덱에서 고친 몇 장만 다시 보거나, 몇 분 걸리는 Claude 검토를 몇 장에만 돌린다 */
 function AuditPop({ onDone }: { onDone: () => void }) {
 	const t = useT();
 	const dir = useDeck((s) => s.dir);
@@ -330,7 +330,7 @@ function AuditPop({ onDone }: { onDone: () => void }) {
 	const picked = scope === "pick" ? parseRange(range, pages) : null;
 	const only: string[] | null = scope === "all" ? null : scope === "cur" ? [slides[current]?.id].filter(Boolean) : (picked ?? []).map((n) => slides[n - 1].id);
 	const count = only ? only.length : pages;
-	// 추가 지시 — 프레젠테이션 안 파일에 둔다. 읽기 전에는 null
+	// 추가 지시 — 덱 안 파일에 둔다. 읽기 전에는 null
 	const [note, setNote] = useState<string | null>(null);
 	const loaded = useRef("");
 	useEffect(() => { import("../lib/audit").then((a) => a.readAuditNote(dir)).then((n) => { loaded.current = n; setNote(n); }); }, [dir]);
@@ -447,11 +447,11 @@ const groupOf = (rule: string) => (rule.startsWith("review:") ? "review" : rule)
 /** 템플릿 회색이 흐린 것 — 쪽이 아니라 템플릿 탓이라 Claude 에게 보내지 않는다 (audit.ts auditFixPrompt) */
 const MANUAL = "contrastTpl";
 /** 목록 묶기 — 이 PC 에 기억한다 */
-const VIEW_KEY = "cppt.checkGroup";
+const VIEW_KEY = "decko.checkGroup";
 
 type Item = { f: Finding; i: number; key: string; s: { id: string; no: number; title?: string } };
 
-/** 점검 결과 — 머리(보낼 건수) · 프레젠테이션 띠(어디에 몰렸나) · 목록(무엇이 걸렸나) · 바닥(수정 요청).
+/** 점검 결과 — 머리(보낼 건수) · 덱 띠(어디에 몰렸나) · 목록(무엇이 걸렸나) · 바닥(수정 요청).
  *  2026.11.30 : 목록을 문제별로 묶었다. 슬라이드 차례대로 쏟아 놓으면 같은 문제가 여러 슬라이드에 흩어져 읽혔고,
  *               넣고 빼는 판단도 대개 문제 단위다(「그라데이션은 일부러, 흐린 글은 모두 고쳐」). 묶음 머리에 이름 · 왜 문제인지 · 묶음 체크를 두고,
  *               아래에 걸린 슬라이드를 한 줄씩(번호 · 제목 · 값). 슬라이드별 보기는 전환으로 남긴다.
@@ -470,10 +470,10 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	const off = new Set(skip);
 	const stale = (id: string) => (rev[id] || 0) !== (revs[id] || 0);
 	// 2026.12.01 : 항목(Item · findingKey 글)을 건수 · 갈래 단추마다, 그릴 때마다(체크 하나 누를 때마다) 새로 만들었다 — 한 번 그리는 데 열 번 남짓.
-	//              보고서가 바뀔 때 한 번만 만들고 갈래는 거르기만 한다. 슬라이드마다 전체 목록을 다시 거르던 프레젠테이션 띠 · 슬라이드별 보기도 한 번 나눠 둔다
+	//              보고서가 바뀔 때 한 번만 만들고 갈래는 거르기만 한다. 슬라이드마다 전체 목록을 다시 거르던 덱 띠 · 슬라이드별 보기도 한 번 나눠 둔다
 	const base = useMemo(() => report.slides.flatMap((s) => s.findings.map((f, i): Item => ({ f, i, key: findingKey(s.id, i), s }))), [report]);
 	const items = (k: AuditKind | "all"): Item[] => (k === "all" ? base : base.filter((x) => x.f.kind === k));
-	// 건수 · 프레젠테이션 띠 · 수정 요청은 넣은 것만 센다 — Claude 가 의도한 것으로 본 것(ok) · 체크를 푼 것(skip) · 직접 고칠 것(템플릿)은 뺀다
+	// 건수 · 덱 띠 · 수정 요청은 넣은 것만 센다 — Claude 가 의도한 것으로 본 것(ok) · 체크를 푼 것(skip) · 직접 고칠 것(템플릿)은 뺀다
 	const sendable = (x: Item) => !x.f.ok && x.f.rule !== MANUAL;
 	const todo = (x: Item) => sendable(x) && !off.has(x.key);
 	const count = (k: AuditKind | "all") => items(k).filter(todo).length;
@@ -679,7 +679,7 @@ function AuditResult({ report, kind, setKind, onSetup, onAgain, onDone }: {
 	);
 }
 
-/** 쪽 설정 — 워드의 쪽 설정처럼 이 프레젠테이션의 여백을 네 변으로 정한다. theme.css 의 --margin-t · -r · -b · -l 과 deck.json 에 남고,
+/** 쪽 설정 — 워드의 쪽 설정처럼 이 덱의 여백을 네 변으로 정한다. theme.css 의 --margin-t · -r · -b · -l 과 deck.json 에 남고,
  *  Claude 에게도 매 턴 그 값이 실린다(prompt.ts pageRules). 이미 있는 쪽은 숫자를 직접 쓴 곳이 있어 저절로 따라오지 않으므로, 맞추기를 함께 맡길 수 있다 */
 function PagePop({ onDone }: { onDone: () => void }) {
 	const t = useT();

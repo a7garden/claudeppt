@@ -193,7 +193,7 @@ mod tests {
 	#[cfg(windows)]
 	#[tokio::test]
 	async fn converts_many_with_one_worker() {
-		let d = std::env::temp_dir().join(format!("cppt-emf '시험' {}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-emf '시험' {}", std::process::id()));
 		std::fs::create_dir_all(d.join("source")).unwrap();
 		let emf = d.join("source").join("a.emf");
 		let ps = format!(

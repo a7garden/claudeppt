@@ -5,7 +5,7 @@ import { type Settings, templateOf } from "./settings";
 
 export async function fillGenerated(dir: string, deck: Deck, s: Settings, onStep: (msg: string) => void): Promise<string[]> {
 	if (s.image.provider === "svg") return [];
-	// 화풍은 프레젠테이션의 템플릿에서 — 가져온 PPTX(템플릿 없음)는 화풍을 붙이지 않는다
+	// 화풍은 덱의 템플릿에서 — 가져온 PPTX(템플릿 없음)는 화풍을 붙이지 않는다
 	const style = deck.source?.kind === "pptx" && !deck.template ? "" : templateOf(s, deck.template).imageStyle;
 	const errors: string[] = [];
 	for (const ref of deck.slides) {

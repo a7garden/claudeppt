@@ -8,11 +8,11 @@
 //   pace {run}       false 면 멈춘다(썸네일)      key {key, shift}   쪽 넘김 키 — 장면을 누른 뒤에도 쪽이 넘어가게
 //
 // 그림이 되는 때: PPTX · PDF · 쪽 그림 · 인쇄. 문서가 정할 수 있는 것
-//   window.cpptReady   Promise — 그림을 뜨기 전에 기다린다 (텍스처 · 자료를 다 읽을 때까지. 5초까지)
-//   window.cpptPoster  async () => data: 주소 | 캔버스 — 지금 모습 대신 이 그림을 쓴다
+//   window.deckoReady   Promise — 그림을 뜨기 전에 기다린다 (텍스처 · 자료를 다 읽을 때까지. 5초까지)
+//   window.deckoPoster  async () => data: 주소 | 캔버스 — 지금 모습 대신 이 그림을 쓴다
 (() => {
-	if (window.__cpptLive) return;
-	window.__cpptLive = true;
+	if (window.__deckoLive) return;
+	window.__deckoLive = true;
 	const send = (m) => parent.postMessage({ __live: 1, ...m }, "*");
 
 	// ── 그림 틀 — 문서가 쓰는 requestAnimationFrame 을 이 런타임이 몬다 ──
@@ -130,12 +130,12 @@
 	}
 	async function snap(scale) {
 		const W = Math.max(1, innerWidth), H = Math.max(1, innerHeight);
-		if (typeof window.cpptPoster === "function") {
-			const p = await window.cpptPoster();
+		if (typeof window.deckoPoster === "function") {
+			const p = await window.deckoPoster();
 			if (typeof p === "string" && p.startsWith("data:image/")) return p;
 			if (p instanceof HTMLCanvasElement) return p.toDataURL("image/png");
 		}
-		if (window.cpptReady && typeof window.cpptReady.then === "function") await Promise.race([window.cpptReady, new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
+		if (window.deckoReady && typeof window.deckoReady.then === "function") await Promise.race([window.deckoReady, new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
 		await document.fonts?.ready;
 		const c = document.createElement("canvas");
 		c.width = Math.round(W * scale);

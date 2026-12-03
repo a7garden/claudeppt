@@ -1,7 +1,7 @@
-// 추가 기능(확장) 꾸러미: 깔린 폴더 목록 · .cppx 받기(검사 → 사용자 승인 → 깔기) · 지우기 · .cppx 로 묶기.
+// 추가 기능(확장) 꾸러미: 깔린 폴더 목록 · .deckox 받기(검사 → 사용자 승인 → 깔기) · 지우기 · .deckox 로 묶기.
 //
 // 자리      <앱 데이터>/extensions/<id>/manifest.json + main.js + 그 밖의 파일
-// 받기      ext_stage 가 .cppx(zip)를 extensions/.staging/<토큰> 에 풀고 manifest 를 돌려준다. 화면이 권한을 보여 주고
+// 받기      ext_stage 가 .deckox(zip)를 extensions/.staging/<토큰> 에 풀고 manifest 를 돌려준다. 화면이 권한을 보여 주고
 //           사용자가 승인하면 ext_accept 가 제자리로 옮긴다(같은 id 가 있으면 바꿔 단다). 거절하면 ext_discard.
 //           승인 전에는 깔린 목록(ext_list)에 들지 않는다: 풀기만 한 꾸러미의 코드가 돌 길이 없다
 // 코드      여기서는 돌리지 않는다. 화면(src/lib/extHost.ts)이 격리된 iframe 안의 작업자(worker)에서 돌린다
@@ -16,7 +16,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-pub const FORMAT: &str = "claudeppt-extension/1";
+pub const FORMAT: &str = "decko-extension/1";
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_FILES: usize = 500;
 
@@ -91,7 +91,7 @@ pub struct Staged {
 	installed: Option<Value>,
 }
 
-/// .cppx 를 풀어 검사만 한다. 꾸러미가 폴더 하나를 통째로 담았으면(manifest 가 그 안에) 그 폴더를 꾸러미 뿌리로 본다
+/// .deckox 를 풀어 검사만 한다. 꾸러미가 폴더 하나를 통째로 담았으면(manifest 가 그 안에) 그 폴더를 꾸러미 뿌리로 본다
 #[tauri::command(async)]
 pub fn ext_stage(app: AppHandle, file: String) -> Res<Staged> {
 	let r = root(&app)?;
@@ -99,6 +99,8 @@ pub fn ext_stage(app: AppHandle, file: String) -> Res<Staged> {
 	let stage = r.join(".staging").join(&token);
 	let done = unzip(Path::new(&file), &stage).and_then(|_| {
 		let base = package_root(&stage)?;
+		// 옛 앱용 꾸러미(.cppx)도 받는다 (legacy.rs)
+		crate::legacy::extension(&base);
 		let manifest = read_manifest(&base)?;
 		if base != stage {
 			// 뿌리를 한 단계 올린다: accept 가 토큰 폴더를 그대로 옮긴다
@@ -134,7 +136,7 @@ fn package_root(stage: &Path) -> Res<PathBuf> {
 }
 
 fn unzip(file: &Path, dest: &Path) -> Res<()> {
-	let mut za = zip::ZipArchive::new(std::fs::File::open(file).map_err(err)?).map_err(|_| "추가 기능 파일(.cppx)이 아니다".to_string())?;
+	let mut za = zip::ZipArchive::new(std::fs::File::open(file).map_err(err)?).map_err(|_| "추가 기능 파일(.deckox)이 아니다".to_string())?;
 	if za.len() > MAX_FILES {
 		return Err(format!("파일이 너무 많다 ({} > {MAX_FILES})", za.len()));
 	}
@@ -221,7 +223,7 @@ pub fn ext_remove(app: AppHandle, id: String) -> Res<()> {
 	std::fs::remove_dir_all(installed(&app, &id)?).map_err(err)
 }
 
-/// .cppx 로 묶는다: 남에게 줄 꾸러미라 이 PC 에서만 쓰는 것(data/ 그 추가 기능이 남긴 값 · .claudeppt/ Claude 로 만들 때의 임시 파일)은 뺀다
+/// .deckox 로 묶는다: 남에게 줄 꾸러미라 이 PC 에서만 쓰는 것(data/ 그 추가 기능이 남긴 값 · .decko/ Claude 로 만들 때의 임시 파일)은 뺀다
 #[tauri::command(async)]
 pub fn ext_pack(app: AppHandle, id: String, out: String) -> Res<()> {
 	let base = installed(&app, &id)?;
@@ -234,7 +236,7 @@ pub fn ext_pack(app: AppHandle, id: String, out: String) -> Res<()> {
 		for e in std::fs::read_dir(&d).map_err(err)?.flatten() {
 			let p = e.path();
 			let rel = p.strip_prefix(&base).unwrap().to_string_lossy().replace('\\', "/");
-			if rel == "data" || rel == ".claudeppt" || rel.starts_with("data/") || rel.starts_with(".claudeppt/") {
+			if rel == "data" || rel == ".decko" || rel.starts_with("data/") || rel.starts_with(".decko/") {
 				continue;
 			}
 			if p.is_dir() {
@@ -257,7 +259,7 @@ mod tests {
 	use std::io::Write;
 
 	fn zip_of(entries: &[(&str, &str)]) -> std::path::PathBuf {
-		let p = std::env::temp_dir().join(format!("cppx-test-{}.cppx", uuid::Uuid::new_v4().simple()));
+		let p = std::env::temp_dir().join(format!("deckox-test-{}.deckox", uuid::Uuid::new_v4().simple()));
 		let mut zw = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
 		for (name, body) in entries {
 			zw.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
@@ -271,7 +273,7 @@ mod tests {
 	#[test]
 	fn unpack() {
 		let z = zip_of(&[("slide-numbers/manifest.json", "{}"), ("slide-numbers/main.js", "x"), ("../escape.txt", "no")]);
-		let dest = std::env::temp_dir().join(format!("cppx-out-{}", uuid::Uuid::new_v4().simple()));
+		let dest = std::env::temp_dir().join(format!("deckox-out-{}", uuid::Uuid::new_v4().simple()));
 		unzip(&z, &dest).unwrap();
 		assert_eq!(package_root(&dest).unwrap(), dest.join("slide-numbers"));
 		assert!(!dest.parent().unwrap().join("escape.txt").exists());

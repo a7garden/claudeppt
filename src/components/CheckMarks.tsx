@@ -1,7 +1,7 @@
 // 무대 위 점검 표시 · 쪽 여백 안내선 (상태: lib/checkView.ts)
 //
 //   CheckMarks   걸린 요소에 갈래 색 테두리와 차례 번호. 지금 보는 항목은 진하게, 나머지는 옅게. 누르기는 슬라이드로 지나간다
-//   CheckBar     무대 위 띠 — 지금 항목의 갈래 색 체크(수정 요청에 넣기) · 한 줄, ◀ ▶ 로 프레젠테이션 전체를 차례로, 끄기. 점검 뒤 고친 쪽은 자리가 맞지 않아 표시를 걷고 다시 점검을 권한다
+//   CheckBar     무대 위 띠 — 지금 항목의 갈래 색 체크(수정 요청에 넣기) · 한 줄, ◀ ▶ 로 덱 전체를 차례로, 끄기. 점검 뒤 고친 쪽은 자리가 맞지 않아 표시를 걷고 다시 점검을 권한다
 //   PageGuides   쪽 설정의 여백 안쪽을 점선으로 — 「쪽 설정 › 여백 안내선 보기」
 import { memo, useMemo, useState } from "react";
 import type { AuditKind } from "../lib/audit";
@@ -45,7 +45,7 @@ export function CheckMarks({ slideId, scale }: { slideId: string; scale: number 
 	);
 }
 
-// 2026.12.01 : memo · flat 을 보고서가 바뀔 때만 — 무대가 다시 그려질 때마다(창 크기를 끄는 동안 틀마다 · 쪽 파일이 바뀔 때마다) 프레젠테이션의 모든 항목을 새로 펼쳤다
+// 2026.12.01 : memo · flat 을 보고서가 바뀔 때만 — 무대가 다시 그려질 때마다(창 크기를 끄는 동안 틀마다 · 쪽 파일이 바뀔 때마다) 덱의 모든 항목을 새로 펼쳤다
 export const CheckBar = memo(function CheckBar({ slideId }: { slideId: string }) {
 	const t = useT();
 	const { report, show, active, skip } = useCheck();

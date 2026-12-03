@@ -1,4 +1,4 @@
-// 개요 보기 — 쪽 목록 자리에 프레젠테이션을 「제목 · 본문」 글로 펴 놓고 바로 고친다 (PowerPoint 「보기 › 개요 보기」 · 2026.12.01).
+// 개요 보기 — 쪽 목록 자리에 덱을 「제목 · 본문」 글로 펴 놓고 바로 고친다 (PowerPoint 「보기 › 개요 보기」 · 2026.12.01).
 //
 // 목차
 //   useOutline    개요 보기 켬 · 칸 너비는 Workspace 가 따로 기억한다
@@ -11,7 +11,7 @@
 //
 // 쓰기는 모두 store.writeFiles — 쪽 HTML 과 deck.json 을 한 걸음으로 써서 Ctrl+Z 한 번에 돌아간다.
 // 쓰기 전에 파일을 다시 읽어 그 줄이 화면에 보인 글과 같은지 본다(outline.ts setLine was) — 그 사이 Claude 가 고쳤으면 쓰지 않고 다시 읽는다.
-// 공유 프레젠테이션 창(남의 PC)에서는 읽기만 한다 — 여러 파일을 한 걸음으로 쓰는 길이 호스트에 없다
+// 공유 덱 창(남의 PC)에서는 읽기만 한다 — 여러 파일을 한 걸음으로 쓰는 길이 호스트에 없다
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";

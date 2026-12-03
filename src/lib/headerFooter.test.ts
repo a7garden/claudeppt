@@ -24,7 +24,7 @@ describe("날짜 꼴", () => {
 });
 
 const deck = (over: Partial<Deck> = {}): Deck => ({
-	format: "claudeppt/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
+	format: "decko/1", title: "t", size: { w: 1280, h: 720 }, theme: "theme.css", created: "",
 	slides: [{ id: "a", file: "a.html" }, { id: "b", file: "b.html" }, { id: "c", file: "c.html", hf: {} }],
 	hf: { num: true, footer: "회사 이름", notTitle: true, date: { auto: true, fmt: 4, lang: "ko-KR" } },
 	...over,
@@ -46,12 +46,12 @@ describe("쪽마다의 값", () => {
 describe("PowerPoint 필드", () => {
 	const run = (t: string) => `<a:r><a:rPr lang="en-US" sz="1050" dirty="0"><a:solidFill><a:srgbClr val="888888"/></a:solidFill></a:rPr><a:t>${t}</a:t></a:r>`;
 	it("표지 글 조각을 필드로 — 서식은 그대로, 언어는 필드 꼴의 언어", () => {
-		const xml = `<a:p>${run("__CPPT_FLD_0__")}</a:p><a:p>${run("회사 이름")}</a:p><a:p>${run("__CPPT_FLD_1__")}</a:p>`;
+		const xml = `<a:p>${run("__DECKO_FLD_0__")}</a:p><a:p>${run("회사 이름")}</a:p><a:p>${run("__DECKO_FLD_1__")}</a:p>`;
 		const out = putFields(xml, [{ type: "datetime4", lang: "ko-KR", text: "2026년 12월 1일" }, { type: "slidenum", lang: "ko-KR", text: "7" }], 6);
 		expect(out).toContain(`type="datetime4"><a:rPr lang="ko-KR" sz="1050" dirty="0"><a:solidFill><a:srgbClr val="888888"/></a:solidFill></a:rPr><a:t>2026년 12월 1일</a:t></a:fld>`);
 		expect(out).toContain(`type="slidenum"><a:rPr lang="ko-KR"`);
 		expect(out).toContain(run("회사 이름"));
-		expect(out).not.toContain("__CPPT_FLD_");
+		expect(out).not.toContain("__DECKO_FLD_");
 		// 필드 id 는 GUID 꼴이고 겹치지 않는다
 		const ids = [...out.matchAll(/<a:fld id="(\{[0-9A-F-]{36}\})"/g)].map((m) => m[1]);
 		expect(new Set(ids).size).toBe(2);
@@ -147,6 +147,6 @@ describe("PPTX 메모 · 유인물 마스터", () => {
 		expect(zip.file(`ppt/theme/${t}`)).toBeTruthy();
 		expect(ct).toContain(`/ppt/theme/${t}`);
 		expect(await zip.file("ppt/notesSlides/notesSlide2.xml")!.async("string")).toContain("<a:t>4</a:t>");
-		if (process.env.CPPT_HF_OUT) (await import("node:fs")).writeFileSync(process.env.CPPT_HF_OUT, await zip.generateAsync({ type: "uint8array" }));
+		if (process.env.DECKO_HF_OUT) (await import("node:fs")).writeFileSync(process.env.DECKO_HF_OUT, await zip.generateAsync({ type: "uint8array" }));
 	});
 });

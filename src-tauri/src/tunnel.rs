@@ -61,7 +61,7 @@ async fn fetch(url: &str, sha256: &str, dest: &Path, on: &(dyn Fn(u8) + Send + S
 	tokio::fs::create_dir_all(dir).await.map_err(err)?;
 	let part = dest.with_extension("part");
 	let r = async {
-		let client = reqwest::Client::builder().user_agent("ClaudePPT").connect_timeout(Duration::from_secs(20)).build().map_err(err)?;
+		let client = reqwest::Client::builder().user_agent("Decko").connect_timeout(Duration::from_secs(20)).build().map_err(err)?;
 		let mut res = client.get(url).send().await.map_err(err)?;
 		if !res.status().is_success() {
 			return Err(format!("서버가 {} 로 답했다", res.status()));
@@ -254,7 +254,7 @@ mod tests {
 	#[cfg(windows)]
 	#[tokio::test]
 	async fn starts_reads_and_stops_a_quick_tunnel() {
-		let d = std::env::temp_dir().join(format!("cppt-tunnel-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-tunnel-{}", std::process::id()));
 		std::fs::create_dir_all(&d).unwrap();
 		let exe = d.join("fake-cloudflared.cmd");
 		std::fs::write(&exe, "@echo off
@@ -291,7 +291,7 @@ ping -n 20 127.0.0.1 > nul
 
 	#[tokio::test]
 	async fn fetches_only_a_file_with_the_known_hash() {
-		let d = std::env::temp_dir().join(format!("cppt-fetch-{}", std::process::id()));
+		let d = std::env::temp_dir().join(format!("decko-fetch-{}", std::process::id()));
 		let dest = d.join("bin").join("cloudflared-x.exe");
 		let body: &'static [u8] = b"pretend this is cloudflared";
 		let sha: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();

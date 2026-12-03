@@ -8,6 +8,9 @@
 //            새로 만들기 · 가져오기 · 내보내기 · 쪽 그림은 웹뷰가 쪽을 그려야 해서 Rust 만으로는 못 한다.
 //   준비     화면이 사건을 받을 수 있게 되면 remote_ready 를 부르고, 그때 control.json 을 쓴다 —
 //            CLI 는 이 파일이 생기기를 기다려 앱이 다 뜬 것을 안다. 끌 때 지운다.
+//   턴 도구  2026.12.03 : 앱 안 Claude 의 MCP 다리(cli.rs mcp)가 같은 통로로 슬라이드 그려 보기 · 재기를 부른다.
+//            열쇠가 따로다(agent_token). 그 열쇠로는 agent_* 명령만, 지금 돌고 있는 턴의 작업 사본(agent_open 으로 올린 폴더)에만 받는다.
+//            control.json 에 적지 않고 턴을 띄울 때 환경 변수로만 넘긴다. 「명령 받기」를 꺼도 돈다. 앱 안의 일이라 바깥 연결 설정과 상관없다.
 
 use crate::{Res, err};
 use serde_json::{Value, json};
@@ -22,7 +25,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// tauri.conf.json 의 identifier. CLI 는 Tauri 없이 이 이름으로 앱 데이터 폴더를 찾는다
-pub const IDENT: &str = "com.seesun.claudeppt";
+pub const IDENT: &str = "com.seesun.decko";
 /// 한 명령을 기다리는 가장 긴 시간 — 큰 PPTX 가져오기 · 비교 검사가 몇 분 걸린다
 const WAIT: Duration = Duration::from_secs(60 * 60);
 
@@ -44,13 +47,44 @@ pub struct Control {
 	enabled: AtomicBool,
 	/// 최근 바깥 명령 — 설정 화면에 보인다. 오래된 것부터 버린다
 	recent: Mutex<Vec<Value>>,
+	/// 턴 도구의 열쇠 (머리말 「턴 도구」)
+	agent_token: String,
+	/// 턴 도구가 다룰 수 있는 작업 사본 → 그 폴더로 도는 턴 수. 같은 사본에 두 턴이 겹쳐 돌 수 있어 센다
+	agent_dirs: Mutex<HashMap<String, usize>>,
 }
 
 impl Control {
 	pub fn new() -> Self {
-		Control { token: uuid::Uuid::new_v4().simple().to_string(), enabled: AtomicBool::new(true), ..Default::default() }
+		let key = || uuid::Uuid::new_v4().simple().to_string();
+		Control { token: key(), agent_token: key(), enabled: AtomicBool::new(true), ..Default::default() }
+	}
+
+	/// 턴을 띄우기 전에 그 작업 사본을 연다. 돌려준 (포트, 열쇠)를 MCP 다리의 환경 변수로 넘긴다
+	pub fn agent_open(&self, dir: &std::path::Path) -> (u16, String) {
+		*self.agent_dirs.lock().unwrap().entry(dir_key(&dir.to_string_lossy())).or_default() += 1;
+		(*self.port.lock().unwrap(), self.agent_token.clone())
+	}
+
+	/// 턴이 끝나면 닫는다. 늦게 온 도구 호출이 끝난 턴의 사본을 그리지 못하게
+	pub fn agent_close(&self, dir: &std::path::Path) {
+		let mut m = self.agent_dirs.lock().unwrap();
+		let k = dir_key(&dir.to_string_lossy());
+		if let Some(n) = m.get_mut(&k) {
+			*n -= 1;
+			if *n == 0 {
+				m.remove(&k);
+			}
+		}
 	}
 }
+
+/// 폴더 견주기용: 대소문자 · 역슬래시 · 끝 구분자를 가리지 않는다 (Windows 경로)
+fn dir_key(d: &str) -> String {
+	d.replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// 턴 도구가 부를 수 있는 명령. 화면(remote.ts)에는 「agent_」를 붙여 넘긴다
+pub const AGENT_CMDS: &[&str] = &["look", "measure", "pptx", "icon", "fonts"];
 
 /// 통로를 연다. control.json 은 화면이 준비된 뒤(remote_ready) 쓴다
 pub fn start(app: &AppHandle) -> Res<()> {
@@ -81,6 +115,9 @@ fn serve(app: &AppHandle, s: TcpStream) -> std::io::Result<()> {
 fn handle(app: &AppHandle, line: &str) -> Value {
 	let Ok(req) = serde_json::from_str::<Value>(line) else { return json!({ "ok": false, "error": "요청이 JSON 한 줄이 아니다" }) };
 	let ctl = app.state::<Control>();
+	if req["token"].as_str() == Some(ctl.agent_token.as_str()) {
+		return agent(app, &ctl, &req);
+	}
 	if req["token"].as_str() != Some(ctl.token.as_str()) {
 		return json!({ "ok": false, "error": "토큰이 맞지 않는다" });
 	}
@@ -114,6 +151,22 @@ fn handle(app: &AppHandle, line: &str) -> Value {
 	}
 	let _ = app.emit("remote-log", ());
 	reply
+}
+
+/// 턴 도구: 명령은 AGENT_CMDS 만, 폴더는 지금 도는 턴의 작업 사본만. 바깥 명령 기록에는 남기지 않는다 (사람이 시킨 바깥 일이 아니다)
+fn agent(app: &AppHandle, ctl: &Control, req: &Value) -> Value {
+	let cmd = req["cmd"].as_str().unwrap_or("");
+	if cmd == "ping" {
+		return json!({ "ok": true, "data": {} });
+	}
+	if !AGENT_CMDS.contains(&cmd) {
+		return json!({ "ok": false, "error": format!("턴 도구가 아니다: {cmd}") });
+	}
+	let dir = req["args"]["dir"].as_str().unwrap_or("");
+	if dir.is_empty() || !ctl.agent_dirs.lock().unwrap().contains_key(&dir_key(dir)) {
+		return json!({ "ok": false, "error": "이 폴더에서 도는 턴이 없다" });
+	}
+	forward(app, ctl, &format!("agent_{cmd}"), &req["args"])
 }
 
 fn forward(app: &AppHandle, ctl: &Control, cmd: &str, args: &Value) -> Value {

@@ -25,7 +25,7 @@
 //     표          테이블 디자인 · 레이아웃 두 탭 — TableTabs.tsx (2026.12.01 한 탭에서 PowerPoint 와 같은 두 탭으로 나눴다)
 //     차트 디자인   차트를 고르면 선다 — ChartTab.tsx (2026.12.01)
 //   Pop           단추 아래로 여는 작은 판: 색 · 표 칸 · 도형 · 기호가 함께 쓴다 (big 이면 큰 단추로)
-//   ColorPop      색 고르기 — 테마 색(프레젠테이션 theme.css 변수) · 표준 색 · 없음 · 다른 색
+//   ColorPop      색 고르기 — 테마 색(덱 theme.css 변수) · 표준 색 · 없음 · 다른 색
 //   insertImage   그림 파일을 assets/ 에 복사하고 쪽 가운데에 넣는다
 //
 // 글을 고치는 중에도 쓰는 단추(굵게 · 색 · 기호 …)는 누를 때 포커스를 뺏지 않는다(onMouseDown preventDefault).
@@ -69,6 +69,8 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
+import { CompInsert, SelChips } from "./CompMenu";
+import { pollHtml } from "../lib/polls";
 import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
@@ -78,6 +80,14 @@ import { pickedIds } from "../lib/railSel";
 
 export interface SelInfo {
 	tag: string;
+	/** 고른 것이 든 컴포넌트 인스턴스의 id (rt.js · components.ts). 여러 개를 골랐으면 null */
+	comp?: string | null;
+	/** 이 쪽에서 더 고를 수 있는 같은 부품 수 (rt.js sameOf · 미니 도구 모음 「같은 것 n」) */
+	same?: number;
+	/** 고른 것이 든 투표 상자의 id (rt.js 투표 · polls.ts) */
+	poll?: string | null;
+	/** 그 투표의 결과를 숨겨 두었나 (data-poll-hide) */
+	pollHide?: boolean;
 	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
 	inside?: boolean;
 	inner?: boolean;
@@ -204,7 +214,7 @@ type Tab = "home" | "insert" | "draw" | "design" | "transitions" | "animations" 
 /** 늘 서는 탭 — PowerPoint 차례. 「파일」은 두지 않는다.
  *  2026.12.02 : 탭 줄 맨 왼쪽의 「파일」 단추(강조 색으로 칠한 메뉴)를 걷었다. 메뉴 8개 가운데 7개(처음 화면 · 내보내기 · PDF · 변경 기록 ·
  *  페이지 설정 · 폴더 · 옵션)가 바로 위 제목 줄에 이미 있었고, 저장이 없는 앱이라 PowerPoint 「파일」의 몫(저장 · 다른 이름으로 저장)도 없다.
- *  남은 하나인 인쇄는 내보내기 상자로 옮겼다. 프레젠테이션 단위 일은 제목 줄, 리본은 슬라이드 안의 내용만 다룬다 */
+ *  남은 하나인 인쇄는 내보내기 상자로 옮겼다. 덱 단위 일은 제목 줄, 리본은 슬라이드 안의 내용만 다룬다 */
 /** 2026.12.01 : 「추가 기능」은 PowerPoint 처럼 보기 뒤에 선다. 협업 브라우저에는 없다: 추가 기능은 소유자 PC 에 깔린다 (Extensions.tsx) */
 const MAIN: [Tab, Key][] = [["home", "rbHome"], ["insert", "rbInsert"], ["draw", "rbDraw"], ["design", "rbDesign"], ["transitions", "rbTransitions"], ["animations", "rbAnimations"], ["show", "slideShow"], ["review", "rbReview"], ["view", "rbView"], ...(remote ? [] : [["addins", "addins"] as [Tab, Key]])];
 /** 슬라이드 창 하나를 고치는 탭 — 지난 판 · 이어 보기 · 비교 중에는 흐리게 둔다. 보기 · 쇼 · 검토는 그때도 쓴다(이어 보기에서 돌아오는 단추가 보기에 있다) */
@@ -245,8 +255,8 @@ const SHAPE_SETS: [Key, [string, Key, string][]][] = [
 /** 쪽 1px → cm (96px = 1in = 2.54cm) */
 const CM = 2.54 / 96;
 /** 리본 접힘 · 고른 탭 — 이 PC 에 기억한다. 처음에는 펼쳐 둔다 (PowerPoint 와 같다) */
-const MINI_KEY = "claudeppt.ribbonMini";
-const TAB_KEY = "claudeppt.ribbonTab";
+const MINI_KEY = "decko.ribbonMini";
+const TAB_KEY = "decko.ribbonTab";
 export const useRibbon = create<{ mini: boolean; tab: Tab; setMini: (v: boolean) => void; setTab: (t: Tab) => void }>()((set) => ({
 	mini: (() => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } })(),
 	tab: (() => { try { const v = localStorage.getItem(TAB_KEY) as Tab; return v === "shape" || v === "picture" || v === "zoom" || MAIN.some(([k]) => k === v) ? v : "home"; } catch { return "home"; } })(),
@@ -269,10 +279,10 @@ export const Icon = ({ d, children }: { d?: string; children?: React.ReactNode }
 );
 export const Caret = () => <svg className="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>;
 
-/** 마지막으로 읽은 테마 변수 — 프레젠테이션 id · 테마 파일 · css 가 바뀐 때(cssRev)가 같으면 다시 읽지 않는다 */
+/** 마지막으로 읽은 테마 변수 — 덱 id · 테마 파일 · css 가 바뀐 때(cssRev)가 같으면 다시 읽지 않는다 */
 let varsMemo: { key: string; vars: Record<string, string> } | null = null;
 
-/** 프레젠테이션 theme.css 의 :root 변수 — 테마 색 칸을 프레젠테이션 색으로 칠한다.
+/** 덱 theme.css 의 :root 변수 — 테마 색 칸을 덱 색으로 칠한다.
  *  2026.11.30 : 미니 도구 모음(FormatBar)은 고를 때마다 새로 떠서 그때마다 theme.css 를 다시 읽고 한 번 더 그렸다 (협업 브라우저에서는 호스트까지 왕복).
  *  css 가 바뀌지 않았으면 읽어 둔 것을 바로 쓴다. 띠가 떠 있는 동안 theme.css 가 바뀌면 이제 그 자리에서 다시 읽는다 */
 export function useThemeVars() {
@@ -286,7 +296,7 @@ export function useThemeVars() {
 		if (varsMemo?.key === key) return setVars(varsMemo.vars);
 		let on = true;
 		fetch(deckUrl(id, theme) + "?t=" + Date.now()).then((r) => r.text()).then((css) => {
-			// :root 가 여럿일 수 있다 — 옛 프레젠테이션은 처음 :root 뒤에 템플릿 구획이 붙는다 (deck.rethemeCss). 뒤의 값이 이긴다
+			// :root 가 여럿일 수 있다 — 옛 덱은 처음 :root 뒤에 템플릿 구획이 붙는다 (deck.rethemeCss). 뒤의 값이 이긴다
 			const v: Record<string, string> = {};
 			for (const root of css.matchAll(/:root\s*\{([^}]*)\}/g)) for (const m of root[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) v[m[1]] = m[2].trim();
 			varsMemo = { key, vars: v };
@@ -359,6 +369,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbMini")}
 			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
 			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
+				{/* 고른 것이 무엇과 이어져 있는지 · 그 자리에서 할 일 — 컴포넌트 · 같은 것 (CompMenu.tsx · 2026.12.03) */}
+				<SelChips win={win} info={info} />
 				<Quick {...c} />
 				{onAsk && (
 					<button className="rb-ask" onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>
@@ -705,7 +717,7 @@ function HomeTab(c: Ctx) {
 	const { t, info, send, vars, mark, setMark } = c;
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const step = (d: 1 | -1) => { if (pt != null) send("size", nextSize(pt, d)); };
-	// 글꼴 이름: 비우면 직접 준 글꼴을 걷어 프레젠테이션(테마) 글꼴로 돌아간다
+	// 글꼴 이름: 비우면 직접 준 글꼴을 걷어 덱(테마) 글꼴로 돌아간다
 	const none = !info;
 	// 그림을 골랐으면 글꼴 · 단락은 닿을 글이 없다
 	const noText = none || !!info?.image;
@@ -839,7 +851,7 @@ function HomeTab(c: Ctx) {
 					<button className="wide" onMouseDown={hold} onClick={() => useFind.getState().show("find")} title={`${t("rbFind")} (Ctrl+F)`}>
 						<Icon><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5l3 3" /></Icon>{t("rbFind")}
 					</button>
-					{/* 바꾸기 ▾ — 바꾸기 · 글꼴 바꾸기 (PowerPoint 와 같다 · 2026.12.01). 글꼴 바꾸기는 프레젠테이션 파일을 쓰므로 공유 프레젠테이션 창에서는 뺀다 */}
+					{/* 바꾸기 ▾ — 바꾸기 · 글꼴 바꾸기 (PowerPoint 와 같다 · 2026.12.01). 글꼴 바꾸기는 덱 파일을 쓰므로 공유 덱 창에서는 뺀다 */}
 					<button className="wide" onMouseDown={hold} title={`${t("rbReplace")} (Ctrl+H)`}
 						onClick={(e) => openMenu(e, [
 							{ label: t("rbReplace"), kbd: "Ctrl+H", run: () => useFind.getState().show("replace") },
@@ -847,7 +859,13 @@ function HomeTab(c: Ctx) {
 						])}>
 						<Icon d="M3 5.5h8l-2-2M13 10.5H5l2 2" />{t("rbReplace")}<Caret />
 					</button>
-					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") }, { label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) }])}>
+					<button className="wide" title={t("rbSelect")} onClick={(e) => openMenu(e, [
+							{ label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => send("selectAll") },
+							// 같은 것 모두 선택 · 선택 영역 색 (Figma · 2026.12.03) — 고른 것과 같은 부품을 모두 고르고, 쓰인 색을 한꺼번에 바꾼다
+							{ label: t("selectSame"), kbd: "Ctrl+Alt+A", disabled: none, run: () => send("selectSame") },
+							{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
+							{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
+						])}>
 						<Icon d="M3.5 2.5l9 5-4 1.2-1.6 4.3z" />{t("rbSelect")}<Caret />
 					</button>
 				</Col>
@@ -915,14 +933,14 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 }
 
 /** 레이아웃 그림 — 개체 틀 자리를 쪽 모양 안에 칠한다 (PowerPoint 레이아웃 갤러리).
- *  2026.12.02 : 프레젠테이션 레이아웃(마스터 보기에서 만든 · 고친 · 이름 바꾼 틀)을 차례대로 보인다 (SlideMaster useDeckLayouts) */
+ *  2026.12.02 : 덱 레이아웃(마스터 보기에서 만든 · 고친 · 이름 바꾼 틀)을 차례대로 보인다 (SlideMaster useDeckLayouts) */
 function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (id: string) => void }) {
 	const views = useDeckLayouts();
 	return (
 		<div className="rb-layouts">
 			{views.map((l) => (
 				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={l.label}>
-					<LayoutThumb phs={l.phs} />
+					<LayoutThumb phs={l.phs} file={l.file} whole={l.whole} section={l.section} />
 					<span className="ln">{l.label}</span>
 				</button>
 			))}
@@ -1471,7 +1489,12 @@ function InsertTab(c: Ctx) {
 			<Grp label={t("rbIllust")}>
 				<ShapeGallery {...c} />
 				<ChartInsert {...c} toSelect={toSelect} />
+				{/* 투표 — 발표를 보는 사람들이 보기를 눌러 고르는 상자 (polls.ts · Figma Slides 「라이브 상호작용」 · 2026.12.03) */}
+				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4.5 6h4.5M4.5 9h7M4.5 12h2.5" /></Icon>} label={t("rbPoll")} title={t("rbPollHint")}
+					onClick={() => { toSelect(); send("paste", pollHtml(t, useDeck.getState().deck?.size)); }} />
 				<IconPop t={t} win={win} onDone={onDone} />
+				{/* 컴포넌트 — 이 덱에서 만든 부품을 넣는다. 넣은 것은 원본을 따라간다 (CompMenu.tsx · 2026.12.03) */}
+				{!remote && <CompInsert win={win} onDone={onDone} />}
 			</Grp>
 			<Grp label={t("rbLinks")}>
 				<Big icon={<Icon d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8" />} label={t("linkInsert")} title={`${t("linkInsert")} (Ctrl+K)`}
@@ -1485,7 +1508,7 @@ function InsertTab(c: Ctx) {
 			</Grp>
 			<Grp label={t("rbText")}>
 				<Big icon={<Icon><rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5.5 6h5M8 6v5" /></Icon>} label={t("rbTextbox")} pressed={placing === "text"} onClick={() => insert("text")} />
-				{/* 머리글/바닥글 · 슬라이드 번호 — 같은 창을 연다 (PowerPoint 와 같다). 값은 프레젠테이션에 두고 쪽 위에 따로 그린다 (headerFooter.ts) */}
+				{/* 머리글/바닥글 · 슬라이드 번호 — 같은 창을 연다 (PowerPoint 와 같다). 값은 덱에 두고 쪽 위에 따로 그린다 (headerFooter.ts) */}
 				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4 11.5h3M9.5 11.5h2.5" /></Icon>} label={t("rbHeaderFooter")} onClick={() => { onDone(); appCmd("headerFooter"); }} />
 				<Col>
 					<button className="wide" onClick={() => { onDone(); appCmd("headerFooter"); }} title={t("rbSlideNum")}>
@@ -1554,7 +1577,7 @@ async function insertMedia(win: React.MutableRefObject<Window | null>, kind: "vi
 	}
 }
 
-/** 비디오의 첫 장면 — 0.5초(짧으면 1/10) 자리를 JPEG 로. 프레젠테이션 주소는 다른 출처라 crossOrigin 으로 연다 (deck:// 이 ACAO * 를 단다) */
+/** 비디오의 첫 장면 — 0.5초(짧으면 1/10) 자리를 JPEG 로. 덱 주소는 다른 출처라 crossOrigin 으로 연다 (deck:// 이 ACAO * 를 단다) */
 function posterOf(url: string): Promise<{ jpeg: Uint8Array; w: number; h: number }> {
 	return new Promise((ok, no) => {
 		const v = document.createElement("video");
@@ -1802,7 +1825,7 @@ const ARTISTIC_KEYS: Record<Artistic, Key> = {
 
 /** 그림 서식 — PowerPoint 차례대로 조정(배경 제거 · 수정 · 색 · 꾸밈 효과 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비)
  *  2026.12.02 : 배경 제거 · 강조색으로 다시 칠하기(강조 1~6 × 어둡게 · 밝게) · 꾸밈 효과 여덟을 더했다. 배경 제거 · 꾸밈 효과는 새 그림을 assets/ 에 만들어
- *  프레젠테이션 폴더에 써야 해서 협업 화면(remote)에서는 흐린다 */
+ *  덱 폴더에 써야 해서 협업 화면(remote)에서는 흐린다 */
 function PictureTab(c: Ctx) {
 	const { t, info, send, win } = c;
 	const pic = info?.pic;
@@ -1835,7 +1858,7 @@ function PictureTab(c: Ctx) {
 						{ label: t("rbSepia"), checked: !!pic?.sepia, run: () => send("picRecolor", "sepia") },
 						// 희미하게 — PowerPoint 가 밝기 +70% · 대비 -70% 로 쓰는 것과 같다
 						{ label: t("rbWashout"), checked: Math.abs((pic?.bright ?? 0) - 0.7) < 0.05 && Math.abs((pic?.contrast ?? 0) + 0.7) < 0.05, run: () => send("picAdjust", { bright: 0.7, contrast: -0.7 }) },
-						// 강조색으로 다시 칠하기 — PowerPoint 갤러리의 둘째 · 셋째 줄 (강조 1~6 어둡게 · 밝게). 색은 프레젠테이션 테마의 강조색 · 보조 색
+						// 강조색으로 다시 칠하기 — PowerPoint 갤러리의 둘째 · 셋째 줄 (강조 1~6 어둡게 · 밝게). 색은 덱 테마의 강조색 · 보조 색
 						...(["dark", "light"] as const).flatMap((k) => ["-" as const, ...[1, 2, 3, 4, 5, 6].map((n) => ({
 							label: t(k === "dark" ? "rbRecolorDark" : "rbRecolorLight").replace("{n}", String(n)), checked: pic?.recolor === `accent${n}-${k}`, run: () => send("picRecolor", `accent${n}-${k}`),
 						}))]),
@@ -2015,9 +2038,7 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; children: React.ReactNode;
 }) {
 	const t = useT();
-	// 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다
-	const theme: [string, string][] = noTheme ? [] : [...THEME.filter(([v]) => vars[v]).map(([v, k]): [string, string] => [v, t(k)]),
-		...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort().map((v): [string, string] => [v, `${t("paletteMore")} ${v.slice(3)}`])];
+	const theme = noTheme ? [] : themeSwatches(vars, t);
 	return (
 		<Pop label={label} icon={children} disabled={disabled} current={current ?? null}>
 			{(close) => <ColorPanel {...{ current, vars, std, theme, onPick, onNone, extra, close }} />}
@@ -2025,7 +2046,13 @@ export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, o
 	);
 }
 
-function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
+/** 테마 색 칸 — [변수, 이름]. 템플릿 보조 색(--c1 …)도 테마 색 끝에 붙인다 (선택 영역 색 Paints.tsx 도 쓴다) */
+export const themeSwatches = (vars: Record<string, string>, t: ReturnType<typeof useT>): [string, string][] => [
+	...THEME.filter(([v]) => vars[v]).map(([v, k]): [string, string] => [v, t(k)]),
+	...Object.keys(vars).filter((v) => /^--c\d$/.test(v)).sort().map((v): [string, string] => [v, `${t("paletteMore")} ${v.slice(3)}`]),
+];
+
+export function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }: {
 	current?: string | null; vars: Record<string, string>; std: string[]; theme: [string, string][];
 	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; close: () => void;
 }) {
@@ -2045,7 +2072,7 @@ function ColorPanel({ current, vars, std, theme, onPick, onNone, extra, close }:
 			{theme.length > 0 && (
 				<>
 					<h4>{t("rbTheme")}</h4>
-					{/* 프레젠테이션의 변수를 이 칸들에만 건다: 앱 화면도 --accent 같은 이름을 쓴다 */}
+					{/* 덱의 변수를 이 칸들에만 건다: 앱 화면도 --accent 같은 이름을 쓴다 */}
 					<div className="rb-sw" style={vars as React.CSSProperties}>
 						{theme.map(([v, name]) => (
 							<button key={v} style={{ background: `var(${v})` }} onMouseDown={hold} onClick={() => pick(`var(${v})`)} title={name} aria-label={name} />
