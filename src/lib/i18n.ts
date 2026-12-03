@@ -2028,7 +2028,7 @@ const ko = {
 	tplNoMatch: "맞는 템플릿이 없습니다",
 	tplMore: "더 보기",
 	tplNewUses: "새 프레젠테이션은 이 템플릿으로 만듭니다",
-	tplReapply: "고친 내용을 이 프레젠테이션에 적용",
+	tplReapply: "이 프레젠테이션에 다시 적용",
 	tplHeadShort: "제목",
 	tplBaseColors: "기본 색",
 	tplShape: "모양",
