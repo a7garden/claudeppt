@@ -537,7 +537,8 @@ export function CommentsButton() {
 		addEventListener("mousedown", k);
 		return () => removeEventListener("mousedown", k);
 	}, [open]);
-	if ((!remote && !info) || !deck) return null;
+	// 2026.12.03 : 의견이 하나도 없으면(열린 것 · 끝낸 것 모두) 「의견 0」을 세우지 않는다. 대화 머리의 빈 글이었다
+	if ((!remote && !info) || !deck || !pins.length) return null;
 	const live = pins.filter((p) => !p.done);
 	const done = pins.filter((p) => p.done);
 	const no = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;

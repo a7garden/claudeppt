@@ -789,11 +789,10 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .work.glide .talk-body { width: calc(var(--talk-w) - 1px); justify-self: end; }
 .work.glide .split { visibility: hidden; }
 /* 2026.12.02 : 안쪽 여백 16 → 12px (요청칸은 10px). 좁은 칸(300px)에서 여백이 글자 자리를 먹어 요청칸 아랫줄 · 핀 띠가 잘렸다 */
-.talk-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--hair); }
+.talk-head { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--hair); }
 .talk-head b { font-size: 12px; font-weight: 600; color: var(--dim); }
 .talk-head .mono { font-size: 11px; color: var(--faint); }
 .talk-fold, .sp-btn { position: relative; width: 28px; height: 28px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--faint); flex: none; }
-.talk-fold { margin-left: auto; }
 .talk-fold:hover, .sp-btn:hover { color: var(--text); background: var(--hair); }
 /* 지금 보는 세션 — 누르면 세션 목록. 판 목록과 같은 모양 */
 .talk-head { position: relative; }
@@ -814,7 +813,6 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .talk-new { margin-left: auto; width: 28px; height: 28px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--dim); flex: none; }
 .talk-new:hover:not(:disabled) { color: var(--text); background: var(--hair); }
 .talk-new:disabled { opacity: 0.4; cursor: default; }
-.talk-new + .talk-fold { margin-left: 0; }
 .log { display: flex; flex-direction: column; gap: 18px; overflow-y: auto; padding: 12px 12px 6px; user-select: text; }
 /* 턴이 적으면 아래(요청칸 쪽)에 붙인다 — 새 답이 늘 눈 가까이 온다 */
 .log > .turn:first-child { margin-top: auto; }
@@ -949,8 +947,9 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .box .bar .runner-pick { margin-left: auto; }
 
 /* 접힌 대화 — 등뼈. 위: 펴기 · 가운데: 판 마디(새 판이 아래) · 아래: 핀 수 · 쓰기 */
-.spine { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 12px; min-height: 0; }
-.sp-thread { position: relative; flex: 1; min-height: 0; width: 100%; margin: 0; padding: 8px 0; list-style: none; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; }
+/* 2026.12.03 : 아래 여백 26px(줄 안 8 · 빈 핀 칸 사이 6 · 바닥 12)을 걷었다. 맨 아래 것이 상태 줄과 같은 높이(가운데 886 = 바닥 14px 위)에 선다 */
+.spine { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 2px; min-height: 0; }
+.sp-thread { position: relative; flex: 1; min-height: 0; width: 100%; margin: 0; padding: 8px 0 0; list-style: none; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; }
 .sp-thread li { position: relative; display: grid; place-items: center; }
 /* 마디 사이만 잇는다 — 판이 없는 프레젠테이션에서 빈 실이 등뼈 끝까지 늘어지지 않게 */
 .sp-thread li + li::before { content: ""; position: absolute; left: 50%; bottom: 100%; height: 8px; width: 1px; background: var(--hair-2); }
@@ -958,10 +957,27 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .sp-node:hover { color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 .sp-node.on { color: var(--bg); background: var(--text); box-shadow: none; }
 /* 접힌 동안 끝난 답 — 실 끝의 주홍 점. 누르면 펴서 읽는다 */
-.sp-new { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+.sp-foot:empty { display: none; }
 .sp-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .sp-pins { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font: 600 10px/20px var(--mono); text-align: center; }
-.sp-btn.draft::after { content: ""; position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+/* 신호 원: 누르는 자리는 24px, 보이는 원은 10px. 쉼은 빈 원이라 「여기에 Claude 가 있다」만 말한다 */
+.sp-lamp { position: relative; width: 24px; height: 24px; border-radius: var(--r-ctl); }
+.sp-lamp:hover { background: var(--hair); }
+.sp-lamp::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.sp-lamp.run::after { background: var(--accent); box-shadow: none; animation: pulse 1.2s ease-in-out infinite; }
+.sp-lamp.new::after { background: var(--accent); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* 엿보기: 등뼈 왼쪽에 뜨는 카드. 요청 한 줄 · 답 첫머리 · 펴기. 머리 · 시간 · 꼬리표 없이 글만 */
+.sp-peek { position: fixed; z-index: 40; width: 272px; padding: 12px 14px 10px; border-radius: 10px; background: var(--raise-2); box-shadow: 0 0 0 1px var(--hair), 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 12px; color: var(--text); }
+.sp-peek .pk-ask { margin: 0; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-peek .pk-reply { margin: 6px 0 0; color: var(--dim); line-height: 1.5; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-peek .pk-reply .sp-run { display: inline-block; margin: 0 6px 0 0; vertical-align: 1px; }
+.sp-peek .pk-reply.err { color: var(--accent); }
+.sp-peek .pk-foot { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
+.sp-peek .pk-foot .mono { margin-right: auto; font-size: 11px; color: var(--faint); }
+.sp-peek .pk-foot button { height: 24px; padding: 0 9px; border-radius: var(--r-ctl); color: var(--dim); }
+.sp-peek .pk-foot button:first-of-type { margin-left: auto; }
+.sp-peek .pk-foot button:hover { color: var(--text); background: var(--hair); }
+.sp-peek .pk-foot .go { color: var(--text); box-shadow: inset 0 0 0 1px var(--hair-2); }
 
 /* 핀 띠 — 「핀 n」 이름 · 가로 한 줄 칩 (Talk.tsx Composer).
    2026.12.01 : 세로 목록을 걷었다 — 한 줄로 줄이고 접게 해도 핀이 쌓이면 요청칸을 밀어 올려 대화를 가렸다. 띠는 늘 26px 한 줄이고 넘치면 옆으로 민다 */

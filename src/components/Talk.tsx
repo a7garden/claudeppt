@@ -13,6 +13,7 @@
 //              목록에 없는 /명령은 글 그대로 Claude 에게 간다(격리를 끄면 내 스킬 · 명령이 받는다 · claude.rs 머리말).
 //              범위 줄은 한 줄을 지킨다. 좁은 대화칸에서 클립이 둘째 줄로 떨어졌다. 클립을 맨 앞에 두고, 칩이 넘치면 옆으로 민다.
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { api, deckUrl, join } from "../lib/api";
@@ -54,12 +55,11 @@ function usePoolSessions() {
 }
 
 /** 사이드바 접힘 — 보는 사람의 편의라 이 PC 에만 남긴다. seen 은 접을 때 본 마지막 턴(그 뒤 끝난 턴이 「새 답」) */
-interface Fold { folded: boolean; seen: string | null; draft: boolean; set: (v: boolean) => void }
+interface Fold { folded: boolean; seen: string | null; set: (v: boolean) => void }
 const FOLD_KEY = "claudeppt.talk.folded";
 export const useTalkFold = create<Fold>()((set) => ({
 	folded: (() => { try { return localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; } })(),
 	seen: null,
-	draft: false,
 	set: (v) => {
 		// 접는 순간 끝나 있는 마지막 턴을 본 것으로 친다. 도는 중이면 비워 두어 끝나면 「새 답」이 된다
 		const last = useDeck.getState().turns.at(-1);
@@ -67,7 +67,7 @@ export const useTalkFold = create<Fold>()((set) => ({
 		try { localStorage.setItem(FOLD_KEY, v ? "1" : "0"); } catch {}
 	},
 }));
-/** 펴고 요청칸에 손을 둔다 — 「/」 · 등뼈의 쓰기 단추 · 쪽 언급이 부른다 */
+/** 펴고 요청칸에 손을 둔다. 「/」 · 등뼈의 핀 수 · 쪽 언급이 부른다 */
 export function openTalk(focus = true) {
 	if (useTalkFold.getState().folded) useTalkFold.getState().set(false);
 	if (focus) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
@@ -112,24 +112,24 @@ export default function Talk() {
 			{/* 접혀도 내리지 않는다 — 요청칸의 쓰던 글 · 첨부 · 고르기 상태를 잃지 않게 숨기기만 한다 */}
 			<div className="talk-body" hidden={folded}>
 				<header className="talk-head">
+					{/* 2026.12.03 : 접기를 머리 오른쪽 끝에서 왼쪽 끝(무대 쪽)으로 옮겼다. 접힌 등뼈의 펴기와 같은 가장자리에 선다. 오른쪽 끝은 「새 대화」와 붙어 눈에 덜 띄었다 */}
+					<button className="talk-fold" onClick={() => useTalkFold.getState().set(true)} aria-expanded={true} title={`${t("talkFold")} (Ctrl+B)`} aria-label={t("talkFold")}>
+						<PanelIcon open />
+					</button>
 					{/* 지금 보는 대화 — 누르면 대화 목록(지난 대화로 돌아간다). 대화가 하나뿐이면 이름만 */}
 					{talkKey && sessions.length > 1 ? (
 						<button className={"talk-sess" + (list ? " on" : "")} onClick={() => setList(!list)} aria-expanded={list} title={t("sessionList")}>
 							{t("sessionN").replace("{n}", talkKey.slice(1))}{ownerOf(talkKey) && <em className="who">{ownerOf(talkKey)}</em>}<span aria-hidden>▾</span>
 						</button>
 					) : <b>{t("talk")}{ownerOf(talkKey) && <em className="who">{ownerOf(talkKey)}</em>}</b>}
-					{/* 지금 판 번호는 제목 줄에 있다 — 여기서는 이 대화의 턴 수만 */}
-					{turns.length > 0 && <span className="mono">{turns.length}{t("talkTurns")}</span>}
-					{/* 협업 중이면 프레젠테이션의 열린 의견 — 누가 · 몇 쪽 · 무엇 (Collab.tsx) */}
+					{/* 2026.12.03 : 「n개 요청」을 뺐다. 바로 아래 대화가 그 수만큼 보인다. 머리에는 이름 · 의견 · 사용량 · 새 대화만 */}
+					{/* 협업 중이고 의견이 있으면 열린 의견: 누가 · 몇 쪽 · 무엇 (Collab.tsx) */}
 					<Comments />
 					{/* Claude 남은 사용량 — 가장 많이 쓴 한도의 남은 %. 누르면 한도마다 (Usage.tsx) */}
 					<Usage />
 					{/* 2026.12.01 : 테를 두른 「＋ 새 대화」 글 단추를 아이콘으로 — 대화 머리에서 가장 무거워 보여 제목 줄의 내보내기와 겨뤘다 (/new 로도 연다) */}
 					<button className="talk-new" disabled={fresh} onClick={() => { setList(false); useDeck.getState().newTalk(); }} aria-label={t("newTalk")} title={`${t("newTalk")} (/new) · ${fresh ? t("newTalkEmpty") : team ? t("newTalkHintTeam") : t("newTalkHint")}`}>
 						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M13.5 9v3.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H7M11.2 2.3a1.1 1.1 0 0 1 1.6 0l.9.9a1.1 1.1 0 0 1 0 1.6L8.6 9.9 6.2 10.4l.5-2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-					</button>
-					<button className="talk-fold" onClick={() => useTalkFold.getState().set(true)} aria-expanded={true} title={`${t("talkFold")} (Ctrl+B)`} aria-label={t("talkFold")}>
-						<PanelIcon open />
 					</button>
 					{list && <SessionList onClose={() => setList(false)} />}
 				</header>
@@ -157,8 +157,10 @@ function PanelIcon({ open }: { open?: boolean }) {
 	);
 }
 
-/** 접힌 대화 — 44px 등뼈. 위에서 아래로: 펴기 · 판 마디(새 판이 아래, 누르면 그 판 보기) · 도는 중/새 답 · 핀 수 · 쓰기.
- *  대화를 펴지 않고도 「지금 Claude 가 일하는가 · 끝났는가 · 보낼 것이 쌓였는가」 셋을 읽는다 */
+/** 접힌 대화의 44px 등뼈. 위에서 아래로: 펴기 · 판 마디(새 판이 아래, 누르면 그 판 보기) · 도는 중/새 답 · 핀 수.
+ *  접어 둔 사람이 여기서 내리는 판단은 하나다. 「Claude 가 끝났나, 지금 볼까」. 그 밖의 것은 펴서 본다.
+ *  2026.12.03 : 맨 아래 「요청 쓰기」 연필을 뺐다. 펴기와 다른 것은 요청칸에 바로 손을 두는 것뿐이었고, 그 일은 「/」 가 한다.
+ *  2026.12.03 : 도는 점 · 새 답 · 마디에 올리면 엿보기 카드가 뜬다. 요청과 답 첫머리를 펴지 않고 읽는다. 도는 턴은 거기서 멈춘다 */
 function Spine() {
 	const t = useT();
 	const turns = useDeck((s) => s.turns);
@@ -166,11 +168,8 @@ function Spine() {
 	const preview = useDeck((s) => s.preview);
 	const setPreview = useDeck((s) => s.setPreview);
 	const pins = useDeck((s) => s.pins.length);
-	const seen = useTalkFold((s) => s.seen);
-	const draft = useTalkFold((s) => s.draft);
-	const last = turns.at(-1);
-	const running = last?.status === "running";
-	const unseen = !!last && !running && last.id !== seen;
+	const { lamp, lampTurn } = useTalkLamp();
+	const { bind, card } = usePeek();
 	// 판을 남긴 턴만 마디가 된다 — 새 판이 아래(요청칸 쪽). 넘치면 오래된 위쪽이 가려진다
 	const nodes = turns.filter((x) => x.version).slice(-40);
 	const head = versions[0];
@@ -187,23 +186,68 @@ function Spine() {
 					const on = preview ? preview.hash === v.hash : v.hash === head?.hash;
 					return (
 						<li key={x.id}>
-							<button className={"sp-node" + (on ? " on" : "")} onClick={() => { if (c) setPreview(c === head ? null : c); }}
-								title={`#${v.n} · ${x.request.split("\n")[0].slice(0, 60)}`}>#{v.n}</button>
+							<button className={"sp-node" + (on ? " on" : "")} onClick={() => { if (c) setPreview(c === head ? null : c); }} {...bind(x.id)} aria-label={`#${v.n}`}>#{v.n}</button>
 						</li>
 					);
 				})}
-				{running && <li><span className="sp-run" role="status" aria-label={t("working")} /></li>}
-				{unseen && <li><button className="sp-new" onClick={() => openTalk(false)} title={t("talkUnseen")} aria-label={t("talkUnseen")} /></li>}
+				{/* 신호 원은 늘 있다. 빈 원 쉼 · 깜빡이는 원 작업 중 · 채운 원 새 답. 올리면 그 턴을 엿본다 */}
+				<li><button className={"sp-lamp " + lamp} onClick={() => openTalk(false)} {...(lampTurn ? bind(lampTurn.id) : {})} aria-label={t(lamp === "run" ? "working" : lamp === "new" ? "talkUnseen" : "talkOpen")} /></li>
 			</ol>
 			<div className="sp-foot">
 				{pins > 0 && <button className="sp-pins" onClick={() => openTalk()} title={`${t("pins")} ${pins}`} aria-label={`${t("pins")} ${pins}`}>{pins}</button>}
-				<button className={"sp-btn" + (draft ? " draft" : "")} onClick={() => openTalk()} title={`${t("talkWrite")} (/)`} aria-label={t("talkWrite")}>
-					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M3 13l.6-2.6L10.8 3.2a1.4 1.4 0 0 1 2 2L5.6 12.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
-				</button>
 			</div>
+			{card}
 		</nav>
 	);
 }
+
+/** 접힌 대화의 신호 원: run 도는 턴이 있다 · new 끝났는데 아직 안 봤다 · idle 쉼. lampTurn 은 엿볼 턴(도는 턴, 없으면 마지막 턴) */
+function useTalkLamp() {
+	const turns = useDeck((s) => s.turns);
+	const seen = useTalkFold((s) => s.seen);
+	const last = turns.at(-1);
+	let run: Turn | undefined;
+	for (let i = turns.length - 1; i >= 0 && !run; i--) if (turns[i].status === "running") run = turns[i];
+	const unseen = !!last && last.status !== "running" && last.status !== "queued" && last.id !== seen;
+	const lamp: "run" | "new" | "idle" = run ? "run" : unseen ? "new" : "idle";
+	return { lamp, lampTurn: run ?? last };
+}
+
+/** 엿보기: 올린 자리 왼쪽에 뜨는 카드. 카드로 손을 옮길 틈을 두고 닫는다.
+ *  body 로 띄운다. 접고 펴는 동안 대화 칸이 overflow hidden 이라 그 안에 두면 잘릴 수 있다 */
+function usePeek() {
+	const t = useT();
+	const turns = useDeck((s) => s.turns);
+	const [at, setAt] = useState<{ id: string; top: number; right: number } | null>(null);
+	const hide = useRef(0);
+	const show = (id: string) => (e: React.MouseEvent | React.FocusEvent) => {
+		clearTimeout(hide.current);
+		const r = e.currentTarget.getBoundingClientRect();
+		setAt({ id, top: Math.max(8, Math.min(r.top + r.height / 2 - 20, innerHeight - 200)), right: innerWidth - r.left + 10 });
+	};
+	const leave = () => { clearTimeout(hide.current); hide.current = window.setTimeout(() => setAt(null), 160); };
+	const bind = (id: string) => ({ onMouseEnter: show(id), onMouseLeave: leave, onFocus: show(id), onBlur: leave });
+	const x = at && turns.find((k) => k.id === at.id);
+	const card = x && at && createPortal(
+		<div className="sp-peek" role="tooltip" style={{ top: at.top, right: at.right }}
+			onMouseEnter={() => clearTimeout(hide.current)} onMouseLeave={leave}>
+			<p className="pk-ask">{x.request.split("\n")[0]}</p>
+			{x.status === "running" ? <p className="pk-reply"><span className="sp-run" />{x.phase || t("working")}</p>
+				: x.status === "failed" ? <p className="pk-reply err">{x.error}</p>
+				: x.reply && <p className="pk-reply">{bare(x.reply)}</p>}
+			<div className="pk-foot">
+				{x.version && <span className="mono">#{x.version.n}</span>}
+				{x.status === "running" && <button onClick={() => { useDeck.getState().stop(x.id); setAt(null); }}>{t("stop")}</button>}
+				<button className="go" onClick={() => { setAt(null); openTalk(false); }}>{t("talkOpen")}</button>
+			</div>
+		</div>,
+		document.body,
+	);
+	return { bind, card };
+}
+
+/** 답 첫머리를 맨 글로. 마크다운 기호만 걷는다 (줄 수는 CSS 가 자른다) */
+const bare = (md: string) => md.replace(/```[\s\S]*?```/g, " ").replace(/[#>*_`|]+/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 400);
 
 /** 대화가 없을 때 — 빈 자리에 「대화」 글자만 두지 않고, 여기서 바로 시작할 길 셋을 둔다 */
 /** 빈 대화. 요청칸 바로 위에 범위 줄이 하지 않는 시작 길 둘과 끌어 놓기 안내. 「이 쪽에 쓰기」는 범위 줄의 「n쪽만」이 한다 */
@@ -586,9 +630,9 @@ function Composer() {
 		el.style.height = "auto";
 		el.style.height = Math.min(220, el.scrollHeight) + "px";
 	}, [text]);
-	// 접힌 등뼈가 「쓰던 글이 있다」를 보이게 알린다. 쉬는 틈 자동 설치도 미룬다 — 다시 켜면 이 글이 사라진다 (updater.ts)
+	// 쓰던 글이 있으면 쉬는 틈 자동 설치를 미룬다. 다시 켜면 이 글이 사라진다 (updater.ts)
 	const hasDraft = !!text.trim();
-	useEffect(() => { useTalkFold.setState({ draft: hasDraft }); noteDraft(hasDraft); }, [hasDraft]);
+	useEffect(() => { noteDraft(hasDraft); }, [hasDraft]);
 	useEffect(() => () => noteDraft(false), []);
 	// 핀이 새로 꽂히면 대화를 편다 — 접힌 채로 두면 의견을 적을 칸이 보이지 않는다
 	const pinCount = useRef(pins.length);
