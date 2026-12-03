@@ -110,27 +110,16 @@ input, textarea, select { font: inherit; color: inherit; }
 .crumb .title:focus { background: var(--raise-2); outline: none; }
 .stamp { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
 .titlebar .center { display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; }
-/* 마스코트 (Mascot.tsx · 2026.12.03): 앱 아이콘의 도마뱀. 눈 · 몸 기울기는 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다 */
-.mascot { flex: none; display: grid; place-items: center; width: 42px; height: 32px; border-radius: var(--r-ctl); color: #f9543b; }
+/* 마스코트 (Mascot.tsx · 2026.12.03): 앱 아이콘의 도마뱀. 눈은 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다.
+   작고 단순하게: 눈 따라가기 · 깜빡임 · 누를 때 눈웃음만. 몸 기울기 · 뛰기 · 꼬리 흔들기 · 작업 중 몸짓은 걷었다(거슬렸다) */
+.mascot { flex: none; display: grid; place-items: center; width: 28px; height: 26px; border-radius: var(--r-ctl); }
 .mascot:hover { background: var(--raise-2); }
 .mascot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.mascot svg { overflow: visible; }
-.mascot .m-lean, .mascot .m-squash { transform-box: fill-box; transform-origin: 50% 100%; }
-.mascot .m-lean { transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
-.mascot .m-look { transition: transform 0.12s ease-out; }
+.mascot svg { display: block; transition: transform 0.1s ease-out; }
+.mascot:active svg { transform: scale(0.9); }
+.mascot .m-look { transition: transform 0.25s ease-out; }
 .mascot .m-eyes rect { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.06s; }
 .mascot.blink .m-eyes rect { transform: scaleY(0.12); }
-.mascot .m-tail { transform-box: view-box; transform-origin: 84px 74px; }
-.mascot:hover .m-tail { animation: m-wag 0.32s ease-in-out infinite alternate; }
-.mascot:hover .m-svg { animation: m-hop 0.4s ease-out; }
-/* Claude 가 작업 중이면 들썩이며 두리번거린다 */
-.mascot.busy .m-svg { animation: m-bob 0.9s ease-in-out infinite; }
-.mascot.busy .m-scan { animation: m-scan 2.2s ease-in-out infinite; }
-.mascot.busy .m-tail { animation: m-wag 0.45s ease-in-out infinite alternate; }
-@keyframes m-wag { from { transform: rotate(-14deg); } to { transform: rotate(16deg); } }
-@keyframes m-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-3px); } 70% { transform: translateY(0.5px); } }
-@keyframes m-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-@keyframes m-scan { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .titlebar .center .crumb { gap: 4px; }
 .titlebar .center .crumb .title { flex: 0 1 auto; }
 .stamp b { color: var(--text); font-weight: 600; }
