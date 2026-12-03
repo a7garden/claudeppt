@@ -130,6 +130,23 @@ export const layoutList = (deck: { layouts?: DeckLayout[] }): DeckLayout[] => (d
 export const layoutLabel = (l: DeckLayout, builtIn: (id: LayoutId) => string) => l.name?.trim() || (isBuiltIn(l.id) ? builtIn(l.id) : l.id);
 
 /** 쪽 · 틀 파일에서 <section class="slide"> 를 꺼낸다 */
+/** 가져온 쪽 → 레이아웃 틀 (원본 그대로 들인 PPTX 템플릿 · 2026.12.03). 글이 든 맨 위 요소를 개체 틀로 — 제목 글은 title, 나머지는 text · text2 ….
+ *  새 쪽은 개체 틀만 복사하므로(layer placeholdersOnly) 글은 원본 글을 담은 채 고칠 수 있고, 도형 · 그림은 틀 층으로 뒤에 깔린다 */
+export function markTextPlaceholders(section: string, title: string): string {
+	const sec = new DOMParser().parseFromString(section, "text/html").querySelector("section");
+	if (!sec) return section;
+	const t = title.replace(/\s+/g, " ").trim();
+	let n = 0, titled = false;
+	for (const el of [...sec.children]) {
+		const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+		if (!txt || el.hasAttribute("data-ph") || el.querySelector("img")) continue;
+		if (!titled && t && txt.startsWith(t.slice(0, 20))) { el.setAttribute("data-ph", "title"); titled = true; continue; }
+		n++;
+		el.setAttribute("data-ph", n > 1 ? `text${n}` : "text");
+	}
+	return sec.outerHTML;
+}
+
 export function sectionOf(html: string): string | null {
 	return new DOMParser().parseFromString(html, "text/html").querySelector("section.slide")?.outerHTML ?? null;
 }

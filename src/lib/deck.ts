@@ -412,7 +412,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 		const bytes = await api.absReadBytes(src).then((b) => new Uint8Array(b), () => null);
 		if (bytes) {
 			const { importPptx } = await import("./importPptx");
-			const { deck } = await importPptx(bytes, src, dir, title, s, () => {});
+			const { deck } = await importPptx(bytes, src, dir, title, s, () => {}, { asLayouts: true });
 			deck.template = tpl.id;
 			await writeDeck(dir, deck);
 			return deck;
