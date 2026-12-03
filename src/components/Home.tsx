@@ -22,7 +22,7 @@
 //   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { IMPORT_EXT, type ImportKind, importAny, openAny, startNew } from "../lib/flows";
 import { useT } from "../lib/i18n";
@@ -204,20 +204,30 @@ function OpenActs({ engine, onImport, onOpen, onJoin }: { engine: string; onImpo
 const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc" } as const;
 const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint" } as const;
 
-/** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다 */
+/** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
+ *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
+ *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다 */
 function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: ImportKind) => void; onClose: () => void }) {
 	const t = useT();
 	const ref = useRef<HTMLDivElement>(null);
+	const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+	useLayoutEffect(() => {
+		const r = ref.current?.parentElement?.getBoundingClientRect();
+		if (r) setAt({ top: r.bottom + 6, left: r.left });
+	}, []);
 	useEffect(() => {
 		const k = (e: MouseEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) onClose(); };
 		const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+		const gone = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
 		addEventListener("mousedown", k);
 		addEventListener("keydown", esc);
+		addEventListener("scroll", gone, true);
+		addEventListener("resize", onClose);
 		ref.current?.querySelector("button")?.focus();
-		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); };
+		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); removeEventListener("scroll", gone, true); removeEventListener("resize", onClose); };
 	}, [onClose]);
 	return (
-		<div className="pop import-pop" role="menu" ref={ref}>
+		<div className="pop import-pop" role="menu" ref={ref} style={at ? { position: "fixed", top: at.top, left: at.left } : { visibility: "hidden" }}>
 			{(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => (
 				<button key={k} role="menuitem" onClick={() => onPick(k)}>
 					<b>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></b>
