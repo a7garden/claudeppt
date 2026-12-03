@@ -408,7 +408,8 @@ function Templates({ onClose }: { onClose: () => void }) {
 					<div className="tpl-id">
 						<input ref={nameRef} className="tpl-name" value={sh.name} placeholder={t("untitled")} onChange={(e) => put({ name: e.target.value })} aria-label={t("name")} spellCheck={false} />
 						<div className="tpl-state">
-							{peek ? <span className="peek">{t("tplRecPeek")}</span>
+							{/* 샘플 안내 글은 뺐다(사용자 · 2026.12.03) — 샘플인 것은 목록의 「샘플」 묶음이 말해 준다 */}
+							{peek ? null
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
 							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
 						</div>
