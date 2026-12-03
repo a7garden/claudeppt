@@ -1557,7 +1557,8 @@ export const useDeck = create<S>()((set, get) => ({
 		const line = await api.where(dir).catch(() => null);
 		findCache.clear();
 		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, polls, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
-		if (!line?.sian) useSettings.getState().remember(dir);
+		// 템플릿 편집용 덱(tplEdit)도 올리지 않는다 — 앱 데이터 폴더에 두고 설정 › 템플릿에서만 연다 (2026.12.03)
+		if (!line?.sian && !deck.tplEdit) useSettings.getState().remember(dir);
 		// 처음 여는 프로젝트(가져오기 직후)면 첫 판을 남긴다
 		const log = await api.log(dir, 1);
 		if (!log.length) await api.commit(dir, deck.source?.kind === "pptx" ? "PPTX 가져옴" : "새로 만듦", me());

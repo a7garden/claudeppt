@@ -14,8 +14,8 @@ import { themeCss, themeVars } from "../lib/deck";
 import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2?url";
 import { type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, type EngineCli, type ImageProvider, LEVELS, type Level, type Template, BASIC, templateId, useSettings } from "../lib/settings";
 import { freshPresets, sampleIdOf, sampleText } from "../lib/presets";
-import { startNew } from "../lib/flows";
-import { addPreset, addTemplateFromPath, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
+import { editTemplateLayouts, startNew } from "../lib/flows";
+import { addPreset, addTemplateFromPath, freeName, saveTemplateFile, TEMPLATE_EXT } from "../lib/templates";
 import { useDeck } from "../lib/store";
 import { stopHost } from "../lib/collab";
 import { SharePanel } from "./Collab";
@@ -306,6 +306,13 @@ function Templates({ onClose }: { onClose: () => void }) {
 		const n: Template = { ...from, id: templateId(), name };
 		set((x) => ({ ...x, templates: [...x.templates, n] }));
 		setEdit(n.id);
+		return n;
+	};
+	// 레이아웃 고치기 — 설정을 닫고 그 템플릿의 편집용 덱을 슬라이드 마스터로 연다 (flows.ts editTemplateLayouts · 2026.12.03).
+	//   원본 그대로 들인 PPTX 템플릿은 새 덱을 원본 파일에서 짓기 때문에, 고친 레이아웃이 쓰이지 않아 내지 않는다
+	const editLayouts = async (id: string) => {
+		onClose();
+		try { await editTemplateLayouts(id); } catch (e) { notify(String(e), "err"); }
 	};
 	// 지우기 전에 묻는다 — 되살릴 길이 없다 (2026.11.27 : 한 번 누르면 바로 사라졌다)
 	const remove = async (x: Template) => {
@@ -349,17 +356,19 @@ function Templates({ onClose }: { onClose: () => void }) {
 			{ label: t("rename"), run: () => requestAnimationFrame(() => { nameRef.current?.focus(); nameRef.current?.select(); }) },
 			{ label: t("duplicateTemplate"), run: () => add(x, `${x.name} 2`) },
 			{ label: t("useForNew"), run: () => useForNew(x.id), checked: x.id === s.template, disabled: x.id === s.template },
+			...(x.original ? [] : [{ label: t("tplEditLayouts"), run: () => void editLayouts(x.id) }]),
 			{ label: t("tplExport"), run: () => void exportFile(x) },
 			"-",
 			{ label: t("delete"), run: () => void remove(x), danger: true, disabled: s.templates.length < 2 },
 		]);
 	};
-	// 직접 만들기 — 기본 값(BASIC)에서 빈 템플릿 하나를 새로 짓고 이름 칸에 초점을 준다 (2026.12.03).
-	//   전에는 지금 고른 템플릿 복제 · 파일 · 열린 덱뿐이라, 처음부터 만들려면 아무거나 복제해 하나하나 되돌려야 했다
+	// 직접 만들기 — 기본 값(BASIC)에서 빈 템플릿 하나를 새로 짓고, 바로 레이아웃 만들기(슬라이드 마스터)로 넘어간다 (2026.12.03).
+	//   전에는 지금 고른 템플릿 복제 · 파일 · 열린 덱뿐이라, 처음부터 만들려면 아무거나 복제해 하나하나 되돌려야 했다.
+	//   이름 칸에 초점만 주던 때는 레이아웃을 만들 길이 설정 안에 없어, 덱을 하나 만들어 마스터 보기에서 「템플릿으로 저장」해야 했다 (사용자)
 	const blank = () => {
 		const { layoutList: _l, layouts: _ls, master: _m, starter: _st, from: _f, ...base } = BASIC;
-		add({ ...base, scale: structuredClone(BASIC.scale), palette: [...BASIC.palette] }, t("tplBlankName"));
-		requestAnimationFrame(() => { nameRef.current?.focus(); nameRef.current?.select(); });
+		const n = add({ ...base, scale: structuredClone(BASIC.scale), palette: [...BASIC.palette] }, freeName(t("tplBlankName")));
+		void editLayouts(n.id);
 	};
 	const newMenu = (e: React.MouseEvent | MouseEvent) => openMenu(e, [
 		{ label: t("tplBlank"), run: blank },

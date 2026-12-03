@@ -8,6 +8,7 @@
 //   슬라이드 마스터  목록 맨 위 — 마스터 파일(layouts/master.html)에 그린 것은 모든 쪽 뒤에, 레이아웃에 그린 것은 그 레이아웃 쪽 뒤에 깔린다 (layer.ts · 2026.12.02)
 //   그리기 도구      텍스트 상자 · 도형(사각형 · 둥근 사각형 · 타원 · 선 · 화살표) · 그림 · 채우기 · 글꼴 색 · 윤곽선 — 고른 틀 파일 창에 쪽 편집기 명령으로 보낸다
 //   템플릿으로 저장  지금 값 · 마스터 · 레이아웃을 앱 템플릿(설정 › 템플릿)으로 더한다 (2026.12.02)
+//   템플릿에 저장    템플릿 편집용 덱(deck.tplEdit · flows.ts editTemplateLayouts)이면 새로 더하지 않고 그 템플릿을 덮어쓴다. 그 덱은 열자마자 마스터 보기다 (2026.12.03)
 //   마스터 보기 닫기 = theme.css 에 쓴다 (Ctrl+Z 한 걸음) · 취소 = 테마 값을 버린다. 레이아웃 손보기는 할 때마다 바로 쓴다(한 걸음씩 되돌린다)
 //   useDeckLayouts   덱 레이아웃의 이름 · 틀 HTML · 개체 틀 자리 — 리본 레이아웃 갤러리도 쓴다
 //
@@ -35,6 +36,10 @@ import { openMenu } from "./ContextMenu";
 export function SlideMaster() {
 	const [open, setOpen] = useState(false);
 	useEffect(() => onAppCmd("slideMaster", () => setOpen(true)), []);
+	// 템플릿 편집용 덱은 열자마자 마스터 보기로 — 레이아웃을 만들려고 연 덱이다 (2026.12.03)
+	const tplEdit = useDeck((s) => s.deck?.tplEdit);
+	const dir = useDeck((s) => s.dir);
+	useEffect(() => { if (tplEdit) setOpen(true); }, [tplEdit, dir]);
 	return open ? <Master onClose={() => setOpen(false)} /> : null;
 }
 
@@ -289,21 +294,38 @@ function Master({ onClose }: { onClose: () => void }) {
 		try { await api.absCopyIn(picked, st().dir, rel); } catch (e) { return st().notify(String(e), "err"); }
 		await cmd("image", "../" + rel.split("/").map(encodeURIComponent).join("/"));
 	};
-	const saveTpl = async (name: string) => {
-		setTplName(null);
+	/** 지금 값 · 레이아웃 · 마스터를 템플릿 꼴로 — 「템플릿으로 저장」과 「템플릿에 저장」이 함께 쓴다 */
+	const snapshot = async () => {
 		const d = st().deck!;
 		const base = templateOf(useSettings.getState().s, d.template);
 		// 덱에서 고친 틀 · 새 틀은 그 HTML 을 담는다. 목록에서 지운 틀의 HTML 은 버린다
 		const layouts: Record<string, string> = Object.fromEntries(Object.entries(base.layouts ?? {}).filter(([k, v]) => v && list.some((l) => l.id === k))) as Record<string, string>;
 		for (const l of list) if (l.file) { const sec = await read(l); if (sec) layouts[l.id] = sec; }
-		const out = normalizeTemplate({
-			...base, ...tpl, id: templateId(), name: freeName(name || d.title), from: d.title,
-			layouts: Object.keys(layouts).length ? layouts : undefined,
-			layoutList: d.layouts ? list.map((l) => ({ id: l.id, ...(l.name ? { name: l.name } : {}) })) : undefined,
-			master: d.master ? (await api.readText(st().dir, d.master).catch(() => "")).match(/<section[\s\S]*<\/section>/)?.[0] : undefined,
-		});
+		return {
+			base, d,
+			parts: {
+				...tpl,
+				layouts: Object.keys(layouts).length ? layouts : undefined,
+				layoutList: d.layouts ? list.map((l) => ({ id: l.id, ...(l.name ? { name: l.name } : {}) })) : undefined,
+				master: d.master ? (await api.readText(st().dir, d.master).catch(() => "")).match(/<section[\s\S]*<\/section>/)?.[0] : undefined,
+			},
+		};
+	};
+	const saveTpl = async (name: string) => {
+		setTplName(null);
+		const { base, d, parts } = await snapshot();
+		const out = normalizeTemplate({ ...base, ...parts, id: templateId(), name: freeName(name || d.title), from: d.title });
 		useSettings.getState().set((x) => ({ ...x, templates: [...x.templates, out] }));
 		st().notify(t("msTplSaved").replace("{name}", out.name));
+	};
+	// 템플릿 편집용 덱 — 그 템플릿을 덮어쓴다(이름 · id 는 그대로). 테마 값도 이 덱에 써 두어, 저장 뒤 「템플릿이 바뀌었다」 알림이 이 덱에 뜨지 않게 한다
+	const editing = deck.tplEdit && useSettings.getState().s.templates.find((x) => x.id === deck.tplEdit);
+	const saveInto = async () => {
+		if (!editing) return;
+		const { parts } = await snapshot();
+		if (next !== css) { await st().setThemeCss(next); setCss(next); }
+		useSettings.getState().set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === editing.id ? normalizeTemplate({ ...y, ...parts, id: y.id, name: y.name }) : y)) }));
+		st().notify(t("msTplUpdated").replace("{name}", editing.name));
 	};
 
 	return (
@@ -311,7 +333,9 @@ function Master({ onClose }: { onClose: () => void }) {
 			<div className="ms-head">
 				<b>{t("msTitle")}</b>
 				<span className="dim">{t("msHint")}</span>
-				{tplName == null
+				{editing
+					? <button onClick={() => void saveInto()} title={t("msSaveIntoTplHint").replace("{name}", editing.name)}>{t("msSaveIntoTpl")}</button>
+					: tplName == null
 					? <button onClick={() => setTplName(deck.title)} title={t("msSaveTplHint")}>{t("msSaveTpl")}</button>
 					: <form className="ms-tpl" onSubmit={(e) => { e.preventDefault(); void saveTpl(tplName); }}>
 						<input className="field" autoFocus value={tplName} aria-label={t("msTplName")} placeholder={t("msTplName")} onChange={(e) => setTplName(e.target.value)}

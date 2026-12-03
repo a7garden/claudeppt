@@ -230,6 +230,9 @@ export interface Deck {
 	source?: { kind: "new" | "pptx"; file?: string; pages?: number };
 	/** 만들 때 쓴 템플릿 id (settings.templates) — 매 턴 그 템플릿의 스타일 규칙이 실린다. 가져온 PPTX 는 없다 */
 	template?: string;
+	/** 템플릿 편집용 덱 — 이 템플릿 id 의 레이아웃 · 마스터를 고치려고 앱 데이터 폴더(tpl-edit/<id>)에 둔 덱 (2026.12.03).
+	 *  열면 슬라이드 마스터가 바로 뜨고 「템플릿에 저장」이 그 템플릿을 덮어쓴다. 최근 목록 · 처음 화면에는 올리지 않는다 (flows.ts editTemplateLayouts) */
+	tplEdit?: string;
 	/** 쪽 설정 — 이 덱의 쪽 여백(px). 없으면 템플릿 여백을 네 변에 똑같이 쓴다 (2026.11.26) */
 	page?: { margin: Margins };
 	/** 구역 (PowerPoint 「구역」) — 구역마다 이름과 첫 슬라이드 id. 다음 구역 앞까지가 한 구역이다 (sections.ts) · 2026.12.01 */
