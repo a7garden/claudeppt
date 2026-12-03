@@ -8,6 +8,7 @@
 //   Packer          문서 하나의 그림 · 서식 · 글꼴 · 라이브 문서를 읽어 담는다. 같은 파일은 한 번만 (자원 표 R)
 //   viewerHtml      보기 화면 — 쪽을 화면에 맞춰 키우고 ← → · 누름 · 휠로 넘긴다. 지금 쪽 앞뒤만 띄운다.
 //                   전환 · 자동 넘김 · 발표자 노트(N) · 슬라이드 목록(G) — 앱 쇼와 같은 deck.json 값
+//                   읽기 보기(R · 좁은 화면 · 세로 화면이면 저절로) — 쪽을 세로로 이어 놓고 제목 · 노트를 글로 단다 (2026.12.03)
 //   webOnlyOf       PPTX · PDF 에서 달라지는 것 — 슬라이드 HTML 만 읽고 센다(내보내기 창이 열리자마자 보인다)
 //
 // 담는 길
@@ -187,12 +188,23 @@ body.side #side{transform:none}
 #notes{position:fixed;left:0;right:0;bottom:0;z-index:3;max-height:34vh;overflow:auto;padding:14px 20px 56px;box-sizing:border-box;background:rgba(20,20,20,.94);color:#eee;font-size:15px;line-height:1.6;white-space:pre-wrap;display:none}
 body.notes #notes{display:block}
 #notes:empty::before{content:"${ko ? "이 슬라이드에는 노트가 없습니다" : "No notes for this slide"}";color:#888}
+#read{position:fixed;inset:0;overflow-y:auto;display:none;padding:12px 12px 72px;box-sizing:border-box;overscroll-behavior:contain}
+body.read #stage,body.read #notes,body.read #note{display:none}
+body.read #read{display:block}
+body.read #bar{opacity:1}
+.page{max-width:1100px;margin:0 auto 32px}
+.page .frame{position:relative;width:100%;overflow:hidden;border-radius:6px;background:#fff}
+.page .frame iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
+.page h2{margin:10px 2px 0;font-size:15px;font-weight:600;color:#eee}
+.page h2 i{font-style:normal;margin-right:8px;color:#888;font-variant-numeric:tabular-nums}
+.page p{margin:6px 2px 0;font-size:14px;line-height:1.65;color:#bbb;white-space:pre-wrap}
 @media print{#bar,#side,#notes{display:none}}
 @media (prefers-reduced-motion:reduce){#side{transition:none}}
 </style>
 </head>
 <body>
 <div id="stage" aria-live="polite"></div>
+<main id="read" aria-label="${ko ? "읽기 보기" : "Reading view"}"></main>
 <nav id="side" aria-label="${ko ? "슬라이드 목록" : "Slide list"}"></nav>
 <div id="notes" role="region" aria-label="${ko ? "발표자 노트" : "Speaker notes"}"></div>
 <div id="bar" role="toolbar" aria-label="${ko ? "슬라이드" : "Slides"}">
@@ -201,6 +213,7 @@ body.notes #notes{display:block}
 <span id="no"></span>
 <button id="next" aria-label="${ko ? "다음 슬라이드" : "Next slide"}">&#8250;</button>
 <button id="note" aria-pressed="false" title="${ko ? "발표자 노트 (N)" : "Speaker notes (N)"}" aria-label="${ko ? "발표자 노트" : "Speaker notes"}">&#9998;</button>
+<button id="mode" aria-pressed="false" title="${ko ? "읽기 보기: 슬라이드를 세로로 이어 읽기 (R)" : "Reading view: scroll through the slides (R)"}" aria-label="${ko ? "읽기 보기" : "Reading view"}">&#9636;</button>
 <button id="full" title="${ko ? "전체 화면 (F)" : "Full screen (F)"}" aria-label="${ko ? "전체 화면" : "Full screen"}">&#9974;</button>
 </div>
 <script type="application/json" id="cppt-res">${scriptJson(res)}</script>
@@ -236,15 +249,55 @@ var o=prev>=0?slots[prev]:null;
 for(var k in slots){slots[k].classList.toggle("on",+k===i);slots[k].getAnimations&&+k!==prev&&+k!==i&&slots[k].getAnimations().forEach(function(x){x.cancel()})}
 if(!quiet&&prev>=0&&i===prev+1){n.classList.add("in");enter(n,o,S[i].tr)}
 setTimeout(function(){for(var k in slots){if(Math.abs(k-cur)>1){slots[k].remove();delete slots[k]}}},(S[i].tr&&S[i].tr.dur||0)*1000+50);
+mark(i);
+// 자동 넘김(전환의 「다음 시간 후」) — 다음 쪽의 전환이 아니라 이 쪽의 값
+var after=S[i].tr&&S[i].tr.after;if(after>0&&i+1<S.length)timer=setTimeout(function(){go(cur+1)},after*1000)}
+// 지금 쪽 표시 — 번호 · 노트 · 목록 · 창 제목 · 주소(#n). 넘겨 보기와 읽기 보기가 함께 쓴다
+function mark(i){
 document.getElementById("no").textContent=(i+1)+" / "+S.length;
 document.getElementById("notes").textContent=S[i].notes||"";
 var bs=document.querySelectorAll("#side button");for(var j=0;j<bs.length;j++)bs[j].setAttribute("aria-current",j===i?"true":"false");
 document.title=(S[i].title?S[i].title+" · ":"")+${JSON.stringify(title).replace(/</g, "\\u003c")};
-if(location.hash!=="#"+(i+1))history.replaceState(null,"","#"+(i+1));
-// 자동 넘김(전환의 「다음 시간 후」) — 다음 쪽의 전환이 아니라 이 쪽의 값
-var after=S[i].tr&&S[i].tr.after;if(after>0&&i+1<S.length)timer=setTimeout(function(){go(cur+1)},after*1000)}
+if(location.hash!=="#"+(i+1))history.replaceState(null,"","#"+(i+1))}
+// ── 읽기 보기 (2026.12.03 · Figma Sites 의 브레이크포인트) ── 좁은 화면 · 세로 화면이면 슬라이드를 세로로 이어 놓고 굴려 읽는다.
+// 쪽마다 아래에 제목과 노트를 글로 둔다(휴대폰으로 받은 보고서를 읽는 사람에게는 노트가 설명이다). 쪽 창은 화면 가까이 온 것만 띄우고 멀어지면 걷는다.
+// R · 막대 단추로 손으로 바꾸면 그 뒤로는 화면 크기가 바뀌어도 그대로 둔다
+var read=document.getElementById("read"),pages=[],rcur=0,manual=null,narrow=matchMedia("(max-width: 760px), (orientation: portrait) and (max-width: 1100px)");
+function isRead(){return body.classList.contains("read")}
+function rfit(pg){var fr=pg.firstChild,f=fr.firstChild,s=fr.clientWidth/W;fr.style.height=Math.round(H*s)+"px";if(f){f.style.width=W+"px";f.style.height=H+"px";f.style.transform="scale("+s+")"}}
+function load(pg,on){var fr=pg.firstChild,i=+pg.getAttribute("data-i");
+if(on&&!fr.firstChild){var f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.setAttribute("allow","autoplay; fullscreen");f.title=S[i].title||String(i+1);f.srcdoc=fill(S[i].html);fr.appendChild(f);rfit(pg)}
+else if(!on&&fr.firstChild)fr.removeChild(fr.firstChild)}
+function build(){if(pages.length)return;
+S.forEach(function(s,i){var pg=document.createElement("section");pg.className="page";pg.setAttribute("data-i",i);var fr=document.createElement("div");fr.className="frame";pg.appendChild(fr);
+var h=document.createElement("h2");var n=document.createElement("i");n.textContent=String(i+1);h.appendChild(n);h.appendChild(document.createTextNode(s.title||"${ko ? "제목 없음" : "Untitled"}"));pg.appendChild(h);
+if(s.notes){var p=document.createElement("p");p.textContent=s.notes;pg.appendChild(p)}read.appendChild(pg);pages.push(pg)});
+if(!("IntersectionObserver" in window)){pages.forEach(function(p){load(p,true)});return}
+var near=new IntersectionObserver(function(es){es.forEach(function(e){load(e.target,e.isIntersecting)})},{root:read,rootMargin:"150% 0px"});
+pages.forEach(function(p){near.observe(p)})}
+// 지금 쪽 — 화면 위 가장자리 아래에 반 넘게 남은 첫 쪽. 휴대폰은 한 화면에 쪽이 여럿 보여, 화면 가운데 줄로 재면 위에 다 보이는 쪽을 두고 다음 쪽이 잡혔다.
+// 키 · 목록 · 주소로 간 쪽은 굴러가는 동안 지킨다(held) — 끝 무렵 쪽으로 가면 굴림이 맨 끝에 닿아 마지막 쪽으로 잡혔다
+var seenAt=0,held=0;read.addEventListener("scroll",function(){if(seenAt)return;seenAt=requestAnimationFrame(function(){seenAt=0;if(!isRead()||Date.now()-held<900)return;
+var top=read.scrollTop,i=pages.length-1;for(var k=0;k<pages.length;k++){if(pages[k].offsetTop+pages[k].offsetHeight/2>top){i=k;break}}
+// 맨 끝까지 굴렸으면 마지막 쪽 — 마지막 쪽은 화면 위까지 올라오지 못한다
+if(read.scrollTop+read.clientHeight>=read.scrollHeight-2)i=pages.length-1;
+if(i!==rcur){rcur=i;mark(i)}})},{passive:true});
+function goRead(i){i=Math.max(0,Math.min(S.length-1,i));var pg=pages[i];held=Date.now();if(pg)pg.scrollIntoView({block:"start",behavior:calm?"auto":"smooth"});rcur=i;mark(i)}
+function setMode(r){if(r===isRead())return;var at=Math.max(0,r?cur:rcur);body.classList.toggle("read",r);document.getElementById("mode").setAttribute("aria-pressed",String(r));
+// 넘겨 보기의 쪽 창은 걷는다 — 뒤에서 움직임 · 라이브 요소가 돌지 않게. 돌아오면 지금 쪽부터 다시 띄운다
+if(r){clearTimeout(timer);for(var k in slots){slots[k].remove();delete slots[k]}build();pages.forEach(rfit);var pg=pages[at];held=Date.now();if(pg)read.scrollTop=pg.offsetTop-12;rcur=at;mark(at)}
+else{cur=-1;go(at,true)}}
 function toggle(c,id){var on=body.classList.toggle(c);document.getElementById(id).setAttribute("aria-pressed",String(on));return on}
 function key(k,shift){
+if(k==="r"||k==="R"){manual=!isRead();setMode(manual);return}
+if(isRead()){
+if(k==="ArrowRight"||k==="ArrowDown"||k==="PageDown"||k===" "&&!shift||k==="Enter")goRead(rcur+1);
+else if(k==="ArrowLeft"||k==="ArrowUp"||k==="PageUp"||k===" "&&shift||k==="Backspace")goRead(rcur-1);
+else if(k==="Home")goRead(0);else if(k==="End")goRead(S.length-1);
+else if(k==="f"||k==="F")full();
+else if(k==="g"||k==="G"){if(toggle("side","list")){var c0=document.querySelector("#side [aria-current=true]");c0&&c0.focus()}}
+else if(k==="Escape"&&body.classList.contains("side"))toggle("side","list");
+return}
 if(k==="ArrowRight"||k==="ArrowDown"||k==="PageDown"||k===" "&&!shift||k==="Enter")go(cur+1);
 else if(k==="ArrowLeft"||k==="ArrowUp"||k==="PageUp"||k===" "&&shift||k==="Backspace")go(cur-1);
 else if(k==="Home")go(0);else if(k==="End")go(S.length-1);
@@ -254,19 +307,24 @@ else if(k==="g"||k==="G"){if(toggle("side","list")){var c=document.querySelector
 else if(k==="Escape"){if(body.classList.contains("side"))toggle("side","list");else if(document.fullscreenElement)document.exitFullscreen()}}
 function full(){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}
 var side=document.getElementById("side");
-S.forEach(function(s,i){var b=document.createElement("button");var n=document.createElement("i");n.textContent=String(i+1);var t=document.createElement("span");t.textContent=s.title||"${ko ? "제목 없음" : "Untitled"}";b.appendChild(n);b.appendChild(t);b.onclick=function(){go(i,true);toggle("side","list")};side.appendChild(b)});
+S.forEach(function(s,i){var b=document.createElement("button");var n=document.createElement("i");n.textContent=String(i+1);var t=document.createElement("span");t.textContent=s.title||"${ko ? "제목 없음" : "Untitled"}";b.appendChild(n);b.appendChild(t);b.onclick=function(){if(isRead())goRead(i);else go(i,true);toggle("side","list")};side.appendChild(b)});
 addEventListener("keydown",function(e){if(e.ctrlKey||e.altKey||e.metaKey)return;if(body.classList.contains("side")&&e.target.closest&&e.target.closest("#side")&&/^(Enter| )$/.test(e.key))return;key(e.key,e.shiftKey);if(/^(Arrow|Page| |Home|End|Backspace)/.test(e.key))e.preventDefault()});
-addEventListener("message",function(e){var m=e.data;if(m&&typeof m.cpptKey==="string")key(m.cpptKey,!!m.shift)});
-addEventListener("resize",function(){for(var k in slots)fit(slots[k].firstChild)});
-var wheelAt=0;addEventListener("wheel",function(e){if(e.target.closest&&e.target.closest("#side,#notes"))return;var n=Date.now();if(n-wheelAt<400)return;wheelAt=n;go(cur+(e.deltaY>0?1:-1))},{passive:true});
+// 쪽 창이 넘긴 키 · 누름 — 읽기 보기에서는 쪽을 누르면 다음으로 넘어가지 않고(누름이 오른쪽 화살표로 온다) 굴려 읽는다
+addEventListener("message",function(e){var m=e.data;if(m&&typeof m.cpptKey==="string"&&!(isRead()&&!/^(f|F|r|R|Escape)$/.test(m.cpptKey)))key(m.cpptKey,!!m.shift)});
+addEventListener("resize",function(){for(var k in slots)fit(slots[k].firstChild);if(isRead())pages.forEach(rfit)});
+var wheelAt=0;addEventListener("wheel",function(e){if(isRead()||e.target.closest&&e.target.closest("#side,#notes"))return;var n=Date.now();if(n-wheelAt<400)return;wheelAt=n;go(cur+(e.deltaY>0?1:-1))},{passive:true});
 var hide;addEventListener("mousemove",function(){body.classList.add("ui");clearTimeout(hide);hide=setTimeout(function(){body.classList.remove("ui")},1800)});
-document.getElementById("prev").onclick=function(){go(cur-1)};
-document.getElementById("next").onclick=function(){go(cur+1)};
+document.getElementById("prev").onclick=function(){if(isRead())goRead(rcur-1);else go(cur-1)};
+document.getElementById("next").onclick=function(){if(isRead())goRead(rcur+1);else go(cur+1)};
+document.getElementById("mode").onclick=function(){manual=!isRead();setMode(manual)};
+var onNarrow=function(){if(manual===null)setMode(narrow.matches)};if(narrow.addEventListener)narrow.addEventListener("change",onNarrow);else narrow.addListener&&narrow.addListener(onNarrow);
 document.getElementById("full").onclick=full;
 document.getElementById("note").onclick=function(){toggle("notes","note")};
 document.getElementById("list").onclick=function(){toggle("side","list")};
-addEventListener("hashchange",function(){var n=parseInt(location.hash.slice(1),10);if(n>0)go(n-1,true)});
-var start=parseInt(location.hash.slice(1),10);go(start>0?start-1:0,true);
+addEventListener("hashchange",function(){var n=parseInt(location.hash.slice(1),10);if(n>0){if(isRead())goRead(n-1);else go(n-1,true)}});
+// 처음부터 좁은 화면이면 넘겨 보기 쪽 창을 띄우지 않고 바로 읽기 보기로
+var start=parseInt(location.hash.slice(1),10),first=start>0?Math.min(S.length,start)-1:0;
+if(narrow.matches){cur=first;setMode(true)}else go(first,true);
 })();
 </script>
 </body>

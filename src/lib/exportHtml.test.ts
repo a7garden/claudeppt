@@ -98,6 +98,13 @@ describe("보기 화면", () => {
 		expect(html).toContain(`id="notes"`);
 		expect(html).toContain(`id="side"`);
 	});
+	it("좁은 화면 · 세로 화면이면 읽기 보기로 — 쪽을 세로로 이어 놓고 제목 · 노트를 글로 단다 (R 로 바꾼다)", () => {
+		const html = viewerHtml("t", { w: 1280, h: 720 }, [{ title: "a", html: "<p>a</p>", notes: "말할 것" }], []);
+		expect(html).toContain(`id="read"`);
+		expect(html).toContain(`id="mode"`);
+		expect(html).toContain(`matchMedia("(max-width: 760px), (orientation: portrait) and (max-width: 1100px)")`);
+		expect(html).toContain(`if(narrow.matches){cur=first;setMode(true)}`);
+	});
 });
 
 describe("PPTX · PDF 에서 달라지는 것", () => {
