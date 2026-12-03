@@ -7,6 +7,7 @@
 import { compFile } from "./components";
 import type { Deck, Margins } from "./deck";
 import { describe, type Shape } from "./markup";
+import { isImage } from "./materials";
 import type { Mention } from "./mention";
 import { type Settings, type Template, templateOf } from "./settings";
 
@@ -247,6 +248,11 @@ export function deckOutline(deck: Deck) {
  *               빈 2번 쪽 하나만 채우고 표지(「제목 없음」)는 그대로 두었다. 고칠 것 하나를 짚은 작은 요청은 그것만 고치게 남겨 둔다 */
 export const WHOLE_NOTE = "Scope: the whole presentation (the request box's scope is 「Whole presentation」). The request is about the presentation, not only the slide on screen. When it asks for content, a topic, a story or an improvement, deliver the whole presentation: add the slides it needs (cover, agenda, sections, closing), reorder, split or merge slides, fill empty or placeholder slides, and rework weak slides so the deck reads as one piece. When it names one small thing to change (a color, a word, one element), change just that.";
 
+/** 사람이 붙인 사진인가 — 앱이 만든 표시 그림(marks-*) · 스케치(sketch-*)는 쪽에 넣을 자료가 아니다 */
+const isMaterialPicture = (rel: string) => isImage(rel) && !/(^|\/)(marks|sketch)-[^/]*$/.test(rel);
+/** 붙인 사진을 쪽에 쓰는 법 — Claude 는 이진 파일을 복사하지 못한다. 경로를 그대로 적으면 턴이 끝날 때 앱이 assets/ 로 들인다 (adopt.ts · 2026.12.03) */
+export const PICTURE_NOTE = "To put an attached picture on a slide, use its attachment path as is: src=\"../.claudeppt/attach/<file>\" (or url(...) in CSS). Do not try to copy it into assets/ or ask the person to copy it; you cannot copy binary files, and when this turn ends the app copies every attached picture a slide uses into assets/ and rewrites the path. Pictures attached only to show a look or a problem (screenshots, references) need not be placed.";
+
 /** 한 턴의 요청문 — 사용자 글 · @쪽 멘션 · @판 멘션 · 핀 · 범위 · 지금 보던 쪽 · 프레젠테이션 목차. versions 는 versions.ts versionContext 가 만든 줄.
  *  whole — 범위를 정하지 않은 요청(멘션 · 핀 · 담당 쪽 없음). 부르는 쪽이 정한다 */
 export function turnPrompt(text: string, pins: PinNote[], current: { id: string; no: number } | null, attachments: string[], mentions: Mention[] = [], versions: string[] = [], deck?: Deck, whole = false) {
@@ -273,7 +279,7 @@ export function turnPrompt(text: string, pins: PinNote[], current: { id: string;
 				versions.join("\n"),
 		);
 	}
-	if (attachments.length) parts.push("Attached files (Read them):\n" + attachments.map((a) => "- " + a).join("\n"));
+	if (attachments.length) parts.push("Attached files (Read them):\n" + attachments.map((a) => "- " + a).join("\n") + (attachments.some(isMaterialPicture) ? "\n" + PICTURE_NOTE : ""));
 	if (whole) parts.push(WHOLE_NOTE);
 	if (current) parts.push(`(The person is looking at slide ${current.no}: slides/${current.id}.html${whole ? "; that is where they are, not a limit on the request" : ""})`);
 	if (deck) parts.push(deckOutline(deck));

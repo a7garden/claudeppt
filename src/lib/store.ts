@@ -46,6 +46,7 @@ import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
+import { adoptAttached } from "./adopt";
 import { markedPictures, needsPicture, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { deckTemplate, pageMargins, type PinNote, systemPrompt, turnPrompt } from "./prompt";
@@ -1313,6 +1314,8 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				stage();
 				if (errs.length) patch((t) => ({ ...t, error: [t.error, ...errs].filter(Boolean).join("\n") }));
 			}
+			// 붙인 사진을 쪽에 썼으면 assets/ 로 들이고 경로를 바꾼다 — Claude 는 이진 파일을 복사하지 못한다 (adopt.ts)
+			await adoptAttached(work, fresh).catch((e) => patch((t) => ({ ...t, error: [t.error, String(e)].filter(Boolean).join("\n") })));
 			// 이 턴이 처음 고친 쪽은 이 세션으로 확정한다 — 이미 다른 세션에 확정된 쪽은 그대로 둔다
 			const wrote = new Set(get().turns.find((t) => t.id === turn.id)!.tools.filter((x) => x.name === "Write" || x.name === "Edit" || x.name === "MultiEdit").map((x) => x.file));
 			const bind = { ...get().bind };
