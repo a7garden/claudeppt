@@ -1257,6 +1257,8 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 
 /* ── 처음 화면 ── */
 .home { position: relative; display: grid; min-height: 0; }
+/* 12월 눈 (Snow.tsx) — 화면 위에 깔되 마우스는 받지 않는다 */
+.home > .snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 /* 2026.12.02 : 왼쪽 탐색(가져오기 · 보기 · 폴더) + 오른쪽(주제 줄 · 카드). Library.tsx */
 /* 2026.12.03 : 좁은 창에서 카드 자리를 내주게 왼쪽 칸이 200px 까지 준다 */
 .lib { display: grid; grid-template-columns: clamp(200px, 21vw, 236px) minmax(0, 1fr); min-height: 0; }
