@@ -97,7 +97,7 @@ export function SelChips({ win, info }: { win: React.MutableRefObject<Window | n
 	);
 }
 
-/** 우클릭 메뉴의 컴포넌트 항목 — 여러 개를 골랐으면 그룹으로 묶을 수 있을 때 「컴포넌트 만들기」만 (묶은 그룹이 원본이 된다 · 2026.12.03) */
+/** 우클릭 메뉴의 컴포넌트 항목. 여러 개를 골랐으면 그룹으로 묶을 수 있을 때 「컴포넌트 만들기」만 (묶은 그룹이 원본이 된다 · 2026.12.03) */
 export function compItems(t: T, sel: SelInfo | null, run: (what: CompAct) => void): MenuItem[] {
 	if (!sel) return [];
 	if ((sel.count ?? 1) > 1) return sel.groupable ? [{ label: t("compMake"), kbd: "Ctrl+Alt+K", run: () => run("make") }] : [];

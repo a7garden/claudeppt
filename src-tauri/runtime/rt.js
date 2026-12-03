@@ -2609,7 +2609,7 @@
 		select(g);
 		keep(g);
 	};
-	/** 고른 것을 컴포넌트로 — 여러 개면 먼저 그룹으로 묶고 그 그룹을 원본으로 삼는다 (Figma 「Create component」 · 2026.12.03).
+	/** 고른 것을 컴포넌트로 만든다. 여러 개면 먼저 그룹으로 묶고 그 그룹을 원본으로 삼는다 (Figma 「Create component」 · 2026.12.03).
 	 *  묶기 편집이 앱에 먼저 가야 앱이 쪽 파일에서 그룹을 찾는다. grouped 이면 앱이 묶기와 만들기를 되돌리기 한 걸음으로 잇는다 (store compMake join) */
 	const compSel = () => {
 		if (!sel) return;
