@@ -34,7 +34,7 @@
 //                         · 고른 것을 가로 줄 · 세로 줄 · 격자 틀로 묶기(frameSel · Shift+A) · 틀의 방향 · 간격 · 맞춤 · 열 수(frameSet) · 풀기(unframeKids)
 //   링크 · 대체 텍스트     도형 링크 · 동작 설정(data-link · data-link-hover) · 대체 텍스트(alt · aria-label · data-deco) · 쇼에서 누른 자리의 링크(linkAt)
 //                         확대/축소(data-zoom) 넣기(zoomPut) · 미리 보기 그림 새로 읽기(zoomRefresh) · 「확대/축소」 서식 탭(zoomSet: 돌아가기 · 전환 시간 · 그림)
-//   컴포넌트              인스턴스(data-comp)는 보라 테로 고르고, 고른 것이 든 인스턴스 id 를 서식 알림(sel.comp)에 싣는다. Ctrl+Alt+K 는 앱에 compKey (components.ts · 2026.12.03)
+//   컴포넌트              인스턴스(data-comp)는 보라 테로 고르고, 고른 것이 든 인스턴스 id 를 서식 알림(sel.comp)에 싣는다. Ctrl+Alt+K 는 앱에 compKey, 앱이 「comp」 명령으로 돌려주면 여러 개는 묶어서 compGo (components.ts · 2026.12.03)
 //   라이브 요소           슬라이드 안 <iframe src="../live/…"> (live.js 가 도는 웹 문서) — 썸네일에서 멈추기(pace) · 편집 중 누름 막기 · 굽기 때 지금 모습(liveShot)
 //                         · HTML 내보내기용 그려진 문서(pageHtml)
 //   애니메이션            data-anim 속성 읽기 · 리본 「애니메이션」 명령(anim) · 편집 화면의 차례 번호 · 쇼에서 한 번 누를 때마다 다음 묶음 재생
@@ -2664,6 +2664,16 @@
 		select(g);
 		keep(g);
 	};
+	/** 고른 것을 컴포넌트로 만든다. 여러 개면 먼저 그룹으로 묶고 그 그룹을 원본으로 삼는다 (Figma 「Create component」 · 2026.12.03).
+	 *  묶기 편집이 앱에 먼저 가야 앱이 쪽 파일에서 그룹을 찾는다. grouped 이면 앱이 묶기와 만들기를 되돌리기 한 걸음으로 잇는다 (store compMake join) */
+	const compSel = () => {
+		if (!sel) return;
+		if (!more.length) return post({ t: "compGo" });
+		if (!canGroup()) return post({ t: "notice", key: "compGroupFail" });
+		groupSel();
+		// 흐름 배치에서 자리를 지키며 묶지 못하면 groupSel 이 까닭을 알리고 고른 것이 그대로 남는다
+		if (!more.length) post({ t: "compGo", grouped: true });
+	};
 	const ungroupSel = () => {
 		const g = sel;
 		if (edit || more.length || !canUngroup(g)) return;
@@ -2773,7 +2783,7 @@
 		// 순서 · 맞춤 · 복제 · 지우기 · 목록은 고친 글을 먼저 마친다: 고치는 중인 요소의 번호 길이 바뀌면 글이 엉뚱한 요소에 쓰인다
 		// 고치는 중 잘라내기 · 복사는 고른 글자의 일이다 (Ctrl+X · Ctrl+C 가 웹뷰에서 한다): 상자째 잘라 내지 않는다
 		if ((cmd === "cut" || cmd === "copy") && edit) return clipText(cmd === "cut");
-		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "shapeTo", "points", "ptOp", "group", "ungroup", "distribute", "anim", "fit", "shapeLink", "alt"].includes(cmd) && edit) edit.el.blur();
+		if (["arrange", "alignTo", "dup", "remove", "list", "indent", "dim", "pos", "rotate", "rotateTo", "flip", "shapeTo", "points", "ptOp", "group", "comp", "ungroup", "distribute", "anim", "fit", "shapeLink", "alt"].includes(cmd) && edit) edit.el.blur();
 		if (cmd === "anim") {
 			// 트리거를 이름 없는 개체로 — 그 개체에 이름부터 달고 그 이름을 쓴다
 			if (v && v.trigger && typeof v.trigger === "object") { const el = atPath(v.trigger.path || []); if (!el || el === root) return; return together(() => animCmd({ ...v, trigger: trigName(el) })); }
@@ -2802,6 +2812,7 @@
 		// 판이 고른 범위(whole: 이 슬라이드)로 바꾼다 · v 는 {pairs, whole} (2026.12.03 · 전에는 {from, to} 하나)
 		if (cmd === "paintSwap") { paintWhole = !!v?.whole; return swapPaint(v?.pairs); }
 		if (cmd === "group") return groupSel();
+		if (cmd === "comp") return compSel();
 		if (cmd === "ungroup") return ungroupSel();
 		if (cmd === "frame") return frameSel(v);
 		if (cmd === "frameSet") return frameSet(v);
@@ -4092,8 +4103,9 @@
 		if (ctrl && !e.shiftKey && k === "c") { command("copy"); e.preventDefault(); }
 		else if (ctrl && !e.shiftKey && k === "x") { command("cut"); e.preventDefault(); }
 		else if (ctrl && !e.shiftKey && k === "d") { command("dup"); e.preventDefault(); }
-		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (Figma 와 같은 키 · 2026.12.03). 앱이 쪽 파일 · 원본 파일 · 목차를 쓴다 (store compMake)
-		else if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyK" && !more.length) { flushNudge(); post({ t: "compKey" }); e.preventDefault(); }
+		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (Figma 와 같은 키 · 2026.12.03). 앱이 소유자 창인지 보고 「comp」 명령으로 돌려준다 (compSel).
+		// 여러 개를 골랐어도 보낸다: 공유 참여자 창에서 묶기만 되고 만들기는 안 되는 일이 없도록 묶기는 앱이 허락한 뒤에 한다
+		else if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "KeyK") { flushNudge(); post({ t: "compKey" }); e.preventDefault(); }
 		// 묶기 · 묶음 풀기 (Ctrl+G · Ctrl+Shift+G)
 		else if (ctrl && k === "g") { flushNudge(); command(e.shiftKey ? "ungroup" : "group"); e.preventDefault(); }
 		// Shift+A — 고른 것을 자동 레이아웃 틀로 (Figma 와 같다). 넓게 퍼진 쪽으로 가로 줄 · 세로 줄을 고른다. 둘 이상 골랐을 때만이라 글상자 하나에 대문자 A 를 치는 것과 겹치지 않는다. 한글 입력 중에는 key 가 ㅁ 이라 code 를 본다

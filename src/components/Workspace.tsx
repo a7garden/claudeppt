@@ -1206,9 +1206,11 @@ function Stage() {
 		if (now && m.t === "anims") return void useAnimPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		if (now && m.t === "objs") return void useSelPane.setState({ list: Array.isArray(m.list) ? m.list : [] });
 		// 슬라이드 창이 명령을 하지 않은 까닭 (묶기 · 풀기가 자리를 지키지 못할 때 · rt.js groupFlow). 정해 둔 글만 보인다
-		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
-		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 덱 창에서는 소유자만 만든다
-		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
+		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail" || m.key === "compGroupFail")) return void useDeck.getState().notify(t(m.key));
+		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 덱 창에서는 소유자만 만든다.
+		// 창에 「comp」 명령을 돌려주면 여러 개는 묶은 뒤 compGo 가 온다. grouped 면 묶기와 만들기가 되돌리기 한 걸음이다
+		if (now && m.t === "compKey") return void (!remote && tell(src as Window, { t: "cmd", cmd: "comp" }));
+		if (now && m.t === "compGo") return void (!remote && compAct(src as Window, sid, "make", t, !!m.grouped));
 		// 같은 것 모두 선택 — 키로 불렀는데 더 고를 것이 없을 때만 (rt.js selectSame). 고른 결과는 선택 테두리와 상태 표시줄 「n개 선택」이 보인다
 		if (now && m.t === "sameFound") return void useDeck.getState().notify(t("sameNone"));
 		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
@@ -1383,7 +1385,8 @@ function Stage() {
 			// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
 			...layoutItems(t, sel, cmd),
 			// 컴포넌트 — 만들기 · 인스턴스면 반영 · 되돌리기 · 분리 (CompMenu.tsx · 2026.12.03)
-			...(remote ? [] : compItems(t, sel, (what) => void compAct(win.current, slide.id, what, t))),
+			// 만들기는 창에 맡긴다: 여러 개를 골랐으면 먼저 묶어야 한다 (rt.js compSel)
+			...(remote ? [] : compItems(t, sel, (what) => void (what === "make" ? cmd("comp") : compAct(win.current, slide.id, what, t)))),
 			// 투표 상자 — 모인 표를 비운다 (polls.ts · 2026.12.03). 수가 없으면 두지 않는다
 			// 결과 숨기기 — 발표자가 공개할 때까지 막대 · 수를 감춘다 (2026.12.03)
 			...(!remote && sel?.poll ? [{ label: t("pollHide"), checked: !!sel.pollHide, run: () => cmd("pollHide", !sel.pollHide) }] : []),

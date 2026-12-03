@@ -78,4 +78,20 @@ describe("컴포넌트 store", () => {
 		await st().compMake("a", [0], {});
 		expect(await st().compMake("a", [0, 0], {})).toBeNull();
 	});
+
+	it("여러 개를 골라 만들면 창이 묶은 그룹이 원본이 되고, 되돌리기 한 번에 묶기 전으로 돌아간다", async () => {
+		const two = page(`<div style="position:absolute;left:40px;top:60px;width:80px;height:80px;background:#ccc"></div><p style="position:absolute;left:140px;top:80px">설명</p>`);
+		files.set("s/1.html", two);
+		const deck0 = files.get("deck.json");
+		// 창이 보내는 묶기 편집 (rt.js groupSel): 마지막 것 뒤에 그룹을 넣고 고른 것들을 지운다
+		const g = `<div data-group="" style="position:absolute;left:40px;top:60px;width:140px;height:80px"><div style="position:absolute;left:0px;top:0px;width:80px;height:80px;background:#ccc"></div><p style="position:absolute;left:100px;top:20px">설명</p></div>`;
+		await st().applyDirect("a", [], { t: "batch", ops: [{ path: [1], op: { t: "after", html: g } }, { path: [0], op: { t: "remove" } }, { path: [0], op: { t: "remove" } }] });
+		expect(q("s/1.html", ".slide > *")).toHaveLength(1);
+		const id = (await st().compMake("a", [0], { name: "묶음", join: true }))!;
+		expect(files.get(compFile(id))).toContain("data-group");
+		expect(q("s/1.html", "[data-comp]")[0].querySelector("p")!.getAttribute("data-slot")).toBe("t1");
+		await st().undo();
+		expect(files.get("s/1.html")).toBe(two);
+		expect(files.get("deck.json")).toBe(deck0);
+	});
 });
