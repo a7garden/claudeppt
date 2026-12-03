@@ -54,7 +54,7 @@ import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
-import { openMenu, under } from "./ContextMenu";
+import { type MenuItem, openMenu, under } from "./ContextMenu";
 import { LINE_HEIGHTS, MARKS, nextSize, SIZES, SPACINGS, STD, THEME } from "../lib/textMenu";
 import { LayoutThumb, useDeckLayouts } from "./SlideMaster";
 import { EqEditor, useEq } from "./Equation";
@@ -69,7 +69,7 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
-import { useSelPane } from "./SelPane";
+import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
@@ -80,6 +80,8 @@ export interface SelInfo {
 	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
 	inside?: boolean;
 	inner?: boolean;
+	/** 계층 경로 — 쪽의 첫 개체부터 고른 개체까지 (상태 표시줄 경로 막대 · rt.js trailOf). 여러 개를 골랐으면 null */
+	trail?: { path: number[]; name: ObjRow["name"] }[] | null;
 	/** 고른 것의 자리(자식 번호 길) — 값 칸이 열릴 때 잡아 두는 대상 */
 	target?: number[] | null;
 	editing: boolean;
@@ -151,6 +153,10 @@ export interface SelInfo {
 	/** 그룹으로 묶을 수 있다 · 그룹을 풀 수 있다 */
 	groupable: boolean;
 	grouped: boolean;
+	/** 자동 레이아웃 — 틀로 묶을 수 있다 · 고른 상자의 틀 값(flex · grid 면) · 자동 레이아웃으로 만든 틀이다 (rt.js frameSel · layoutOf) */
+	framable?: boolean;
+	layout?: Layout | null;
+	frame?: boolean;
 	/** 돌리기 전 상자의 왼쪽 위 (쪽 px) · 돌린 각도 0~359 · 뒤집기. turn 은 돌리고 뒤집을 수 있는가 (흐름 배치 요소도 · rt.js turnOf) */
 	x: number;
 	y: number;
@@ -1338,6 +1344,46 @@ function FontList({ t, disabled, current, pick }: { t: Ctx["t"]; disabled: boole
 	);
 }
 
+/** 자동 레이아웃 틀의 값 — 방향 · 간격(px) · 맞춤 · 격자 열 수 (rt.js layoutOf) */
+export interface Layout { dir: "row" | "col" | "grid"; gap: number; align: "start" | "center" | "end" | "stretch"; cols: number }
+const GAPS = [0, 8, 16, 24, 32, 48];
+
+/** 자동 레이아웃 메뉴 — 「자동 레이아웃 추가」(고른 것을 가로 줄 · 세로 줄 · 격자 틀로)와 「자동 레이아웃」(고른 틀의 방향 · 맞춤 · 간격 · 열 수).
+ *  정렬 메뉴와 쪽 우클릭이 함께 쓴다. all 이면 못 쓰는 것도 흐리게 두고(정렬 메뉴), 아니면 쓸 수 있는 것만 (우클릭) · 2026.12.03 #186 */
+export function layoutItems(t: ReturnType<typeof useT>, info: SelInfo | null, send: (cmd: string, v?: unknown) => void, all = false): MenuItem[] {
+	const out: MenuItem[] = [];
+	if (all || info?.framable) out.push({
+		label: t("rbFrameWrap"), disabled: !info?.framable,
+		sub: [
+			{ label: t("rbLayAuto"), kbd: "Shift+A", run: () => send("frame", "auto") },
+			{ label: t("rbLayRow"), run: () => send("frame", "row") },
+			{ label: t("rbLayCol"), run: () => send("frame", "col") },
+			{ label: t("rbLayGrid"), run: () => send("frame", "grid") },
+		],
+	});
+	const L = info?.layout;
+	if (all || L) {
+		const set = (v: Partial<Layout>) => () => send("frameSet", v);
+		const ends: [Layout["align"], string][] = L?.dir === "col" ? [["start", t("rbLayLeft")], ["center", t("rbLayMiddle")], ["end", t("rbLayRight")]] : [["start", t("rbLayTop")], ["center", t("rbLayMiddle")], ["end", t("rbLayBottom")]];
+		const gaps = L && !GAPS.includes(L.gap) ? [...GAPS, L.gap].sort((a, b) => a - b) : GAPS;
+		out.push({
+			label: t("rbAutoLayout"), disabled: !L,
+			sub: !L ? [] : [
+				{ label: t("rbLayRow"), checked: L.dir === "row", run: set({ dir: "row" }) },
+				{ label: t("rbLayCol"), checked: L.dir === "col", run: set({ dir: "col" }) },
+				{ label: t("rbLayGrid"), checked: L.dir === "grid", run: set({ dir: "grid" }) },
+				"-",
+				...ends.map(([a, label]) => ({ label, checked: L.align === a, run: set({ align: a }) })),
+				{ label: t("rbLayStretch"), checked: L.align === "stretch", run: set({ align: "stretch" }) },
+				"-",
+				...gaps.map((g) => ({ label: t("rbLayGap").replace("{n}", String(g)), checked: L.gap === g, run: set({ gap: g }) })),
+				...(L.dir === "grid" ? ["-" as const, ...[1, 2, 3, 4, 5, 6].map((c) => ({ label: t("rbLayCols").replace("{n}", String(c)), checked: L.cols === c, run: set({ cols: c }) }))] : []),
+			],
+		});
+	}
+	return out;
+}
+
 /** 정렬(앞뒤 순서 · 그룹) · 맞춤(하나면 쪽에, 여럿이면 서로에게 · 간격 같게) · 회전: 홈의 그리기와 도형 서식이 함께 쓴다 (PowerPoint 「정렬」) */
 function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const many = (info?.count ?? 0) > 1;
@@ -1351,7 +1397,8 @@ function Arrange({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 					{ label: t("rbBack"), run: () => send("arrange", "back"), disabled: !info?.abs },
 					"-",
 					{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => send("group"), disabled: !info?.groupable },
-					{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => send("ungroup"), disabled: !info?.grouped },
+					{ label: t(info?.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => send("ungroup"), disabled: !info?.grouped },
+					...layoutItems(t, info, send, true),
 					"-",
 					{ label: `${t("rbSelPane")}…`, run: () => useSelPane.getState().setOpen(true) },
 				])}>

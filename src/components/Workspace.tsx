@@ -36,7 +36,7 @@ import { aimAbove, aimAt, badgeAt, MARK, MARK_GLYPH, pinCountKey, pointed, type 
 import { me, type Pin, setStageMorph, useDeck, usePinHot, usePinOpen } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { VersionBar, VersionLens } from "./VersionLens";
-import { FormatBar, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
+import { FormatBar, layoutItems, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
 import { fmtHotkey, textMenuItems } from "../lib/textMenu";
 import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
@@ -48,7 +48,7 @@ import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
-import { SelPane, useSelPane } from "./SelPane";
+import { hoverObj, objLabel, type ObjRow, SelPane, SelTrail, useSelPane } from "./SelPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
@@ -1189,7 +1189,7 @@ function Stage() {
 		if (!slide) return;
 		if (preview) return openMenu(e, previewItems(t));
 		const st = useDeck.getState();
-		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; textEdit?: boolean; pt?: PtHit | null } }).__deck;
+		const hit = (e.nativeEvent as MouseEvent & { __deck?: { x: number; y: number; path: number[] | null; tag: string; text: string; textEdit?: boolean; pt?: PtHit | null; stack?: { path: number[]; name: ObjRow["name"]; depth: number; on: boolean }[] } }).__deck;
 		// 점 편집 중 점 · 선분을 우클릭했다 — PowerPoint 처럼 점 편집 메뉴만 연다 (rt.js ptOp · 2026.12.02)
 		if (hit?.pt && mode === "edit" && !flow && !compare) return openMenu(e, ptItems(hit.pt, t, (v) => cmd("ptOp", v)));
 		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
@@ -1206,7 +1206,15 @@ function Stage() {
 		if (hit?.textEdit && mode === "edit" && !flow && !compare) {
 			return openMenu(e, textMenuItems(t, selNow.current, cmd, themeVars, fonts, () => useFind.getState().show("link")));
 		}
+		// 그 자리에 겹친 개체들 — 감싼 카드 · 묶음과 뒤에 깔린 판까지 바깥부터 안쪽 차례로. 깊이 든 요소를 두 번 누르기 · Esc 없이 바로 고른다
+		// (Figma 「레이어 선택」 · 2026.12.03). 줄에 머무르면 쪽에서 그 개체에 테가 뜬다
+		const stack = mode === "edit" && !flow && !compare ? hit?.stack ?? [] : [];
+		const pickItems: MenuItem[] = stack.length > 1 ? [{
+			label: t("selectAt"),
+			sub: stack.map((o) => ({ label: "\u2003".repeat(Math.min(o.depth, 6)) + objLabel(o.name, t), checked: o.on, run: () => tell(win.current, { t: "panePick", path: o.path }), hover: (on: boolean) => hoverObj(win.current, on ? o.path : null) })),
+		}] : [];
 		openMenu(e, [
+			...pickItems,
 			...(hit?.path?.length && !flow && !compare ? [{ label: `${t("askEl")} · ${tagWord(hit.tag)}`, run: () => askAbout(hit.x, hit.y, { tag: hit.tag, text: hit.text, path: hit.path }) }] : []),
 			{ label: t("mention"), run: () => st.mentionSlide(i + 1) },
 			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),
@@ -1215,7 +1223,9 @@ function Stage() {
 				{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
 				...(selNow.current?.abs ? [{ label: t("rbFront"), run: () => cmd("arrange", "front") }, { label: t("rbBack"), run: () => cmd("arrange", "back") }] : []),
 				...(selNow.current?.groupable ? [{ label: t("rbGroup"), kbd: "Ctrl+G", run: () => cmd("group") }] : []),
-				...(selNow.current?.grouped ? [{ label: t("rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+				...(selNow.current?.grouped ? [{ label: t(selNow.current.frame ? "rbFrameUnwrap" : "rbUngroup"), kbd: "Ctrl+Shift+G", run: () => cmd("ungroup") }] : []),
+				// 자동 레이아웃 — 고른 것을 틀로 묶기 · 고른 틀의 방향 · 맞춤 · 간격 (Ribbon.tsx layoutItems · 2026.12.03 #186)
+				...layoutItems(t, selNow.current, cmd),
 				// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
 				...(selNow.current ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
 				// 여러 개를 골랐으면 고른 것 모두를 지운다 (Delete 와 같다). 하나를 골랐어도 Delete 와 같은 범위로 — 상자 안 글을 눌렀으면 상자째
@@ -1313,7 +1323,8 @@ function Stage() {
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
-			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })} />
+			<StageStatus fit={fit} scale={scale} hint={preview || compare ? "" : stageHint(t, { tool, flow, sel: selInfo, placing })}
+				lead={mode === "edit" && tool === "select" && !preview && !compare && !flow && selInfo?.trail?.length ? <SelTrail win={win} trail={selInfo.trail} /> : null} />
 			</div>
 		</section>
 	);

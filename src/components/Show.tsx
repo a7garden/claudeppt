@@ -241,7 +241,8 @@ const Keys = ({ text }: { text: string }) => <>{text.split(/\[([^\]]+)\]/).map((
 
 // 2026.12.01 : 상태 표시줄의 단추를 모두 아이콘으로 — PowerPoint 상태 표시줄처럼. 글자 단추(한 장씩 · 이어 보기 · 여러 슬라이드 · 발표자 메모 · 슬라이드 쇼)가
 //              조작 안내 자리를 밀어내 좁은 창에서는 안내가 보이지 않았다. 이름은 마우스를 올리면 보인다
-export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; hint?: string }) {
+/** lead — 조작 안내 앞에 둘 것 (고른 개체의 계층 경로 막대 · SelPane.tsx SelTrail) */
+export function StageStatus({ fit, scale, hint, lead }: { fit: number; scale: number; hint?: string; lead?: React.ReactNode }) {
 	const t = useT();
 	const n = useDeck((s) => s.deck?.slides.length || 0);
 	const current = useDeck((s) => s.current);
@@ -253,6 +254,8 @@ export function StageStatus({ fit, scale, hint }: { fit: number; scale: number; 
 		<div className="stage-status" role="toolbar" aria-label={t("viewBar")}>
 			<span className="dim mono">{t("slideOf").replace("{n}", String(Math.min(current + 1, n))).replace("{m}", String(n))}</span>
 			<i className="sep" />
+			{lead}
+			{lead && <i className="sep" />}
 			{/* 조작 안내 — 자리를 고정해 글이 바뀌어도 옆 단추가 움직이지 않는다. 좁으면 끝을 줄여 보이고, 올리면 전체 글 */}
 			<span className="st-hint" role="status" title={hint?.replace(/[[\]]/g, "")}>{hint && <Keys text={hint} />}</span>
 			<button aria-pressed={notes} onClick={toggleNotes} title={`${t("notes")}: ${t("notesHint")}`} aria-label={t("notes")}>

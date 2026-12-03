@@ -9,7 +9,8 @@ import { api } from "../lib/api";
 import { tNow } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 
-export type MenuItem = { label: string; run?: () => void; kbd?: string; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuItem[] } | "-";
+/** hover — 그 줄에 마우스 · 방향키가 머무는 동안 true, 떠나면 false (우클릭 「개체 선택」이 쪽에서 그 개체에 테를 그린다 · 2026.12.03) */
+export type MenuItem = { label: string; run?: () => void; kbd?: string; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuItem[]; hover?: (on: boolean) => void } | "-";
 
 const useMenu = create<{ at: { x: number; y: number } | null; items: MenuItem[] }>(() => ({ at: null, items: [] }));
 const close = () => useMenu.setState({ at: null, items: [] });
@@ -134,6 +135,13 @@ export function ContextMenu() {
 	const opened = sub != null ? list[sub] : undefined;
 	const subItems = opened && opened !== "-" ? opened.sub : undefined;
 	const subLive = subItems ? enabled(subItems) : [];
+	// 밝힌 줄의 hover — 줄이 바뀌거나 메뉴가 닫히면 앞 줄의 것을 끈다
+	const lit = at ? (subItems ? subItems[subSel] : sub == null ? list[sel] : undefined) : undefined;
+	const litHover = lit && lit !== "-" ? lit.hover : undefined;
+	useEffect(() => {
+		litHover?.(true);
+		return () => litHover?.(false);
+	}, [litHover]);
 
 	// 화면 끝에서 열면 안쪽으로 접어 넣는다
 	useLayoutEffect(() => {

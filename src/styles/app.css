@@ -385,6 +385,13 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .stage-status .st-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
 .stage-status .st-hint kbd { display: inline-block; margin: 0 3px 0 0; padding: 0 4px; font: 11px/16px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--hair); border-bottom-width: 2px; border-radius: 4px; }
 .stage-status .sep { width: 1px; height: 14px; margin: 0 6px; background: var(--hair); }
+/* 계층 경로 막대 (SelPane.tsx SelTrail) — 좁으면 바깥 단계부터 줄이고, 고른 개체(맨 끝)는 끝까지 보인다 */
+.stage-status .sel-trail { display: flex; align-items: center; min-width: 0; max-width: 55%; flex-shrink: 1; overflow: hidden; }
+.stage-status .sel-trail .crumb { display: flex; align-items: center; min-width: 24px; flex-shrink: 1; }
+.stage-status .sel-trail .crumb:last-child { flex-shrink: 0; }
+.stage-status .sel-trail .crumb > i { margin: 0 1px; color: var(--faint); font-style: normal; }
+.stage-status .sel-trail button { display: block; max-width: 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
+.stage-status .sel-trail button[aria-current] { color: var(--text); }
 /* 2026.12.01 : 단추는 모두 아이콘 — 26×22 칸. 켠 것(보기 · 메모 · 창에 맞춤)은 옅은 바탕으로 */
 .stage-status button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 26px; height: 22px; padding: 0 5px; border-radius: 5px; color: var(--dim); font-size: 12px; }
 .stage-status button:hover { color: var(--text); background: var(--hair); }
