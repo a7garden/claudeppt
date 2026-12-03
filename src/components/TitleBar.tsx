@@ -56,7 +56,9 @@ async function leaveOk(to: "home" | "quit"): Promise<boolean> {
 
 export default function TitleBar() {
 	const t = useT();
-	const deck = useDeck((s) => s.deck);
+	// 덱 전체가 아니라 제목만 — 덱을 고칠 때마다 제목 줄 · 내보내기 메뉴가 다시 그려지지 않게
+	const deck = useDeck((s) => !!s.deck);
+	const title = useDeck((s) => s.deck?.title ?? "");
 	const versions = useDeck((s) => s.versions);
 	const releases = useDeck((s) => s.releases);
 	const close = useDeck((s) => s.closeProject);
@@ -127,13 +129,13 @@ export default function TitleBar() {
 						<input
 							ref={titleRef}
 							className="title"
-							defaultValue={deck.title}
+							defaultValue={title}
 							readOnly={remote}
-							key={deck.title}
-							size={Math.max(4, deck.title.length + 1)}
+							key={title}
+							size={Math.max(4, title.length + 1)}
 							aria-label={t("name")}
-							onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { (e.target as HTMLInputElement).value = deck.title; (e.target as HTMLInputElement).blur(); } }}
-							onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== deck.title) saveDeck({ ...deck, title: v }); }}
+							onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { (e.target as HTMLInputElement).value = title; (e.target as HTMLInputElement).blur(); } }}
+							onBlur={(e) => { const v = e.target.value.trim(), d = useDeck.getState().deck; if (d && v && v !== d.title) saveDeck({ ...d, title: v }); }}
 						/>
 						{!remote && <DeckMenu titleRef={titleRef} />}
 						{head && (

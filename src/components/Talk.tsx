@@ -552,15 +552,16 @@ function Composer() {
 	};
 	// 지난 요청 — ↑ ↓ 로 꺼낸다. 이 덱의 내 요청을 오래된 차례로, 같은 글이 잇따르면 하나로.
 	// at 은 꺼내 보는 자리(null 이면 쓰던 글), draft 는 꺼내기 전에 쓰던 글 — 맨 아래로 내려오면 되살린다
-	const allTurns = useDeck((s) => s.turns);
-	const asked = useMemo(() => {
+	// 꺼낼 때 그 자리에서 센다. 대화를 구독하면 답이 흘러오는 동안(30ms마다) 요청칸 전체가 다시 그려져 치는 글이 늦게 따라왔다 (2026.12.03)
+	const askedNow = () => {
 		const out: string[] = [];
-		for (const x of allTurns) if (x.request?.trim() && (!x.by || x.by === meName) && out.at(-1) !== x.request) out.push(x.request);
+		for (const x of useDeck.getState().turns) if (x.request?.trim() && (!x.by || x.by === meName) && out.at(-1) !== x.request) out.push(x.request);
 		return out;
-	}, [allTurns, meName]);
+	};
 	const recall = useRef<{ at: number; draft: string } | null>(null);
 	/** 지난 요청 d 칸(−1 위 · +1 아래)으로. 움직였으면 true */
 	const walk = (d: -1 | 1) => {
+		const asked = askedNow();
 		const r = recall.current;
 		const at = (r ? r.at : asked.length) + d;
 		if (at < 0 || at > asked.length || (!r && d > 0)) return false;
