@@ -2379,6 +2379,9 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-layouts .lt { position: relative; display: block; width: 96px; height: 54px; overflow: hidden; background: var(--bg); outline: 1px solid var(--hair-2); }
 .rb-layouts .lt i { position: absolute; border: 1px dashed var(--faint); }
 .rb-layouts .lt i.ti { border-style: solid; border-color: var(--dim); }
+/* 원본 그대로 들인 틀 — 틀 파일을 줄여 그린다 (SlideMaster WholeThumb · 2026.12.03) */
+.lt.whole iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.lt.whole img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .rb-layouts .ln { text-align: center; white-space: nowrap; }
 .rb-menu-sep { height: 1px; margin: 6px 0; background: var(--hair); }
 .rb-menu-row { width: 100%; justify-content: flex-start !important; padding: 0 8px !important; }
@@ -2455,6 +2458,16 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-bar { position: absolute; left: 7px; right: 16px; bottom: 3px; height: 3px; border-radius: 1px; outline: 1px solid var(--hair); }
 .rb-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: 232px; padding: 10px; border-radius: var(--r-float); background: var(--raise-2); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); }
 .rb-menu h4 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: var(--faint); }
+/* 리본 「삽입 › 컴포넌트」 (CompMenu.tsx) — 줄마다 이름 칸(바로 고친다) · 넣기 · 삭제 */
+.rb-menu.comp-menu { width: 280px; }
+.comp-menu .comp-empty { margin: 0 0 4px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.comp-menu .comp-list { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.comp-menu .comp-list li { display: flex; align-items: center; gap: 4px; }
+.comp-menu .comp-list input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
+.comp-menu .comp-list button { height: 26px; padding: 0 10px; font-size: 12px; border-radius: var(--r-ctl); color: var(--text); outline: 1px solid var(--hair); }
+.comp-menu .comp-list button:hover { background: var(--hair-2); }
+.comp-menu .comp-list button.danger { padding: 0 8px; color: var(--dim); outline: none; }
+.comp-menu .rb-foot button { height: 26px; padding: 0 10px; font-size: 12px; border-radius: var(--r-ctl); color: var(--accent); }
 .rb-sw { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
 .ribbon .rb-sw button { height: 24px; min-width: 0; padding: 0; border-radius: 5px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
 .ribbon .rb-sw button:hover { outline: 2px solid var(--text); }
@@ -2690,7 +2703,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 샘플 템플릿 미리 보기 안내는 한 문장이라 자르지 않고 줄을 바꾼다 — 위 줄은 긴 파일 이름을 자르는 것 (2026.12.02) */
 .tpl-apply { flex: none; height: 30px; margin-top: 4px; padding: 0 14px; border-radius: var(--r-ctl); background: var(--text); color: var(--bg); font-weight: 600; }
 .tpl-apply:hover { opacity: 0.9; }
-.tpl-acts { display: flex; align-items: center; gap: 8px; }
+.tpl-acts { justify-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.tpl-acts button { white-space: nowrap; }
 .tpl-acts:empty { display: none; }
 .tpl-reset { height: 30px; margin-top: 4px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--dim); box-shadow: inset 0 0 0 1px var(--hair-2); }
 .tpl-reset:hover { color: var(--text); background: var(--raise); }
@@ -2723,6 +2737,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .swatch.add:hover { color: var(--text); border-color: var(--dim); }
 /* 견본 — 1280×720 쪽을 그대로 그려 줄인다(192 / 1280 = 0.15). 크기 · 여백이 실제 비율로 보인다 */
 .specimen { position: relative; width: 192px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; outline: 1px solid var(--hair); }
+/* 원본 그대로 들인 PPTX 템플릿의 썸네일 — 원본 첫 쪽 (TplPick OrigThumb · 2026.12.03) */
+.cover.orig { padding: 0 !important; display: block; background: var(--well); }
+.orig-thumb { position: absolute; inset: 0; display: block; overflow: hidden; }
+.orig-thumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.specimen.orig { display: block; }
+.specimen.orig .cover { position: absolute; inset: 0; margin: 0; outline: 0; aspect-ratio: auto; border-radius: 0 !important; }
 .sp-page { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; box-sizing: border-box; transform: scale(0.15); transform-origin: 0 0; display: flex; flex-direction: column; }
 .sp-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
 .sp-li { display: flex; gap: 16px; align-items: center; margin-bottom: 18px; }

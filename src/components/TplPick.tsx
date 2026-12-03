@@ -3,6 +3,9 @@
 //   표지는 템플릿의 바탕 · 글자색 · 강조색 · 제목 글꼴 · 보조 색으로 그리고, 적고 있는 주제를 제목 자리에 넣는다. 만들 프레젠테이션의 첫 쪽을 미리 보는 셈이다.
 //   템플릿은 몇 벌 안 되므로 접지 않고 다 펼친다(라디오 · ← → 로 옮긴다). 많아지면 줄이 옆으로 흐른다.
 import { open } from "@tauri-apps/plugin-dialog";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, deckUrl, join } from "../lib/api";
+import { SLIDE_SANDBOX } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import type { Template } from "../lib/settings";
 import { addTemplateFromPath, TEMPLATE_EXT } from "../lib/templates";
@@ -80,7 +83,45 @@ export function TplChip({ tpl, open, onToggle }: { tpl: Template; open: boolean;
 }
 
 /** 템플릿 한 벌의 표지 (처음 화면 · 설정 › 템플릿 갤러리) — 강조 막대 · 제목(제목 글꼴) · 부제 자리에 본문 글꼴 이름 · 보조 색 점 */
+/** 원본 그대로 들인 PPTX 템플릿의 첫 쪽 — 들일 때 풀어 둔 장표 폴더(templates/<id>)를 처음 화면 카드처럼 잠깐 열어 그린다 (2026.12.03).
+ *  색 · 글꼴만 그린 표지는 원본과 딴판이었다. 폴더가 없으면(옛 꼴) onFail 로 보통 표지를 쓰게 한다 */
+export function OrigThumb({ rel, onFail }: { rel: string; onFail: () => void }) {
+	const ref = useRef<HTMLSpanElement>(null);
+	const [w, setW] = useState(0);
+	const [src, setSrc] = useState<{ url: string; size: { w: number; h: number } } | null>(null);
+	useLayoutEffect(() => {
+		const el = ref.current!;
+		const ro = new ResizeObserver(() => setW(el.clientWidth));
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
+	useEffect(() => {
+		let gone = false;
+		(async () => {
+			const dir = join((await api.paths()).data, ...rel.split("/").slice(0, 2));
+			const d = JSON.parse(await api.readText(dir, "deck.json"));
+			const first = d?.slides?.[0]?.file;
+			if (!first) throw new Error("no slide");
+			// deck:// 은 열어 둔 프로젝트만 내준다 — 잠깐 열어 id 만 받고 감시는 바로 끈다 (Library DeckThumb 와 같다)
+			const id = await api.open(dir);
+			api.close(id).catch(() => {});
+			if (!gone) setSrc({ url: deckUrl(id, first), size: d.size || { w: 1280, h: 720 } });
+		})().catch(() => { if (!gone) onFail(); });
+		return () => { gone = true; };
+	}, [rel]);
+	const h = (w * 9) / 16;
+	const k = src ? Math.min(w / src.size.w, h / src.size.h) : 0;
+	return (
+		<span className="orig-thumb" ref={ref}>
+			{src && w > 0 && <iframe src={src.url} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={src.size.w} height={src.size.h}
+				style={{ transform: `translate(${(w - src.size.w * k) / 2}px, ${(h - src.size.h * k) / 2}px) scale(${k})` }} />}
+		</span>
+	);
+}
+
 export function Cover({ tpl, title }: { tpl: Template; title: string }) {
+	const [fail, setFail] = useState(false);
+	if (tpl.original && !fail) return <span className="cover orig" aria-hidden><OrigThumb rel={tpl.original} onFail={() => setFail(true)} /></span>;
 	const pad = clamp(tpl.margin * K, 9, 16);
 	const head = tpl.headFont || tpl.font;
 	const sub = `color-mix(in srgb, ${tpl.ink} 62%, ${tpl.paper})`;

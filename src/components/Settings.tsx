@@ -419,7 +419,6 @@ function Templates({ onClose }: { onClose: () => void }) {
 								? <span className="on">{t("tplNewUses")}</span>
 								: <button onClick={() => useForNew(owned?.id ?? addPreset(peek).id)} title={owned ? t("tplRecUseOwned").replace("{name}", owned.name) : t("tplRecUseAdd")}>{t("useForNew")}</button>)
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
-							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
 						</div>
 						{/* 큰 단추 한 줄 — 샘플을 고쳤으면 그 오른쪽에 「원래대로」 (사용자 · 2026.12.03) */}
 						<div className="tpl-acts">
@@ -434,7 +433,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 							{peek && s.sampleEdits?.[peek.id] && <button className="tpl-reset" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
 						</div>
 					</div>
-					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}><Specimen sh={sh} /></div>
+					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}>{sh.original ? <span className="specimen orig"><Cover tpl={sh} title={sh.name} /></span> : <Specimen sh={sh} />}</div>
 				</div>
 				{!!sh.starter?.length && <StarterStrip sh={sh} />}
 
