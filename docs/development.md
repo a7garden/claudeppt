@@ -31,7 +31,7 @@ cd src-tauri && cargo check
 - 설치된 앱은 켤 때와 1시간마다 `releases/latest/download/latest.json` 을 보고 새 버전이면 제목 줄에 「업데이트 <번호>」 칩이 서고, 처음 찾은 버전은 업데이트 내용을 저절로 편다.
   **자동 설치**(기본 켬)면 뒤에서 내려받아 두었다가 쉬는 틈에 저절로 설치하고 다시 켠다: 앱 안 Claude · 내보내기 같은 일이 없고, 앱 밖 Claude Code 가 2분 넘게 조용하고, 창을 2분 넘게 떠나 있었거나 5분 넘게 손대지 않았을 때(슬라이드 · 입력칸에 커서가 있으면 기다린다). 다시 켜면 열어 두었던 덱을 다시 연다.
   칩의 「설치하고 다시 켜기」로 바로 받을 수도 있다. 창으로 돌아왔을 때 30분 넘게 안 봤으면 한 번 더 본다. 「설정 › 업데이트」에서 자동 확인 · 자동 설치를 끄고 켠다. 개발 실행에서는 확인하지 않는다.
-- 업데이트 주소는 `tauri.conf.json` 의 `plugins.updater.endpoints` (`a7garden/decko` 의 최신 릴리즈).
+- 업데이트 주소는 `tauri.conf.json` 의 `plugins.updater.endpoints` (`deckoparty/decko` 의 최신 릴리즈).
 - 서명 키는 `~/.tauri/decko.key`(비밀번호 없음). 저장소 비밀 `TAURI_SIGNING_PRIVATE_KEY` 에 같은 내용을 넣는다.
 - 저장소 비밀이 없으면 CI 는 빌드를 건너뛴다. 그때는 키가 있는 PC 에서 서명 키를 주고 `npm run tauri build` 를 돌린 뒤 `git push origin main && node tools/release-local.mjs`: 설치 파일 · 서명 · `latest.json` 을 `v<버전>` 릴리즈로 올린다 (2026.11.18 0.1.1 을 이 길로 냈다).
   **키를 잃으면 이미 깔린 앱은 더는 업데이트를 받지 못한다**: 공개 키가 앱 안에 박혀 있다.

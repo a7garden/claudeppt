@@ -6,7 +6,7 @@
 
 **AI 에이전트와 함께 만드는 발표 자료**
 
-[내려받기](https://github.com/a7garden/decko/releases/latest) &nbsp;·&nbsp; [사용 설명서](docs/guide.md) &nbsp;·&nbsp; [업데이트 내역](CHANGELOG.md)
+[decko.party](https://decko.party) &nbsp;·&nbsp; [내려받기](https://github.com/deckoparty/decko/releases/latest) &nbsp;·&nbsp; [사용 설명서](docs/guide.md) &nbsp;·&nbsp; [업데이트 내역](CHANGELOG.md)
 
 <br>
 
@@ -58,7 +58,7 @@
 
 ## 시작하기
 
-1. [최신 버전](https://github.com/a7garden/decko/releases/latest)을 내려받아 설치해요.
+1. [최신 버전](https://github.com/deckoparty/decko/releases/latest)을 내려받아 설치해요.
 2. 주제를 적거나 자료 파일을 끌어 놓아요.
 3. <kbd>Ctrl</kbd>+<kbd>E</kbd>로 내보내요.
 
@@ -71,4 +71,4 @@ Windows 10 · 11, [Claude Code](https://claude.com/claude-code), [Git](https://g
 
 [사용 설명서](docs/guide.md) · [버전과 브랜치](docs/history.md) · [PPTX 내보내기](docs/pptx.md) · [움직이는 슬라이드](docs/web.md) · [공유](docs/sharing.md) · [터미널에서 쓰기](docs/claude-code.md) · [추가 기능](docs/extensions.md)
 
-버그와 제안은 [이슈](https://github.com/a7garden/decko/issues)로 알려 주세요. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 보안 문제는 [SECURITY.md](SECURITY.md)에 있어요. [MIT 라이선스](LICENSE)
+버그와 제안은 [이슈](https://github.com/deckoparty/decko/issues)로 알려 주세요. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 보안 문제는 [SECURITY.md](SECURITY.md)에 있어요. [MIT 라이선스](LICENSE)
