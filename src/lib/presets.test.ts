@@ -52,3 +52,16 @@ describe("시작 쪽 (starters.ts)", () => {
 		expect(normalizeTemplate(dev).starter?.length).toBe(dev.starter!.length);
 	});
 });
+
+describe("샘플 줄 (2026.12.03)", () => {
+	it("내 템플릿에 들인 샘플도 샘플 줄에 남고, 복사본도 그 샘플의 견본 글을 쓴다", async () => {
+		const { freshPresets, sampleIdOf, sampleText } = await import("./presets");
+		const all = presets("ko").map((p) => p.id);
+		expect(all).toEqual(["rec-dev-portfolio", "rec-design-portfolio", "rec-interview-intro"]);
+		const s = { lang: "ko", templates: [{ id: "rec-dev-portfolio" }, { id: "rec-dev-portfolio-ab12cd" }] } as never;
+		expect(freshPresets(s).map((p) => p.id)).toEqual(all);
+		expect(sampleIdOf("rec-dev-portfolio-ab12cd")).toBe("rec-dev-portfolio");
+		expect(sampleText("rec-dev-portfolio-ab12cd", "ko")?.title).toBe(sampleText("rec-dev-portfolio", "ko")?.title);
+		expect(sampleIdOf("t9x8y7")).toBeNull();
+	});
+});

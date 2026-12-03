@@ -53,10 +53,9 @@ export async function addTemplateFromPath(path: string): Promise<Template> {
 }
 
 /** 샘플 템플릿(presets.ts)을 설정에 들인다 — id 를 그대로 둬서 이미 들였으면 그것을 돌려준다(두 벌이 되지 않게) */
+/** 샘플을 내 템플릿으로 복사한다. 2026.12.03 : 새 id(샘플 id-꼬리)로 — 샘플은 샘플 줄에 그대로 남고, 같은 샘플을 여러 번 들일 수 있다 */
 export function addPreset(p: Template): Template {
-	const have = useSettings.getState().s.templates.find((x) => x.id === p.id);
-	if (have) return have;
-	const t = { ...normalizeTemplate(p), id: p.id, name: freeName(p.name) };
+	const t = { ...normalizeTemplate(p), id: `${p.id}-${templateId().slice(1)}`, name: freeName(p.name) };
 	useSettings.getState().set((x) => ({ ...x, templates: [...x.templates, t] }));
 	return t;
 }

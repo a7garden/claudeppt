@@ -268,12 +268,13 @@ function Templates() {
 	const notify = useDeck((x) => x.notify);
 	const [edit, setEdit] = useState(() => (deck?.template && s.templates.some((x) => x.id === deck.template) ? deck.template : s.template));
 	// 샘플 템플릿(presets.ts)은 누르면 미리 보기만 한다 — 「내 템플릿에 추가」를 누르거나 한 칸이라도 고치면 설정에 들어가 처음 화면에도 보인다 (2026.12.02).
-	//   눌러 보기만 해도 들어가던 때는 둘러본 것이 모두 처음 화면 템플릿 줄에 쌓였다. 들일 때 id 를 그대로 두므로 고치던 칸이 이어서 같은 템플릿을 고친다
+	//   눌러 보기만 해도 들어가던 때는 둘러본 것이 모두 처음 화면 템플릿 줄에 쌓였다. 고치면 복사본으로 옮겨 가(put) 고치던 칸이 이어서 그 복사본을 고친다
 	const recs = freshPresets(s);
 	const peek = recs.find((x) => x.id === edit);
 	const sh = peek || s.templates.find((x) => x.id === edit) || s.templates[0];
 	const nameRef = useRef<HTMLInputElement>(null);
-	const put = (p: Partial<Template>) => peek ? void addPreset({ ...peek, ...p }) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
+	// 샘플을 고치면 복사본이 내 템플릿에 들어가고, 이어서 그 복사본을 고친다 (샘플은 그대로 · 2026.12.03)
+	const put = (p: Partial<Template>) => peek ? setEdit(addPreset({ ...peek, ...p }).id) : set((x) => ({ ...x, templates: x.templates.map((y) => (y.id === sh.id ? { ...y, ...p } : y)) }));
 	const add = (from: Template, name: string) => {
 		const n: Template = { ...from, id: templateId(), name };
 		set((x) => ({ ...x, templates: [...x.templates, n] }));
