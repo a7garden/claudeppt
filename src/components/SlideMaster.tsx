@@ -38,7 +38,7 @@ export function SlideMaster() {
 }
 
 
-export interface LayoutView { id: string; label: string; file?: string; section: string; phs: ReturnType<typeof phsOf> }
+export interface LayoutView { id: string; label: string; file?: string; whole?: boolean; section: string; phs: ReturnType<typeof phsOf> }
 /** 프레젠테이션 레이아웃 — 이름 · 틀 HTML · 개체 틀 자리 (차례대로). 파일인 틀은 읽어야 해서 한 박자 늦게 찬다 */
 export function useDeckLayouts(): LayoutView[] {
 	const deck = useDeck((s) => s.deck);
@@ -52,7 +52,7 @@ export function useDeckLayouts(): LayoutView[] {
 		let on = true;
 		void Promise.all(layoutList(deck).map(async (l): Promise<LayoutView> => {
 			const section = (await layoutSection(dir, deck, l.id)) ?? "";
-			return { id: l.id, file: l.file, label: layoutLabel(l, (x) => tNow(`lay_${x}` as Key)), section, phs: phsOf(section, deck.size) };
+			return { id: l.id, file: l.file, whole: l.whole, label: layoutLabel(l, (x) => tNow(`lay_${x}` as Key)), section, phs: phsOf(section, deck.size) };
 		})).then((v) => { if (on) setViews(v); });
 		return () => { on = false; };
 	}, [key, rev, dir, lang]);
@@ -60,8 +60,30 @@ export function useDeckLayouts(): LayoutView[] {
 }
 
 /** 개체 틀 자리 그림 — 레이아웃 갤러리와 같은 칠 (리본 .rb-layouts 의 .lt) */
-export function LayoutThumb({ phs }: { phs: LayoutView["phs"] }) {
+export function LayoutThumb({ phs, file, whole }: { phs: LayoutView["phs"]; file?: string; whole?: boolean }) {
+	if (whole && file) return <WholeThumb file={file} />;
 	return <span className="lt">{phs.map((p, k) => <i key={k} className={p.name === "title" ? "ti" : undefined} style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${p.w}%`, height: `${p.h}%` }} />)}</span>;
+}
+
+/** 원본 그대로 들인 틀(whole)은 점선 자리 대신 틀 파일을 그대로 그린다 — 원본 쪽 모양이 보여야 고를 수 있다 (사용자 · 2026.12.03) */
+function WholeThumb({ file }: { file: string }) {
+	const id = useDeck((s) => s.id);
+	const size = useDeck((s) => s.deck?.size) ?? { w: 1280, h: 720 };
+	const rev = useLayer((s) => s.rev);
+	const ref = useRef<HTMLSpanElement>(null);
+	const [w, setW] = useState(0);
+	useEffect(() => {
+		const el = ref.current!;
+		const ro = new ResizeObserver(() => setW(el.clientWidth));
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
+	const k = w / size.w;
+	return (
+		<span className="lt whole" ref={ref}>
+			{id && w > 0 && <iframe key={rev} src={deckUrl(id, file)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} style={{ transform: `scale(${k})` }} />}
+		</span>
+	);
 }
 
 const W = 640;
@@ -304,7 +326,7 @@ function Master({ onClose }: { onClose: () => void }) {
 						{views.map((v) => (
 							<li key={v.id} role="option" aria-selected={!isMaster && v.id === sel?.id} onClick={() => setSelId(v.id)} onDoubleClick={() => setNaming(v.id)}
 								onContextMenu={(e) => { setSelId(v.id); openMenu(e, [{ label: t("msDupLayout"), run: () => void dup() }, { label: t("rename"), run: () => setNaming(v.id) }, { label: t("delete"), disabled: used.has(v.id) || list.length <= 1, run: () => void remove() }]); }}>
-								<LayoutThumb phs={v.phs} />
+								<LayoutThumb phs={v.phs} file={v.file} whole={v.whole} />
 								{naming === v.id
 									? <input className="field" autoFocus defaultValue={v.label} aria-label={t("rename")}
 										onBlur={(e) => void rename(v.id, e.target.value)}

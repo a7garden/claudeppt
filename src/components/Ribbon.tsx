@@ -928,7 +928,7 @@ function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (i
 		<div className="rb-layouts">
 			{views.map((l) => (
 				<button key={l.id} aria-pressed={current === l.id} onClick={() => pick(l.id)} title={l.label}>
-					<LayoutThumb phs={l.phs} />
+					<LayoutThumb phs={l.phs} file={l.file} whole={l.whole} />
 					<span className="ln">{l.label}</span>
 				</button>
 			))}
