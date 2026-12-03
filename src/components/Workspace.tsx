@@ -63,7 +63,7 @@ import { FindBar, useFind } from "./Find";
 import { compAct, compItems } from "./CompMenu";
 import { PaintBox } from "./Paints";
 import { useZoomThumbs } from "./Zoom";
-import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
+import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
@@ -938,7 +938,10 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 				// 층은 이 쪽 창이 따로 읽어 늦게 깔 수 있다 — 구울 그림에 들어가게 먼저 깔고 기다린다
 				if (layer) await ask(win, { t: "layer", html: layer }, 8000).catch(() => {});
 				await ask(win, { t: "settle" }, 3000).catch(() => {});
-				const r: any = await ask(win, { t: "snapshot", scale: bw / p.w }, 20000);
+				// 기억해 둔 라이브 요소 그림을 실어 보낸다. 라이브 문서가 다시 뜨기를 기다리지 않는다 (thumbs.ts liveAsk)
+				const live = liveAsk();
+				const r: any = await ask(win, { t: "snapshot", scale: bw / p.w, live: live.known }, 20000);
+				keepLive(r?.live, live.gen);
 				if (r?.data) await putShot(slot, want, r.data);
 			} catch { /* 굽지 못하면 지난 그림을 그대로 둔다 — 다음에 쪽이 바뀌면 다시 굽는다 */ }
 			finally { finish(); }

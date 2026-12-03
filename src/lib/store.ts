@@ -54,6 +54,7 @@ import { type Step, closeAll, toolInfo } from "./trail";
 import { engineRun, type Template, templateOf, useSettings } from "./settings";
 // 내보내기 창이 PPTX 에서 달라지는 것을 세느라 이미 첫 묶음에 든다 — 동적으로 불러도 따로 쪼개지지 않는다
 import { buildHtml } from "./exportHtml";
+import { dropLiveShots } from "./thumbs";
 import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versionContext } from "./versions";
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
@@ -424,6 +425,8 @@ const fsSeen = new Map<string, number>();
 
 /** 바뀐 파일(프레젠테이션 폴더 기준 상대 경로) → 목차 · 쪽 그림 · 무대 창 · 서식을 다시 읽힌다. 폴더 감시(deck-fs)와 턴 얹기 뒤 확인이 함께 쓴다 */
 async function filesChanged(get: () => S, set: Setter, paths: string[]) {
+	// 라이브 문서나 그것이 쓰는 그림이 바뀌면 기억해 둔 라이브 요소 그림을 버린다. 다음 쪽 그림이 지금 모습을 새로 찍는다 (thumbs.ts liveAsk)
+	if (paths.some((p) => (p.startsWith("assets/") && !p.startsWith("assets/fonts/")) || p.startsWith("live/"))) dropLiveShots();
 	if (paths.includes("deck.json")) {
 		try { const d = await readDeck(get().dir); if (!sameDeck(get().deck, d)) set({ deck: d }); } catch { /* 쓰는 도중 — 다음 사건에서 다시 읽는다 */ }
 	}

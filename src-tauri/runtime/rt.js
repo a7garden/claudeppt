@@ -6375,8 +6375,14 @@
 				// clear — 쪽 바탕을 비우고 굽는다 (확대/축소 「확대/축소 배경」: 미리 보기가 놓인 쪽의 바탕에 녹아든다). 이 창은 미리 보기용으로 띄운 창이라 되돌리지 않아도 되지만 되돌린다
 				const bg0 = root.style.getPropertyValue("background"), pr0 = root.style.getPropertyPriority("background");
 				if (m.clear) root.style.setProperty("background", "transparent", "important");
-				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1) }); }
-				finally { if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); } }
+				// live: 앱이 기억해 둔 라이브 요소 그림. 실어 보낸 굽기만 기억에서 쓰고 새로 찍은 것을 돌려준다 (liveShot)
+				const fresh = m.live ? {} : null;
+				if (m.live) { liveKnown = m.live; liveFresh = fresh; }
+				try { post({ t: "snapshot", req: m.req, data: await bake(root, { x: 0, y: 0, w: S.width, h: S.height }, true, m.scale || 1), live: fresh }); }
+				finally {
+					if (m.live) liveKnown = liveFresh = null;
+					if (m.clear) { if (bg0) root.style.setProperty("background", bg0, pr0); else root.style.removeProperty("background"); }
+				}
 			} catch (err) { post({ t: "snapshot", req: m.req, error: String(err) }); }
 		} else if (m.t === "extract") {
 			// 층은 마스터 · 레이아웃 도형으로 따로 나간다(exportPptx layerParts) — 쪽 도형에 겹쳐 넣지 않게 떼고 잰다
@@ -6633,17 +6639,28 @@
 			post({ t: "key", key: m.key });
 		}
 	});
+	// 앱이 기억해 둔 라이브 요소 그림 (2026.12.03). 쪽 목록 · 처음 화면 카드 그림은 구울 때마다 새 창을 띄우므로, 라이브 문서도 매번 새로 떠서
+	// 라이브러리(three.js · d3)를 읽고 「떴다」고 답할 때까지 기다렸다. 쪽마다 0.1~0.3초가 더 들고, 라이브러리를 읽는 동안 앱이 60ms 남짓 멈췄다.
+	// 앱이 굽기(snapshot)에 아는 그림(liveKnown)을 실어 보내면 기다리지 않고 쓰고, 새로 찍은 그림은 답에 실어 돌려준다(liveFresh).
+	// 열쇠는 문서 주소 · 상자 크기 · 배율. 라이브 문서는 틀 크기에 맞춰 그리므로 크기가 다르면 다른 그림이다.
+	// 앱은 live/ · assets/ 의 파일이 바뀌거나 프레젠테이션을 닫으면 버린다 (thumbs.ts). PPTX 내보내기 · 비교 검사는 싣지 않아 늘 지금 모습을 찍는다
+	let liveKnown = null, liveFresh = null;
+	const liveKey = (f, scale) => { const r = f.getBoundingClientRect(); return `${f.src}|${Math.round(r.width)}x${Math.round(r.height)}|${scale}`; };
 	/** 라이브 요소의 지금 모습 (data: PNG). 그 창이 아직 뜨지 않았으면 5초까지 기다린다. 끝내 답이 없으면 null — 빈 자리로 둔다 */
 	async function liveShot(f, scale = 2) {
 		const poster = f.getAttribute("data-poster");
 		if (poster) return toData(new URL(poster, location.href).href);
+		const key = liveKey(f, scale), fresh = liveFresh;
+		if (liveKnown?.[key]) return liveKnown[key];
 		for (let i = 0; i < 50 && !liveHello.has(f); i++) await new Promise((r) => setTimeout(r, 100));
 		const win = f.contentWindow;
 		if (!win || !liveHello.has(f)) return null;
 		const req = Math.random().toString(36).slice(2);
 		const m = await within(new Promise((r) => { liveWait.set(req, r); win.postMessage({ __live: 1, t: "snap", req, scale }, "*"); }), 10000);
 		liveWait.delete(req);
-		return m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+		const data = m && typeof m.data === "string" && m.data.startsWith("data:image/") ? m.data : null;
+		if (data && fresh) fresh[key] = data;
+		return data;
 	}
 	/** 그려진 문서 — 차트 · 머리글/바닥글 · 층 · 모양 도형처럼 이 런타임이 그린 것까지 담고, 편집 틀 · 스크립트는 뺀다.
 	 *  주소는 상대 주소 그대로다. 내보내는 쪽(exportHtml.ts)이 base 기준으로 그림 · 서식 · 라이브 문서를 읽어 한 파일에 담는다 */
@@ -6852,7 +6869,8 @@
 			// 라이브 요소 — 복제본 안의 iframe 은 빈 칸으로 그려진다. 그 창이 준 지금 모습으로 바꾼다
 			if (s.tagName === "IFRAME") {
 				const im = document.createElement("img");
-				const data = await liveShot(s);
+				// 작게 굽는 쪽 그림(배율 1 미만)은 라이브 요소도 그만큼만 찍는다. 앱이 기억해 두는 그림이 작아진다 (liveKnown). 내보내기 · 비교 검사는 전처럼 2배
+				const data = await liveShot(s, scale >= 1 ? 2 : Math.min(2, Math.max(0.5, scale * 2)));
 				if (data) im.src = data;
 				im.setAttribute("style", d.getAttribute("style"));
 				d.replaceWith(im);
