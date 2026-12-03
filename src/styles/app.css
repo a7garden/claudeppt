@@ -360,6 +360,21 @@ input, textarea, select { font: inherit; color: inherit; }
 .rail-item .no .status.draft { color: var(--faint); outline: 1px solid var(--hair); }
 .rail-item .no .status.review { color: #1a1206; background: #e8b339; }
 .rail-item .no .status.done { color: var(--ok); outline: 1px solid color-mix(in srgb, var(--ok) 50%, transparent); }
+.rail-item .no button.status { cursor: pointer; }
+.rail-item .no button.status:hover { filter: brightness(1.15); }
+/* 검토 진행 띠 (Workspace.tsx ReviewStrip · 2026.12.03) — 쪽마다 한 칸, 상태 색은 번호 아래 표와 같다. 지금 쪽은 테 */
+.review-strip { display: flex; flex-direction: column; gap: 4px; margin: 0 2px 10px 6px; padding: 8px; border-radius: 6px; background: var(--hair); }
+.review-strip .cells { display: flex; gap: 2px; margin-bottom: 2px; }
+.review-strip .cell { flex: 1; min-width: 3px; height: 8px; padding: 0; border-radius: 2px; background: var(--hair-2); }
+.review-strip .cell.draft { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+.review-strip .cell.review { background: #e8b339; }
+.review-strip .cell.done { background: var(--ok); }
+.review-strip .cell.on { outline: 1.5px solid var(--text); outline-offset: 1px; }
+.review-strip .cell:hover { filter: brightness(1.2); }
+.review-strip .sum { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+.review-strip .sum b { font-weight: 600; color: var(--text); }
+.review-strip .next { margin-left: auto; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #e8b339; white-space: nowrap; }
+.review-strip .next:hover { background: var(--hair-2); }
 .rail-item.drift .thumb { outline: 1.5px dashed var(--accent); }
 .thumb .fresh { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1.5px var(--bg); }
 /* 쪽 사이 + — 틈(14px)에 손을 대면 가는 줄과 + 가 뜬다 */
