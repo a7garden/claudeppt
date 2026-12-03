@@ -306,11 +306,10 @@ function Templates({ onClose }: { onClose: () => void }) {
 			add({ ...sh, ...themeVars(await api.readText(dir, "theme.css")), guide: "", imageStyle: "" }, deck.title);
 		} catch (e) { notify(String(e), "err"); }
 	};
-	// keep — 원본 그대로: PPTX 를 보관해 두고 새로 만들면 원본 쪽들을 그대로 가져온다 (사용자 · 2026.12.03)
-	const addFile = async (keep = false) => {
-		const p = await open({ filters: [{ name: t("templates"), extensions: keep ? ["pptx"] : [TEMPLATE_EXT, "pptx", "potx"] }] });
+	const addFile = async () => {
+		const p = await open({ filters: [{ name: t("templates"), extensions: [TEMPLATE_EXT, "pptx", "potx"] }] });
 		if (typeof p !== "string") return;
-		try { const n = await addTemplateFromPath(p, keep); setEdit(n.id); notify(`${t("tplAdded")} · ${n.name}`); }
+		try { const n = await addTemplateFromPath(p); setEdit(n.id); notify(`${t("tplAdded")} · ${n.name}`); }
 		catch (e) { notify(String(e), "err"); }
 	};
 	const exportFile = async (x: Template) => {
@@ -351,7 +350,6 @@ function Templates({ onClose }: { onClose: () => void }) {
 		{ label: t("tplBlank"), run: blank },
 		{ label: `${t("duplicateTemplate")} · ${sh.name}`, run: () => add(sh, `${sh.name} 2`) },
 		{ label: `${t("tplFromFile")}…`, kbd: "PPTX · POTX", run: () => void addFile() },
-		{ label: `${t("tplFromFileKeep")}…`, kbd: "PPTX", run: () => void addFile(true) },
 		...(deck ? [{ label: t("templateFromDeck"), run: () => void fromDeck() }] : []),
 	]);
 	const isDef = sh.id === s.template;

@@ -36,13 +36,17 @@ export function freeName(name: string) {
 }
 
 /** 파일 하나를 템플릿으로 들여 설정에 더한다. 더한 템플릿을 돌려준다.
- *  keep — 원본 그대로: PPTX 를 앱 데이터 폴더에 복사해 두고, 이 템플릿으로 새로 만들면 원본 쪽들을 그대로 가져온다 (deck.ts createDeck · 2026.12.03) */
-export async function addTemplateFromPath(path: string, keep = false): Promise<Template> {
+ *  PPTX 는 원본 그대로: 앱 데이터 폴더에 복사해 두고, 이 템플릿으로 새로 만들면 원본 쪽들을 그대로 가져온다 (deck.ts createDeck · 사용자 · 2026.12.03).
+ *  색 · 글꼴만 뽑던 때는 원본 배치가 남지 않아 템플릿으로 쓸 데가 없었다. 쪽이 하나도 없는 PPTX(마스터만 있는 것) · POTX 는 전처럼 색 · 글꼴만 */
+export async function addTemplateFromPath(path: string): Promise<Template> {
 	const file = path.split(/[\\/]/).pop() || path;
 	const name = file.replace(/\.(ctpl|json|potx|pptx)$/i, "");
 	let t: Template;
+	let slides = false;
 	if (/\.(pptx|potx)$/i.test(path)) {
 		const bytes = new Uint8Array(await api.absReadBytes(path));
+		// 압축 파일의 이름은 풀지 않아도 읽힌다 — 쪽 파일이 있는지만 본다
+		slides = /\.pptx$/i.test(path) && new TextDecoder("latin1").decode(bytes).includes("ppt/slides/slide");
 		const { pptxTemplate } = await import("./importPptx");
 		t = await pptxTemplate(bytes, name, useSettings.getState().s.lang);
 	} else {
@@ -50,7 +54,7 @@ export async function addTemplateFromPath(path: string, keep = false): Promise<T
 		t.from = t.from || file;
 	}
 	t = { ...t, id: templateId(), name: freeName(t.name || name) };
-	if (keep && /\.pptx$/i.test(path)) {
+	if (slides) {
 		const rel = `templates/${t.id}/original.pptx`;
 		await api.absCopyIn(path, (await api.paths()).data, rel);
 		t.original = rel;
