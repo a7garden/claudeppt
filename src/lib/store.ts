@@ -24,7 +24,7 @@ import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api, type Commit, type Hold, join, type Landed, type Sian, type Where } from "./api";
 import { type Deck, newId, readDeck, rethemeCss, slideHtml, type Transition, writeDeck } from "./deck";
-import { changeKinds, templateDiff, updateKey } from "./tplUpdate";
+import { type Change, templateChanges, updateKey } from "./tplUpdate";
 import { COMP_ID, compFile, detachAll, detachIn, mainFrom, makeIn, newCompId, resetIn, syncSlide } from "./components";
 import { addSection, moveIds, moveSection, normalize, removeIds, removeSection, renameSection } from "./sections";
 import { summarySections, zoomGrid, zoomHtml } from "./zoom";
@@ -41,11 +41,13 @@ import type { Report } from "./check";
 import { tell } from "./frames";
 import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
+import { type Assign, mergeAssign, type RosterAssigned, splitAssign } from "./rosterAssign";
 import { HeldElsewhere } from "./windows";
 import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "./fonts";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { fillGenerated } from "./imagegen";
+import { adoptAttached } from "./adopt";
 import { markedPictures, needsPicture, type Shape, type Tool } from "./markup";
 import { type Mention, type VersionMention, mentionsIn, versionMentionsIn } from "./mention";
 import { deckTemplate, pageMargins, type PinNote, systemPrompt, turnPrompt } from "./prompt";
@@ -59,9 +61,11 @@ import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versio
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
 /** by — 꽂은 사람 (협업 의견). done — 해결됨 (무대 · 목록에서 감춘다). 바깥 CLI 가 읽는 꼴은 그대로 — 칸만 더했다 */
-export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean }
+/** memo — 나만 보는 메모 (Claude 에게 보내지 않는다 · 2026.12.03). done 이면 끝낸 메모 · 해결한 의견 */
+export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean; memo?: boolean }
 /** 내 핀인가 — 요청칸 위 초안 · 보내기에 드는 것은 내가 꽂은 열린 핀만 (다른 사람 의견은 무대 · 의견 목록에) */
-export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
+// 메모(memo)는 요청에 들지 않는다 — 고칠 곳을 적어 두는 것이라 보내기에 섞이면 안 된다
+export const isMine = (p: Pin, who: string) => !p.done && !p.memo && (!p.by || p.by === who);
 /** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 프레젠테이션에 남지 않는다 */
 export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
 /** 대화 칸 핀 띠에서 누른 핀 — 무대가 그 쪽으로 넘어가며 그 핀의 메모를 연다 (Talk.tsx Composer · Workspace.tsx). 받은 무대가 비운다 */
@@ -147,6 +151,8 @@ interface S {
 	/** 요청칸에 넣어 달라는 글 — 커서 자리에 끼우거나(whole 아님) 칸 전체를 바꾼다. k 는 같은 글을 거듭 보내도 다시 넣게 하는 표식 */
 	insertReq: { text: string; whole?: boolean; k: number } | null;
 	pins: Pin[];
+	/** 템플릿 업데이트 검토 — 바뀐 값 전후와 적용 · 건너뛰기 (TplReview.tsx · tplUpdate.ts). open 이면 판이 보인다 */
+	tplReview: TplReview | null;
 	/** 투표 수 — 투표 id → 보기마다 표 수 (polls.ts · 2026.12.03). 누가 무엇을 골랐는지는 소유자 앱만 들고(pollVoters) 공유에는 수만 간다 */
 	polls: Record<string, number[]>;
 	/** 표 하나 — 그 사람(voter)이 전에 넣은 표는 바뀐다. opt 가 null 이면 거둔다 · pollReset 결과를 지운다 */
@@ -777,6 +783,7 @@ function putDeck(get: () => S, set: Setter, deck: Deck, current: number) {
 /** 템플릿 업데이트 검토 (tplUpdate.ts · Figma 「라이브러리 업데이트」 · 2026.12.03) — 이 프레젠테이션의 템플릿이 theme.css 에 베낀 뒤로 바뀌었으면
  *  무엇이 바뀌었는지 알리고 「업데이트 적용」을 건넨다. 한 업데이트는 이번 실행에서 한 번만 묻고, 「건너뛰기」는 이 PC 가 기억한다 */
 const tplAsked = new Set<string>();
+export interface TplReview { name: string; changes: Change[]; open: boolean; apply: () => void; skip: () => void }
 let tplToast: S["toast"] = null;
 let tplWatch: (() => void) | null = null;
 let tplTimer = 0;
@@ -788,14 +795,19 @@ async function checkTemplate(get: () => S, set: Setter) {
 	const key = updateKey(id, tpl);
 	if (tplAsked.has(key) || localStorage.getItem(key)) return;
 	const css = await api.readText(dir, deck.theme || "theme.css").catch(() => null);
-	const diff = css == null ? null : templateDiff(css, tpl);
-	if (!diff?.length || get().dir !== dir) return;
+	const changes = css == null ? null : templateChanges(css, tpl);
+	if (!changes?.length || get().dir !== dir) return;
 	tplAsked.add(key);
-	const what = changeKinds(diff).map((k) => tNow(`tplKind_${k}` as Key)).join(" · ");
-	get().notify(tNow("tplUpdated").replace("{name}", tpl.name).replace("{what}", what), "ok", {
+	// 2026.12.03 : 알림 한 줄에 「강조 색 · 제목 글꼴」만 적던 것을 검토 판으로 — 무엇이 어떻게 바뀌는지 보여야 적용을 정한다 (TplReview.tsx)
+	const review: TplReview = {
+		name: tpl.name, changes, open: false,
+		apply: () => void get().applyTheme(tpl).then(() => { set({ tplReview: null }); get().notify(tNow("tplUpdateDone"), "ok"); }, (e) => get().notify(String(e), "err")),
+		skip: () => { try { localStorage.setItem(key, "1"); } catch {} set({ tplReview: null }); },
+	};
+	set({ tplReview: review });
+	get().notify(tNow("tplUpdated").replace("{name}", tpl.name).replace("{n}", String(changes.length)), "ok", {
 		sticky: true,
-		action: { label: tNow("tplApplyUpdate"), run: () => void get().applyTheme(tpl).then(() => get().notify(tNow("tplUpdateDone"), "ok"), (e) => get().notify(String(e), "err")) },
-		more: [{ label: tNow("tplSkip"), run: () => { try { localStorage.setItem(key, "1"); } catch {} set({ toast: null }); } }],
+		action: { label: tNow("tplReview"), run: () => { const r = get().tplReview; if (r) set({ tplReview: { ...r, open: true }, toast: null }); } },
 	});
 	tplToast = get().toast;
 }
@@ -803,6 +815,7 @@ async function checkTemplate(get: () => S, set: Setter) {
 function tplToastDone(get: () => S, set: Setter) {
 	if (tplToast && get().toast === tplToast) set({ toast: null });
 	tplToast = null;
+	set({ tplReview: null });
 }
 
 /** 여러 파일을 되돌리기 한 걸음으로 쓴다 (컴포넌트 만들기 · 맞추기 · 반영). group 을 주면 그 걸음에 잇는다.
@@ -908,6 +921,16 @@ const persistPins = (dir: string, pins: Pin[]) => api.writeText(dir, ".claudeppt
 type Voters = Record<string, Record<string, number>>;
 const POLLS_FILE = ".claudeppt/polls.json";
 let pollVoters: Voters = {};
+/** 담당의 두 원본 (rosterAssign.ts) : assign.json 몫과 명부에서 「담당 슬라이드만」인 사람. store.assign 은 둘을 합친 것이다 */
+let fileAssign: Assign = {};
+let rosterPeople: RosterAssigned[] = [];
+
+/** 명부에서 담당이 권한이 되는 사람 (나는 빼고). 원격 화면은 소유자가 합친 담당을 받으므로 읽지 않는다 */
+async function rosterOf(dir: string): Promise<RosterAssigned[]> {
+	if (remote) return [];
+	const v = await api.trustState(dir).catch(() => null);
+	return (v?.people ?? []).filter((p) => p.role === "assigned" && !p.me).map((p) => ({ id: p.id, name: p.name, slides: p.slides }));
+}
 const POLL_ID = /^v[a-z0-9]{4,16}$/;
 const pollCounts = (v: Voters) => Object.fromEntries(Object.entries(v).map(([id, by]) => {
 	const n: number[] = [];
@@ -1311,6 +1334,8 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 				stage();
 				if (errs.length) patch((t) => ({ ...t, error: [t.error, ...errs].filter(Boolean).join("\n") }));
 			}
+			// 붙인 사진을 쪽에 썼으면 assets/ 로 들이고 경로를 바꾼다 — Claude 는 이진 파일을 복사하지 못한다 (adopt.ts)
+			await adoptAttached(work, fresh).catch((e) => patch((t) => ({ ...t, error: [t.error, String(e)].filter(Boolean).join("\n") })));
 			// 이 턴이 처음 고친 쪽은 이 세션으로 확정한다 — 이미 다른 세션에 확정된 쪽은 그대로 둔다
 			const wrote = new Set(get().turns.find((t) => t.id === turn.id)!.tools.filter((x) => x.name === "Write" || x.name === "Edit" || x.name === "MultiEdit").map((x) => x.file));
 			const bind = { ...get().bind };
@@ -1401,6 +1426,20 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 }
 
 /** 보류 하나를 다룬다 — 손 편집과 같은 줄에서(프레젠테이션 파일을 쓴다). 끝나면 그 턴의 보류 표시를 걷고 목록 · 판을 새로 읽는다 */
+/** 명부를 다시 읽어 담당을 맞추고, 공유 중이면 붙어 있는 사람의 권한 · 이름도 맞춘다 (collab.rs collab_roster_changed) */
+async function refreshRoster(get: () => S, set: (p: Partial<S>) => void) {
+	const { dir } = get();
+	if (!dir || remote) return;
+	const people = await rosterOf(dir);
+	if (get().dir !== dir) return;
+	const changed = JSON.stringify(people) !== JSON.stringify(rosterPeople);
+	rosterPeople = people;
+	if (changed) {
+		set({ assign: mergeAssign(fileAssign, rosterPeople) });
+		await api.collabRosterChanged().catch(() => {});
+	}
+}
+
 async function holdAction(get: () => S, set: (p: Partial<S>) => void, name: string, f: (dir: string) => Promise<boolean>) {
 	const { dir } = get();
 	if (!dir) return;
@@ -1447,6 +1486,7 @@ export const useDeck = create<S>()((set, get) => ({
 	tool: "select",
 	insertReq: null,
 	pins: [],
+	tplReview: null,
 	polls: {},
 	vote: (poll, opt, voter) => {
 		const { dir } = get();
@@ -1499,7 +1539,9 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!remote) api.windowClaim(dir).catch(() => {});
 		await api.vcsInit(dir);
 		const pins = await readJson<Pin[]>(dir, ".claudeppt/pins.json", []);
-		const assign = await readJson<Record<string, string[]>>(dir, ".claudeppt/assign.json", {});
+		fileAssign = await readJson<Assign>(dir, ".claudeppt/assign.json", {});
+		rosterPeople = await rosterOf(dir);
+		const assign = mergeAssign(fileAssign, rosterPeople);
 		pollVoters = await readJson<Voters>(dir, POLLS_FILE, {});
 		const polls = pollCounts(pollVoters);
 		const talk = await readJson<TalkFile>(dir, ".claudeppt/talk.json", { turns: [] });
@@ -1638,7 +1680,7 @@ export const useDeck = create<S>()((set, get) => ({
 		if (id) await api.close(id).catch(() => {});
 		if (id && !remote) await api.windowClaim(null).catch(() => {});
 		pollVoters = {};
-		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], polls: {}, assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
+		set({ dir: "", id: "", deck: null, turns: [], sessions: [], bind: {}, talkKey: null, pins: [], polls: {}, tplReview: null, assign: {}, versions: [], holds: [], line: null, sians: [], preview: null, running: null, runs: {}, vdiff: null });
 		// 닫은 프레젠테이션의 슬라이드 창은 더 말을 받지 않는다 — 남은 것을 비운다
 		get().frames.clear();
 	},
@@ -2057,12 +2099,19 @@ export const useDeck = create<S>()((set, get) => ({
 	},
 	setAssign: (slideId, names) => {
 		const { dir } = get();
-		const assign = { ...get().assign };
 		const clean = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
-		if (clean.length) assign[slideId] = clean;
-		else delete assign[slideId];
-		set({ assign });
-		api.writeText(dir, ".claudeppt/assign.json", JSON.stringify(assign, null, 1)).catch(() => {});
+		// 2026.12.03 : 명부에서 「담당 슬라이드만」인 사람의 담당은 명부를 고친다(그 사람의 권한이 명부에서 나온다). 나머지는 assign.json
+		const r = splitAssign(slideId, clean, fileAssign, rosterPeople);
+		fileAssign = r.file;
+		set({ assign: mergeAssign(fileAssign, rosterPeople) });
+		api.writeText(dir, ".claudeppt/assign.json", JSON.stringify(fileAssign, null, 1)).catch(() => {});
+		for (const c of r.changes) {
+			api.trustEdit(dir, { kind: "slides", person: c.id, slides: c.slides })
+				// 승인자 과반이 모자라면 서명 대기로 남는다 : 담당은 서명이 모여 명부가 바뀐 뒤에 바뀐다
+				.then((v) => { if (v.pending.length) get().notify(tNow("assignRosterPending"), "ok"); })
+				.catch((e) => get().notify(String(e), "err"))
+				.finally(() => void refreshRoster(get, set));
+		}
 	},
 	sendPin: async (id, from) => {
 		const p = get().pins.find((x) => x.id === id);
@@ -2187,6 +2236,8 @@ export const useDeck = create<S>()((set, get) => ({
 		// 같은 목록이면 넣지 않는다 (2026.11.30) — 새 객체로 바뀌면 판을 단 턴마다 다시 그려지고, 공유 중이면 목록을 통째로 다시 보낸다
 		const versions = await api.log(dir).catch(() => []);
 		if (JSON.stringify(versions) !== JSON.stringify(get().versions)) set({ versions });
+		// 명부도 판과 함께 바뀐다(명부 고치기 · 받은 변경 파일) : 담당과 공유 중인 사람의 권한을 다시 맞춘다
+		await refreshRoster(get, set);
 	},
 
 	refreshHolds: async () => {

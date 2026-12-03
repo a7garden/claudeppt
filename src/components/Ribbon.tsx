@@ -69,7 +69,7 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
-import { CompInsert } from "./CompMenu";
+import { CompInsert, SelChips } from "./CompMenu";
 import { pollHtml } from "../lib/polls";
 import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
@@ -82,8 +82,12 @@ export interface SelInfo {
 	tag: string;
 	/** 고른 것이 든 컴포넌트 인스턴스의 id (rt.js · components.ts). 여러 개를 골랐으면 null */
 	comp?: string | null;
+	/** 이 쪽에서 더 고를 수 있는 같은 부품 수 (rt.js sameOf · 미니 도구 모음 「같은 것 n」) */
+	same?: number;
 	/** 고른 것이 든 투표 상자의 id (rt.js 투표 · polls.ts) */
 	poll?: string | null;
+	/** 그 투표의 결과를 숨겨 두었나 (data-poll-hide) */
+	pollHide?: boolean;
 	/** 여러 덩이를 품은 상자 (두 번 누르기 · Enter 로 안으로) · 안쪽 덩이 (Esc 로 밖으로) — rt.js compound · unitUp */
 	inside?: boolean;
 	inner?: boolean;
@@ -365,6 +369,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbMini")}
 			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
 			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
+				{/* 고른 것이 무엇과 이어져 있는지 · 그 자리에서 할 일 — 컴포넌트 · 같은 것 (CompMenu.tsx · 2026.12.03) */}
+				<SelChips win={win} info={info} />
 				<Quick {...c} />
 				{onAsk && (
 					<button className="rb-ask" onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>

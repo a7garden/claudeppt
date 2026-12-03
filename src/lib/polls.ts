@@ -6,6 +6,7 @@
 //           소유자 앱이면 바로 세고(store vote), 공유 참여자면 의도 「vote」로 소유자 앱에 보낸다 (collab.rs · 보기 권한도 된다).
 //           한 사람(기기)은 한 표 — 다른 보기를 누르면 바뀌고, 같은 보기를 다시 누르면 거둔다
 //   보이기  수는 공유 상태(polls)로 모든 화면에 가고, 여기서 모든 슬라이드 창에 보낸다. 누가 무엇을 골랐는지는 소유자 앱 밖으로 나가지 않는다
+//   숨김    data-poll-hide 면 편집 화면 밖에서는 응답 수만 보이고, 소유자 앱의 보기 · 쇼에 「결과 공개」가 선다 (2026.12.03 · 먼저 나온 결과에 표가 쏠리지 않게)
 import { intent, onIntent } from "./collab";
 import { onFrame, tell } from "./frames";
 import { tNow } from "./i18n";
@@ -32,8 +33,10 @@ export function pollHtml(t: (k: "pollQ" | "pollOpts") => string, size = { w: 128
 const hostVoter = () => "host:" + (useSettings.getState().s.me.trim() || "me");
 
 /** 수를 모든 슬라이드 창에 — 무대 · 쪽 목록 · 쇼 */
+/** host — 소유자 앱이라 숨긴 투표에 「결과 공개」 단추를 세운다 · labels — 슬라이드 창에는 말 사전이 없어 글을 보낸다 */
 function push(win?: Window) {
-	const msg = { t: "polls", data: useDeck.getState().polls, mine: { ...mine } };
+	const labels = { total: tNow("pollTotal"), hidden: tNow("pollHiddenNote"), hiddenTag: tNow("pollHiddenTag"), reveal: tNow("pollReveal") };
+	const msg = { t: "polls", data: useDeck.getState().polls, mine: { ...mine }, host: !remote, labels };
 	if (win) return void tell(win, msg);
 	for (const w of useDeck.getState().frames) tell(w, msg);
 }
@@ -55,6 +58,11 @@ export function wirePolls() {
 	wired = true;
 	onFrame((m, src) => {
 		if (m.t === "vote" && typeof m.poll === "string") castVote(m.poll, Number(m.opt));
+		// 「결과 공개」 — 소유자 앱의 보기 · 쇼에서 눌렀다. 그 쪽 파일에서 숨김 속성을 걷는다(되돌리기 한 걸음). 쇼 창은 무대 창이 아니라 쪽 파일 이름으로 찾는다
+		else if (m.t === "pollReveal" && !remote && Array.isArray(m.path) && typeof m.file === "string") {
+			const s = useDeck.getState().deck?.slides.find((x) => x.file && (m.file as string).endsWith("/" + x.file));
+			if (s) void useDeck.getState().applyDirect(s.id, m.path, { t: "attr", attrs: { "data-poll-hide": null } });
+		}
 		else if (m.t === "ready" && src) push(src as Window);
 	});
 	let last = useDeck.getState().polls;

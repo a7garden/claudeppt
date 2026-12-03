@@ -4,6 +4,11 @@
 
 export const ATTACH_DIR = ".claudeppt/attach";
 const extOf = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toLowerCase();
+// 그림 종류 · 첨부 이름은 상점 없이 쓰는 곳(adopt.ts · prompt.ts)이 있어 여기 둔다. attach.ts 는 store 를 불러 그쪽에서 부르면 돌고 돈다 (2026.12.03)
+export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+export const isImage = (name: string) => IMAGE_EXT.includes(extOf(name)) || extOf(name) === "svg";
+/** 첨부 경로 → 사람이 읽는 이름 (붙인 때 앞머리를 뗀다) */
+export const attachName = (rel: string) => rel.split("/").pop()!.replace(/^(m[0-9a-f]{12}-)?[a-z0-9]{6,12}-/, "");
 export const isPdf = (rel: string) => extOf(rel) === "pdf";
 export const isPdfText = (rel: string) => /\.pdf\.txt$/i.test(rel);
 /** 자료 하나의 이름 — 글자만 짝이면 그 PDF */

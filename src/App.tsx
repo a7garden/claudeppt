@@ -154,10 +154,10 @@ function Toasts() {
 /** 협업 브라우저 — 호스트가 프레젠테이션을 열기 전 · 연결이 끊긴 동안 */
 function RemoteWaiting() {
 	const t = useT();
-	const { connected, ended, kicked, away } = useCollab();
+	const { connected, ended, kicked, away, gone } = useCollab();
 	return (
 		<main className="remote-wait">
-			<p>{kicked ? t("collabKicked") : ended ? t("collabEnded") : !connected ? t("collabOffline") : away ? t("collabAway") : t("collabWaiting")}</p>
+			<p>{kicked ? t("collabKicked") : ended ? t("collabEnded") : gone ? t("collabGone") : !connected ? t("collabOffline") : away ? t("collabAway") : t("collabWaiting")}</p>
 		</main>
 	);
 }

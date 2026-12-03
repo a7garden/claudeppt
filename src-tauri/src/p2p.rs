@@ -29,6 +29,15 @@ const ALPN: &[u8] = b"claudeppt/collab/1";
 /// 소유자에게 닿기를 기다리는 가장 긴 시간 — 처음 찾기(주소록) · 구멍 뚫기를 합쳐
 const DIAL: Duration = Duration::from_secs(20);
 
+/// 협업 서버로 넘긴 TCP 의 이쪽 포트 → 그 흐름을 연 상대 앱의 열쇠(z32) (2026.12.03).
+/// 협업 서버는 들어온 연결이 iroh 로 왔는지, 왔다면 누구인지 모른다(그냥 127.0.0.1 TCP 다). 이것으로 명부의 사람과 잇는다 (collab.rs peer)
+static PEERS: std::sync::LazyLock<Mutex<HashMap<u16, String>>> = std::sync::LazyLock::new(Default::default);
+
+/// 127.0.0.1 의 그 포트에서 온 연결이 iroh 로 온 것이면 상대 앱의 열쇠
+pub(crate) fn peer_of(port: u16) -> Option<String> {
+	PEERS.lock().unwrap().get(&port).cloned()
+}
+
 #[derive(Default)]
 pub struct P2p {
 	ep: tokio::sync::OnceCell<Endpoint>,
@@ -120,15 +129,26 @@ async fn serve(app: AppHandle, ep: Endpoint) {
 			if conn.alpn() == crate::peers::ALPN {
 				return crate::peers::serve(conn).await;
 			}
+			// 상대 앱의 열쇠 : iroh 가 TLS 로 확인한 것이다. 협업 서버가 이 연결이 명부의 누구인지 가리는 데 쓴다 (peer_of)
+			let who = conn.remote_id().to_z32();
 			while let Ok((send, recv)) = conn.accept_bi().await {
 				// 협업이 꺼져 있으면 받지 않는다 — 팀원 출입구는 「소유자가 공유를 끄셨습니다」를 보인다
 				let Some(port) = crate::collab::serving_port(&app) else {
 					conn.close(1u32.into(), b"off");
 					return;
 				};
+				let who = who.clone();
 				tauri::async_runtime::spawn(async move {
 					if let Ok(tcp) = TcpStream::connect(("127.0.0.1", port)).await {
+						// 이 TCP 의 이쪽 포트 → 상대 열쇠. 협업 서버는 받은 연결의 상대 포트로 찾는다. 흐름이 끝나면 지운다(포트는 다시 쓰인다)
+						let mine = tcp.local_addr().ok().map(|a| a.port());
+						if let Some(p) = mine {
+							PEERS.lock().unwrap().insert(p, who);
+						}
 						pipe(tcp, send, recv).await;
+						if let Some(p) = mine {
+							PEERS.lock().unwrap().remove(&p);
+						}
 					}
 				});
 			}

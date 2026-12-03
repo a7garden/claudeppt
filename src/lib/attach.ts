@@ -10,9 +10,10 @@
 import { create } from "zustand";
 import { api, join } from "./api";
 import { tNow } from "./i18n";
+import { attachName, IMAGE_EXT, isImage } from "./materials";
 import { useDeck } from "./store";
 
-export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+export { attachName, IMAGE_EXT, isImage };
 export const TEXT_EXT = ["txt", "md", "csv", "tsv", "json", "html", "htm", "css", "svg", "xml"];
 export const ATTACH_EXT = [...IMAGE_EXT, "pdf", ...TEXT_EXT];
 /** 글자만 뽑아 붙이는 문서 (extract.ts) */
@@ -20,7 +21,6 @@ const OFFICE_EXT = ["docx", "xlsx", "pptx", "hwpx"];
 
 const extOf = (name: string) => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || "").toLowerCase();
 export const attachable = (name: string) => ATTACH_EXT.includes(extOf(name));
-export const isImage = (name: string) => IMAGE_EXT.includes(extOf(name)) || extOf(name) === "svg";
 /** 첨부로 받는 것 전부 — 그대로 두는 것 + 글자를 뽑는 문서. attachable 은 「그대로 Read 하는 것」으로 남긴다 (협업 올리기가 그것만 받는다) */
 export const TAKE_EXT = [...ATTACH_EXT, ...OFFICE_EXT];
 export const takeable = (name: string) => TAKE_EXT.includes(extOf(name));
@@ -30,8 +30,6 @@ export const relFor = (name: string) => {
 	const safe = name.replace(/[\\/:*?"<>|]+/g, "_").slice(-80) || "file";
 	return `.claudeppt/attach/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}-${safe}`;
 };
-/** 첨부 경로 → 사람이 읽는 이름 (붙인 때 앞머리를 뗀다) */
-export const attachName = (rel: string) => rel.split("/").pop()!.replace(/^(m[0-9a-f]{12}-)?[a-z0-9]{6,12}-/, "");
 
 export { isPdf, isPdfText, materialOf } from "./materials";
 

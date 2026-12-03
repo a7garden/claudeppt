@@ -218,6 +218,7 @@ pub fn run() {
 			collab::collab_kick,
 			collab::collab_lock,
 			collab::collab_role,
+			collab::collab_roster_changed,
 			collab::collab_limit,
 			collab::collab_tunnel,
 			collab::collab_tools,
@@ -238,9 +239,10 @@ pub fn run() {
 		])
 		.build(tauri::generate_context!())
 		.expect("앱을 띄우지 못했다")
-		.run(|_, e| {
+		.run(|app, e| {
 			if let tauri::RunEvent::Exit = e {
 				control::forget();
+				collab::farewell(app);
 			}
 		});
 }

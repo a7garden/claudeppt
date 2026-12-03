@@ -28,6 +28,8 @@
 //              화면에서만 가리면 남의 요청 · 답 글이 팀원 PC 로 그대로 건너간다
 //   열람 제한  2026.11.27 : 소유자가 사람마다 「담당 쪽만 보이기」를 켠다(invite.rs Device.limit). 그 사람에게는 맡지 않은 쪽의 자리만 가고(limit_view),
 //              슬라이드 주소는 그 사람 몫 열쇠(member_key)라 맡은 쪽 파일만 열리며, 파일 읽기(rpc) · 「내 Claude」 사본도 같은 범위(Allow)다
+//   권한 원본  2026.12.03 : 명부에 있는 사람의 권한은 명부(trust.rs)가, 명부 밖 손님(브라우저 · 명부에 없는 앱)은 장부가 정한다(Hub::grant · decide).
+//              iroh 로 온 앱의 열쇠를 그 기기에 묶어(p2p.rs peer_of → auth → invite.rs bind) 명부의 사람과 잇는다. 열람 제한은 실시간 공유만의 일이라 늘 장부다
 
 use crate::invite::{self, Book, Why};
 use crate::{AppState, Res, err};
@@ -101,6 +103,8 @@ pub struct Hub {
 	transcript_at: Mutex<HashMap<String, (String, usize)>>,
 	/// 파일 지문 캐시 — 경로 → (크기, 고친 시각, 지문)
 	hashes: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime, String)>>,
+	/// 공유한 프레젠테이션의 명부와 읽은 때 (2026.12.03) — 의도마다 git 을 띄우지 않게 잠깐(ROSTER_TTL) 둔다. 명부를 고치면 collab_roster_changed 가 비운다
+	roster: Mutex<Option<(std::time::Instant, Option<crate::trust::Roster>)>>,
 }
 
 /// 호스트가 올린 상태. turns 는 따로 — 글자가 흐르는 동안 바뀐 턴만 오간다
@@ -197,6 +201,8 @@ struct DeviceView {
 	online: bool,
 	role: invite::Role,
 	limit: bool,
+	/// 권한을 명부가 정한다 — 공유 창은 권한 고르기를 잠그고 「명부에서 정함」을 보인다
+	roster: bool,
 }
 
 /// 요청을 보낸 기기 — auth 가 쿠키(또는 「내 Claude」 열쇠)로 찾아 요청에 붙인다. key 면 열쇠로 들어왔다
@@ -205,6 +211,37 @@ struct Who {
 	device: String,
 	name: String,
 	key: bool,
+}
+
+/// 한 기기가 받는 권한 (2026.12.03) — 앱 열쇠가 묶여 있고 그 열쇠가 명부에 있으면 명부가, 아니면 장부가 정한다(Hub::grant)
+struct Grant {
+	role: invite::Role,
+	/// 담당 쪽만 보이기 — 사본이 있으면 지킬 수 없는 실시간 공유만의 일이라 늘 장부가 정한다
+	limit: bool,
+	/// 명부의 그 사람 이름 — 명부가 정한 권한이면 있다. 담당 · 의견 · 되돌리기가 이름으로 가르므로 기기 이름을 이것으로 맞춘다
+	person: Option<String>,
+}
+
+/// 명부를 다시 읽기 전까지 둘 시간 — 명부를 이 앱에서 고치면 바로 비우고(collab_roster_changed), 받은 변경 파일로 바뀐 것은 이만큼 뒤에 따른다
+const ROSTER_TTL: Duration = Duration::from_secs(5);
+
+/// 권한 고르기 : 묶인 앱 열쇠가 명부에 있으면 명부, 아니면 장부. 열람 제한은 늘 장부 (Hub::grant_in)
+fn decide(key: Option<&str>, ledger: invite::Role, limit: bool, roster: Option<&crate::trust::Roster>) -> Grant {
+	match key.and_then(|k| roster?.person_of(k)) {
+		Some(p) => Grant { role: from_roster(p.role), limit, person: Some(p.name.clone()) },
+		None => Grant { role: ledger, limit, person: None },
+	}
+}
+
+/// 명부의 권한을 장부의 권한으로 : 승인은 편집을 품는다
+fn from_roster(r: crate::trust::Role) -> invite::Role {
+	use crate::trust::Role as R;
+	match r {
+		R::Approve | R::Edit => invite::Role::Edit,
+		R::Assigned => invite::Role::Assigned,
+		R::Comment => invite::Role::Comment,
+		R::View => invite::Role::View,
+	}
 }
 
 /// 「내 Claude」 전용 열쇠를 싣는 머리글 (runner.rs)
@@ -244,6 +281,9 @@ impl Hub {
 		}
 		bases.push(format!("http://localhost:{}", self.port));
 		let members: Vec<Member> = self.members.lock().unwrap().values().cloned().collect();
+		let roster = self.roster();
+		let ids: Vec<String> = self.book.lock().unwrap().devices.iter().map(|d| d.id.clone()).collect();
+		let grants: HashMap<String, Grant> = ids.into_iter().map(|id| { let g = self.grant_in(roster.as_ref(), &id); (id, g) }).collect();
 		let b = self.book.lock().unwrap();
 		let t = now();
 		Info {
@@ -251,7 +291,7 @@ impl Hub {
 			app: self.app_base.clone(),
 			lan: lan.is_some(),
 			links: b.links.iter().map(|l| LinkView { id: l.id.clone(), app: self.app_base.as_ref().map(|a| format!("{a}/j/{}", l.token)), url: format!("{}/j/{}", bases[0], l.token), name: l.name.clone(), expires: l.expires, expired: l.expires.is_some_and(|e| e <= t) }).collect(),
-			devices: b.devices.iter().rev().map(|d| DeviceView { id: d.id.clone(), name: d.name.clone(), seen: d.seen, online: members.iter().any(|m| m.device == d.id), role: d.role, limit: d.limit }).collect(),
+			devices: b.devices.iter().rev().map(|d| DeviceView { id: d.id.clone(), name: d.name.clone(), seen: d.seen, online: members.iter().any(|m| m.device == d.id), role: grants.get(&d.id).map_or(d.role, |g| g.role), limit: d.limit, roster: grants.get(&d.id).is_some_and(|g| g.person.is_some()) }).collect(),
 			locked: b.locked,
 			tunnel: public.map(|(url, kind)| TunnelView { url, kind }),
 			bases,
@@ -386,6 +426,67 @@ impl Hub {
 	}
 
 	/// 호스트 이름 — 공용 링크로 들어오는 이름이 이것과 겹치지 않게
+	/// 공유한 프레젠테이션의 명부 — 서명 사슬에서 읽는다(trust::load 는 캐시를 쓴다). 사슬이 없거나 못 읽으면 None : 그러면 모두 장부를 따른다
+	fn roster(&self) -> Option<crate::trust::Roster> {
+		if let Some((at, r)) = self.roster.lock().unwrap().as_ref() {
+			if at.elapsed() < ROSTER_TTL {
+				return r.clone();
+			}
+		}
+		let r = crate::trust::load(&self.dir).ok().flatten().map(|s| s.roster);
+		*self.roster.lock().unwrap() = Some((std::time::Instant::now(), r.clone()));
+		r
+	}
+
+	/// 그 기기의 권한 (2026.12.03) — 권한의 원본은 하나다: 명부에 있는 사람은 명부, 명부 밖 손님(브라우저 · 명부에 없는 앱)은 장부.
+	/// 전에는 늘 장부였다. 명부에서 「보기만」인 사람도 링크로 들어오면 장부의 「편집」으로 고쳤고, 그 편집이 소유자 열쇠로 승인되어 메인에 들어갔다
+	fn grant(&self, device: &str) -> Grant {
+		let roster = self.roster();
+		self.grant_in(roster.as_ref(), device)
+	}
+
+	fn grant_in(&self, roster: Option<&crate::trust::Roster>, device: &str) -> Grant {
+		let (key, role, limit) = {
+			let b = self.book.lock().unwrap();
+			(b.devices.iter().find(|d| d.id == device).and_then(|d| d.key.clone()), b.role_of(device), b.limited(device).is_some())
+		};
+		decide(key.as_deref(), role, limit, roster)
+	}
+
+	/// 명부에 있는 사람의 기기 이름을 명부 이름으로 맞춘다. 바뀐 이름을 돌려준다
+	fn name_from_roster(&self, device: &str, g: &Grant) -> Option<String> {
+		let want = g.person.as_deref()?;
+		let host = self.host_name();
+		let mut b = self.book.lock().unwrap();
+		let before = b.devices.iter().find(|d| d.id == device)?.name.clone();
+		let after = b.rename(device, want, &host)?;
+		drop(b);
+		if after != before {
+			self.book_changed();
+		}
+		Some(after)
+	}
+
+	/// 붙어 있는 사람마다 권한 · 이름을 다시 정해 알린다. 장부를 먼저 읽고 놓은 뒤 접속 목록을 잡는다 — 두 자물쇠를 함께 쥐면 다른 곳의 잡는 차례와 엇갈려 멈출 수 있다
+	fn refresh_grants(&self) {
+		let roster = self.roster();
+		let devices: Vec<String> = self.members.lock().unwrap().values().filter(|m| !m.host).map(|m| m.device.clone()).collect();
+		let now: HashMap<String, (invite::Role, Option<String>)> = devices.into_iter().map(|d| {
+			let g = self.grant_in(roster.as_ref(), &d);
+			let name = self.name_from_roster(&d, &g);
+			(d, (g.role, name))
+		}).collect();
+		for m in self.members.lock().unwrap().values_mut().filter(|m| !m.host) {
+			if let Some((role, name)) = now.get(&m.device) {
+				m.role = *role;
+				if let Some(n) = name {
+					m.name = n.clone();
+				}
+			}
+		}
+		self.members_changed();
+	}
+
 	fn host_name(&self) -> Vec<String> {
 		self.members.lock().unwrap().get(&0).map(|m| m.name.clone()).into_iter().collect()
 	}
@@ -583,11 +684,13 @@ pub async fn collab_start(app: AppHandle, dir: String, title: String) -> Res<Inf
 		remote_runs: Mutex::new(HashMap::new()),
 		transcript_at: Mutex::new(HashMap::new()),
 		hashes: Mutex::new(HashMap::new()),
+		roster: Mutex::new(None),
 	});
 	let (stop_tx, stop_rx) = oneshot::channel::<()>();
 	let router = routes(h.clone());
 	tauri::async_runtime::spawn(async move {
-		let _ = axum::serve(listener, router).with_graceful_shutdown(async { let _ = stop_rx.await; }).await;
+		// 연결 정보(상대 주소)를 붙인다 : iroh 로 넘긴 연결의 상대 포트로 그 앱의 열쇠를 찾는다 (peer)
+		let _ = axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(async { let _ = stop_rx.await; }).await;
 	});
 	let c = app.state::<Collab>();
 	*c.hub.lock().unwrap() = Some(h.clone());
@@ -663,17 +766,25 @@ pub fn collab_kick(app: AppHandle, device: String) -> Res<Info> {
 #[tauri::command]
 pub fn collab_role(app: AppHandle, device: String, role: invite::Role) -> Res<Info> {
 	let h = hub(&app).ok_or("협업이 꺼져 있다")?;
+	// 명부에 있는 사람의 권한은 명부에서 바꾼다 (2026.12.03) — 장부를 바꿔도 따르지 않으니 바뀐 척하지 않는다
+	if h.grant(&device).person.is_some() {
+		return Err("명부에 있는 사람의 권한은 변경 기록 창 위 명부에서 바꿉니다".into());
+	}
 	if !h.book.lock().unwrap().set_role(&device, role) {
 		return Err("그 기기가 장부에 없다".into());
 	}
-	// 장부를 먼저 읽고 놓은 뒤 접속 목록을 잡는다 — 두 자물쇠를 함께 쥐면 다른 곳의 잡는 차례와 엇갈려 멈출 수 있다
-	let roles: HashMap<String, invite::Role> = h.book.lock().unwrap().devices.iter().map(|d| (d.id.clone(), d.role)).collect();
-	for m in h.members.lock().unwrap().values_mut().filter(|m| !m.host) {
-		m.role = roles.get(&m.device).copied().unwrap_or_default();
-	}
-	h.members_changed();
+	h.refresh_grants();
 	h.book_changed();
 	Ok(h.info())
+}
+
+/// 명부가 바뀌었다 (2026.12.03) — 소유자 화면이 명부를 고치거나 받은 뒤 부른다. 다시 읽고 붙어 있는 사람의 권한 · 이름을 맞춘다
+#[tauri::command]
+pub fn collab_roster_changed(app: AppHandle) -> Option<Info> {
+	let h = hub(&app)?;
+	*h.roster.lock().unwrap() = None;
+	h.refresh_grants();
+	Some(h.info())
 }
 
 /// 담당 쪽만 보이게 한다 (2026.11.27) — 그 사람(같은 이름의 기기 모두)에게. 붙어 있는 연결 · 「내 Claude」를 끊어 다시 붙게 한다 —
@@ -874,6 +985,17 @@ pub async fn collab_tools() -> crate::tunnel::Tools {
 const CLOSE: &str = "\u{0}close";
 
 /// 끈다 — 붙어 있던 브라우저는 모두 끊긴다
+/// 앱이 꺼진다 (2026.12.03) — 공유 중이면 참여자에게 「공유를 껐다」를 보내고 잠깐 기다린다. 소유자 화면이 끄지 못하고 꺼지는 길
+/// (업데이트 뒤 다시 켜기 · 창 없이 끄기)에서도 참여자가 「다시 연결하는 중」만 보지 않게. 프로세스가 바로 끝나 보낼 틈을 준다
+pub fn farewell(app: &AppHandle) {
+	let state = app.state::<Collab>();
+	if state.hub.lock().unwrap().is_none() {
+		return;
+	}
+	collab_stop(state);
+	std::thread::sleep(Duration::from_millis(500));
+}
+
 #[tauri::command]
 pub fn collab_stop(state: State<Collab>) {
 	if let Some(tx) = state.stop.lock().unwrap().take() {
@@ -978,6 +1100,12 @@ async fn auth(Ax(h): Ax<Arc<Hub>>, mut req: Request, next: Next) -> Response {
 		return StatusCode::FORBIDDEN.into_response();
 	}
 	let mut who = cookie_of(req.headers()).and_then(|c| h.book.lock().unwrap().device(&c, now())).map(|d| Who { device: d.id, name: d.name, key: false });
+	// iroh 로 온 연결이면 상대 앱의 열쇠를 기기에 묶는다(처음 한 번). 명부에 있는 사람인지는 이 열쇠로 가린다 (Hub::grant)
+	if let (Some(w), Some(k)) = (&who, peer(&req)) {
+		if h.book.lock().unwrap().bind(&w.device, &k) {
+			h.book_changed();
+		}
+	}
 	// 「내 Claude」(runner.rs)는 전용 열쇠로도 붙는다 — /_/runner 밖에서는 받지 않는다(화면 · 의도에는 못 쓴다)
 	if who.is_none() && path.starts_with("/_/runner") {
 		let key = req.headers().get(RUNNER_KEY).and_then(|v| v.to_str().ok()).map(String::from);
@@ -990,6 +1118,13 @@ async fn auth(Ax(h): Ax<Arc<Hub>>, mut req: Request, next: Next) -> Response {
 		}
 		None => page(StatusCode::UNAUTHORIZED, DENIED),
 	}
+}
+
+/// 이 요청이 iroh 로 온 앱에서 왔으면 그 앱의 열쇠 — 협업 서버(127.0.0.1)로 넘긴 TCP 의 상대 포트로 찾는다 (p2p.rs peer_of).
+/// 사무실 망 서버는 연결 정보를 붙이지 않아 늘 None 이다
+fn peer(req: &Request) -> Option<String> {
+	let c = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()?;
+	c.0.ip().is_loopback().then(|| crate::p2p::peer_of(c.0.port())).flatten()
 }
 
 fn page(status: StatusCode, html: &str) -> Response {
@@ -1245,7 +1380,10 @@ async fn conn(h: Arc<Hub>, who: Who, mut socket: WebSocket) {
 	let (direct, mut inbox) = mpsc::unbounded_channel::<String>();
 	let mut rx = h.tx.subscribe();
 	h.conns.lock().unwrap().insert(id, (who.device.clone(), direct.clone()));
-	let (role, limit) = { let b = h.book.lock().unwrap(); (b.role_of(&who.device), b.limited(&who.device).is_some()) };
+	let g = h.grant(&who.device);
+	let name = h.name_from_roster(&who.device, &g).unwrap_or_else(|| who.name.clone());
+	let (role, limit) = (g.role, g.limit);
+	let who = Who { name, ..who };
 	h.members.lock().unwrap().insert(id, Member { conn: id, device: who.device.clone(), name: who.name.clone(), slide: None, host: false, since: now(), runner: h.runners.lock().unwrap().contains_key(&who.device), app: None, role, limit });
 	h.members_changed();
 	// 담당 쪽만 보는 사람은 그 사람 몫 프레젠테이션 열쇠 — 맡은 쪽 파일만 열린다
@@ -1325,8 +1463,8 @@ fn on_message(h: &Arc<Hub>, conn: u64, direct: &mpsc::UnboundedSender<String>, t
 				return;
 			}
 			let (who, device) = h.members.lock().unwrap().get(&conn).map(|x| (x.name.clone(), x.device.clone())).unwrap_or_default();
-			// 권한은 장부에서 그때 읽는다 — 소유자가 방금 바꿨으면 바로 따른다 (접속 목록의 role 은 화면에 보이는 몫)
-			let (role, limit) = { let b = h.book.lock().unwrap(); (b.role_of(&device), b.limited(&device).is_some()) };
+			// 권한은 그때 읽는다(명부 · 장부, Hub::grant) — 소유자가 방금 바꿨으면 바로 따른다 (접속 목록의 role 은 화면에 보이는 몫)
+			let Grant { role, limit, .. } = h.grant(&device);
 			if !role.allows(&name) {
 				let _ = direct.send(json!({ "t": "reply", "id": cid, "ok": false, "error": "denied" }).to_string());
 				return;
@@ -1911,6 +2049,23 @@ mod tests {
 		for bad in ["exportTo", "openProject", "settingsSave", "restore", "claudeRun"] {
 			assert!(!INTENTS.contains(&bad));
 		}
+	}
+
+	/// 권한의 원본은 하나다 (2026.12.03) : 명부에 있는 앱은 장부가 「편집」이어도 명부의 권한을 받는다
+	#[test]
+	fn roster_decides_for_people_on_it_and_the_ledger_for_guests() {
+		use crate::trust::{Person, Role as R, Roster};
+		let p = |id: &str, key: &str, role: R| Person { id: id.into(), name: format!("{id} 이름"), keys: vec![key.into()], role, slides: vec![], replica: true };
+		let roster = Roster { people: vec![p("a", "ka", R::Approve), p("v", "kv", R::View), p("s", "ks", R::Assigned)], review: false };
+		let g = decide(Some("kv"), invite::Role::Edit, false, Some(&roster));
+		assert_eq!((g.role, g.person.as_deref()), (invite::Role::View, Some("v 이름")), "명부에서 보기만이면 장부가 편집이어도 보기만");
+		assert_eq!(decide(Some("ka"), invite::Role::View, false, Some(&roster)).role, invite::Role::Edit, "승인은 편집을 품는다");
+		assert_eq!(decide(Some("ks"), invite::Role::Edit, true, Some(&roster)).role, invite::Role::Assigned);
+		assert!(decide(Some("ks"), invite::Role::Edit, true, Some(&roster)).limit, "열람 제한은 장부가 정한다");
+		let guest = decide(Some("남의 열쇠"), invite::Role::Comment, false, Some(&roster));
+		assert_eq!((guest.role, guest.person), (invite::Role::Comment, None), "명부 밖 앱은 장부");
+		assert_eq!(decide(None, invite::Role::Comment, false, Some(&roster)).role, invite::Role::Comment, "브라우저(열쇠 없음)는 장부");
+		assert_eq!(decide(Some("kv"), invite::Role::Edit, false, None).role, invite::Role::Edit, "명부가 없는 프레젠테이션은 장부");
 	}
 
 	#[test]

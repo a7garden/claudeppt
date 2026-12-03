@@ -88,6 +88,13 @@ const serialize = (src: string, doc: Document) => (/^\s*<!doctype[^>]*>/i.exec(s
 /** 다시 지은 것이 지금 인스턴스와 같은가 — 인스턴스도 같은 손질(뿌리 서식 · 속성 차례)을 거쳐 견준다.
  *  그냥 outerHTML 로 견주면 서식 차례만 다른 인스턴스를 처음 맞출 때마다 바뀐 것으로 보고 쪽 파일을 다시 쓴다 */
 const same = (fresh: Element, inst: Element) => fresh.outerHTML === (rebuild(inst.outerHTML, inst)?.outerHTML ?? inst.outerHTML);
+/** 인스턴스가 원본과 짜임 · 꾸밈이 달라졌나 — 바꿔 쓸 자리 · 자리 · 크기 밖을 고쳤으면 참. 미니 도구 모음이 「원본과 다름 · 모두에 반영 · 되돌리기」를 보인다 (2026.12.03) */
+export function drifted(main: string, instHtml: string): boolean {
+	const t = parse(`<!doctype html><body><section class="slide">${instHtml}</section></body>`);
+	const inst = rootOf(t).firstElementChild;
+	const fresh = inst && rebuild(main, inst);
+	return !!inst && !!fresh && !same(fresh, inst);
+}
 /** 인스턴스 뿌리들 — 다른 인스턴스 안의 것은 빼고 (바깥 인스턴스를 다시 지으면 그 안도 원본대로 선다) */
 const instancesIn = (root: Element) => [...root.querySelectorAll("[data-comp]")].filter((x) => !x.parentElement?.closest("[data-comp]"));
 

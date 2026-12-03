@@ -62,6 +62,7 @@ import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { compAct, compItems } from "./CompMenu";
 import { PaintBox } from "./Paints";
+import { TplReview } from "./TplReview";
 import { useZoomThumbs } from "./Zoom";
 import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
@@ -384,6 +385,7 @@ function toolKey(raw: string): boolean {
 	else if (key === "p" || key === "1") st.setTool("pin");
 	else if (key === "2") st.setTool("pen");
 	else if (key === "3") st.setTool("arrow");
+	else if (key === "4") st.setTool("memo");
 	else if (key === "c") { if (st.vdiff) st.closeCompare(); else st.startCompare(); }
 	else if (key === "s") setViewMode(st.flow ? "normal" : "flow");
 	else return false;
@@ -1154,8 +1156,8 @@ function Stage() {
 		if (now && m.t === "notice" && (m.key === "groupKeepFail" || m.key === "ungroupKeepFail")) return void useDeck.getState().notify(t(m.key));
 		// Ctrl+Alt+K — 고른 것을 컴포넌트로 (CompMenu.tsx · 2026.12.03). 공유 프레젠테이션 창에서는 소유자만 만든다
 		if (now && m.t === "compKey") return void (!remote && compAct(src as Window, sid, "make", t));
-		// 같은 것 모두 선택 — 몇 개를 더 골랐는지 (rt.js selectSame · 2026.12.03)
-		if (now && m.t === "sameFound") return void useDeck.getState().notify(m.n ? t("sameFound").replace("{n}", String(m.n)) : t("sameNone"));
+		// 같은 것 모두 선택 — 키로 불렀는데 더 고를 것이 없을 때만 (rt.js selectSame). 고른 결과는 선택 테두리와 상태 표시줄 「n개 선택」이 보인다
+		if (now && m.t === "sameFound") return void useDeck.getState().notify(t("sameNone"));
 		// 도형 병합 — 슬라이드 창이 고른 도형의 꼭짓점을 보내면 여기서 계산해 결과 조각을 돌려준다 (merge.ts · rt.js mergeApply)
 		if (now && m.t === "mergeGeo") {
 			const from = src;
@@ -1246,7 +1248,7 @@ function Stage() {
 	/** 슬라이드 (x, y) 에 핀을 꽂고 의견 칸을 연다. 표시면 그 모양도 함께. 그 자리(표시면 가운데) 요소는 슬라이드 창에 물어 붙인다 */
 	const pinAt = async (x: number, y: number, shape?: Shape) => {
 		if (!slide) return;
-		setActive(await placePin(slide.id, win.current, x, y, shape));
+		setActive(await placePin(slide.id, win.current, x, y, shape, !shape && useDeck.getState().tool === "memo"));
 	};
 	const onMark = (s: Shape) => markToPin(s, pinAt);
 	// 요소를 요청에 넣기 — 그 요소를 가리키는 핀(의견은 비움)을 꽂고, 대화칸의 그 핀 칸에 커서를 둔다.
@@ -1330,6 +1332,8 @@ function Stage() {
 			// 컴포넌트 — 만들기 · 인스턴스면 반영 · 되돌리기 · 분리 (CompMenu.tsx · 2026.12.03)
 			...(remote ? [] : compItems(t, sel, (what) => void compAct(win.current, slide.id, what, t))),
 			// 투표 상자 — 모인 표를 비운다 (polls.ts · 2026.12.03). 수가 없으면 두지 않는다
+			// 결과 숨기기 — 발표자가 공개할 때까지 막대 · 수를 감춘다 (2026.12.03)
+			...(!remote && sel?.poll ? [{ label: t("pollHide"), checked: !!sel.pollHide, run: () => cmd("pollHide", !sel.pollHide) }] : []),
 			...(!remote && sel?.poll && st.polls[sel.poll]?.some((n) => n > 0) ? [{ label: t("pollReset"), run: () => st.pollReset(sel.poll!) }] : []),
 			"-",
 			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
@@ -1430,6 +1434,8 @@ function Stage() {
 			{!preview && box.w > 0 && tool !== "sketch" && <StageTools x={box.w / 2} y={box.h - 12} onUndo={undoMark} canUndo={canUndoMark} recede={flow || scrollY} />}
 			{!preview && !flow && <FindBar win={win} info={selInfo} />}
 			{!preview && !flow && findOpen === "paints" && <PaintBox win={win} />}
+			{/* 템플릿 업데이트 검토 — 알림의 「검토」로 연다 (store checkTemplate · 2026.12.03) */}
+			{!preview && <TplReview />}
 			<HeaderFooterDialog />
 			<SlideMaster />
 			{notesOpen && !flow && <NotesPane slideId={slide.id} />}
@@ -1455,7 +1461,7 @@ function liveMsg(x: any): boolean {
  *  2026.12.01 : 전에는 표시를 감싼 네모 가운데를 물어 화살표가 지나가는 빈자리 · 엉뚱한 요소가 잡혔다.
  *  화살표 — 머리의 요소가 target, 꼬리의 요소는 shape.from (「이것을 저기로」를 Claude 가 가린다).
  *  펜 — 가운데. 비었으면 선 바로 위(밑줄은 글자 아래를 지나간다) */
-async function placePin(slideId: string, win: Window | null, x: number, y: number, shape?: Shape) {
+async function placePin(slideId: string, win: Window | null, x: number, y: number, shape?: Shape, memo = false) {
 	let target: Pin["target"];
 	try {
 		if (win) {
@@ -1470,7 +1476,7 @@ async function placePin(slideId: string, win: Window | null, x: number, y: numbe
 			}
 		}
 	} catch {}
-	return useDeck.getState().addPin({ slide: slideId, x, y, text: "", target, shape });
+	return useDeck.getState().addPin({ slide: slideId, x, y, text: "", target, shape, ...(memo ? { memo: true } : {}) });
 }
 
 /** 긋기를 마쳤다 — 거의 안 움직였으면 누른 것으로 보고 핀, 아니면 표시. 표시의 x · y 는 가리킨 자리다 (번호 표식은 모양에서 따로 잰다 — badgeAt) */
@@ -1502,7 +1508,7 @@ function SlideMarks({ slideId, w, h, scale, drawing, active, setActive, onMark, 
 			<MarkLayer marks={mine} w={w} h={h} scale={scale} drawing={drawing} lit={lit} onHover={setHover} onOpen={(id) => setActive(id)} onMark={onMark} onPin={onPin} />
 			{mine.map((p) => {
 				const at = spot(p);
-				return <PinMark key={p.id} pin={p} at={at} n={pins.indexOf(p) + 1} scale={scale} flip={at.x * scale > w * scale - 300} up={at.y * scale > h * scale - 190} open={active === p.id} lit={lit(p.id)} onHover={setHover} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />;
+				return <PinMark key={p.id} pin={p} at={at} n={pins.filter((x) => !!x.memo === !!p.memo).indexOf(p) + 1} scale={scale} flip={at.x * scale > w * scale - 300} up={at.y * scale > h * scale - 190} open={active === p.id} lit={lit(p.id)} onHover={setHover} onOpen={() => setActive(active === p.id ? null : p.id)} onClose={() => setActive(null)} />;
 			})}
 		</div>
 	);
@@ -1524,7 +1530,7 @@ function MarkLayer({ marks, w, h, scale, drawing, lit, onHover, onOpen, onMark, 
 			onPointerDown={drawing ? (e) => {
 				if (e.button !== 0) return;
 				const [x, y] = at(e);
-				if (tool === "pin") return onPin(x, y);
+				if (tool === "pin" || tool === "memo") return onPin(x, y);
 				e.currentTarget.setPointerCapture(e.pointerId);
 				setDraft({ kind: tool === "arrow" ? "arrow" : "pen", pts: tool === "arrow" ? [x, y, x, y] : [x, y] });
 			} : undefined}
@@ -1559,6 +1565,7 @@ function MarkLayer({ marks, w, h, scale, drawing, lit, onHover, onOpen, onMark, 
 function stageHint(t: ReturnType<typeof useT>, { tool, flow, sel, placing }: { tool: Tool | "select" | "sketch"; flow: boolean; sel: SelInfo | null; placing: string | null }) {
 	if (tool === "sketch") return t("sketchHint");
 	if (tool === "pin") return t("toolPinHint");
+	if (tool === "memo") return t("toolMemoHint");
 	if (tool !== "select") return t("toolHint");
 	if (flow) return t("hintFlow");
 	if (placing) return t("rbPlaceHint");
@@ -1614,6 +1621,7 @@ function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; o
 					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>{b.icon}</svg>
 				</button>
 			))}
+			<MemoList />
 			{tool !== "select" && (
 				<>
 					<i />
@@ -1623,6 +1631,52 @@ function StageTools({ x, y, onUndo, canUndo, recede }: { x: number; y: number; o
 				</>
 			)}
 		</div>
+	);
+}
+
+/** 도구 띠 「메모 n」 — 이 프레젠테이션의 메모 목록 (2026.12.03). 누르면 그 쪽으로 가서 메모를 연다. 체크는 「완료」 — 메모가 사라진다.
+ *  메모가 하나도 없으면 세우지 않는다 */
+function MemoList() {
+	const t = useT();
+	const pins = useDeck((s) => s.pins);
+	const deck = useDeck((s) => s.deck);
+	const [open, setOpen] = useState(false);
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (!open) return;
+		const k = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+		addEventListener("mousedown", k);
+		return () => removeEventListener("mousedown", k);
+	}, [open]);
+	const memos = pins.filter((p) => p.memo && !p.done);
+	if (!deck || !memos.length) return null;
+	const no = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;
+	const list = memos.slice().sort((a, b) => no(a.slide) - no(b.slide) || a.at - b.at);
+	const go = (p: Pin) => {
+		useDeck.getState().setCurrent(no(p.slide) - 1);
+		usePinOpen.setState({ id: p.id });
+		setOpen(false);
+	};
+	return (
+		<span className="memo-list" ref={ref}>
+			<i />
+			<button className="memo-n has" onClick={() => setOpen(!open)} aria-expanded={open} title={t("memoList")}>{t("memoN").replace("{n}", String(memos.length))}</button>
+			{open && (
+				<div className="pop memos" role="dialog" aria-label={t("memoList")}>
+					{list.map((p) => (
+						<div className="mm" key={p.id}>
+							<button className="mm-go" onClick={() => go(p)}>
+								<span className="mono">{t("slideNo").replace("{n}", String(no(p.slide)))}</span>
+								<span className="mm-t">{p.text.trim() || "…"}</span>
+							</button>
+							<button className="mm-ck" onClick={() => useDeck.getState().removePin(p.id)} title={t("memoDone")} aria-label={t("memoDone")}>
+								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M3.5 8.5l3 3 6-7" /></svg>
+							</button>
+						</div>
+					))}
+				</div>
+			)}
+		</span>
 	);
 }
 
@@ -1788,6 +1842,35 @@ function PinMark({ pin, at, n, scale, flip, up, open, lit, onHover, onOpen, onCl
 			</button>
 		</div>
 	);
+	// 메모 — 나만 보는 메모장 (2026.12.03). 「저장」으로 적어 두고, 「완료」면 메모가 사라진다 (사용자: Claude 에게 보내기 · 끝낸 메모 목록은 두지 않는다)
+	if (pin.memo) {
+		return (
+			<div className={"pinmark memo" + (pin.text ? "" : " draft") + (hot ? " hot" : "") + (lit ? " lit" : "")} style={{ left: at.x * scale, top: at.y * scale }} onClick={(e) => e.stopPropagation()} {...hoverIn}>
+				<button className="dot" onClick={onOpen} aria-label={`${t("memo")} ${n}`}><span>{n}</span>{peek}</button>
+				{open && (
+					<div className="pin-note" style={side}>
+						<div className="pn-head">
+							<b className="pn-n">{n}</b>
+							<span className="pn-at">{t("memo")}{!mine && pin.by ? ` · ${pin.by}` : ""}</span>
+							<button className="pn-x" onClick={() => { commit(); onClose(); }} aria-label={t("close")} title={`${t("close")} (Esc)`}>
+								<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 2l6 6M8 2L2 8" /></svg>
+							</button>
+						</div>
+						<textarea autoFocus value={text} placeholder={t("memoPlaceholder")} aria-label={`${t("memo")} ${n}`} onChange={(e) => setText(e.target.value)} onBlur={commit}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); onClose(); }
+								if (e.key === "Escape") { e.stopPropagation(); commit(); onClose(); }
+							}} />
+						<div className="pn-act">
+							<span className="grow" />
+							<button className="pn-keep" onClick={() => { remove(pin.id); onClose(); }} title={t("memoDoneHint")}>{t("memoDone")}</button>
+							<button className="go" onClick={() => { commit(); onClose(); }}>{t("memoSave")}<kbd>↵</kbd></button>
+						</div>
+					</div>
+				)}
+			</div>
+		);
+	}
 	// 다른 사람의 의견 — 고치지 않고 읽는다. 해결하거나 이 쪽 세션에 보낼 수 있다
 	if (!mine) {
 		return (

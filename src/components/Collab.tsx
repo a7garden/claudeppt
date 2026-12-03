@@ -473,7 +473,7 @@ export function SharePanel({ bare }: { bare?: boolean }) {
 								{/* 맡은 슬라이드 (2026.11.27) — 담당은 슬라이드 목록에서 우클릭해 정한다. 없으면 줄을 비운다 */}
 								{deck && hasSlides(d.name) && <AssignedSlides name={d.name} />}
 							</span>
-							<select className="field" value={d.role} disabled={busy} aria-label={`${d.name} · ${t("roleH")}`} title={t((roleKey(d.role) + "Note") as "roleEditNote")}
+							<select className="field" value={d.role} disabled={busy || d.roster} aria-label={`${d.name} · ${t("roleH")}`} title={d.roster ? t("roleFromRoster") : t((roleKey(d.role) + "Note") as "roleEditNote")}
 								onChange={(e) => run(() => collabRole(d.id, e.target.value as Role))}>
 								{ROLES.map((r) => <option key={r} value={r}>{t(roleKey(r))}</option>)}
 							</select>
