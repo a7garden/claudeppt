@@ -67,6 +67,7 @@ pub fn app() {
 		let data = crate::control::data_dir();
 		if move_dir(&old_roaming, &data) {
 			links(&data);
+			worktrees(&data);
 			for e in std::fs::read_dir(data.join("extensions")).into_iter().flatten().flatten() {
 				extension(&e.path());
 			}
@@ -105,16 +106,38 @@ fn move_dir(old: &Path, new: &Path) -> bool {
 			std::thread::sleep(Duration::from_millis(250));
 		}
 	}
+	merge(old, new)
+}
+
+/// 새 자리에 없는 것만 옮기고, 양쪽에 같은 이름의 폴더가 있으면 그 안으로 들어가 합친다.
+/// 2026.12.03 : 맨 위만 합쳤더니 새 앱이 먼저 만든 빈 work · sian 폴더 때문에 옛 작업 사본(117MB)이 옛 자리에 남았다
+fn merge(old: &Path, new: &Path) -> bool {
 	let _ = std::fs::create_dir_all(new);
 	let mut moved = false;
 	for e in std::fs::read_dir(old).into_iter().flatten().flatten() {
-		let to = new.join(e.file_name());
-		if !to.exists() && std::fs::rename(e.path(), &to).is_ok() {
-			moved = true;
+		let (from, to) = (e.path(), new.join(e.file_name()));
+		if !to.exists() {
+			moved |= std::fs::rename(&from, &to).is_ok();
+		} else if from.is_dir() && to.is_dir() {
+			moved |= merge(&from, &to);
 		}
 	}
 	let _ = std::fs::remove_dir(old);
 	moved
+}
+
+/// 옮긴 가지 · 작업 사본(git worktree)의 연결을 고친다. 덱 저장소는 사본이 있던 옛 경로를 적어 두고 있어,
+/// 그대로 두면 다음 git worktree prune(branch.rs · vcs.rs)이 사본을 없는 것으로 보고 그 기록을 지운다. 사본 안에서 repair 를 부르면 새 경로로 고쳐 적힌다
+fn worktrees(data: &Path) {
+	for base in ["sian", "work"] {
+		for a in std::fs::read_dir(data.join(base)).into_iter().flatten().flatten() {
+			for b in std::fs::read_dir(a.path()).into_iter().flatten().flatten() {
+				if b.path().join(".git").is_file() {
+					let _ = vcs::run(&b.path(), &["worktree", "repair"]);
+				}
+			}
+		}
+	}
 }
 
 /// 앱 데이터의 JSON(설정의 공유 덱 목록 · 초대 장부)에 남은 옛 초대 링크
@@ -461,6 +484,31 @@ mod tests {
 		// 다시 불러도 아무 일이 없다
 		deck(&d);
 		assert_eq!(git(&["log", "-1", "--format=%s"]), MESSAGE);
+		let _ = std::fs::remove_dir_all(d);
+	}
+
+	#[test]
+	fn moved_work_copies_stay_linked() {
+		let d = tmp("wt");
+		let (deck, old, new) = (d.join("deck"), d.join("old"), d.join("new"));
+		std::fs::create_dir_all(&deck).unwrap();
+		std::fs::write(deck.join("a.txt"), "a").unwrap();
+		for a in [vec!["init", "-q", "-b", "main"], vec!["add", "-A"], vec!["commit", "-q", "-m", "first"]] {
+			vcs::run(&deck, &a).unwrap();
+		}
+		let copy = old.join("work").join("h1").join("s1");
+		std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+		vcs::run(&deck, &["worktree", "add", "-q", "--detach", &copy.to_string_lossy()]).unwrap();
+		std::fs::create_dir_all(new.join("work")).unwrap();
+		std::fs::create_dir_all(new.join("sian")).unwrap();
+
+		assert!(move_dir(&old, &new), "새 앱이 먼저 만든 빈 work 안으로도 합친다");
+		assert!(!old.exists() && new.join("work/h1/s1/a.txt").exists());
+		worktrees(&new);
+		vcs::run(&deck, &["worktree", "prune"]).unwrap();
+		let list = vcs::run(&deck, &["worktree", "list", "--porcelain"]).unwrap().replace('\\', "/").to_lowercase();
+		let at = new.join("work/h1/s1").to_string_lossy().replace('\\', "/").to_lowercase();
+		assert!(list.contains(&at), "prune 뒤에도 새 자리의 사본이 이어져 있다: {list}");
 		let _ = std::fs::remove_dir_all(d);
 	}
 
