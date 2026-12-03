@@ -59,9 +59,11 @@ import { type VersionDiff, diffVersion, restoreSlide as restoreSlideFile, versio
 
 /** 핀 하나 — shape 가 있으면 그어 놓은 표시(펜 · 화살표 · 예전 상자)이고 x, y 는 가리킨 자리다. 번호 표식 자리는 모양에서 잰다 (markup.ts badgeAt) */
 /** by — 꽂은 사람 (협업 의견). done — 해결됨 (무대 · 목록에서 감춘다). 바깥 CLI 가 읽는 꼴은 그대로 — 칸만 더했다 */
-export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean }
+/** memo — 나만 보는 메모 (Claude 에게 보내지 않는다 · 2026.12.03). done 이면 끝낸 메모 · 해결한 의견 */
+export interface Pin { id: string; slide: string; x: number; y: number; text: string; target?: PinNote["target"]; shape?: Shape; at: number; by?: string; done?: boolean; memo?: boolean }
 /** 내 핀인가 — 요청칸 위 초안 · 보내기에 드는 것은 내가 꽂은 열린 핀만 (다른 사람 의견은 무대 · 의견 목록에) */
-export const isMine = (p: Pin, who: string) => !p.done && (!p.by || p.by === who);
+// 메모(memo)는 요청에 들지 않는다 — 고칠 곳을 적어 두는 것이라 보내기에 섞이면 안 된다
+export const isMine = (p: Pin, who: string) => !p.done && !p.memo && (!p.by || p.by === who);
 /** 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대의 그 핀이 반짝여 어느 것인지 보인다 (Talk.tsx Composer · Workspace.tsx PinMark). 프레젠테이션에 남지 않는다 */
 export const usePinHot = create<{ id: string | null }>(() => ({ id: null }));
 /** 대화 칸 핀 띠에서 누른 핀 — 무대가 그 쪽으로 넘어가며 그 핀의 메모를 연다 (Talk.tsx Composer · Workspace.tsx). 받은 무대가 비운다 */
