@@ -1,34 +1,39 @@
 // 처음 화면의 눈 — 12월 한 달만 은은하게 내리는 이스터 에그 (2026.12.03 · 사용자).
 // 화면 위에 마우스를 받지 않는 캔버스 하나를 깔고 작은 눈송이 몇십 개를 천천히 떨어뜨린다. 카드 · 단추는 그대로 눌린다.
 // 움직임 줄이기(prefers-reduced-motion)를 켠 PC 에서는 내리지 않는다. 창을 내리면 requestAnimationFrame 이 멈춰 쉬는 동안 일하지 않는다.
-// 눈 색은 바탕 밝기를 보고 고른다 — 어두운 바탕에는 흰 눈, 밝은 바탕에는 옅은 푸른 회색(흰 눈은 흰 바탕에서 보이지 않는다).
-import { useEffect, useRef } from "react";
+// 어두운 테마에서만 내린다 — 밝은 테마에서는 눈이 잘 보이지 않고 화면이 지저분해 보인다 (사용자 · 2026.12.03). 테마를 바꾸면 바로 따른다(App.tsx useTheme 의 data-theme).
+import { useEffect, useRef, useState } from "react";
 
 /** 12월인가 — 이 PC 의 날짜로 (1일부터 31일까지) */
 export const isSnowSeason = (d = new Date()) => d.getMonth() === 11;
 
 interface Flake { x: number; y: number; r: number; vy: number; sway: number; phase: number; a: number }
 
-/** 바탕이 밝은가 — 가장 가까운 불투명한 바탕색의 밝기로 */
-function lightBehind(el: HTMLElement | null) {
-	for (let n = el; n; n = n.parentElement) {
-		const m = getComputedStyle(n).backgroundColor.match(/[\d.]+/g);
-		if (!m || (m.length > 3 && +m[3] === 0)) continue;
-		const [r, g, b] = m.map(Number);
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
-	}
-	return !matchMedia("(prefers-color-scheme: dark)").matches;
+/** 지금 어두운 테마인가 — <html data-theme> 를 지켜본다 */
+function useDark() {
+	const read = () => document.documentElement.dataset.theme === "dark";
+	const [dark, setDark] = useState(read);
+	useEffect(() => {
+		const mo = new MutationObserver(() => setDark(read()));
+		mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+		return () => mo.disconnect();
+	}, []);
+	return dark;
 }
 
 export default function Snow() {
+	const dark = useDark();
+	return isSnowSeason() && dark ? <Flakes /> : null;
+}
+
+function Flakes() {
 	const ref = useRef<HTMLCanvasElement>(null);
 	useEffect(() => {
 		const cv = ref.current;
-		if (!cv || !isSnowSeason() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		if (!cv || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 		const ctx = cv.getContext("2d");
 		if (!ctx) return;
 		let w = 0, h = 0, raf = 0, last = performance.now();
-		let color = "255,255,255";
 		const flakes: Flake[] = [];
 		const make = (top: boolean): Flake => ({
 			x: Math.random() * w,
@@ -44,7 +49,6 @@ export default function Snow() {
 			w = cv.clientWidth; h = cv.clientHeight;
 			cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-			color = lightBehind(cv.parentElement) ? "120,150,190" : "255,255,255";
 			// 넓이에 맞춰 수를 정한다 — 큰 창에서도 성기게
 			const n = Math.min(90, Math.round((w * h) / 22000));
 			while (flakes.length < n) flakes.push(make(false));
@@ -61,7 +65,7 @@ export default function Snow() {
 				const x = f.x + Math.sin(f.phase) * f.sway;
 				ctx.beginPath();
 				ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
-				ctx.fillStyle = `rgba(${color},${f.a})`;
+				ctx.fillStyle = `rgba(255,255,255,${f.a})`;
 				ctx.fill();
 			}
 			raf = requestAnimationFrame(tick);
@@ -72,6 +76,5 @@ export default function Snow() {
 		raf = requestAnimationFrame(tick);
 		return () => { cancelAnimationFrame(raf); ro.disconnect(); };
 	}, []);
-	if (!isSnowSeason()) return null;
 	return <canvas ref={ref} className="snow" aria-hidden />;
 }
