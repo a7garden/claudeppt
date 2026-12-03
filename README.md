@@ -4,6 +4,8 @@
 
 # Decko
 
+<sub>읽기: 덱코</sub>
+
 **Claude 와 대화하며 발표 자료를 만들고, PowerPoint 에서 그대로 편집할 수 있는 PPTX 로 내보내는 Windows 데스크톱 앱**
 
 A Windows desktop app for building slide decks by talking to Claude, then exporting them as editable PowerPoint files.
