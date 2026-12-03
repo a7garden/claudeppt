@@ -430,6 +430,22 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .findbar.linkbox { width: 380px; }
 .findbar.linkbox .head b { font-size: 12.5px; color: var(--text); }
 .findbar .grow { flex: 1; }
+/* 선택 영역 색 (Paints.tsx) — 쓰인 색 한 줄에 칸 · 코드 · 테마 이름 · 쓰인 자리 · 수. 줄을 누르면 그 아래에 색 판이 펼쳐진다 */
+.findbar.paintbox { z-index: 7; width: 320px; max-height: min(520px, calc(100% - 24px)); }
+.findbar.paintbox .head b { font-size: 12.5px; color: var(--text); }
+.findbar.paintbox .head .dim { color: var(--faint); }
+.paintbox .paints { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.findbar.paintbox button.paint { width: 100%; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px; color: var(--text); font-size: 12px; }
+.findbar.paintbox button.paint.on { background: var(--hair-2); }
+.paintbox .paint .chip { width: 18px; height: 18px; flex: none; border-radius: 4px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.paintbox .paint .hex { font-variant-numeric: tabular-nums; }
+.paintbox .paint .theme { color: var(--dim); }
+.paintbox .paint .kinds { color: var(--faint); font-size: 11px; }
+.paintbox .paint .n { min-width: 22px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+.paintbox .paint-pick { position: static; width: auto; margin: 4px 0 6px; padding: 10px; border-radius: var(--r-ctl); background: var(--bg); outline: 1px solid var(--hair); box-shadow: none; }
+.paintbox .rb-sw button { height: 24px; min-width: 0; padding: 0; border-radius: 5px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
+.paintbox .rb-sw button:hover { outline: 2px solid var(--text); }
+.paintbox .rb-sw button[aria-pressed="true"] { outline: 2px solid var(--accent); }
 .findbar .tabs { gap: 2px; border-bottom: 1px solid var(--hair); padding-bottom: 4px; }
 .findbar .tabs button[aria-selected="true"] { color: var(--text); background: var(--hair-2); font-weight: 600; }
 .findbar .lnk-list { width: 100%; font-size: 12.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); padding: 2px; }
