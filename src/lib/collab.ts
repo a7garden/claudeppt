@@ -25,7 +25,8 @@ export const ROLES: Role[] = ["edit", "assigned", "comment", "view"];
 export interface Member { conn: number; device: string; name: string; slide: string | null; host: boolean; since: number; runner?: boolean; app?: boolean; role?: Role; limit?: boolean }
 /** app — 앱으로 여는 링크(claudeppt://…, 앱끼리 잇는 길이 없으면 null) · url — 브라우저로 여는 링크 */
 export interface InviteLink { id: string; app: string | null; url: string; name: string | null; expires: number | null; expired: boolean }
-export interface Device { id: string; name: string; seen: number; online: boolean; role: Role; limit: boolean }
+/** roster : 권한을 명부가 정한다 (2026.12.03, collab.rs Hub::grant) — 공유 창은 권한 고르기를 잠근다 */
+export interface Device { id: string; name: string; seen: number; online: boolean; role: Role; limit: boolean; roster?: boolean }
 /** 서버 정보 — bases: 이 서버에 닿는 주소 · links: 초대 링크 · devices: 링크로 들어온 기기 · locked: 회의 잠금 */
 /** app — 앱끼리 잇는 주소(claudeppt://<열쇠>) · lan — 사무실 망에 열었나(브라우저 팀원용) */
 /** deck — 공유한 프레젠테이션 (2026.11.27). 공유는 켤 때 연 프레젠테이션 하나에 묶인다 */

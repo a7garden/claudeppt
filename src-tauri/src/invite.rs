@@ -49,6 +49,10 @@ pub struct Device {
 	/// 권한(무엇을 하나)과 따로다 — 「편집」이면서 남의 쪽은 못 볼 수도, 「보기만」이면서 맡은 쪽만 볼 수도 있다
 	#[serde(default)]
 	pub limit: bool,
+	/// 이 기기로 들어온 앱의 열쇠(z32) (2026.12.03) — iroh 가 확인한 상대 열쇠를 처음 본 때 묶는다(collab.rs auth · join).
+	/// 그 열쇠가 프레젠테이션 명부에 있으면 권한은 장부(role)가 아니라 명부가 정한다. 브라우저로 들어온 기기는 없다
+	#[serde(default)]
+	pub key: Option<String>,
 }
 
 /// 팀원 권한 — 소유자가 공유 창 「들어온 사람」에서 사람마다 고른다. 막는 곳은 collab.rs(의도 이름) · collab.ts(어느 쪽인가)
@@ -157,7 +161,7 @@ impl Book {
 		let role = self.devices.iter().find(|d| d.name == name).map(|d| d.role).unwrap_or_default();
 		// 열람 제한도 사람을 따른다 — 휴대폰으로 다시 들어와 남의 쪽이 보이지 않게
 		let limit = self.devices.iter().any(|d| d.name == name && d.limit);
-		let d = Device { id: uuid::Uuid::new_v4().simple().to_string()[..10].to_string(), hash: hash(&secret), name, link: link.id.clone(), created: now, seen: now, runner: None, role, limit };
+		let d = Device { id: uuid::Uuid::new_v4().simple().to_string()[..10].to_string(), hash: hash(&secret), name, link: link.id.clone(), created: now, seen: now, runner: None, role, limit, key: None };
 		self.devices.push(d.clone());
 		(d, secret)
 	}
@@ -223,6 +227,29 @@ impl Book {
 		self.devices.iter().find(|d| d.id == id && d.limit).map(|d| d.name.clone())
 	}
 
+	/// 그 기기에 앱 열쇠를 묶는다 — 아직 묶이지 않았을 때만. 한 번 묶인 기기는 다른 열쇠로 바뀌지 않는다(쿠키를 옮겨 남의 명부 권한을 얻지 못하게)
+	pub fn bind(&mut self, id: &str, key: &str) -> bool {
+		let Some(d) = self.devices.iter_mut().find(|d| d.id == id && d.key.is_none()) else { return false };
+		d.key = Some(key.to_string());
+		true
+	}
+
+	/// 그 기기의 이름을 바꾼다 — 명부에 있는 사람이면 명부의 이름으로 (collab.rs). 담당 · 의견 · 되돌리기가 이름으로 가른다. 다른 기기가 쓰는 이름이면 번호를 붙인다
+	pub fn rename(&mut self, id: &str, name: &str, reserved: &[String]) -> Option<String> {
+		let d = self.devices.iter().find(|d| d.id == id)?;
+		let (cur, key) = (d.name.clone(), d.key.clone());
+		let name = clean_name(name);
+		if name.is_empty() || name == cur {
+			return Some(cur);
+		}
+		// 같은 열쇠로 묶인 다른 기기(같은 사람)가 쓰는 이름은 함께 쓴다 : 한 사람의 두 기기는 이름이 같아야 담당 · 의견을 함께 받는다
+		let taken = |n: &str| reserved.iter().any(|r| r == n) || self.devices.iter().any(|d| d.id != id && d.name == n && (key.is_none() || d.key != key));
+		let name = if taken(&name) { (2..).map(|i| format!("{name} {i}")).find(|n| !taken(n)).unwrap_or_default() } else { name };
+		let d = self.devices.iter_mut().find(|d| d.id == id)?;
+		d.name = name.clone();
+		Some(name)
+	}
+
 	pub fn remove_device(&mut self, id: &str) -> bool {
 		let n = self.devices.len();
 		self.devices.retain(|d| d.id != id);
@@ -255,6 +282,26 @@ mod tests {
 		let personal = b.new_link(Some("지호".into()), None, 1);
 		let (d2, _) = b.join(&personal, "아무 이름", &[], 1);
 		assert_eq!(d2.name, "지호");
+	}
+
+	/// 앱 열쇠는 처음 본 것으로 한 번만 묶이고, 명부 이름으로 바꿀 때 남의 이름은 피하되 같은 사람의 기기와는 이름을 함께 쓴다 (2026.12.03)
+	#[test]
+	fn devices_bind_their_app_key_once_and_take_roster_names() {
+		let mut b = Book::default();
+		b.ensure_public(0);
+		let public = b.links[0].clone();
+		let (pc, _) = b.join(&public, "노트북", &[], 1);
+		let (phone, _) = b.join(&public, "휴대폰", &[], 1);
+		let (other, _) = b.join(&public, "민수", &[], 1);
+		assert!(b.bind(&pc.id, "k1"));
+		assert!(!b.bind(&pc.id, "k2"), "한 번 묶인 기기는 다른 열쇠로 바뀌지 않는다");
+		assert_eq!(b.devices.iter().find(|d| d.id == pc.id).unwrap().key.as_deref(), Some("k1"));
+		// 명부 이름이 남(열쇠 없는 브라우저 기기)의 이름과 같으면 번호를 붙인다
+		assert_eq!(b.rename(&pc.id, "민수", &[]).as_deref(), Some("민수 2"));
+		// 같은 열쇠로 묶인 다른 기기는 같은 사람이라 이름을 함께 쓴다
+		b.bind(&phone.id, "k1");
+		assert_eq!(b.rename(&phone.id, "민수 2", &[]).as_deref(), Some("민수 2"));
+		assert_eq!(b.rename(&other.id, "소유자", &["소유자".into()]).as_deref(), Some("소유자 2"), "호스트 이름은 피한다");
 	}
 
 	#[test]

@@ -41,6 +41,7 @@ import type { Report } from "./check";
 import { tell } from "./frames";
 import { type Key, tNow } from "./i18n";
 import { remote } from "./transport";
+import { type Assign, mergeAssign, type RosterAssigned, splitAssign } from "./rosterAssign";
 import { HeldElsewhere } from "./windows";
 import { type FontGap, askClaude, installFiles, linkFonts, replaceFonts } from "./fonts";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
@@ -905,6 +906,16 @@ const persistPins = (dir: string, pins: Pin[]) => api.writeText(dir, ".claudeppt
 type Voters = Record<string, Record<string, number>>;
 const POLLS_FILE = ".claudeppt/polls.json";
 let pollVoters: Voters = {};
+/** 담당의 두 원본 (rosterAssign.ts) : assign.json 몫과 명부에서 「담당 슬라이드만」인 사람. store.assign 은 둘을 합친 것이다 */
+let fileAssign: Assign = {};
+let rosterPeople: RosterAssigned[] = [];
+
+/** 명부에서 담당이 권한이 되는 사람 (나는 빼고). 원격 화면은 소유자가 합친 담당을 받으므로 읽지 않는다 */
+async function rosterOf(dir: string): Promise<RosterAssigned[]> {
+	if (remote) return [];
+	const v = await api.trustState(dir).catch(() => null);
+	return (v?.people ?? []).filter((p) => p.role === "assigned" && !p.me).map((p) => ({ id: p.id, name: p.name, slides: p.slides }));
+}
 const POLL_ID = /^v[a-z0-9]{4,16}$/;
 const pollCounts = (v: Voters) => Object.fromEntries(Object.entries(v).map(([id, by]) => {
 	const n: number[] = [];
@@ -1395,6 +1406,20 @@ async function sendTurn(get: () => S, set: (p: Partial<S>) => void, text: string
 }
 
 /** 보류 하나를 다룬다 — 손 편집과 같은 줄에서(프레젠테이션 파일을 쓴다). 끝나면 그 턴의 보류 표시를 걷고 목록 · 판을 새로 읽는다 */
+/** 명부를 다시 읽어 담당을 맞추고, 공유 중이면 붙어 있는 사람의 권한 · 이름도 맞춘다 (collab.rs collab_roster_changed) */
+async function refreshRoster(get: () => S, set: (p: Partial<S>) => void) {
+	const { dir } = get();
+	if (!dir || remote) return;
+	const people = await rosterOf(dir);
+	if (get().dir !== dir) return;
+	const changed = JSON.stringify(people) !== JSON.stringify(rosterPeople);
+	rosterPeople = people;
+	if (changed) {
+		set({ assign: mergeAssign(fileAssign, rosterPeople) });
+		await api.collabRosterChanged().catch(() => {});
+	}
+}
+
 async function holdAction(get: () => S, set: (p: Partial<S>) => void, name: string, f: (dir: string) => Promise<boolean>) {
 	const { dir } = get();
 	if (!dir) return;
@@ -1493,7 +1518,9 @@ export const useDeck = create<S>()((set, get) => ({
 		if (!remote) api.windowClaim(dir).catch(() => {});
 		await api.vcsInit(dir);
 		const pins = await readJson<Pin[]>(dir, ".claudeppt/pins.json", []);
-		const assign = await readJson<Record<string, string[]>>(dir, ".claudeppt/assign.json", {});
+		fileAssign = await readJson<Assign>(dir, ".claudeppt/assign.json", {});
+		rosterPeople = await rosterOf(dir);
+		const assign = mergeAssign(fileAssign, rosterPeople);
 		pollVoters = await readJson<Voters>(dir, POLLS_FILE, {});
 		const polls = pollCounts(pollVoters);
 		const talk = await readJson<TalkFile>(dir, ".claudeppt/talk.json", { turns: [] });
@@ -2051,12 +2078,19 @@ export const useDeck = create<S>()((set, get) => ({
 	},
 	setAssign: (slideId, names) => {
 		const { dir } = get();
-		const assign = { ...get().assign };
 		const clean = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
-		if (clean.length) assign[slideId] = clean;
-		else delete assign[slideId];
-		set({ assign });
-		api.writeText(dir, ".claudeppt/assign.json", JSON.stringify(assign, null, 1)).catch(() => {});
+		// 2026.12.03 : 명부에서 「담당 슬라이드만」인 사람의 담당은 명부를 고친다(그 사람의 권한이 명부에서 나온다). 나머지는 assign.json
+		const r = splitAssign(slideId, clean, fileAssign, rosterPeople);
+		fileAssign = r.file;
+		set({ assign: mergeAssign(fileAssign, rosterPeople) });
+		api.writeText(dir, ".claudeppt/assign.json", JSON.stringify(fileAssign, null, 1)).catch(() => {});
+		for (const c of r.changes) {
+			api.trustEdit(dir, { kind: "slides", person: c.id, slides: c.slides })
+				// 승인자 과반이 모자라면 서명 대기로 남는다 : 담당은 서명이 모여 명부가 바뀐 뒤에 바뀐다
+				.then((v) => { if (v.pending.length) get().notify(tNow("assignRosterPending"), "ok"); })
+				.catch((e) => get().notify(String(e), "err"))
+				.finally(() => void refreshRoster(get, set));
+		}
 	},
 	sendPin: async (id, from) => {
 		const p = get().pins.find((x) => x.id === id);
@@ -2181,6 +2215,8 @@ export const useDeck = create<S>()((set, get) => ({
 		// 같은 목록이면 넣지 않는다 (2026.11.30) — 새 객체로 바뀌면 판을 단 턴마다 다시 그려지고, 공유 중이면 목록을 통째로 다시 보낸다
 		const versions = await api.log(dir).catch(() => []);
 		if (JSON.stringify(versions) !== JSON.stringify(get().versions)) set({ versions });
+		// 명부도 판과 함께 바뀐다(명부 고치기 · 받은 변경 파일) : 담당과 공유 중인 사람의 권한을 다시 맞춘다
+		await refreshRoster(get, set);
 	},
 
 	refreshHolds: async () => {

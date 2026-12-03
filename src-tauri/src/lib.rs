@@ -217,6 +217,7 @@ pub fn run() {
 			collab::collab_kick,
 			collab::collab_lock,
 			collab::collab_role,
+			collab::collab_roster_changed,
 			collab::collab_limit,
 			collab::collab_tunnel,
 			collab::collab_tools,

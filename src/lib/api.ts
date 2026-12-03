@@ -137,6 +137,8 @@ export const api = {
 	forkSend: (dir: string, name: string, by?: string) => invoke<string>("vcs_fork_send", { dir, name, by: by || null }),
 	forkFetch: (dir: string, from: string, name: string, by?: string) => invoke<Sian>("vcs_fork_fetch", { dir, from, name, by: by || null }),
 	trustState: (dir: string) => invoke<TrustView | null>("trust_state", { dir }),
+	/** 명부가 바뀌었다 : 공유 중이면 붙어 있는 사람의 권한 · 이름을 다시 맞춘다 (collab.rs). 공유 중이 아니면 아무것도 안 한다 */
+	collabRosterChanged: () => invoke<unknown>("collab_roster_changed"),
 	trustRename: (dir: string, name: string) => invoke<TrustView>("trust_rename", { dir, name }),
 	trustEdit: (dir: string, edit: TrustEdit) => invoke<TrustView>("trust_edit", { dir, edit }),
 	trustRecovery: (dir: string) => invoke<{ secret: string; pending: boolean }>("trust_recovery", { dir }),
