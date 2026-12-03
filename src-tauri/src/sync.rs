@@ -482,12 +482,13 @@ pub(crate) fn import(d: &Path, file: &Path) -> Res<Imported> {
 		let _ = vcs::run(d, &["update-ref", "-d", &x]);
 	}
 	r?;
-	got.conflicts = catch_up(d)?;
+	got.conflicts = catch_up(d, None)?;
 	Ok(got)
 }
 
-/// 승인된 줄기를 내 줄(main)에 합친다. 겹치면 내 줄은 그대로 두고 겹친 파일을 돌려준다. 승인자면 합친 것을 봉한다
-fn catch_up(d: &Path) -> Res<Vec<String>> {
+/// 승인된 줄기를 내 줄(main)에 합친다. 겹치면 내 줄은 그대로 두고 겹친 파일을 돌려준다. 승인자면 합친 것을 봉한다.
+/// prefer 는 겹친 것을 본 사람이 고른 쪽이다 : "theirs" 받은 줄기 것 · "ours" 내 것 (sync_catch_up)
+fn catch_up(d: &Path, prefer: Option<&str>) -> Res<Vec<String>> {
 	let Some(trunk) = rev(d, TRUNK) else { return Ok(vec![]) };
 	let Some(main) = rev(d, "HEAD") else {
 		// 묶음으로 처음 받은 프레젠테이션 : 내 줄을 줄기에서 시작한다
@@ -509,14 +510,16 @@ fn catch_up(d: &Path) -> Res<Vec<String>> {
 			return Ok(vec![]);
 		}
 	}
-	let m = crate::branch::merge_into(d, &trunk, "승인된 줄기를 받음", None, None)?;
+	let m = crate::branch::merge_into(d, &trunk, "승인된 줄기를 받음", None, prefer)?;
 	let _l = vcs::lock(d)?;
 	trust::seal(d);
 	Ok(if m.ok { vec![] } else { m.conflicts })
 }
 
-/// 남의 제안을 승인한다 : 승인된 줄기를 먼저 받고, 제안을 내 줄에 합친 뒤 그 제안을 적어 봉한다
-fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
+/// 남의 제안을 승인한다 : 승인된 줄기를 먼저 받고, 제안을 내 줄에 합친 뒤 그 제안을 적어 봉한다.
+/// prefer 는 겹친 것을 본 승인자가 고른 쪽이다 : "theirs" 제안 것 · "ours" 지금 줄기 것. 겹치지 않은 곳은 양쪽이 다 남는다
+fn approve(d: &Path, key: &str, id: &str, prefer: Option<&str>) -> Res<Vec<String>> {
+	let x = crate::branch::prefer_arg(prefer)?;
 	if !key_ok(key) {
 		return Err("제안을 찾지 못했다".into());
 	}
@@ -539,12 +542,14 @@ fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
 	std::fs::create_dir_all(wt.parent().unwrap()).map_err(err)?;
 	vcs::run(d, &["worktree", "add", "-q", "--detach", &wt.to_string_lossy(), &st.head])?;
 	let merged = (|| -> Res<Result<String, Vec<String>>> {
-		let o = vcs::git(&wt)
-			.env("GIT_AUTHOR_NAME", name.replace(['<', '>'], ""))
-			.env("GIT_AUTHOR_EMAIL", "member@claudeppt")
-			.args(["merge", "--no-ff", "--no-edit", "-m", &format!("{name} 의 제안을 승인함"), &p.tip])
-			.output()
-			.map_err(err)?;
+		let mut g = vcs::git(&wt);
+		g.env("GIT_AUTHOR_NAME", name.replace(['<', '>'], "")).env("GIT_AUTHOR_EMAIL", "member@claudeppt");
+		g.args(["merge", "--no-ff", "--no-edit", "-m", &format!("{name} 의 제안을 승인함")]);
+		if let Some(x) = x {
+			// deck.json 합치기 드라이버에도 고른 쪽을 알린다 (-X 는 드라이버에 닿지 않는다, branch.rs merge_into 와 같다)
+			g.arg(x).env(crate::deckmerge::PREFER_ENV, if x == "-Xours" { "ours" } else { "theirs" });
+		}
+		let o = g.arg(&p.tip).output().map_err(err)?;
 		if o.status.success() {
 			return Ok(Ok(vcs::run(&wt, &["rev-parse", "HEAD"])?));
 		}
@@ -563,7 +568,7 @@ fn approve(d: &Path, key: &str, id: &str) -> Res<Vec<String>> {
 		trust::approve_at(d, &head, trust::Proposal { by: p.by.clone(), id: p.id.clone(), tip: p.tip.clone(), seq: p.seq, at: p.at.clone(), sig: p.sig.clone() })?;
 	}
 	// 승인된 줄기를 내 줄에도 : 겹치면 내 줄은 그대로 두고 한 줄 경고(줄기를 아직 합치지 못함)로 남는다
-	let _ = catch_up(d)?;
+	let _ = catch_up(d, None)?;
 	Ok(vec![])
 }
 
@@ -812,10 +817,20 @@ pub fn sync_import(dir: String, file: String) -> Res<Imported> {
 	import(Path::new(&dir), Path::new(&file))
 }
 
-/// 제안을 승인한다. 겹치면 겹친 파일을 돌려준다(내 줄은 그대로)
+/// 제안을 승인한다. 겹치면 겹친 파일을 돌려준다(내 줄은 그대로). prefer 는 겹친 것을 보고 고른 쪽 (approve)
 #[tauri::command(async)]
-pub fn sync_approve(dir: String, key: String, id: String) -> Res<Vec<String>> {
-	approve(Path::new(&dir), &key, &id)
+pub fn sync_approve(dir: String, key: String, id: String, prefer: Option<String>) -> Res<Vec<String>> {
+	approve(Path::new(&dir), &key, &id, prefer.as_deref())
+}
+
+/// 승인된 줄기를 내 줄에 다시 합친다 (2026.12.03). 받기 · 승인에서 겹쳐 「아직 병합하지 못함」으로 남은 것을 사람이 고른 쪽으로 푼다.
+/// 전에는 겹치면 경고만 남고 푸는 단추가 없어, 앱 밖 git 을 모르면 그 프레젠테이션은 줄기를 영영 받지 못했다. 겹친 파일이 남으면 돌려준다
+#[tauri::command(async)]
+pub fn sync_catch_up(dir: String, prefer: Option<String>) -> Res<Vec<String>> {
+	let d = Path::new(&dir);
+	// 1분마다 도는 받기 · 우편함과 같은 때 합치지 않게 (sync_mailbox_run 과 같은 막기)
+	let Some(_b) = busy(d) else { return Err("받기가 도는 중이다. 잠시 뒤에 다시 한다".into()) };
+	catch_up(d, prefer.as_deref())
 }
 
 /// 참여 요청을 만든다 : 다음 묶음에 실려 간다
@@ -982,7 +997,7 @@ mod tests {
 		assert_eq!(sync_import(s(&a), s(&f4)).unwrap().props, 1);
 		let props = status(&a).unwrap().unwrap().props;
 		assert_eq!((props.len(), props[0].name.as_str(), props[0].ahead), (1, "나", 1));
-		assert!(sync_approve(s(&a), key(2), "main".into()).unwrap().is_empty());
+		assert!(sync_approve(s(&a), key(2), "main".into(), None).unwrap().is_empty());
 		assert_eq!((read(&a, "slides/s1.html"), read(&a, "slides/s2.html")), ("가 2".into(), "나 1".into()));
 		let st = status(&a).unwrap().unwrap();
 		assert!(st.props.is_empty() && st.pending == 0);
@@ -1000,6 +1015,53 @@ mod tests {
 		assert!(trust::verify(&trust::read_chain(&b, CHAIN).unwrap(), &Git(&b)).bad.is_none());
 
 		as_(7);
+		for p in [&a, &b, &box_] {
+			let _ = std::fs::remove_dir_all(p);
+		}
+	}
+
+	/// 겹친 병합을 사람이 고른 쪽으로 푼다 (2026.12.03) : 승인할 때는 승인자가, 받은 메인을 합칠 때는 받은 사람이
+	#[test]
+	fn clashes_resolve_with_the_side_a_person_picks() {
+		let (a, b, box_) = (tmp("ca"), tmp("cb"), tmp("cbox"));
+		std::fs::create_dir_all(&a).unwrap();
+		as_(1);
+		put(&a, "deck.json", "{}");
+		put(&a, "slides/s1.html", "0");
+		sync_export(s(&a), s(&box_.join("1.cpptb")), true).unwrap().unwrap();
+		as_(2);
+		sync_open(s(&box_.join("1.cpptb")), s(&b)).unwrap();
+		sync_join(s(&b), "나".into()).unwrap();
+		sync_export(s(&b), s(&box_.join("2.cpptb")), false).unwrap().unwrap();
+		as_(1);
+		sync_import(s(&a), s(&box_.join("2.cpptb"))).unwrap();
+		sync_admit(s(&a), key(2), Role::Edit).unwrap();
+		sync_export(s(&a), s(&box_.join("3.cpptb")), false).unwrap().unwrap();
+		as_(2);
+		sync_import(s(&b), s(&box_.join("3.cpptb"))).unwrap();
+
+		// 둘이 같은 슬라이드를 다르게 고친다
+		put(&b, "slides/s1.html", "나");
+		sync_export(s(&b), s(&box_.join("4.cpptb")), false).unwrap().unwrap();
+		as_(1);
+		put(&a, "slides/s1.html", "가");
+		sync_import(s(&a), s(&box_.join("4.cpptb"))).unwrap();
+		assert_eq!(sync_approve(s(&a), key(2), "main".into(), None).unwrap(), ["slides/s1.html"], "그냥 승인하면 겹친다");
+		assert!(sync_approve(s(&a), key(2), "main".into(), Some("bad".into())).is_err(), "고를 수 있는 쪽은 둘뿐");
+		assert!(sync_approve(s(&a), key(2), "main".into(), Some("ours".into())).unwrap().is_empty());
+		assert_eq!(read(&a, "slides/s1.html"), "가", "지금 메인 것으로 승인");
+
+		// 다시 겹치게 : 가가 또 고치고, 나도 또 고친 채로 메인을 받는다
+		put(&a, "slides/s1.html", "가 2");
+		sync_export(s(&a), s(&box_.join("5.cpptb")), false).unwrap().unwrap();
+		as_(2);
+		put(&b, "slides/s1.html", "나 2");
+		assert_eq!(sync_import(s(&b), s(&box_.join("5.cpptb"))).unwrap().conflicts, ["slides/s1.html"]);
+		assert!(status(&b).unwrap().unwrap().behind, "겹치면 메인을 아직 병합하지 못한 채로 남는다");
+		assert_eq!(sync_catch_up(s(&b), None).unwrap(), ["slides/s1.html"], "고르지 않고 다시 하면 또 겹친다");
+		assert!(sync_catch_up(s(&b), Some("theirs".into())).unwrap().is_empty());
+		assert_eq!(read(&b, "slides/s1.html"), "가 2", "받은 메인 것으로");
+		assert!(!status(&b).unwrap().unwrap().behind);
 		for p in [&a, &b, &box_] {
 			let _ = std::fs::remove_dir_all(p);
 		}
@@ -1127,7 +1189,7 @@ mod tests {
 		assert_eq!(status(&a).unwrap().unwrap().pending, 1);
 		sync_import(s(&a), s(&f2)).unwrap();
 		let n0 = trust::load(&a).unwrap().unwrap().n;
-		assert!(sync_approve(s(&a), key(2), "main".into()).unwrap().is_empty());
+		assert!(sync_approve(s(&a), key(2), "main".into(), None).unwrap().is_empty());
 		let st = trust::load(&a).unwrap().unwrap();
 		assert_eq!(st.n, n0 + 1, "승인이 줄기에 들어갔다");
 		let files = vcs::run(&a, &["ls-tree", "-r", "--name-only", &st.head]).unwrap();

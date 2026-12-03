@@ -292,10 +292,12 @@ impl Hub {
 			p => pool_view(patch, p.as_ref().and_then(|x| x.as_deref()), s),
 		};
 		let _ = conn;
-		match lim {
+		let mut p = match lim {
 			Some(name) => limit_view(&p, &name, s),
 			None => p,
-		}
+		};
+		mask_dir(&mut p);
+		p
 	}
 
 	/// 그 연결이 담당 쪽만 보면 그 사람 이름
@@ -490,6 +492,18 @@ fn limit_view(patch: &Value, name: &str, s: &Shared) -> Value {
 		}
 	}
 	p
+}
+
+/// 팀원에게 가는 상태의 프레젠테이션 폴더 (2026.12.03) : 소유자 PC 의 절대 경로 대신 폴더 이름만 남긴 표지를 보낸다.
+/// 경로에는 Windows 사용자 이름 · 폴더 구성이 들어 있다. 팀원 화면은 이 값을 「지금 보는 프레젠테이션」 표지로만 견주고(transport.ts rpc),
+/// 서버에 물을 때는 id 를 보낸다. 제목이 없을 때 보이는 이름은 마지막 조각이라 폴더 이름은 남긴다
+fn mask_dir(p: &mut Value) {
+	if let Some(Value::String(d)) = p.get_mut("set").and_then(|s| s.get_mut("dir")) {
+		if !d.is_empty() {
+			let name = d.rsplit(['/', '\\']).find(|x| !x.is_empty()).unwrap_or("").to_string();
+			*d = format!("shared/{name}");
+		}
+	}
 }
 
 /// 그 묶음 사람이 볼 몫 — 남의 세션 대화(턴) · 세션을 뺀다. want 가 None 이면(앱인지 브라우저인지 아직 모른다) 대화 · 세션을 모두 뺀다.
@@ -1896,6 +1910,19 @@ mod tests {
 		for bad in ["exportTo", "openProject", "settingsSave", "restore", "claudeRun"] {
 			assert!(!INTENTS.contains(&bad));
 		}
+	}
+
+	#[test]
+	fn guests_get_folder_name_not_owner_path() {
+		let mut p = json!({ "set": { "dir": "C:\\Users\\홍길동\\Documents\\ClaudePPT\\분기 보고", "id": "x" } });
+		mask_dir(&mut p);
+		assert_eq!(p["set"]["dir"], "shared/분기 보고", "사용자 이름이 든 경로는 건너가지 않는다");
+		let mut away = away();
+		mask_dir(&mut away);
+		assert_eq!(away["set"]["dir"], "", "비운 값은 그대로 (프레젠테이션을 닫았다는 뜻)");
+		let mut none = json!({ "set": { "deck": 1 } });
+		mask_dir(&mut none);
+		assert!(none["set"].get("dir").is_none());
 	}
 
 	#[test]

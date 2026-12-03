@@ -179,6 +179,7 @@ pub fn run() {
 			sync::sync_export,
 			sync::sync_import,
 			sync::sync_approve,
+			sync::sync_catch_up,
 			sync::sync_join,
 			sync::sync_admit,
 			sync::sync_mailbox_set,

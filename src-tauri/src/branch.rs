@@ -184,7 +184,7 @@ pub struct Merged {
 }
 
 /// 겹친 곳을 어느 쪽 것으로 — "ours"(받는 쪽) · "theirs"(들어오는 쪽). 사람이 겹친 것을 보고 고른 때만 준다
-fn prefer_arg(prefer: Option<&str>) -> Res<Option<&'static str>> {
+pub(crate) fn prefer_arg(prefer: Option<&str>) -> Res<Option<&'static str>> {
 	match prefer {
 		None => Ok(None),
 		Some("ours") => Ok(Some("-Xours")),

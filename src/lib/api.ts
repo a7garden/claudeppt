@@ -146,7 +146,10 @@ export const api = {
 	syncStatus: (dir: string) => invoke<SyncStatus | null>("sync_status", { dir }),
 	syncExport: (dir: string, out: string, full: boolean) => invoke<string | null>("sync_export", { dir, out, full }),
 	syncImport: (dir: string, file: string) => invoke<SyncImported>("sync_import", { dir, file }),
-	syncApprove: (dir: string, key: string, id: string) => invoke<string[]>("sync_approve", { dir, key, id }),
+	/** prefer : 겹친 것을 보고 고른 쪽 (theirs 제안 것 · ours 지금 메인 것) */
+	syncApprove: (dir: string, key: string, id: string, prefer?: "ours" | "theirs") => invoke<string[]>("sync_approve", { dir, key, id, prefer: prefer ?? null }),
+	/** 승인된 메인을 내 브랜치에 다시 병합한다. prefer : theirs 받은 메인 것 · ours 내 것. 겹친 파일이 남으면 돌려준다 */
+	syncCatchUp: (dir: string, prefer?: "ours" | "theirs") => invoke<string[]>("sync_catch_up", { dir, prefer: prefer ?? null }),
 	syncJoin: (dir: string, name: string) => invoke<void>("sync_join", { dir, name }),
 	syncAdmit: (dir: string, key: string, role: TrustRole) => invoke<void>("sync_admit", { dir, key, role }),
 	syncMailboxSet: (dir: string, folder: string | null) => invoke<void>("sync_mailbox_set", { dir, folder }),
