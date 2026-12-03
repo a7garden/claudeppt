@@ -31,10 +31,11 @@ import {
 import { readDeck, writeDeck } from "../lib/deck";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
 import { homeFolder, openAny } from "../lib/flows";
-import { SLIDE_SANDBOX } from "../lib/frames";
+import { ask as askFrame, onFrame, SLIDE_SANDBOX } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
+import { bakeHost, bakeWidth, putCardShot, takeSlot, useCardShots } from "../lib/thumbs";
 import { openWindow } from "../lib/windows";
 import { below, type MenuItem, openMenu } from "./ContextMenu";
 import SharedDecks from "./SharedDecks";
@@ -833,15 +834,16 @@ function TrashCard(p: {
 	);
 }
 
-/** 카드의 첫 쪽 미리보기. deck:// 은 열어 둔 프로젝트만 내주므로 잠깐 열어 id 를 받고 감시는 바로 끈다
- *  (project_close 는 감시만 끄고 id 는 남긴다). 화면 언저리에 올 때만 띄운다 — 프레젠테이션이 많으면 iframe 이 쌓인다 */
+/** 카드의 첫 쪽 미리보기. 쪽 목록처럼 구운 그림이다 (thumbs.ts).
+ *  deck:// 은 열어 둔 프로젝트만 내주므로 구울 때 잠깐 열어 id 를 받고, 다 구우면 감시를 끈다 (project_close 는 감시만 끄고 id 는 남긴다).
+ *  2026.12.03 : 전에는 화면 언저리에 한 번 온 카드마다 원본 크기 슬라이드 창(런타임 포함)을 띄워 두고 내리지 않아, 처음 화면을 굴릴수록 창이 쌓여
+ *               메모리가 늘었다. 이제 굽는 동안만 창을 띄운다(쪽 목록과 같은 자리 · 같은 수). 그림은 deck.json 을 고친 때 · 첫 쪽 · 굽는 폭이 같으면 다시 쓴다 */
 // 2026.11.30 : memo — 주제 칸에 글자를 칠 때마다 최근 카드의 미리보기가 모두 다시 그려졌다. item 은 목록을 다시 읽을 때만 바뀐다
 const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 	const ref = useRef<HTMLSpanElement>(null);
 	const [width, setWidth] = useState(0);
 	const [near, setNear] = useState(false);
-	const [id, setId] = useState<string | null>(null);
-	// 첫 쪽이 읽히기 전에는 빈 틀이 물결친다(스켈레톤) — 다 읽히면 살며시 드러난다. 전에는 빈 칸에 쪽이 툭 튀어나왔다 (2026.12.02)
+	// 그림이 읽히기 전에는 빈 틀이 물결친다(스켈레톤). 다 읽히면 살며시 드러난다. 전에는 빈 칸에 쪽이 툭 튀어나왔다 (2026.12.02)
 	const [shown, setShown] = useState(false);
 	const first = item.deck?.slides?.[0]?.file as string | undefined;
 	const size = item.deck?.size || { w: 1280, h: 720 };
@@ -853,20 +855,52 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 		io.observe(el);
 		return () => { ro.disconnect(); io.disconnect(); };
 	}, []);
-	useEffect(() => {
-		if (!near || !first || id) return;
-		let gone = false;
-		api.open(item.dir).then((x) => { api.close(x).catch(() => {}); if (!gone) setId(x); }, () => {});
-		return () => { gone = true; };
-	}, [near, first, item.dir]);
 	// 카드 틀은 16:9 로 고정하고 쪽은 그 안에 맞춰 넣는다 — 4:3 프레젠테이션이 섞여도 카드 줄이 고르다
 	const boxH = (width * 9) / 16;
 	const k = Math.min(width / size.w, boxH / size.h);
+	const bw = width > 0 ? bakeWidth(size.w * k) : 0;
+	const key = first && bw ? `${item.modified}|${first}|${bw}` : null;
+	const shot = useCardShots((s) => s.shots[item.dir]);
+	const fresh = !!shot && shot.key === key;
+	useEffect(() => {
+		if (!near || !key || fresh) return;
+		let gone = false, frame: HTMLIFrameElement | null = null, off = () => {};
+		const stop = takeSlot((release) => void (async () => {
+			let pid: string | null = null;
+			try {
+				pid = await api.open(item.dir);
+				if (gone) return;
+				const win = await new Promise<Window>((ok, fail) => {
+					const f = (frame = document.createElement("iframe"));
+					const timer = setTimeout(() => fail(new Error("timeout")), 20000);
+					off = onFrame((m, src) => { if (m.t === "ready" && src === f.contentWindow) { clearTimeout(timer); ok(f.contentWindow!); } });
+					f.setAttribute("sandbox", SLIDE_SANDBOX);
+					f.width = String(size.w);
+					f.height = String(size.h);
+					f.tabIndex = -1;
+					// 굽는 그림은 문서에서 뜨므로 창은 작게 그려도 된다. 원본 크기로 그리는 일을 줄인다
+					f.style.transform = `scale(${k})`;
+					f.src = deckUrl(pid!, first!);
+					bakeHost().append(f);
+				});
+				await askFrame(win, { t: "settle" }, 3000).catch(() => {});
+				const r = await askFrame<{ data?: string }>(win, { t: "snapshot", scale: bw / size.w }, 20000);
+				if (r.data) await putCardShot(item.dir, key, r.data);
+			} catch { /* 굽지 못하면 지난 그림(없으면 빈 틀)을 그대로 둔다 */ }
+			finally {
+				off();
+				frame?.remove();
+				if (pid) api.close(pid).catch(() => {});
+				release();
+			}
+		})());
+		return () => { gone = true; off(); frame?.remove(); stop(); };
+	}, [near, key, fresh, item.dir]);
 	return (
 		<span className={"dthumb" + (first && !shown ? " skel" : "")} ref={ref}>
-			{id && first && width > 0 && (
-				<iframe src={deckUrl(id, first)} sandbox={SLIDE_SANDBOX} title="" tabIndex={-1} width={size.w} height={size.h} onLoad={() => setShown(true)}
-					style={{ transform: `translate(${(width - size.w * k) / 2}px, ${(boxH - size.h * k) / 2}px) scale(${k})`, opacity: shown ? 1 : 0, transition: "opacity 0.18s" }} />
+			{shot && first && width > 0 && (
+				<img src={shot.url} alt="" draggable={false} onLoad={() => setShown(true)}
+					style={{ position: "absolute", left: (width - size.w * k) / 2, top: (boxH - size.h * k) / 2, width: size.w * k, height: size.h * k, opacity: shown ? 1 : 0, transition: "opacity 0.18s" }} />
 			)}
 		</span>
 	);

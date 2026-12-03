@@ -1366,7 +1366,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-card { display: grid; grid-template-columns: 1fr auto; gap: 10px 10px; text-align: left; align-content: start; align-items: baseline; }
 .deck-card .dthumb { grid-column: 1 / -1; position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: var(--well); outline: 1px solid var(--hair); transition: outline-color 0.12s, transform 0.12s; }
 .deck-card:hover .dthumb { outline: 1.5px solid var(--text); }
-.deck-card .dthumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.deck-card .dthumb img { position: absolute; display: block; pointer-events: none; }
 .deck-card .t { font-weight: 560; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .deck-card .n { font: 11px var(--mono); color: var(--faint); }
 /* 2026.12.02 : 고친 때 · 든 폴더 한 줄 (모든 프레젠테이션 · 즐겨찾기 보기에서만 폴더) */
@@ -1391,7 +1391,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-item.sel .dthumb, .deck-item.sel .deck-card:hover .dthumb { outline: 2.5px solid var(--accent); outline-offset: 2px; }
 .deck-item.lifting { opacity: 0.4; }
 /* 휴지통 카드: 복원 단추는 늘 보이게 둔다(가장 잦은 일). 미리보기는 살짝 흐리게 해 휴지통 안이라는 것을 알린다 */
-.deck-item.trashed .dthumb iframe { filter: saturate(0.6); }
+.deck-item.trashed .dthumb img { filter: saturate(0.6); }
 .deck-item.trashed .corner > .restore { opacity: 1; }
 .deck-card input.t { font-weight: 560; height: 24px; padding: 0 6px; }
 .decks-empty { display: grid; place-items: center; height: 220px; border: 1.5px dashed var(--hair-2); border-radius: 12px; color: var(--dim); padding: 0 24px; text-align: center; }

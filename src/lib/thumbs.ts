@@ -7,6 +7,7 @@
 //   열쇠    프레젠테이션 · 쪽 파일 · 다시 그릴 표식(rev) · 지난 판 · 층(마스터 · 레이아웃) · 머리글/바닥글 · 굽는 폭. 하나라도 바뀌면 다시 굽고,
 //           다 구울 때까지는 그 쪽의 지난 그림을 그대로 보인다 — 고칠 때마다 미리보기가 하얗게 번쩍이지 않게.
 //   보관    쪽마다 마지막 그림 하나만 (blob 주소). 프레젠테이션을 닫으면 모두 버린다
+//   카드    처음 화면 카드의 첫 쪽도 같은 자리에서 같은 수만큼 굽는다 (useCardShots · 2026.12.03)
 import { create } from "zustand";
 
 /** 쪽마다 지금 그림 — 쪽 열쇠(프레젠테이션|파일|지난 판) → { 열쇠, blob 주소 } */
@@ -33,13 +34,39 @@ export function takeSlot(go: (release: () => void) => void): () => void {
 	};
 }
 
-/** 구운 그림을 넣는다 — 같은 쪽의 지난 그림은 버린다 */
-export async function putShot(slot: string, key: string, dataUrl: string) {
+type Shots = typeof useThumbs;
+async function put(store: Shots, slot: string, key: string, dataUrl: string) {
 	const blob = await (await fetch(dataUrl)).blob();
 	const url = URL.createObjectURL(blob);
-	const old = useThumbs.getState().shots[slot];
-	useThumbs.setState((s) => ({ shots: { ...s.shots, [slot]: { key, url } } }));
+	const old = store.getState().shots[slot];
+	store.setState((s) => ({ shots: { ...s.shots, [slot]: { key, url } } }));
 	if (old) URL.revokeObjectURL(old.url);
+}
+
+/** 구운 그림을 넣는다 — 같은 쪽의 지난 그림은 버린다 */
+export const putShot = (slot: string, key: string, dataUrl: string) => put(useThumbs, slot, key, dataUrl);
+
+/** 처음 화면 카드의 첫 쪽 그림 (2026.12.03). 프레젠테이션 폴더 → { 열쇠, blob 주소 }.
+ *  쪽 목록 그림과 달리 프레젠테이션을 닫아도 남긴다. 처음 화면으로 돌아올 때마다 카드를 모두 다시 굽지 않게. 닫은 프레젠테이션의 카드만 버린다 (dropCardShot) */
+export const useCardShots = create<{ shots: Record<string, Shot> }>()(() => ({ shots: {} }));
+export const putCardShot = (dir: string, key: string, dataUrl: string) => put(useCardShots, dir, key, dataUrl);
+export function dropCardShot(dir: string) {
+	const old = useCardShots.getState().shots[dir];
+	if (!old) return;
+	URL.revokeObjectURL(old.url);
+	useCardShots.setState((s) => { const { [dir]: _, ...rest } = s.shots; return { shots: rest }; });
+}
+
+/** 굽는 창을 두는 자리. 창 왼쪽 위 화면 안, 투명 · 누름 없음. 화면 안이어야 브라우저가 그 창을 그린다
+ *  (화면 밖에 두면 그리기(rAF)가 멈춰 「다 그렸다」(settle) 답이 시한까지 오지 않았다 · 2026.12.02 실측: 보이는 쪽 0.1초 · 화면 밖 3초) */
+let bakeEl: HTMLDivElement | null = null;
+export function bakeHost(): HTMLDivElement {
+	if (bakeEl?.isConnected) return bakeEl;
+	bakeEl = document.createElement("div");
+	bakeEl.className = "thumb-bake";
+	bakeEl.setAttribute("aria-hidden", "true");
+	document.body.append(bakeEl);
+	return bakeEl;
 }
 
 /** 프레젠테이션을 바꾸거나 닫으면 그림을 모두 버린다 */

@@ -62,7 +62,7 @@ import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { PaintBox } from "./Paints";
 import { useZoomThumbs } from "./Zoom";
-import { bakeWidth, digest, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
+import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, putShot, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
@@ -554,9 +554,9 @@ export default function Workspace() {
 	useSync(remote || line?.sian ? null : deckDir);
 	// 확대/축소 미리 보기 — 가리키는 쪽이 바뀌면 다시 굽는다 (Zoom.tsx)
 	useZoomThumbs();
-	// 쪽 목록 그림은 프레젠테이션을 닫거나 바꾸면 버린다 (thumbs.ts)
+	// 쪽 목록 그림은 프레젠테이션을 닫거나 바꾸면 버린다 (thumbs.ts). 고쳤을 수 있으니 처음 화면 카드 그림도 버린다
 	const deckId = useDeck((s) => s.id);
-	useEffect(() => () => dropShots(), [deckId]);
+	useEffect(() => () => { dropShots(); dropCardShot(deckDir); }, [deckId]);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
@@ -866,17 +866,6 @@ function Rail() {
  *  2026.12.02 : 미리보기를 늘 살아 있는 슬라이드 창으로 두던 것을 구운 그림으로 바꿨다 (thumbs.ts). 창은 구울 때만 잠깐 뜨고 내려간다.
  *               보이는 언저리 쪽마다 원본 크기 문서 · 런타임이 돌아 프레젠테이션 하나에 문서가 20개 남짓이었다 — 이제 무대와 앞뒤 쪽 셋만 남는다.
  *               그림은 프레젠테이션을 닫을 때까지 남아, 멀리 굴렸다 돌아와도 다시 굽지 않는다 */
-/** 미리보기를 굽는 창을 두는 자리 — 창 왼쪽 위 화면 안, 투명 · 누름 없음. 화면 안이어야 브라우저가 그 창을 그린다 */
-let bakeEl: HTMLDivElement | null = null;
-function bakeHost(): HTMLDivElement {
-	if (bakeEl?.isConnected) return bakeEl;
-	bakeEl = document.createElement("div");
-	bakeEl.className = "thumb-bake";
-	bakeEl.setAttribute("aria-hidden", "true");
-	document.body.append(bakeEl);
-	return bakeEl;
-}
-
 function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: number; revHash?: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	// 이 쪽의 rev 만 — 방향키로 요소를 한 칸씩 옮기는 동안은 굽지 않고 멈춘 뒤 한 번 굽는다 (useSlideRev)
