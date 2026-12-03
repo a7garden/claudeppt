@@ -403,8 +403,9 @@ function Templates({ onClose }: { onClose: () => void }) {
 							{peek ? <span className="peek">{t("tplRecPeek")}</span>
 								: isDef ? <span className="on">{t("tplNewUses")}</span> : <button onClick={() => useForNew(sh.id)}>{t("useForNew")}</button>}
 							{!peek && sh.from && <span title={sh.from}>{t("tplFrom")} · {sh.from.split(/[\\/]/).pop()}</span>}
+							{/* 샘플을 고쳤으면 상태 글 곁에 작은 글 단추로 — 큰 단추 줄에 끼우니 「새로 만들기」 위에 따로 떠 보였다 */}
+							{peek && s.sampleEdits?.[peek.id] && <button onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
 						</div>
-						{peek && s.sampleEdits?.[peek.id] && <button className="ghost" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
 						{peek ? (owned
 							? <button className="tpl-apply" onClick={() => void newDeck(owned.id)} title={t("tplRecOwned").replace("{name}", owned.name)}>{t("tplNewDeck")}</button>
 							: <button className="tpl-apply" onClick={() => setEdit(addPreset(peek).id)}>{t("tplRecAdd")}</button>)
