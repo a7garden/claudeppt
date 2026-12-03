@@ -26,7 +26,7 @@ import { layoutList } from "../lib/layouts";
 import { type Deck, SLIDE_STATUSES, type SlideStatus } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
-import { hfOf } from "../lib/headerFooter";
+import { hfOf, slideIndex } from "../lib/headerFooter";
 import { HeaderFooterDialog } from "./HeaderFooter";
 import { SlideMaster } from "./SlideMaster";
 import { type FrameEdit, opOf } from "../lib/edits";
@@ -116,7 +116,7 @@ function useBox(ref: React.RefObject<HTMLElement | null>): { w: number; h: numbe
 function useLayerHtml(file: string): string | null {
 	// 깔 것이 없으면(마스터도 덱 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 열쇠 — 읽지 않는다
 	const key = useDeck((s) => {
-		const d = s.deck, ref = d?.slides.find((x) => x.file === file);
+		const d = s.deck, i = d ? slideIndex(d, file) : -1, ref = i >= 0 ? d!.slides[i] : undefined;
 		const lay = d && ref ? layoutList(d).find((l) => l.id === ref.layout)?.file : undefined;
 		return d && ref && !ref.hideBg && (d.master || lay) ? `${d.master ?? ""}|${lay ?? ""}` : "";
 	});
@@ -124,7 +124,7 @@ function useLayerHtml(file: string): string | null {
 	const [html, setHtml] = useState<string | null>(null);
 	useEffect(() => {
 		const { dir, deck } = useDeck.getState();
-		const i = deck ? deck.slides.findIndex((x) => x.file === file) : -1;
+		const i = deck ? slideIndex(deck, file) : -1;
 		if (!deck || i < 0 || !key) return setHtml((h) => (h ? "" : h));
 		let on = true;
 		void layerFor(deck, i, (rel) => api.readText(dir, rel)).then((h) => { if (on) setHtml(h); });
@@ -173,7 +173,7 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
 	// 머리글/바닥글 — 이 쪽 차례로 정한 날짜 · 번호 · 바닥글 글. 글이 바뀔 때만 다시 보낸다 (headerFooter.ts hfOf).
 	// 글 한 줄로 구독한다 — 객체로 받으면 덱이 바뀔 때마다 모든 쪽 창이 다시 그려진다
 	const hf = useDeck((s) => {
-		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === file) : -1;
+		const d = s.deck, i = d ? slideIndex(d, file) : -1;
 		const v = d && i >= 0 ? hfOf(d, i) : null;
 		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
 	});
@@ -959,7 +959,7 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 	// 깔 층이 없는 쪽은 null 로 남는다(useLayerHtml) — 빈 층으로 친다. 층이 늦게 읽히면 열쇠가 바뀌어 한 번 더 굽는다
 	const layer = useLayerHtml(p.file) ?? "";
 	const hf = useDeck((s) => {
-		const d = s.deck, i = d ? d.slides.findIndex((x) => x.file === p.file) : -1;
+		const d = s.deck, i = d ? slideIndex(d, p.file) : -1;
 		const v = d && i >= 0 ? hfOf(d, i) : null;
 		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
 	});

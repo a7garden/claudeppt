@@ -6,6 +6,7 @@
 //   dateText        필드 번호 · 날짜 → 그 꼴의 글
 //   isTitleSlide    「제목 슬라이드」 — 레이아웃이 표지(title)인 쪽, 레이아웃을 모르면 첫 쪽
 //   hfOf            쪽 하나에 보일 것 (날짜 글 · 번호 · 바닥글)
+//   slideIndex      쪽 파일 → 목차 자리. 덱 객체가 그대로면 표는 한 번만 만든다
 //   NotesHF · notesHfOf   「메모 및 유인물」 탭 — 슬라이드 노트 · 유인물 인쇄의 머리글 · 날짜 · 바닥글 · 페이지 번호 (2026.12.01, print.ts 가 그린다)
 //   firstNumOf      슬라이드 시작 번호 (deck.firstNum · 「슬라이드 크기 › 사용자 지정」) — 쪽 번호가 여기서 센다 (2026.12.02)
 //   PPTX 마스터     putFirstNum (presentation.xml firstSlideNum) · putNotesMasterHf · putNotesSlideHf · handoutMasterXml · putHandoutMaster
@@ -95,6 +96,22 @@ export function dateText(fmt: number, d: Date, lang: string): string {
 export function isTitleSlide(deck: Deck, i: number) {
 	const layout = deck.slides[i]?.layout;
 	return layout ? layout === "title" : i === 0;
+}
+
+const indexOf = new WeakMap<Deck, Map<string, number>>();
+/** 쪽 파일의 목차 자리. 같은 파일이 두 번이면 앞쪽. 없는 파일이면 -1.
+ *  쪽 창 · 쪽 그림이 저장소가 바뀔 때마다 목차를 처음부터 찾지 않게, 덱 객체마다 표를 한 번만 만든다 (2026.12.03) */
+export function slideIndex(deck: Deck, file: string): number {
+	let map = indexOf.get(deck);
+	if (!map) {
+		map = new Map();
+		for (let i = 0; i < deck.slides.length; i++) {
+			const f = deck.slides[i].file;
+			if (!map.has(f)) map.set(f, i);
+		}
+		indexOf.set(deck, map);
+	}
+	return map.get(file) ?? -1;
 }
 
 /** 쪽 i 에 보일 머리글/바닥글. 아무것도 없으면 null. num 은 쪽 차례(숨긴 슬라이드도 센다 · PowerPoint 와 같다) */

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Deck } from "./deck";
 import { putFields, putNotesHf } from "./exportPptx";
-import { dateText, firstNumOf, handoutMasterXml, hfOf, notesHfOf, putFirstNum, putHandoutMaster, putNotesMasterHf, putNotesSlideHf } from "./headerFooter";
+import { dateText, firstNumOf, handoutMasterXml, hfOf, notesHfOf, putFirstNum, putHandoutMaster, putNotesMasterHf, putNotesSlideHf, slideIndex } from "./headerFooter";
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 
@@ -28,6 +28,16 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
 	slides: [{ id: "a", file: "a.html" }, { id: "b", file: "b.html" }, { id: "c", file: "c.html", hf: {} }],
 	hf: { num: true, footer: "회사 이름", notTitle: true, date: { auto: true, fmt: 4, lang: "ko-KR" } },
 	...over,
+});
+
+describe("쪽 파일 자리", () => {
+	it("같은 파일은 앞쪽을 가리키고, 없는 파일은 -1", () => {
+		const d = deck({ slides: [{ id: "a", file: "a.html" }, { id: "b", file: "b.html" }, { id: "a2", file: "a.html" }] });
+		expect(slideIndex(d, "b.html")).toBe(1);
+		expect(slideIndex(d, "a.html")).toBe(0);
+		expect(slideIndex(d, "nope.html")).toBe(-1);
+		expect(slideIndex(d, "b.html")).toBe(1);
+	});
 });
 
 describe("쪽마다의 값", () => {

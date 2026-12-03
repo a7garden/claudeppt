@@ -333,12 +333,19 @@
 		if (!keepOut.length) return select(el);
 		select(keepOut[0], [...keepOut.slice(1), el]);
 	};
+	/** 이 요소만 보이는가. 조상은 호출하는 쪽이 이미 보이는 것으로 확인했다 — visible 은 요소마다 뿌리까지 계산 스타일을 다시 읽는다 */
+	const shown = (el) => {
+		const s = css(el);
+		return s.display !== "none" && s.visibility !== "hidden" && +s.opacity !== 0;
+	};
 	/** 범위 안에 통째로 든 요소 중 가장 바깥 것들. 범위에 걸치기만 한 요소는 그 안을 더 본다 (PowerPoint 범위 고르기) */
 	const inside = (R) => {
 		const S = root.getBoundingClientRect(), out = [];
+		// 뿌리가 숨으면 아래도 숨는다 (visible 이 조상까지 보는 것과 같다). 보이는 부모의 자식은 자기 스타일만 보면 된다
+		if (!visible(root)) return out;
 		const walk = (p) => {
 			for (const c of p.children) {
-				if (c.id === "deck-ui" || c.id === LAYER || !visible(c)) continue;
+				if (c.id === "deck-ui" || c.id === LAYER || !shown(c)) continue;
 				const r = c.getBoundingClientRect();
 				if (r.width < 1 && r.height < 1) continue;
 				const x = r.left - S.left, y = r.top - S.top;
@@ -358,19 +365,39 @@
 	//   들어가기 · 나오기   여러 덩이를 품은 상자는 그룹처럼 상자부터 고르고, 두 번 누르면 · Enter 면 한 단계 안으로, Esc 면 한 단계 밖으로. Alt+누르기는 가장 안쪽을 바로
 	/** 쪽을 가득 덮는 틀들 — 바깥부터. 쪽 넓이의 90% 넘게 덮고 그 안에 덩이가 있는 요소 하나뿐일 때 한 겹씩 들어간다.
 	 *  전에는 「자식이 둘 넘는 외톨이」였다 — 쪽에 문단 둘인 글상자 하나만 있어도 그 글상자를 틀로 보고 문단을 골랐다 */
-	let frameMemo = null;
+	let frameMemo = null, frameGen = 0, frameDirty = false, chromeWait = 0;
+	// 쪽 구조(자식 · class · 손을 뗀 뒤의 style)가 바뀌기 전에는 틀을 다시 재지 않는다.
+	// 끌기 · 크기 · 회전은 프레임마다 style 만 바꾸는데, 250ms 마다 쪽 전체를 다시 재면 그때 끊긴다 (2026.12.03)
+	new MutationObserver((recs) => {
+		for (const r of recs) {
+			const t = r.target;
+			if (t.nodeType === 1 && (t.id === "deck-ui" || t.closest?.("#deck-ui"))) continue;
+			if (r.type === "attributes") {
+				const n = r.attributeName || "";
+				// 자리 · 크기(style)와 고르기 표시는 틀이 누구인지를 바꾸지 않는다. 방향키 · 끌기마다 쪽을 다시 재지 않게 건너뛴다.
+				// 나타내기 · 숨기기로 덮는 틀이 바뀌는 것은 아래 1.5초 갱신이 따라잡는다
+				if (n === "style" || n.startsWith("data-deck-")) continue;
+			}
+			frameGen++;
+			frameDirty = true;
+			if (!busy()) frameMemo = null;
+			return;
+		}
+	}).observe(root, { subtree: true, childList: true, attributes: true });
 	const frames = () => {
-		// 누르기 · 커서 모양 · 선택 창 목록마다 부른다 — 잠깐 동안은 지난 값을 쓴다 (안을 훑는 inside 는 요소마다 네모를 잰다)
-		if (frameMemo && performance.now() - frameMemo.at < 250) return frameMemo.v;
+		// 끄는 중에는 지난 틀을 그대로 쓴다. 멈추면 구조가 바뀐 뒤에만, 아니면 1.5초마다 한 번(움직임으로만 나타났다 사라지는 요소) 다시 잰다
+		if (frameMemo && busy()) return frameMemo.v;
+		if (frameMemo && !frameDirty && frameMemo.gen === frameGen && performance.now() - frameMemo.at < 1500) return frameMemo.v;
+		frameDirty = false;
 		const S = root.getBoundingClientRect(), out = [];
 		let all = inside({ x: 0, y: 0, w: S.width, h: S.height });
 		while (all.length === 1 && !all[0].hasAttribute("data-group") && !all[0].matches(NOTEXT)) {
-			const r = all[0].getBoundingClientRect(), kids = [...all[0].children].filter((c) => canMove(c) && visible(c));
+			const r = all[0].getBoundingClientRect(), kids = [...all[0].children].filter((c) => canMove(c) && shown(c));
 			if (!kids.length || r.width < S.width * 0.9 || r.height < S.height * 0.9) break;
 			out.push(all[0]);
 			all = kids;
 		}
-		frameMemo = { at: performance.now(), v: out, top: all };
+		frameMemo = { at: performance.now(), gen: frameGen, v: out, top: all };
 		return out;
 	};
 	/** 쪽의 개체들 — 틀 안의 덩이들. 누르기 · 모두 고르기의 첫 단위 */
@@ -857,8 +884,22 @@
 	};
 	const placeHandles = () => {
 		// 끄는 동안에도 불린다. 꺼진 눈금선 · 차례 번호 · 점 편집은 요소를 걷었다 다시 만들지 않는다 (2026.12.02)
-		if (badges) drawBadges();
-		if (tblGridOn) drawTblGrid();
+		// 켜져 있으면 프레임마다 번호 · 눈금선을 지우고 칸을 모두 다시 쟀다. 손잡이만 따라가고, 번호 · 눈금선은 손을 뗀 뒤 한 번 그린다 (2026.12.03)
+		if (busy() && (badges || tblGridOn)) {
+			if (!chromeWait) {
+				const draw = () => {
+					chromeWait = 0;
+					if (busy()) { chromeWait = requestAnimationFrame(draw); return; }
+					if (badges) drawBadges();
+					if (tblGridOn) drawTblGrid();
+				};
+				chromeWait = requestAnimationFrame(draw);
+			}
+		} else {
+			if (chromeWait) { cancelAnimationFrame(chromeWait); chromeWait = 0; }
+			if (badges) drawBadges();
+			if (tblGridOn) drawTblGrid();
+		}
 		if (pts || ptHandles.length) drawPts();
 		placeCrop();
 		for (const h of handles) h.style.display = "none";
@@ -3570,7 +3611,8 @@
 		if (cap) try { if (e.pointerId != null && !document.documentElement.hasPointerCapture(e.pointerId)) document.documentElement.setPointerCapture(e.pointerId); } catch {}
 		if (!grabbed) { grabbed = true; post({ t: "grab", on: true }); }
 	};
-	const busy = () => !!(drag || band || size || turn || ptDrag || stroke || (place && place.x0 != null));
+	// function 으로 둔다 — 위의 틀 캐시(frames)가 초기화 중에도 부르므로, const 면 아직 생기기 전이라 깨진다
+	function busy() { return !!(drag || band || size || turn || ptDrag || stroke || (place && place.x0 != null)); }
 	/** 마우스를 올린 덩이 — 손잡이 층(#deck-ui)에 테를 그린다. 쪽 요소에 표시를 달면 원본에 되쓰는 HTML 에 섞일 수 있다 */
 	// far — 앱(선택 창 · 경로 막대 · 우클릭 메뉴)에서 가리킨 것: 눈이 쪽에 있지 않으니 더 굵게 (2026.12.03)
 	const hoverOn = (el, far = false) => {
