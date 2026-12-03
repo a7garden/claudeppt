@@ -413,6 +413,11 @@ export function themeVars(css: string): Partial<Template> {
 
 /** 빈 프로젝트를 만든다. 첫 쪽은 표지 하나. 템플릿을 주지 않으면 기본 템플릿.
  *  2026.12.03 : 템플릿에 시작 쪽들(starter)이 있으면 그 쪽들로 시작한다 — 포트폴리오 샘플처럼 배치를 잡아 둔 템플릿 (starters.ts) */
+/** 제목 슬라이드 틀로 지은 표지 — 제목 개체 틀에 덱 제목을 넣는다. 다른 개체 틀은 비운 채(안내 글만) 둔다 */
+export function coverFromLayout(section: string, title: string) {
+	return section.replace(/(<[^>]*\sdata-ph="title"[^>]*>)\s*(<\/)/, (_, open: string, close: string) => `${open}${escapeHtml(title)}${close}`);
+}
+
 export async function createDeck(dir: string, title: string, s: Settings, template?: string): Promise<Deck> {
 	const tpl = templateOf(s, template);
 	// 원본 그대로 들인 템플릿 — 보관해 둔 PPTX 를 가져오기와 같은 길로 들여 원본 쪽 · 배치 · 그림을 그대로 쓴다 (2026.12.03).
@@ -431,11 +436,14 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	await api.vcsInit(dir);
 	const id = newId();
 	const starter = tpl.starter?.length ? tpl.starter.map((p) => ({ ...p, id: newId() })) : null;
+	// 템플릿이 제목 슬라이드 틀을 고쳤으면 표지를 그 틀로 짓고 제목 자리에 덱 제목을 넣는다 (2026.12.03).
+	//   전에는 늘 기본 표지(가운데 큰 제목)라, 마스터 보기에서 고친 제목 틀이 새 덱 첫 쪽에 보이지 않아 템플릿 저장이 안 된 것처럼 보였다 (사용자)
+	const cover = !starter && tpl.layouts?.title ? coverFromLayout(tpl.layouts.title, title) : null;
 	const deck: Deck = {
 		format: FORMAT,
 		title,
 		size: { w: 1280, h: 720 },
-		slides: starter ? starter.map((p) => ({ id: p.id, file: `slides/${p.id}.html`, title: p.title })) : [{ id, file: `slides/${id}.html`, title }],
+		slides: starter ? starter.map((p) => ({ id: p.id, file: `slides/${p.id}.html`, title: p.title })) : [{ id, file: `slides/${id}.html`, title, ...(cover ? { layout: "title" } : {}) }],
 		theme: "theme.css",
 		source: { kind: "new" },
 		template: tpl.id,
@@ -444,6 +452,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	await embedFont(dir);
 	await api.writeText(dir, "theme.css", themeCss(tpl));
 	if (starter) for (const p of starter) await api.writeText(dir, `slides/${p.id}.html`, slideHtml(p.html, s.lang));
+	else if (cover) await api.writeText(dir, `slides/${id}.html`, slideHtml(cover, s.lang));
 	else await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">
 	<h1 style="font-size:64px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(title)}</h1>
 </section>`, s.lang));
