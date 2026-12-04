@@ -3,7 +3,7 @@
 // 목차
 //   AppState            열린 프로젝트(id → 폴더) · 감시기 · 실행 중인 Claude
 //   deck:// 프로토콜     슬라이드 HTML 에 런타임(rt.js)을 끼워 내준다 · <id>@<커밋> 이면 그 판의 파일을 git 에서 꺼낸다
-//   명령                 fs · project · vcs · claude · image · ppt 모듈에 있다
+//   명령                 fs · project · vcs · claude · image · ppt 모듈에 있다 · 쪽 목록 그림 저장소는 thumbcache.rs
 //   팀 협업              collab.rs — 「설정 › 협업」을 켜면 브라우저 팀원에게 화면 · 슬라이드 · 상태를 내주는 서버 (기본 꺼짐)
 //   추가 기능            extension.rs: 확장 꾸러미(.deckox) 받기 · 깔기 · 지우기 · 묶기. 코드는 화면이 격리해서 돌린다 (src/lib/extHost.ts)
 //   바깥 제어            control.rs — 앱 밖 Claude Code 가 CLI(cli.rs · 같은 실행 파일에 인자를 주어 부른다)로 앱을 부리는 통로
@@ -31,6 +31,7 @@ mod project;
 mod pptsnap;
 mod runner;
 mod sync;
+mod thumbcache;
 mod vcs;
 mod trash;
 mod trust;
@@ -204,6 +205,8 @@ pub fn run() {
 			fonts::font_index,
 			fonts::font_install,
 			fonts::font_install_files,
+			thumbcache::thumb_cached,
+			thumbcache::thumb_store,
 			control::remote_ready,
 			control::remote_reply,
 			control::remote_info,
