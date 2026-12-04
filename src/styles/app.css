@@ -2825,44 +2825,76 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다.
    2026.12.02 : 위쪽 표지 한 줄(가로 넘김)을 왼쪽 세로 목록으로 바꿨다 — 템플릿이 늘면 휠로 넘기기 어려웠다. 목록 · 편집이 저마다 세로로 구른다 */
 .settings .pane.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
-/* 처음 설정 (Onboarding.tsx · 2026.12.04). 설정 창과 같은 바탕 · 그림자. 걸음 이름을 위에 늘어놓아 몇 걸음인지 보인다 */
-.onboard { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(620px, calc(100vw - 48px)); height: min(480px, calc(100vh - 38px - 48px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; animation: dlg-in 0.16s ease-out; }
-.onboard header { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-bottom: 1px solid var(--hair); }
-.onb-kicker { font-size: 12px; font-weight: 600; color: var(--dim); }
-.onb-dots { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; flex: 1; justify-content: center; counter-reset: onb; }
-.onb-dots li { counter-increment: onb; font-size: 11.5px; color: var(--faint); padding: 3px 9px; border-radius: 999px; }
-.onb-dots li::before { content: counter(onb) " "; font: 10.5px var(--mono); }
-.onb-dots li.on { color: var(--text); background: var(--raise); outline: 1px solid var(--hair-2); }
-.onb-dots li.done { color: var(--dim); }
+/* 처음 설정 (Onboarding.tsx · 2026.12.04). 설정 창과 같은 바탕 · 그림자. 한 화면에 두 결정(에이전트 · 만들 방향)을 이름 칸 · 값 칸 두 줄로 둔다.
+   만들 방향은 같은 슬라이드를 두 방식으로 그린 견본이 화면의 중심이다 */
+.onboard { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(760px, calc(100vw - 48px)); max-height: calc(100vh - 38px - 48px); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow-y: auto; animation: dlg-in 0.16s ease-out; }
+.onboard header { display: flex; align-items: flex-start; gap: 16px; padding: 24px 28px 18px; }
+.onboard header > div:first-child { flex: 1; }
+.onboard h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
+.onboard header p { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: var(--dim); white-space: normal; }
 .onb-lang button { font-size: 11.5px; padding: 2px 8px; }
-.onb-body { padding: 22px 26px 18px; overflow-y: auto; }
-.onb-body h2 { margin: 0 0 6px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; outline: none; }
-.onb-lead { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--dim); white-space: normal; }
-.onb-agents { gap: 0; }
-.onb-agent { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--hair); }
-.onb-agent .provider { flex: 1; }
-.onb-agent .link { font-size: 12px; }
-.onb-note { margin: 12px 0 0; white-space: normal; }
-.onb-check { display: grid; grid-template-columns: 16px 1fr; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--raise); cursor: pointer; }
+.onb-sec { display: grid; grid-template-columns: 88px 1fr; gap: 20px; padding: 18px 28px; border-top: 1px solid var(--hair); }
+.onb-sec h3 { margin: 0; padding-top: 5px; font-size: 12.5px; font-weight: 600; color: var(--dim); }
+.onb-agent { display: grid; gap: 12px; justify-items: start; }
+.onb-status { display: flex; align-items: baseline; gap: 8px; margin: 0; padding-top: 3px; font-size: 14px; color: var(--dim); white-space: normal; }
+.onb-status b { font-weight: 600; color: var(--text); }
+.onb-status.ok b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--ok); }
+.onb-status .mono { font-size: 12px; color: var(--faint); }
+.onb-status span:last-child { font-size: 12px; color: var(--faint); }
+.onb-engines button { padding: 5px 12px; }
+.onb-engines .mono { margin-left: 7px; font-size: 11px; color: var(--faint); }
+.onb-check { display: grid; grid-template-columns: 16px 1fr; gap: 8px; font-size: 13px; cursor: pointer; }
 .onb-check input { margin: 2px 0 0; }
-.onb-check > span { display: grid; gap: 3px; }
-.onb-check b { font-size: 13px; font-weight: 600; }
-.onb-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.onb-choice { display: grid; grid-template-columns: 14px 1fr; align-content: start; column-gap: 10px; row-gap: 6px; padding: 14px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; text-align: left; color: var(--text); }
-.onb-choice:hover { background: var(--hair); }
-.onb-choice[aria-checked="true"] { outline: 1.5px solid var(--text); background: var(--raise); }
-.onb-choice .r { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; outline: 1.5px solid var(--faint); outline-offset: -1.5px; }
-.onb-choice[aria-checked="true"] .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
-.onb-choice b { font-size: 14px; font-weight: 600; }
-.onb-choice > span:not(.r) { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--dim); white-space: normal; }
-.onb-choice .fit { color: var(--faint); }
-.onb-rows { display: grid; gap: 12px; }
-.onb-row { display: flex; align-items: center; gap: 10px; }
-.onb-row .k { width: 72px; flex: none; font-size: 12.5px; color: var(--dim); }
-.onb-path { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.onboard footer { display: flex; align-items: center; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--hair); }
+.onb-check > span { display: grid; gap: 2px; }
+.onb-none { display: grid; gap: 10px; }
+.onb-none p { margin: 0; padding-top: 3px; font-size: 13px; line-height: 1.55; color: var(--err); white-space: normal; }
+.onb-links { display: flex; align-items: center; gap: 14px; }
+.onb-links > span { flex: 1; }
+.onb-links .link { font-size: 12.5px; }
+.onb-targets { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.onb-target { display: grid; align-content: start; gap: 10px; padding: 8px 8px 12px; border-radius: 10px; outline: 1px solid var(--hair-2); outline-offset: -1px; text-align: left; color: var(--text); }
+.onb-target:hover { background: var(--hair); }
+.onb-target[aria-checked="true"] { outline: 1.5px solid var(--text); background: var(--raise); }
+.onb-target .cap { display: grid; gap: 3px; padding: 0 4px; }
+.onb-target .cap b { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.onb-target .cap > span { font-size: 12px; line-height: 1.5; color: var(--dim); white-space: normal; }
+.onb-target .cap .fit { color: var(--faint); }
+.onb-target .r { flex: none; width: 12px; height: 12px; border-radius: 50%; outline: 1.5px solid var(--faint); outline-offset: -1.5px; }
+.onb-target[aria-checked="true"] .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
+/* 견본 슬라이드. 글자는 슬라이드 폭에 맞춰 줄고(cqw) 앱 테마와 상관없이 슬라이드 색이다 */
+.onb-demo { container-type: inline-size; position: relative; display: flex; flex-direction: column; aspect-ratio: 16 / 9; padding: 7% 8% 6%; border-radius: 6px; overflow: hidden; background: #FFFFFF; color: #16181D; outline: 1px solid rgba(0, 0, 0, 0.08); outline-offset: -1px; }
+.onb-demo .hd { display: flex; flex-direction: column; align-items: flex-start; gap: 1.2cqw; }
+.onb-demo .tt { position: relative; font-size: 6.4cqw; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.onb-demo .st { font-size: 3.8cqw; color: #5B616E; }
+/* PowerPoint 쪽: 고른 글상자처럼 테두리와 조절점. 글이 PowerPoint 에서 그대로 고쳐진다는 뜻 */
+.onb-demo .tt.sel { outline: 1px solid #5B8DEF; outline-offset: 1.4cqw; }
+.onb-demo .tt.sel::before, .onb-demo .tt.sel::after { content: ""; position: absolute; width: 1.6cqw; height: 1.6cqw; background: #FFFFFF; outline: 1px solid #5B8DEF; }
+.onb-demo .tt.sel::before { left: -2.2cqw; top: -2.2cqw; }
+.onb-demo .tt.sel::after { right: -2.2cqw; bottom: -2.2cqw; }
+.onb-demo .bars { flex: 1; display: flex; align-items: stretch; gap: 7%; margin-top: 5%; padding: 0 6%; border-bottom: 1px solid #D5D9E0; }
+.onb-demo .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; position: relative; }
+.onb-demo .n { font-size: 4cqw; font-weight: 600; text-align: center; margin-bottom: 1cqw; }
+.onb-demo .b { background: #C9CED8; }
+.onb-demo .bar:first-child .b { background: #E5482D; }
+.onb-demo .l { position: absolute; top: 100%; left: 0; right: 0; margin-top: 1cqw; font-size: 3.4cqw; text-align: center; color: #5B616E; }
+.onb-demo .bars { margin-bottom: 5%; }
+/* 웹 쪽: 테마 강조색에서 끌어낸 그라데이션 바탕 · 빛나는 막대 · 자라는 움직임 */
+.onb-demo.web { background: radial-gradient(110% 90% at 88% 0%, rgba(124, 92, 255, 0.55), transparent 60%), radial-gradient(80% 80% at 0% 100%, rgba(229, 72, 45, 0.35), transparent 65%), linear-gradient(160deg, #12151F, #1C1530); color: #FFFFFF; outline-color: rgba(255, 255, 255, 0.08); }
+.onb-demo.web .tt { background: linear-gradient(90deg, #FFFFFF, #FFB39A); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.onb-demo.web .st, .onb-demo.web .l { color: #B9B3D9; }
+.onb-demo.web .bars { border-bottom-color: rgba(255, 255, 255, 0.14); }
+.onb-demo.web .b { border-radius: 1cqw 1cqw 0 0; background: linear-gradient(to top, #5B3CC4, #9C87FF); transform-origin: bottom; }
+.onb-demo.web .bar:first-child .b { background: linear-gradient(to top, #E5482D, #FF9A6B); box-shadow: 0 0 3cqw rgba(255, 122, 77, 0.55); }
+@media (prefers-reduced-motion: no-preference) {
+	.onb-demo.web .b { animation: onb-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+	.onb-demo.web .n { animation: onb-fade 0.4s 0.6s both; }
+}
+@keyframes onb-grow { from { transform: scaleY(0); } }
+@keyframes onb-fade { from { opacity: 0; } }
+/* 낮은 창(앱 최소 높이 · 영어 · 에이전트 없음)에서는 대화 상자가 굴러도 시작 단추가 늘 보이게 아래에 붙인다 */
+.onboard footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 14px 28px 18px; border-top: 1px solid var(--hair); background: var(--bg); }
 .onboard footer > span { flex: 1; }
-.onboard footer .send { height: 30px; padding: 0 16px; }
+.onboard footer .send { height: 30px; padding: 0 18px; }
 .pane.fill > .tpl-mgr { flex: 1; min-height: 0; }
 .tpl-mgr { display: grid; grid-template-columns: 208px minmax(0, 1fr); }
 .tpl-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-right: 12px; border-right: 1px solid var(--hair); }
