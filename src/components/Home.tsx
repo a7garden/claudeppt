@@ -24,6 +24,7 @@
 //   TargetChip   이번 새 덱의 만들 방향 (2026.12.04)
 //   ChoiceMenu   갈래 고르기 메뉴. 갈래마다 무엇이 되는지 한 줄 (가져오기 · 만들 방향)
 //   Snow         12월 한 달 은은하게 내리는 눈 (Snow.tsx · 2026.12.03)
+import { urlOk } from "../lib/urlAsk";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -193,6 +194,8 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 
 	const go = async () => {
 		if (working) return;
+		// 주소가 있는데 웹 찾기가 꺼져 있으면 묻는다 (urlAsk.ts · 2026.12.04)
+		if (!(await urlOk(brief))) return;
 		setWorking(true);
 		stopTitle();
 		try {
