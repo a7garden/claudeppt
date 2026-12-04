@@ -211,7 +211,15 @@ export const deckUrl = (id: string, rel: string, rev?: string) => {
 	return `${base}/${id}${rev ? "@" + rev : ""}/${rel.split("/").map(encodeURIComponent).join("/")}`;
 };
 
-export const join = (...p: string[]) => p.filter(Boolean).join("\\").replace(/[\\/]+/g, "\\");
+/** 경로 잇기. 구분자는 앞 경로를 따른다: 드라이브 · 역슬래시가 있으면 Windows(\), / 로 시작하면 macOS · Linux(/), 둘 다 아니면 이 PC (2026.12.04).
+ *  전에는 늘 \ 로 이어 macOS 의 /Users/a/Decko 가 \Users\a\Decko 라는 상대 경로가 됐다. 협업 브라우저는 호스트 경로를 받으므로 PC 보다 경로를 먼저 본다 */
+export const join = (...p: string[]) => {
+	const parts = p.filter(Boolean);
+	const head = parts[0] ?? "";
+	const unix = /^[A-Za-z]:|\\/.test(head) ? false : head.startsWith("/") || (typeof navigator !== "undefined" && !navigator.userAgent.includes("Windows"));
+	const sep = unix ? "/" : "\\";
+	return parts.join(sep).replace(/[\\/]+/g, sep);
+};
 
 export const b64FromBytes = (u8: Uint8Array) => {
 	let s = "";

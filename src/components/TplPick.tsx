@@ -118,13 +118,13 @@ export function SizeChip({ size, open, onToggle }: { size: { id: SizeId; w: numb
 }
 
 /** 크기 고르기: 크기마다 실제 비율의 사각형 · 이름 · 쓰임 한 줄. 몇 가지뿐이라 다 펼쳐 두고 라디오로 고른다(← → 로 옮긴다) */
-export function SizePick({ value, onPick }: { value: SizeId; onPick: (id: SizeId) => void }) {
+export function SizePick({ value, onPick, sizes = NEW_SIZES }: { value: SizeId; onPick: (id: SizeId) => void; sizes?: SizeId[] }) {
 	const t = useT();
 	return (
 		<div className="size-pick">
 			<div className="tpl-head"><span id="size-pick-k">{t("newSize")}</span></div>
 			<div className="size-row" role="radiogroup" aria-labelledby="size-pick-k">
-				{NEW_SIZES.map((id) => {
+				{sizes.map((id) => {
 					const s = sizeOf(id), { w, h } = coverBox(s, { w: 40, h: 34 });
 					return (
 						<label key={id} className={"size-tile" + (id === value ? " on" : "")} title={`${s.w}×${s.h}px`}>

@@ -38,7 +38,7 @@ import Library, { Ico, ICON, useLibItems } from "./Library";
 import type { SettingsTab } from "./Settings";
 import { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { SizeChip, SizePick, TplChip } from "./TplPick";
-import { fitsSize, sameRatio, type SizeId, sizeOf } from "../lib/formats";
+import { fitsSize, NEW_SIZES, sameRatio, type SizeId, sizeIdOf, sizeOf } from "../lib/formats";
 import { freshPresets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
 import { addPreset } from "../lib/templates";
 import { contentSize, enoughChange, stopTitle, suggestTitle } from "../lib/suggest";
@@ -140,6 +140,8 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 	useEffect(() => setTarget(defTarget), [defTarget]);
 	const [working, setWorking] = useState(false);
 
+	// 고를 크기: 기본 여섯에 내 템플릿의 크기(16:10 · A4 가로 덱에서 저장한 것)를 더한다. 없으면 그 템플릿이 처음 화면에 아예 뜨지 않았다 (2026.12.04)
+	const sizes = useMemo(() => [...NEW_SIZES, ...new Set(templates.map((x) => (x.size ? sizeIdOf(x.size) : null)).filter((id): id is SizeId => !!id && !NEW_SIZES.includes(id)))], [templates]);
 	// 이 크기에서 고를 수 있는 템플릿: 내 템플릿 가운데 맞는 것, 그리고 그 크기용 샘플 가운데 아직 들이지 않은 것
 	const dims = sizeOf(size);
 	const mine = useMemo(() => templates.filter((x) => fitsSize(x, dims)), [templates, dims]);
@@ -281,7 +283,7 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 			    접힌 동안은 inert — 숨은 표지에 Tab 이 들어가지 않게 */}
 			<div className={"tpl-fold" + (shown ? " on" : "")} id="tpl-fold" inert={!shown}>
 				<div className="tpl-pick-wrap">
-					<SizePick value={size} onPick={pickSize} />
+					<SizePick value={size} onPick={pickSize} sizes={sizes} />
 					<TplPick templates={choices} value={chosen.id} def={def} title={title.trim() || proposal} used={used} size={dims}
 						samples={new Set(samples.map((x) => x.id))} onPick={onPick} onManage={onSettings && (() => onSettings("templates"))} />
 				</div>

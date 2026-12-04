@@ -108,7 +108,9 @@ export function resizeThemeCss(css: string, size: { w: number; h: number }, k = 
 	if (k !== 1) {
 		const mul = (_: string, a: string, n: string) => `${a}${round(parseFloat(n) * k)}px`;
 		out = out.replace(/(--fs-[\w-]+\s*:\s*)(\d*\.?\d+)px/g, mul).replace(/(--margin(?:-[trbl])?\s*:\s*)(\d*\.?\d+)px/g, mul)
-			.replace(/(\.slide\s*\{[^}]*?\bfont-size\s*:\s*)(\d*\.?\d+)px/, mul);
+			.replace(/(\.slide\s*\{[^}]*?\bfont-size\s*:\s*)(\d*\.?\d+)px/, mul)
+			// 모서리도 템플릿 배율(scaleTemplate)과 같이 (2026.12.04)
+			.replace(/(--radius\s*:\s*)(\d*\.?\d+)px/g, mul);
 	}
 	return out;
 }

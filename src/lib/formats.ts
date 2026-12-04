@@ -54,10 +54,19 @@ export function fitsSize(t: Pick<Template, "size" | "original" | "starter">, s: 
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
+/** 템플릿을 이 크기의 덱에 깔 때의 배율: 짧은 변 비율 */
+export function fitK(t: Pick<Template, "size">, s: Size) {
+	const base = templateBase(t);
+	return Math.min(s.w, s.h) / Math.min(base.w, base.h);
+}
+
 /** 템플릿을 덱 크기에 맞춘다: 글자 위계 · 여백을 짧은 변 비율만큼. 같은 크기면 그대로 돌려준다 */
 export function fitTemplate(t: Template, s: Size): Template {
-	const base = templateBase(t);
-	const k = Math.min(s.w, s.h) / Math.min(base.w, base.h);
+	return scaleTemplate(t, fitK(t, s));
+}
+
+/** 글자 위계 · 여백 · 모서리를 k 배. 1 이면 그대로 */
+export function scaleTemplate(t: Template, k: number): Template {
 	if (Math.abs(k - 1) < 0.01) return t;
 	const scale = Object.fromEntries(Object.entries(t.scale).map(([l, v]) => [l, { ...v, size: r1(v.size * k) }])) as Template["scale"];
 	return { ...t, scale, margin: Math.round(t.margin * k), radius: Math.round(t.radius * k) };

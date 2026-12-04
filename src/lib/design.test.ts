@@ -31,11 +31,12 @@ describe("슬라이드 크기", () => {
 		expect(out).toContain(".slide{width:1280px}");
 	});
 	it("theme.css — .slide 크기 · 글자 크기 · 여백 변수", () => {
-		const css = `:root { --fs-title: 40px; --margin: 64px; }\n.slide {\n\tposition: relative;\n\twidth: 1280px;\n\theight: 720px;\n\tfont-size: 24px;\n}`;
+		const css = `:root { --fs-title: 40px; --margin: 64px; --radius: 12px; }\n.slide {\n\tposition: relative;\n\twidth: 1280px;\n\theight: 720px;\n\tfont-size: 24px;\n}`;
 		const out = resizeThemeCss(css, { w: 960, h: 720 }, 0.75);
 		expect(out).toContain("width: 960px;");
 		expect(out).toContain("--fs-title: 30px;");
 		expect(out).toContain("--margin: 48px;");
+		expect(out).toContain("--radius: 9px;");
 		expect(out).toContain("font-size: 18px;");
 		expect(resizeThemeCss(css, { w: 960, h: 720 })).toContain("--fs-title: 40px;");
 	});

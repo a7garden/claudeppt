@@ -6,7 +6,7 @@
 
 import { compFile } from "./components";
 import type { Deck, Margins } from "./deck";
-import { fitTemplate } from "./formats";
+import { fitTemplate, scaleTemplate } from "./formats";
 import { describe, type Shape } from "./markup";
 import { isImage } from "./materials";
 import type { Mention } from "./mention";
@@ -129,7 +129,9 @@ export const WRITING_RULES = `# Writing rules for slide text
 export function deckTemplate(s: Settings, deck: Deck): Template | null {
 	if (deck.source?.kind === "pptx" && !deck.template) return null;
 	// 덱 크기에 맞춘 글자 위계 · 여백: theme.css 를 지을 때와 같은 값을 Claude 에게 말한다 (formats.ts · 2026.12.04)
-	return fitTemplate(templateOf(s, deck.template), deck.size);
+	// 「슬라이드 크기」로 바꾼 덱은 theme.css 를 맞춤 배율로 줄이고 키워 그 배율(tplK)을 따른다. 짧은 변 비율로 다시 재면 theme.css 와 어긋났다
+	const t = templateOf(s, deck.template);
+	return deck.tplK != null ? scaleTemplate(t, deck.tplK) : fitTemplate(t, deck.size);
 }
 
 /** 덱의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */

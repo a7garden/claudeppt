@@ -33,7 +33,7 @@ import { type Morph, morphOps } from "./morph";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { baseName, type DeckLayout, isBuiltIn, layoutHtml, layoutLabel, layoutList, type PhName, PH_PROMPT, relayout, sectionOf, withLayoutId } from "./layouts";
 import { fitPlan, fitSlideHtml, resizeThemeCss, sectionSizeHtml } from "./design";
-import { fitTemplate } from "./formats";
+import { fitK, fitTemplate } from "./formats";
 import { layerFor, placeholdersOnly, useLayer } from "./layer";
 import { setLayerSource } from "./frames";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
@@ -1831,7 +1831,11 @@ export const useDeck = create<S>()((set, get) => ({
 			const src = await api.readText(dir, sl.file).catch(() => null);
 			if (src != null) files.push({ file: sl.file, text: fitSlideHtml(src, k, dx, dy) });
 		}
-		const next = { ...deck, size: { w: size.w, h: size.h } };
+		// theme.css 를 k 배 했으니 템플릿 배율도 k 배 (prompt.ts deckTemplate). 새 크기의 짧은 변 비율과 같으면 적지 않는다
+		const tpl = templateOf(useSettings.getState().s, deck.template);
+		const tplK = Math.round((deck.tplK ?? fitK(tpl, deck.size)) * k * 10000) / 10000;
+		const { tplK: _k, ...rest } = deck;
+		const next: Deck = { ...rest, size: { w: size.w, h: size.h }, ...(Math.abs(tplK - fitK(tpl, size)) < 0.01 ? {} : { tplK }) };
 		const { updated: _, ...plain } = next as Deck & { updated?: unknown };
 		files.push({ file: "deck.json", text: JSON.stringify(plain, null, 2) + "\n" });
 		await get().writeFiles(files);
@@ -1880,7 +1884,9 @@ export const useDeck = create<S>()((set, get) => ({
 			if (!deck) return;
 			// 덱 크기에 맞춘 글자 크기 · 여백으로 (카드뉴스 덱에 가로 템플릿을 적용해도 글이 작아지지 않게 · formats.ts · 2026.12.04)
 			await api.writeText(dir, file, rethemeCss(await api.readText(dir, file), fitTemplate(tpl, deck.size)));
-			await get().saveDeck({ ...deck, template: tpl.id });
+			// 템플릿 구획을 덱 크기에 맞춰 다시 지었으니 「슬라이드 크기」로 남긴 배율을 걷는다
+			const { tplK: _k, ...rest } = deck;
+			await get().saveDeck({ ...rest, template: tpl.id });
 			tplToastDone(get, set);
 		}, [file]);
 	},
