@@ -516,6 +516,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const typing = (e.target as Element).closest?.("input, textarea, [contenteditable]");
+			// 처음 설정 · 설정 같은 대화 상자가 떠 있으면 그 뒤의 목록을 건드리지 않는다. Ctrl+A · Delete 로 가려진 덱을 모두 휴지통에 넣을 수 있었다 (2026.12.04)
+			if (document.querySelector('[aria-modal="true"]')) return;
 			if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); search.current?.focus(); return; }
 			if (typing || drag) return;
 			if (e.key === "Escape" && sel.size) { e.preventDefault(); setSel(new Set()); }

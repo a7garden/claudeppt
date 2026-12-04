@@ -194,4 +194,4 @@ jobs:
           tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .tag_name)
           dmg=(Decko_*_aarch64.dmg)
           sha256sum "${dmg[0]}" > "${dmg[0]}.sha256"
-          gh release upload "$tag" "${dmg[0]}" "${dmg[0]}.sha256" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" "${dmg[0]}" "${dmg[0]}.sha256" --repo "$GITHUB_REPOSITORY" --clobber
