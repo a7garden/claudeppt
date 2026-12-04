@@ -1,4 +1,4 @@
-// 컴포넌트 화면 — 미니 도구 모음 앞머리 칩 · 개체 우클릭 메뉴 · 리본 「삽입 › 컴포넌트」 판 (components.ts · Figma 「Components」 · 2026.12.03)
+// 컴포넌트 화면 — 미니 도구 모음 끝 칩 · 개체 우클릭 메뉴 · 리본 「삽입 › 컴포넌트」 판 (components.ts · Figma 「Components」 · 2026.12.03)
 //
 // 목차
 //   compAct      고른 요소로 컴포넌트 만들기 · 반영 · 되돌리기 · 분리 (store compMake …). 고른 것의 길은 슬라이드 창에 묻는다 (rt.js selHit)

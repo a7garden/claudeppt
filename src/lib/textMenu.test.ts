@@ -149,11 +149,11 @@ describe("도형 우클릭 메뉴", () => {
 		expect(sub(lined, "rbDash", "rbSolid").checked).toBe(true);
 		expect(sub(lined, "rbOutline", "#C00000").checked).toBe(true);
 	});
-	it("그림 · 표는 메뉴를 빼고, 화살표는 윤곽선 없음을 빼 둔다", () => {
+	it("그림 · 표는 메뉴를 빼고, 화살표는 채우기 · 윤곽선 없음을 빼 둔다", () => {
 		expect(shapePaintable({ ...shape, image: true })).toBe(false);
 		expect(shapeMenuItems(t, { ...shape, tbl: {} }, () => {}, {})).toEqual([]);
 		const arrow = shapeMenuItems(t, { ...shape, arrow: true }, () => {}, {});
-		expect(arrow.map((x) => x === "-" ? "-" : x.label)).toEqual(["rbFill", "rbOutline", "rbWeight", "rbDash"]);
+		expect(arrow.map((x) => x === "-" ? "-" : x.label)).toEqual(["rbOutline", "rbWeight", "rbDash"]);
 		expect(item(arrow, "rbOutline").sub?.some((x) => x !== "-" && x.label === "rbNone")).toBe(false);
 	});
 });

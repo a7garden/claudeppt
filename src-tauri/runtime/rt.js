@@ -15,7 +15,7 @@
 //   텍스트 방향 · 단 · 여백  writing-mode(tdir) · column-count(cols) · padding(inset). 뽑기에서 글상자 vert · numCol · 안쪽 여백으로 (colText 는 단을 나눈 문단들을 글상자 하나로)
 //   개체 틀               레이아웃의 빈 개체 틀(data-ph)은 편집 화면에서만 점선 테두리 · 안내 글(::before) — 쇼 · 뽑기 · 굽기에는 없다 (layouts.ts)
 //   그림 서식             자르기(object-view-box) · 가로 세로 비율 · 도형에 맞춰 자르기 · 밝기 · 대비 · 회색조(filter) · 원래대로. PPTX 는 그림 그대로 + 서식(picItem)
-//                         강조색으로 다시 칠하기(recolorDefs · SVG 필터) · 배경 제거 · 꾸밈 효과로 만든 그림으로 바꾸기(picFile)
+//                         강조색으로 다시 칠하기(recolorDefs · SVG 필터) · 배경 제거로 만든 그림으로 바꾸기(picFile)
 //   차트                  data-chart(JSON) 로 SVG 그리기 · 리본 「차트」 명령(chart) · 뽑기에서 PowerPoint 차트 항목으로
 //   머리글/바닥글         날짜 · 바닥글 · 슬라이드 번호를 쪽 위에 따로 그린다 (.slide 밖 — 원본에 되쓰지 않고 자식 번호 길도 그대로). 뽑기가 그 자리를 잰다
 //   마스터 · 레이아웃 층  앱이 보낸 마스터 · 레이아웃 도형(layer)을 쪽 바탕 위 · 쪽 내용 아래에 깐다 (#deck-layer). 자식 번호 길 · 고르기 · 선택 창 · 뽑기 · 점검에서 빠지고 굽기에는 든다 (2026.12.02)
@@ -311,6 +311,8 @@
 	let holdPost = false;
 	// 서식 창 밀대를 끄는 중: 글을 고치는 중이면 끌기 앞 모습을 한 번만 찍는다(liveMark). noMark 인 동안은 editMark 가 찍지 않는다 (2026.12.04)
 	let liveMark = false, noMark = false;
+	/** 끌기 앞 모습 (liveMark 와 함께) · 처음 값에 놓으면 되돌린다 */
+	let liveSnap = null;
 	const select = (el, others = []) => {
 		flushFmt();
 		if (sel) sel.removeAttribute("data-deck-sel");
@@ -3605,7 +3607,8 @@
 			// 고르지 않은 상자이거나 옮길 수 없는 글이면 누르자마자 고친다. 이미 고른 상자의 글이면 I자 커서대로 그 자리에 커서를 두고, 끌면 글자를 고른다.
 			// 고른 상자는 테두리 띠(textHit 가 뺀다)와 글 밖 자리로 옮긴다 (PowerPoint 와 같다)
 			// 2026.12.04 : 고른 상자의 글 위도 이동 커서였다 (사용자: 「텍스트 박스 선택 상태에서 텍스트에 커서가 가있다면 텍스트 커서로 바뀌어야 해」)
-			if (!box || (box === sel && !more.length)) return startEdit(tt, { x: e.clientX, y: e.clientY });
+			// 돌린 상자는 테두리 띠(onRim)를 보지 않아 잡을 데가 없다. 그래서 예전처럼 끌면 옮기고 떼면 고친다 (2026.12.04)
+			if (!box || (box === sel && !more.length && !(rotOf(box) % 360))) return startEdit(tt, { x: e.clientX, y: e.clientY });
 			select(box);
 			drag = { el: box, x: e.clientX, y: e.clientY, ...posOf(box), moved: false, editAt: tt };
 			e.preventDefault();
@@ -3672,7 +3675,7 @@
 		const ev = moveQueued;
 		moveQueued = null;
 		if (ev) paintMove(ev);
-		if (!moving && (drag?.moved || size || turn?.moved || band?.moved)) setMoving(true);
+		if (!moving && (drag?.moved || size || turn?.moved || band?.moved || adjDrag?.moved || ptDrag?.moved)) setMoving(true);
 	}
 	function move(e) {
 		e = inView(e);
@@ -3782,7 +3785,7 @@
 					hov = e.altKey ? deepAt(t) : m || (tt && canMove(tt) ? tt : null);
 					// 이미 고른 상자 하나의 글 위는 I자 (누르면 그 자리에 커서 · 끌면 글자 고르기). 테두리 띠는 textHit 가 빼므로 이동으로 남는다
 					const box = tt && (m && canMove(m) ? m : canMove(tt) ? tt : null);
-					if (tt) cur = box && !(box === sel && !more.length) ? "move" : "text";
+					if (tt) cur = box && !(box === sel && !more.length && !(rotOf(box) % 360)) ? "move" : "text";
 					else if (hov && canMove(hov)) cur = "move";
 				}
 				if (document.documentElement.dataset.deckCur !== cur) document.documentElement.dataset.deckCur = cur;
@@ -4556,14 +4559,15 @@
 			if (rc) recolorDefs();
 			return setStyle(el, { filter: fxText({ ...picFx(el), gray: v === "gray", sepia: v === "sepia", recolor: rc }) });
 		}
-		// 배경 제거 · 꾸밈 효과 — 앱이 만든 그림으로 바꾼다. 값이 null 인 속성은 걷는다 (원본으로 돌아가면 셋 다 null)
+		// 배경 제거: 앱이 만든 그림으로 바꾼다. 값이 null 인 속성은 걷는다 (원본으로 돌아가면 둘 다 null).
+		// data-pic-fx 는 꾸밈 효과를 뺀 뒤(2026.12.04) 옛 덱에 남은 것을 걷기만 한다
 		if (cmd === "picFile") {
 			const attrs = { src: v.src, "data-pic-orig": v.orig ?? null, "data-pic-bg": v.bg ?? null, "data-pic-fx": null };
 			for (const [k, x] of Object.entries(attrs)) if (x == null) el.removeAttribute(k); else el.setAttribute(k, x);
 			return together(() => { post({ t: "attr", path: pathOf(el), attrs }); later = sel || el; });
 		}
 		if (cmd === "picReset") {
-			// 그림 원래대로 — 서식을 모두 걷고 원본 비율로 (너비는 둔다). 배경 제거 · 꾸밈 효과로 바꾼 그림이면 원본 그림으로
+			// 그림 원래대로: 서식을 모두 걷고 원본 비율로 (너비는 둔다). 배경 제거(옛 덱은 꾸밈 효과)로 바꾼 그림이면 원본 그림으로
 			cropping = null;
 			return together(() => {
 				const orig = el.getAttribute("data-pic-orig");
@@ -6655,13 +6659,31 @@
 			//   글을 고치는 중이면 고치기 되돌리기에 끌기 앞 모습을 한 번만 찍는다. 눈금마다 찍으면 Ctrl+Z 가 끈 걸음을 하나씩 되밟는다.
 			//   done 은 끌다가 처음 값에 놓았다는 뜻: 처음 값으로 화면만 돌리고 끌기를 마친다
 			if (mode === "edit" && m.live && LIVE.has(m.cmd)) {
-				if (!liveMark) { editMark(); liveMark = true; }
+				if (!liveMark) {
+					editMark();
+					liveMark = true;
+					// 끌기 앞 style · data-adj 를 찍어 둔다. 처음 값에 놓으면(done) 이것을 그대로 되돌린다 (2026.12.04).
+					// 전에는 고른 것 알림의 반올림한 값으로 명령을 다시 돌려, 12% 모서리가 px 로 바뀌거나 여럿 고른 투명도가 첫 개체 값으로 칠해졌다
+					liveSnap = [...new Set([sel, edit?.box, ...more].filter(Boolean).flatMap((x) => [x, shapeOf(x)]))]
+						.map((el) => ({ el, style: el.getAttribute("style"), adj: el.getAttribute("data-adj") }));
+				}
+				if (m.done && liveSnap) {
+					for (const o of liveSnap) {
+						if (o.style == null) o.el.removeAttribute("style"); else o.el.setAttribute("style", o.style);
+						if (o.adj == null) o.el.removeAttribute("data-adj"); else o.el.setAttribute("data-adj", o.adj);
+					}
+					liveSnap = null;
+					liveMark = false;
+					placeHandles();
+					return;
+				}
 				holdPost = noMark = true;
 				try { command(m.cmd, m.v, m); } finally { holdPost = noMark = false; }
 				if (m.done) liveMark = false;
 				placeHandles();
 			} else if (mode === "edit" && liveMark && LIVE.has(m.cmd)) {
 				liveMark = false;
+				liveSnap = null;
 				noMark = true;
 				try { command(m.cmd, m.v, m); } finally { noMark = false; }
 			} else if (mode === "edit") command(m.cmd, m.v, m);

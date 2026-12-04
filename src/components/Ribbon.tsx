@@ -354,9 +354,14 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert: () => {}, placing: null, win, onDone: () => {} };
 	// 자리: 요소 위 → 아래 → (둘 다 모자라면) 요소 안 위쪽. 위는 쪽 안에 들 때만 쓴다 — 무대 여백으로 나가면 도구 띠(쪽 왼쪽 위)와 겹친다
 	const rowRef = useRef<HTMLDivElement>(null);
-	const [row, setRow] = useState({ w: 0, h: 0 });
+	// tail: 끝 칩(SelChips · SameChip) 폭과 그 앞 틈. 칩은 고른 뒤 잠깐 있다가 서므로, 가운데 맞춤에서 빼야 칩이 설 때 띠 전체가 옆으로 밀리지 않는다 (2026.12.04)
+	const [row, setRow] = useState({ w: 0, h: 0, tail: 0 });
 	useLayoutEffect(() => {
-		const ro = new ResizeObserver(() => { const r = rowRef.current; setRow(r ? { w: r.offsetWidth, h: r.offsetHeight } : { w: 0, h: 0 }); });
+		const ro = new ResizeObserver(() => {
+			const r = rowRef.current;
+			const tail = r ? [...r.querySelectorAll<HTMLElement>(":scope > .fb-comp, :scope > .fb-same")].reduce((n, el) => n + el.offsetWidth + 8, 0) : 0;
+			setRow(r ? { w: r.offsetWidth, h: r.offsetHeight, tail } : { w: 0, h: 0, tail: 0 });
+		});
 		if (rowRef.current) ro.observe(rowRef.current);
 		return () => ro.disconnect();
 	}, []);
@@ -366,7 +371,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 	const above = sy - GAP - row.h, below = sb + GAP;
 	const y = above >= -EDGE ? above : below <= maxY ? below : Math.max(minY, Math.min(maxY, sy + GAP));
 	// 2026.12.04 : 도형 왼쪽 끝에 붙으면 넓은 도형에서 도구가 한쪽으로 치우친다. 가로 가운데 위에 둔다
-	const x = Math.max(-at.left + EDGE, Math.min(at.w - at.left - row.w - EDGE, (info.x + info.w / 2) * at.scale - row.w / 2));
+	const x = Math.max(-at.left + EDGE, Math.min(at.w - at.left - row.w - EDGE, (info.x + info.w / 2) * at.scale - (row.w - row.tail) / 2));
 	// 색 · 목록 판은 아래로 열면 무대 끝에 잘릴 때 위로 연다
 	const up = at.top + y + row.h + 300 > at.h;
 	return (
@@ -509,7 +514,8 @@ function Quick({ t, info, send, vars }: Ctx) {
 	const text = !!info && !info.image;
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const align = info?.align === "start" ? "left" : info?.align === "end" ? "right" : info?.align;
-	const fillOn = !!info && (info.cell || (info.box && !info.image));
+	// 화살표 · 선은 테두리로 그린 높이 0 상자라 채우기가 보이지 않는다 (서식 창도 뺀다)
+	const fillOn = !!info && (info.cell || (info.box && !info.image && !info.arrow));
 	const lineOn = !!info && !info.image && !info.tbl && !info.chart && !info.media && (info.box || info.arrow);
 	return (
 		<>
@@ -1123,7 +1129,7 @@ export function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: strin
 					<h4>{t("rbWeight")}</h4>
 					<div className="rb-row">
 						{WEIGHTS.map((w) => (
-							<button key={w} className="rb-w" aria-pressed={info?.line?.w === w} onMouseDown={hold} onClick={() => send("line", { width: w })} title={`${w}px`}>
+							<button key={w} className="rb-w" aria-pressed={info?.line != null && Math.abs(info.line.w - w) < 0.51} onMouseDown={hold} onClick={() => send("line", { width: w })} title={`${w}px`}>
 								<span style={{ height: w }} />
 							</button>
 						))}
