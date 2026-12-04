@@ -1,12 +1,12 @@
-// 그림 픽셀 효과 — 「그림 서식」의 배경 제거 · 꾸밈 효과 (2026.12.02).
+// 그림 픽셀 효과 — 「그림 서식」의 배경 제거 (2026.12.02).
+// 2026.12.04 : 꾸밈 효과 여덟(연필 스케치 · 유리 · 시멘트 …)을 뺐다. PowerPoint 2010 시절 꾸밈이라 업무 덱에서 쓰지 않고, PowerPoint 에서 효과로 다시 고치지도 못했다.
 // 결과는 새 PNG 로 assets/ 에 두고 원본은 그대로 남긴다 (PicTools.tsx). PowerPoint 도 효과를 입힌 그림을 본 그림으로 담는다.
-// 쪽 HTML 에는 원본(data-pic-orig) · 배경 제거 값(data-pic-bg) · 효과 이름(data-pic-fx)을 남겨, 다시 고칠 때 원본에서 새로 만든다.
+// 쪽 HTML 에는 원본(data-pic-orig) · 배경 제거 값(data-pic-bg)을 남겨, 다시 고칠 때 원본에서 새로 만든다.
 // 새 의존성 없이 캔버스 ImageData 위에서 돈다. 잡음은 자리로 정해지는 해시라 같은 값이면 늘 같은 그림이 나온다 (같은 파일 이름을 다시 쓴다)
 //
 // 목차
 //   Px · clonePx           RGBA 픽셀 묶음 (ImageData 와 같은 꼴)
 //   removeBackground       가장자리에서 이어진 비슷한 색을 지운다 · 허용 오차 · 보관할/제거할 영역 표시 붓 · 가장자리 부드럽게
-//   ARTISTIC · artistic    꾸밈 효과 여덟 — 연필 회색조 · 연필 스케치 · 선 그리기 · 네온 가장자리 · 모자이크 방울 · 유리 · 시멘트 · 질감 표현
 //   bgParse · bgText       data-pic-bg 값 읽기 · 쓰기
 //   picFileName            결과 파일 이름 (원본 이름 + 값의 해시)
 
@@ -125,157 +125,6 @@ export function removeBackground(p: Px, o: BgOpts): Px {
 	return out;
 }
 
-// ── 꾸밈 효과 ──────────────────────────────────────────────────────────
-// PowerPoint 「꾸밈 효과」 스물두 가지 가운데 캔버스 셈으로 비슷하게 그릴 수 있는 여덟. 이름은 PowerPoint 의 효과 이름(a14:artistic…)과 같다.
-// 반지름 · 칸 크기는 그림 긴 변 500px 을 1 로 잡아 늘인다 — 큰 사진과 작은 그림에서 같은 느낌이 나게.
-// 투명도(알파)는 그대로 둔다 — 배경을 지운 그림에도 입힌다
-
-export const ARTISTIC = ["pencilGrayscale", "pencilSketch", "lineDrawing", "glowEdges", "mosaicBubbles", "glass", "cement", "texturizer"] as const;
-export type Artistic = (typeof ARTISTIC)[number];
-export const isArtistic = (v: unknown): v is Artistic => typeof v === "string" && (ARTISTIC as readonly string[]).includes(v);
-
-const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
-const lumOf = (d: Uint8ClampedArray, i: number) => 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-
-/** 한 판(값 하나씩) 상자 흐리게 — 세 번 거듭하면 가우스 흐리게에 가깝다 */
-function blur1(src: Float32Array, w: number, h: number, r: number, times = 3) {
-	// a 는 늘 결과 자리 (가로로 a → b, 세로로 b → a). 받은 판은 고치지 않는다
-	const a = Float32Array.from(src), b = new Float32Array(w * h);
-	r = Math.max(1, Math.round(r));
-	for (let t = 0; t < times; t++) {
-		for (let y = 0; y < h; y++) {
-			let s = 0;
-			const row = y * w;
-			for (let x = -r; x <= r; x++) s += a[row + Math.min(w - 1, Math.max(0, x))];
-			for (let x = 0; x < w; x++) {
-				b[row + x] = s / (2 * r + 1);
-				s += a[row + Math.min(w - 1, x + r + 1)] - a[row + Math.max(0, x - r)];
-			}
-		}
-		for (let x = 0; x < w; x++) {
-			let s = 0;
-			for (let y = -r; y <= r; y++) s += b[Math.min(h - 1, Math.max(0, y)) * w + x];
-			for (let y = 0; y < h; y++) {
-				a[y * w + x] = s / (2 * r + 1);
-				s += b[Math.min(h - 1, y + r + 1) * w + x] - b[Math.max(0, y - r) * w + x];
-			}
-		}
-	}
-	return a;
-}
-
-/** 소벨 가장자리 세기 (0~ 대략 1440) */
-function sobel(g: Float32Array, w: number, h: number) {
-	const out = new Float32Array(w * h);
-	const at = (x: number, y: number) => g[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
-	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-		const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
-		const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
-		out[y * w + x] = Math.hypot(gx, gy);
-	}
-	return out;
-}
-
-/** 자리로 정해지는 잡음 0~1 — 같은 그림이면 늘 같은 결과 */
-const hash = (x: number, y: number, s: number) => {
-	let n = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
-	n = Math.imul(n ^ (n >>> 13), 1274126177);
-	return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-};
-/** 부드러운 잡음 (값 잡음 · 겹선형) */
-function noise(x: number, y: number, s: number) {
-	const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
-	const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-	const a = hash(x0, y0, s), b = hash(x0 + 1, y0, s), c = hash(x0, y0 + 1, s), d = hash(x0 + 1, y0 + 1, s);
-	return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-const fbm = (x: number, y: number, s: number) => noise(x, y, s) * 0.5 + noise(x * 2, y * 2, s + 1) * 0.3 + noise(x * 4, y * 4, s + 2) * 0.2;
-
-/** 꾸밈 효과 하나를 입힌 새 픽셀 */
-export function artistic(p: Px, kind: Artistic): Px {
-	const out = clonePx(p);
-	const { width: w, height: h } = p, s = p.data, d = out.data, N = w * h;
-	const u = Math.max(w, h) / 500;
-	const gray = new Float32Array(N);
-	for (let i = 0; i < N; i++) gray[i] = lumOf(s, i);
-	const setGray = (i: number, v: number) => { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = clamp(v); };
-
-	if (kind === "pencilGrayscale" || kind === "pencilSketch") {
-		// 연필 — 흑백을 뒤집어 흐린 것으로 「색 닷지」. 스케치는 반지름을 키우고 어두운 곳에 빗금을 더한다
-		const inv = new Float32Array(N);
-		for (let i = 0; i < N; i++) inv[i] = 255 - gray[i];
-		const b = blur1(inv, w, h, (kind === "pencilSketch" ? 4 : 2) * u);
-		const period = Math.max(3, Math.round(4 * u));
-		// 닷지만 쓰면 단색 면이 하얗게 날아간다(선만 남는다) — 원래 밝기를 반쯤 섞어 연필로 칠한 명암을 남긴다 (2026.12.02 시험 그림에서 보고 정했다)
-		for (let i = 0; i < N; i++) {
-			const tone = gray[i] / 255;
-			let v = Math.min(255, (gray[i] * 255) / Math.max(1, 255 - b[i]));
-			if (kind === "pencilSketch") {
-				v = 255 * (v / 255) ** 1.8 * (0.7 + 0.3 * tone);
-				const x = i % w, y = (i / w) | 0;
-				if (tone < 0.75 && (x + y) % period === 0) v *= 0.75;
-				if (tone < 0.45 && (x - y + 10000 * period) % period === 0) v *= 0.8;
-			} else v *= 0.5 + 0.5 * tone;
-			setGray(i, v);
-		}
-	} else if (kind === "lineDrawing") {
-		// 선 그리기 — 흐린 흑백의 가장자리를 흰 바탕의 검은 선으로
-		const e = sobel(blur1(gray, w, h, u, 2), w, h);
-		for (let i = 0; i < N; i++) setGray(i, 255 - Math.max(0, e[i] - 40) * 2.2);
-	} else if (kind === "glowEdges") {
-		// 네온 가장자리 — 색마다 가장자리를 검은 바탕에 밝게 그리고 번지게
-		const ch = [0, 1, 2].map((c) => { const a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = s[i * 4 + c]; return sobel(blur1(a, w, h, u, 2), w, h); });
-		const glow = ch.map((e) => blur1(e, w, h, 2 * u, 2));
-		for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) d[i * 4 + c] = clamp(Math.max(ch[c][i] * 1.4, glow[c][i] * 2.2) - 20);
-	} else if (kind === "mosaicBubbles") {
-		// 모자이크 방울 — 칸마다 평균 색의 동그란 방울, 왼쪽 위에 빛, 둘레는 어둡게
-		const c = Math.max(4, Math.round(10 * u));
-		for (let by = 0; by < h; by += c) for (let bx = 0; bx < w; bx += c) {
-			let r = 0, g = 0, b = 0, n = 0;
-			for (let y = by; y < Math.min(h, by + c); y++) for (let x = bx; x < Math.min(w, bx + c); x++) { const k = (y * w + x) * 4; r += s[k]; g += s[k + 1]; b += s[k + 2]; n++; }
-			r /= n; g /= n; b /= n;
-			for (let y = by; y < Math.min(h, by + c); y++) for (let x = bx; x < Math.min(w, bx + c); x++) {
-				const dx = (x - bx + 0.5) / c - 0.5, dy = (y - by + 0.5) / c - 0.5, dd = Math.hypot(dx, dy) * 2;
-				const k = (y * w + x) * 4;
-				const lit = dd <= 0.95 ? 1.12 - 0.3 * dd * dd : 0.55;
-				const spec = dd <= 0.95 ? Math.max(0, 1 - Math.hypot(dx + 0.18, dy + 0.18) / 0.16) * 0.6 : 0;
-				d[k] = clamp(r * lit + (255 - r * lit) * spec); d[k + 1] = clamp(g * lit + (255 - g * lit) * spec); d[k + 2] = clamp(b * lit + (255 - b * lit) * spec);
-			}
-		}
-	} else if (kind === "glass") {
-		// 유리 — 부드러운 잡음만큼 픽셀을 밀어 울퉁불퉁한 유리 너머로 보이게
-		const sc = 14 * u, amp = 5 * u;
-		for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-			const sx = Math.min(w - 1, Math.max(0, Math.round(x + (noise(x / sc, y / sc, 7) - 0.5) * 2 * amp)));
-			const sy = Math.min(h - 1, Math.max(0, Math.round(y + (noise(x / sc, y / sc, 11) - 0.5) * 2 * amp)));
-			const k = (y * w + x) * 4, q = (sy * w + sx) * 4;
-			for (let c = 0; c < 3; c++) d[k + c] = clamp(s[q + c] * 0.92 + 20);
-		}
-	} else if (kind === "cement") {
-		// 시멘트 — 거친 잡음의 높낮이에 비스듬한 빛을 비추고, 색은 조금 빼서 칠한 벽처럼
-		const sc = 2.5 * u;
-		const hgt = new Float32Array(N);
-		for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) hgt[y * w + x] = fbm(x / sc, y / sc, 3);
-		for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-			const i = y * w + x, k = i * 4;
-			const e = (hgt[i] - hgt[Math.max(0, y - 1) * w + Math.max(0, x - 1)]) * 160;
-			const l = gray[i];
-			for (let c = 0; c < 3; c++) d[k + c] = clamp((s[k + c] * 0.7 + l * 0.3) * (0.8 + 0.3 * hgt[i]) + e);
-		}
-	} else if (kind === "texturizer") {
-		// 질감 표현 — 캔버스 천의 결(가로 · 세로 올)을 비스듬한 빛으로 도드라지게
-		const per = Math.max(3, 5 * u);
-		const weave = (x: number, y: number) => Math.sin((x / per) * Math.PI * 2) * 0.5 + Math.sin((y / per) * Math.PI * 2 + (Math.floor(x / per) % 2) * Math.PI) * 0.5;
-		for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-			const k = (y * w + x) * 4;
-			const e = (weave(x, y) - weave(x - 1, y - 1)) * 40 + (hash(x, y, 5) - 0.5) * 10;
-			const t = 0.94 + 0.06 * weave(x, y);
-			for (let c = 0; c < 3; c++) d[k + c] = clamp(s[k + c] * t + e);
-		}
-	}
-	return out;
-}
-
 // ── 쪽 HTML 값 ─────────────────────────────────────────────────────────
 
 /** data-pic-bg 값 — {"tol":25,"marks":[[1,r,x,y,x,y…],…]} 꼴. 붓 자리 · 굵기는 1/1000 정수로 줄여 적는다 (쪽 HTML 이 덜 불어난다) */
@@ -302,9 +151,9 @@ export function hash36(text: string) {
 	return (n >>> 0).toString(36);
 }
 
-/** 결과 파일 이름 — assets/<원본 이름>-<효과>-<값 해시>.png. 같은 원본 · 같은 값이면 같은 이름이라 다시 쓰지 않아도 된다 */
-export function picFileName(orig: string, fx: string | null, bg: string | null) {
+/** 결과 파일 이름 — assets/<원본 이름>-nobg-<값 해시>.png. 같은 원본 · 같은 값이면 같은 이름이라 다시 쓰지 않아도 된다.
+ *  해시 글은 꾸밈 효과가 있던 때(효과 칸이 빈 것)와 같게 두어, 전에 만든 배경 제거 그림을 그대로 다시 쓴다 */
+export function picFileName(orig: string, bg: string) {
 	const base = (decodeURIComponent(orig.split(/[?#]/)[0].split("/").pop() || "picture").replace(/\.[^.]+$/, "").replace(/[^\w가-힣.-]+/g, "_") || "picture").slice(0, 40);
-	const tag = [bg ? "nobg" : "", fx || ""].filter(Boolean).join("-");
-	return `assets/${base}-${tag}-${hash36(`${orig}|${fx ?? ""}|${bg ?? ""}`)}.png`;
+	return `assets/${base}-nobg-${hash36(`${orig}||${bg}`)}.png`;
 }
