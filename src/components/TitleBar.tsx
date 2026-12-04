@@ -17,7 +17,7 @@
 //              처음 화면 단추는 이 창을 닫는다(공유 덱 창에는 처음 화면이 없고, 닫으면 주 창으로 돌아간다). 협업 브라우저는 창이 없어 창 단추 · 처음 화면이 없다
 // 2026.12.03 : 처음 화면 왼쪽의 앱 이름(Decko)을 걷고 앱 아이콘의 마스코트를 둔다. 마우스를 따라 보고, 누르면 새 덱 주제 칸으로 간다.
 //              처음에는 가운데에 덱 화면에서도 두었으나, 덱 이름 옆에서 눈에 걸려 왼쪽 위로 옮기고 처음 화면에만 둔다
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/api";
 import { isMain, openWindow } from "../lib/windows";
@@ -43,6 +43,14 @@ async function leaveOk(to: "home" | "quit"): Promise<boolean> {
 	const why = holdsUpdate();
 	const msg = why === "work" ? tNow("leaveWork") : why === "draft" ? tNow("leaveDraft") : why === "members" ? tNow("leaveMembers") : null;
 	if (!msg) return true;
+	// 2026.12.04 : Claude 가 도는 중에 홈을 누르면 묻지 않고 멈추지도 않는다(사용자: 홈으로 가면 멈춘다는데 돌게 할 수 없나).
+	//   처음 화면을 새 창에 앞으로 열고 이 덱 창은 뒤에 그대로 둔다. 이 창의 Claude 는 그대로 돌고, 끝나면 작업 표시줄 단추가 깜빡인다(아래 TitleBar).
+	//   창을 최소화하지 않는 까닭: 숨은 웹뷰는 타이머 · 그리기가 늦춰져, 턴 중 쪽을 그려 보는 도구(mcp.rs)가 굼떠질 수 있다
+	//   덱 하나에 창 하나라(windows.ts) 도는 턴을 처음 화면과 한 창에 둘 수 없다. 처음 화면에서 그 덱을 누르면 이 창이 앞으로 온다(HeldElsewhere)
+	if (to === "home" && why === "work") {
+		openWindow();
+		return false;
+	}
 	if (to === "home") {
 		const yes = tNow("winNewHome"), no = tNow("leaveHomeAnyway");
 		const r = await message(msg, { title: tNow("leaveHome"), kind: "warning", buttons: { yes, no, cancel: tNow("cancel") } }).catch(() => "Cancel");
@@ -84,6 +92,16 @@ export default function TitleBar() {
 		});
 		return () => { un.then((f) => f()); };
 	}, []);
+
+	// 홈을 새 창에 열어 두고 뒤에 둔 덱 창(leaveOk)의 Claude 가 끝나면 작업 표시줄 단추를 깜빡여 알린다
+	const running = useDeck((s) => !!s.running);
+	const wasRunning = useRef(false);
+	useEffect(() => {
+		if (wasRunning.current && !running && win && !remote) {
+			if (!document.hasFocus()) void win.requestUserAttention(UserAttentionType.Informational).catch(() => {});
+		}
+		wasRunning.current = running;
+	}, [running]);
 
 	const [max, setMax] = useState(false);
 	const [list, setList] = useState(false);
