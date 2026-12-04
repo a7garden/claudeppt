@@ -76,7 +76,7 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 	const saved = useDeck((s) => s.deck?.guides);
 	const ref = useRef<HTMLDivElement>(null);
 	// 끄는 중인 안내선 — 놓을 때 덱에 쓴다. i 가 null 이면 눈금자에서 새로 꺼낸 것
-	const [drag, setDrag] = useState<{ axis: "x" | "y"; i: number | null; v: number } | null>(null);
+	const [drag, setDrag] = useState<{ axis: "x" | "y"; i: number | null; v: number; from?: number } | null>(null);
 	// 확대해서 무대가 구르면 눈금자를 무대 끝에 붙여 둔다
 	const [scroll, setScroll] = useState({ x: 0, y: 0 });
 	useLayoutEffect(() => {
@@ -97,8 +97,9 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 		if (readOnly || e.button !== 0) return;
 		e.preventDefault();
 		e.stopPropagation();
-		// Ctrl 을 누른 채 끌면 복사. 본래 선은 두고 새 선을 꺼낸다 (PowerPoint 와 같다)
-		setDrag({ axis, i: e.ctrlKey ? null : i, v: at(e, axis) });
+		// Ctrl 을 누른 채 끌면 복사. 본래 선은 두고 새 선을 꺼낸다 (PowerPoint 와 같다). from 은 복사를 끌기 전 자리
+		const v = at(e, axis);
+		setDrag({ axis, i: e.ctrlKey ? null : i, v, from: e.ctrlKey && i != null ? g[axis][i] : undefined });
 		// 눈금자에서 꺼내면 안내선을 함께 보인다 — 꺼져 있으면 만든 안내선이 바로 사라진다
 		if (!shown) useGuides.getState().set(true);
 	};
@@ -117,6 +118,8 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 		// 제자리에 놓았거나 새 것을 쪽 밖에 놓았으면 쓰지 않는다 (되돌리기 칸을 만들지 않는다)
 		if (d.i != null && v === g[d.axis][d.i]) return;
 		if (d.i == null && v == null) return;
+		// Ctrl+누르기만 했으면(복사를 제자리에 놓음) 쓰지 않는다. 쓰면 되돌리기 칸이 생기고 만진 적 없는 덱에 가운데 안내선이 저장된다
+		if (d.from != null && v != null && Math.abs(v - d.from) < 1) return;
 		const list = g[d.axis].filter((_, k) => k !== d.i);
 		if (v != null) list.push(v);
 		useDeck.getState().setGuides({ ...g, [d.axis]: list });

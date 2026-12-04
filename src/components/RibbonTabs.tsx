@@ -144,7 +144,8 @@ export function DesignTab({ t, vars, win }: Ctx) {
 function BackgroundPop({ t, vars, win, onPick }: Pick<Ctx, "t" | "vars" | "win"> & { onPick: (v: string, all: boolean) => void }) {
 	const all = useBgAll();
 	const [cur, setCur] = useState<string | null>(null);
-	const look = () => { const w = win.current; if (w) ask<{ hex: string | null }>(w, { t: "slideBg" }, 2000).then((r) => setCur(r.hex), () => setCur(null)); };
+	// 묻기 전에 비운다. 창이 아직 없거나 답이 늦으면 앞 쪽의 색이 남아 표시됐다
+	const look = () => { setCur(null); const w = win.current; if (w) ask<{ hex: string | null }>(w, { t: "slideBg" }, 2000).then((r) => setCur(r.hex), () => setCur(null)); };
 	return (
 		<span className="rb-bigpop">
 			<ColorPop label={t("rbBackground")} current={cur} disabled={false} vars={vars} onOpen={look} onPick={(v) => onPick(v, all.on)} onNone={() => onPick("", all.on)}

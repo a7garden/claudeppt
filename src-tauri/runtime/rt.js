@@ -754,6 +754,8 @@
 				dir, align: cs.textAlign === "start" ? "left" : cs.textAlign === "end" ? "right" : cs.textAlign, valign: cs.verticalAlign,
 				pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((x) => Math.round(parseFloat(x) * 10) / 10),
 				rowH: Math.round(td.parentElement.getBoundingClientRect().height), colW: Math.round(td.getBoundingClientRect().width), merged: td.colSpan > 1 || td.rowSpan > 1,
+				// 칸의 바탕 색 (표 디자인 › 음영의 지금 색). 표 명령 뒤에는 표를 고른 채 칸만 기억하므로 고른 것의 채우기와 다르다 (2026.12.04)
+				fill: color(cs.backgroundColor)?.hex || null,
 			} : null,
 		};
 	};

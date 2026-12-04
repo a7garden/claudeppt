@@ -630,8 +630,8 @@ export default function Workspace() {
 		const k = (e: KeyboardEvent) => {
 			const tgt = e.target as Element;
 			if (e.key === "F5") { showKey(e.shiftKey, e.altKey); e.preventDefault(); return; }
-			// Alt+F9 안내선 · Shift+F9 눈금선 (PowerPoint 와 같다 · Rulers.tsx)
-			if (e.key === "F9" && !e.ctrlKey && gridKey(e.altKey, e.shiftKey)) { e.preventDefault(); return; }
+			// Alt+F9 안내선 · Shift+F9 눈금선 (PowerPoint 와 같다 · Rulers.tsx). 요청칸 · 찾기 칸에서 치는 중이면 넘긴다
+			if (e.key === "F9" && !e.ctrlKey && !tgt.closest?.("input, textarea, [contenteditable]") && gridKey(e.altKey, e.shiftKey)) { e.preventDefault(); return; }
 			if (e.ctrlKey && !e.altKey && barKey(e.key)) { e.preventDefault(); return; }
 			if (tgt.closest?.("input, textarea, [contenteditable]") || e.ctrlKey || e.altKey || e.metaKey) return;
 			if (!toolKey(e.key) && !navKey(e.key)) {

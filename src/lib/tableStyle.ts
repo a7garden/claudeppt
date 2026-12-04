@@ -138,5 +138,5 @@ export interface TblInfo {
 	style: string | null;
 	opts: string[];
 	scope: "cell" | "row" | "col" | "table";
-	cell: { dir: TblDir; align: string; valign: string; pad: number[]; rowH: number; colW: number; merged: boolean } | null;
+	cell: { dir: TblDir; align: string; valign: string; pad: number[]; rowH: number; colW: number; merged: boolean; fill?: string | null } | null;
 }

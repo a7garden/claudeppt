@@ -1233,6 +1233,13 @@ export function EffectsPop({ t, info, send, vars }: Ctx) {
 			icon={<Icon><rect x="3" y="3" width="8.5" height="8.5" rx="1.5" /><path d="M13.5 5.5v8h-8" /><path d="M12.5 1.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z" strokeWidth="1" /></Icon>}>
 			{(close) => (
 				<>
+					{/* 리본에서 뺀 효과(반사 · 입체 효과 · 3차원 회전)가 이미 걸린 도형이면 걷어 낼 칸 하나를 맨 위에 둔다 (2026.12.04).
+					    더하는 칸을 뺄 때 「없음」 칸도 함께 빠져, 예전 덱 · Claude 가 쓴 HTML 의 효과를 지울 길이 없었다 */}
+					{(fx?.reflect || fx?.bevel || fx?.cam) && (
+						<div className="rb-row">
+							<button className="wide" onMouseDown={hold} onClick={() => { send("fx", { reflect: null, bevel: null, cam: null }); close(); }}>{t("rbFxClearOld")}</button>
+						</div>
+					)}
 					<h4>{t("rbFxShadow")}</h4>
 					<div className="rb-row rb-fxrow">
 						{tile("none", t("rbFxNone"), {}, !fx?.shadow, () => send("fx", { shadow: null }), close)}
