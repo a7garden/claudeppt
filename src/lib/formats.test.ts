@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitsSize, fitTemplate, NEW_SIZES, sameRatio, sizeIdOf, sizeOf, SIZES } from "./formats";
+import { fitK, fitsSize, fitTemplate, NEW_SIZES, sameRatio, scaleTemplate, sizeIdOf, sizeOf, SIZES } from "./formats";
 import { presets } from "./presets";
 import { BASIC } from "./settings";
 import { contentSize, enoughChange, parseTitle } from "./suggest";
@@ -39,6 +39,13 @@ describe("슬라이드 크기 (formats.ts)", () => {
 		// 크기를 정한 템플릿은 그 크기 기준: 같은 크기면 그대로
 		const card = presets("ko").find((p) => p.id === "rec-card-square")!;
 		expect(fitTemplate(card, { w: 1080, h: 1080 })).toBe(card);
+	});
+	it("「슬라이드 크기」로 바꾼 덱은 theme.css 를 줄인 배율을 그대로 쓴다", () => {
+		// 16:9 → 정사각 맞춤은 0.84배인데, 짧은 변 비율(1.5배)로 다시 재면 theme.css 와 어긋났다
+		expect(fitK(BASIC, { w: 1080, h: 1080 })).toBeCloseTo(1.5, 3);
+		const k = 1080 / 1280;
+		expect(Math.abs(scaleTemplate(BASIC, k).scale.body.size - BASIC.scale.body.size * k)).toBeLessThanOrEqual(0.05 + 1e-9);
+		expect(scaleTemplate(BASIC, 1)).toBe(BASIC);
 	});
 });
 

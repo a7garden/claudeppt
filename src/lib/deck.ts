@@ -264,6 +264,9 @@ export interface Deck {
 	/** 만들 방향 (2026.12.02) — "web" 이면 앱 화면 · HTML 로 보일 덱이라 Claude 가 라이브 요소 · CSS 움직임을 먼저 고른다(prompt.ts targetRules).
 	 *  없으면 PowerPoint 편집 우선: 라이브 요소는 움직임 · 조작을 바랄 때만 */
 	target?: "web";
+	/** theme.css 의 템플릿 글자 위계 · 여백 배율 (템플릿 기준). 「디자인 › 슬라이드 크기」로 바꾼 덱만 적는다 (2026.12.04).
+	 *  없으면 덱 크기의 짧은 변 비율(formats.ts fitTemplate). 템플릿을 다시 적용하면 걷는다 */
+	tplK?: number;
 	/** 쇼 재구성 — 이름 붙인 쪽 묶음. 쪽 id 로 가리켜 순서를 바꾸거나 쪽을 고쳐도 따라간다 · 2026.12.01 */
 	customShows?: CustomShow[];
 	/** 컴포넌트 — 원본은 components/<id>.html, 쪽 안의 인스턴스는 data-comp="<id>" (components.ts · 2026.12.03) */
