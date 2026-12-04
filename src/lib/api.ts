@@ -182,7 +182,7 @@ export const api = {
 	fontIndex: () => invoke<FontFace[]>("font_index"),
 	fontInstall: (urls: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install", { urls }),
 	fontInstallFiles: (paths: string[]) => invoke<{ url: string; files: string[]; error: string | null }[]>("font_install_files", { paths }),
-	/** 쪽 목록 그림 저장소 (thumbcache.rs) — id 는 덱 id · salt 는 층 · 머리글 · 굽는 폭 · deps 는 층 파일(마스터 · 레이아웃). key 가 없으면 담지 않는다 · png 는 base64 */
+	/** 쪽 목록 그림 저장소 (thumbcache.rs): id 는 덱 id · salt 는 층 · 머리글 · 굽는 폭 · deps 는 층 파일(마스터 · 레이아웃). key 가 없으면 담지 않는다 · png 는 base64 */
 	thumbCached: (id: string, file: string, salt: string, deps: string[]) => invoke<{ key: string | null; png: string | null }>("thumb_cached", { id, file, salt, deps }),
 	thumbStore: (id: string, file: string, salt: string, deps: string[], key: string, png: string) => invoke<boolean>("thumb_store", { id, file, salt, deps, key, png }),
 	remoteInfo: () => invoke<RemoteInfo>("remote_info"),

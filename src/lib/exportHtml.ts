@@ -139,7 +139,7 @@ export const liveSource = (html: string) => html.replace(/<script data-decko-liv
 const LIVE_KEYS = `addEventListener("keydown",function(e){if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;var t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(/^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Escape| |f|F)$/.test(e.key)){parent.postMessage({deckoKey:e.key,shift:e.shiftKey},"*");e.preventDefault()}});addEventListener("message",function(e){if(e.data&&e.data.deckoKey&&e.source!==parent)parent.postMessage(e.data,"*")});`;
 /** 쪽 문서 — 키를 넘기고, 라이브 요소 밖을 누르면 다음 쪽. 앞으로 넘어 들어오면(deckoEnter) 한 번 도는 CSS 움직임(등장)을 처음부터 다시 튼다.
  *  2026.12.02 : 보기 화면은 다음 쪽을 미리 읽어 두어, 넘어갔을 때 등장 움직임이 이미 끝나 있었다 */
-const SLIDE_KEYS = LIVE_KEYS + `addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a,iframe,video,audio,button,input,select,textarea"))return;parent.postMessage({deckoKey:e.shiftKey?"ArrowLeft":"ArrowRight"},"*")});addEventListener("message",function(e){if(!e.data||!e.data.deckoEnter||e.source!==parent||!document.getAnimations)return;document.getAnimations().forEach(function(a){try{if(a.effect&&a.effect.getComputedTiming().endTime!==Infinity){a.cancel();a.play()}}catch(x){}})});`;
+const SLIDE_KEYS = LIVE_KEYS + `addEventListener("click",function(e){if(e.target.closest&&e.target.closest("a,iframe,video,audio,button,input,select,textarea"))return;parent.postMessage({deckoKey:e.shiftKey?"ArrowLeft":"ArrowRight",click:1},"*")});addEventListener("message",function(e){if(!e.data||!e.data.deckoEnter||e.source!==parent||!document.getAnimations)return;document.getAnimations().forEach(function(a){try{if(a.effect&&a.effect.getComputedTiming().endTime!==Infinity){a.cancel();a.play()}}catch(x){}})});`;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** <script> 안에 둘 JSON — </script 로 끝나지 않게 */
@@ -154,7 +154,7 @@ export function withSlideKeys(html: string) {
 
 /** 보기 화면에 넘기는 쪽 하나 — notes 는 발표자 노트(N 키), tr 은 쪽으로 들어올 때의 전환 */
 /** w · h: 덱 크기와 다른 쪽의 크기 (2026.12.04 쪽마다 다른 크기). 없으면 덱 크기 */
-export interface ViewSlide { title: string; html: string; notes?: string; tr?: { kind: string; dur: number; dir?: string; after?: number }; w?: number; h?: number }
+export interface ViewSlide { title: string; html: string; notes?: string; tr?: { kind: string; dur: number; dir?: string; after?: number; noClick?: true }; w?: number; h?: number }
 
 export function viewerHtml(title: string, size: { w: number; h: number }, slides: ViewSlide[], res: string[], lang = "ko") {
 	const ko = lang === "ko";
@@ -316,7 +316,7 @@ var side=document.getElementById("side");
 S.forEach(function(s,i){var b=document.createElement("button");var n=document.createElement("i");n.textContent=String(i+1);var t=document.createElement("span");t.textContent=s.title||"${ko ? "제목 없음" : "Untitled"}";b.appendChild(n);b.appendChild(t);b.onclick=function(){if(isRead())goRead(i);else go(i,true);toggle("side","list")};side.appendChild(b)});
 addEventListener("keydown",function(e){if(e.ctrlKey||e.altKey||e.metaKey)return;if(body.classList.contains("side")&&e.target.closest&&e.target.closest("#side")&&/^(Enter| )$/.test(e.key))return;key(e.key,e.shiftKey);if(/^(Arrow|Page| |Home|End|Backspace)/.test(e.key))e.preventDefault()});
 // 쪽 창이 넘긴 키 · 누름 — 읽기 보기에서는 쪽을 누르면 다음으로 넘어가지 않고(누름이 오른쪽 화살표로 온다) 굴려 읽는다
-addEventListener("message",function(e){var m=e.data;if(m&&typeof m.deckoKey==="string"&&!(isRead()&&!/^(f|F|r|R|Escape)$/.test(m.deckoKey)))key(m.deckoKey,!!m.shift)});
+addEventListener("message",function(e){var m=e.data;if(m&&m.click&&S[cur]&&S[cur].tr&&S[cur].tr.noClick)return;if(m&&typeof m.deckoKey==="string"&&!(isRead()&&!/^(f|F|r|R|Escape)$/.test(m.deckoKey)))key(m.deckoKey,!!m.shift)});
 addEventListener("resize",function(){for(var k in slots)fit(slots[k].firstChild,+k);if(isRead())pages.forEach(rfit)});
 var wheelAt=0;addEventListener("wheel",function(e){if(isRead()||e.target.closest&&e.target.closest("#side,#notes"))return;var n=Date.now();if(n-wheelAt<400)return;wheelAt=n;go(cur+(e.deltaY>0?1:-1))},{passive:true});
 var hide;addEventListener("mousemove",function(){body.classList.add("ui");clearTimeout(hide);hide=setTimeout(function(){body.classList.remove("ui")},1800)});
@@ -363,8 +363,8 @@ export async function buildHtml(deck: Deck, projectId: string, progress: (i: num
 		}
 		if (res.error) throw new Error(`${i + 1}쪽: ${res.error}`);
 		const html = await pack.doc(res.data.html, res.data.base);
-		// 전환은 그리는 것만, 자동 넘김(after)은 「없음」 전환에도 붙는다
-		const tr = ref.transition && (ref.transition.kind !== "none" || ref.transition.after) ? ref.transition : undefined;
+		// 전환은 그리는 것만, 자동 넘김(after) · 클릭 끄기(noClick)는 「없음」 전환에도 붙는다. 쪽을 누르면 click 표가 붙어 와서 noClick 쪽은 넘기지 않는다 (2026.12.04)
+		const tr = ref.transition && (ref.transition.kind !== "none" || ref.transition.after || ref.transition.noClick) ? ref.transition : undefined;
 		const own = ref.size && (ref.size.w !== deck.size.w || ref.size.h !== deck.size.h) ? { w: ref.size.w, h: ref.size.h } : {};
 		slides.push({ title: ref.title || "", html: withSlideKeys(html), ...(ref.notes?.trim() ? { notes: ref.notes } : {}), ...(tr ? { tr } : {}), ...own });
 	}

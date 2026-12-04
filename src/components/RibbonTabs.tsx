@@ -139,12 +139,13 @@ export function DesignTab({ t, vars, win }: Ctx) {
 	);
 }
 
-/** 배경 색 — 고르면 지금 슬라이드에, 「모든 슬라이드에 적용」을 켜 두면 모든 슬라이드에.
+/** 배경 색: 고르면 지금 슬라이드에, 「모든 슬라이드에 적용」을 켜 두면 모든 슬라이드에.
  *  판을 열 때 지금 쪽의 바탕 색을 슬라이드 창에 물어 그 칸을 표시한다 (2026.12.04 · 전에는 늘 비어 있었다) */
 function BackgroundPop({ t, vars, win, onPick }: Pick<Ctx, "t" | "vars" | "win"> & { onPick: (v: string, all: boolean) => void }) {
 	const all = useBgAll();
 	const [cur, setCur] = useState<string | null>(null);
-	const look = () => { const w = win.current; if (w) ask<{ hex: string | null }>(w, { t: "slideBg" }, 2000).then((r) => setCur(r.hex), () => setCur(null)); };
+	// 묻기 전에 비운다. 창이 아직 없거나 답이 늦으면 앞 쪽의 색이 남아 표시됐다
+	const look = () => { setCur(null); const w = win.current; if (w) ask<{ hex: string | null }>(w, { t: "slideBg" }, 2000).then((r) => setCur(r.hex), () => setCur(null)); };
 	return (
 		<span className="rb-bigpop">
 			<ColorPop label={t("rbBackground")} current={cur} disabled={false} vars={vars} onOpen={look} onPick={(v) => onPick(v, all.on)} onNone={() => onPick("", all.on)}
@@ -197,7 +198,7 @@ export function TransitionsTab({ t }: Ctx) {
 	// 넘기기 설정(다음 시간 후 · 마우스를 클릭할 때)은 효과를 바꿔도 남긴다
 	const keepAdv = (): Partial<Transition> => ({ ...(tr?.after != null ? { after: tr.after } : {}), ...(tr?.noClick ? { noClick: true as const } : {}) });
 	const pick = (k: TransitionKind | null) => {
-		// 「없음」 — 넘기기 설정이 있으면 효과만 빼고 그것은 둔다 (PowerPoint 와 같다)
+		// 「없음」: 넘기기 설정이 있으면 효과만 빼고 그것은 둔다 (PowerPoint 와 같다)
 		if (!k) return void put({ kind: "none", dur: 0, ...keepAdv() });
 		// 방향은 새 전환도 고를 수 있는 값일 때만 남긴다 — PowerPoint 도 전환을 바꾸면 그 전환의 기본 방향으로 돌아간다
 		const keepDir = tr?.dir && TRANSITION_DIRS[k]?.includes(tr.dir) ? { dir: tr.dir } : {};
@@ -629,7 +630,7 @@ export function ViewTab({ t }: Ctx) {
 					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />
 				</Grp>
 			)}
-			{/* 컬러/회색조 — 화면에만 건다. 회색조로 인쇄될 모양을 미리 본다 (2026.12.01 · 흑백은 2026.12.04 뺐다) */}
+			{/* 컬러/회색조: 화면에만 건다. 회색조로 인쇄될 모양을 미리 본다 (2026.12.01 · 흑백은 2026.12.04 뺐다) */}
 			<Grp label={t("rbToneGrp")}>
 				<Col>
 					{(["color", "gray"] as const).map((k) => (

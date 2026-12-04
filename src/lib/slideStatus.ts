@@ -5,7 +5,7 @@ import { SLIDE_STATUSES, type SlideStatus } from "./deck";
 import type { Key } from "./i18n";
 import { useDeck } from "./store";
 
-/** 쪽 상태 하위 메뉴 — 고른 쪽들의 상태를 한 걸음으로 바꾼다. 모두 같은 상태면 그 줄에 표 (2026.12.03 · Figma 「Ready for dev」) */
+/** 쪽 상태 하위 메뉴: 고른 쪽들의 상태를 한 걸음으로 바꾼다. 모두 같은 상태면 그 줄에 표 (2026.12.03 · Figma 「Ready for dev」) */
 export function statusItems(ids: string[], t: (k: Key) => string): MenuItem & { sub: MenuItem[] } {
 	const st = useDeck.getState();
 	const slides = (st.deck?.slides ?? []).filter((s) => ids.includes(s.id));

@@ -24,6 +24,9 @@ describe("슬라이드 크기 (formats.ts)", () => {
 		expect(fitsSize({ original: "templates/a/source/original.pptx" }, { w: 1280, h: 720 })).toBe(true);
 		expect(fitsSize({ original: "templates/a/source/original.pptx" }, { w: 1080, h: 1350 })).toBe(false);
 		expect(fitsSize({}, { w: 720, h: 1280 })).toBe(true);
+		const starter = [{ title: "표지", html: "<section></section>" }];
+		expect(fitsSize({ starter }, { w: 1280, h: 720 })).toBe(true);
+		expect(fitsSize({ starter }, { w: 794, h: 1123 })).toBe(false);
 	});
 	it("템플릿 글자 크기 · 여백을 짧은 변 비율만큼 맞춘다", () => {
 		expect(fitTemplate(BASIC, { w: 1280, h: 720 })).toBe(BASIC);
@@ -76,6 +79,7 @@ describe("새 덱 제목 제안 (suggest.ts)", () => {
 		expect(enoughChange("", a)).toBe(true);
 		expect(enoughChange(a, a)).toBe(false);
 		expect(enoughChange(a, a + ".")).toBe(false);
+		expect(enoughChange(a, a.slice(0, -1))).toBe(false);
 		expect(enoughChange(a, a + " 대상은 등산객과 산 근처 주민이고 실제 사례를 넣어 줘")).toBe(true);
 		expect(enoughChange(a, "여름철 " + a)).toBe(true);
 	});

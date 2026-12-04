@@ -61,8 +61,11 @@ export async function addTemplateFromPath(path: string): Promise<Template> {
 		const bytes = new Uint8Array(await api.absReadBytes(path));
 		const dir = join((await api.paths()).data, "templates", t.id);
 		const { importPptx } = await import("./importPptx");
-		await importPptx(bytes, path, dir, t.name, useSettings.getState().s, () => {});
+		const { deck } = await importPptx(bytes, path, dir, t.name, useSettings.getState().s, () => {});
 		t.original = `templates/${t.id}/source/original.pptx`;
+		// 원본 쪽 크기를 템플릿 크기로 둔다 (2026.12.04). 4:3 · A4 원본도 16:9 로 여겨 와이드스크린에서만 보였고,
+		// 글자 위계(이미 1280 폭 px)를 16:9 높이 기준으로 한 번 더 키워 Claude 에게 말했다 (fitTemplate)
+		if (deck.size.w !== 1280 || deck.size.h !== 720) t.size = { w: deck.size.w, h: deck.size.h };
 	}
 	useSettings.getState().set((x) => ({ ...x, templates: [...x.templates, t] }));
 	return t;

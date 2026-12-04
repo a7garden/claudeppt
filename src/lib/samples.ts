@@ -48,8 +48,17 @@ export async function seedSamples(library: string): Promise<string[]> {
 /** 처음 한 번만 — 덱이 하나도 없는 저장 폴더에 샘플을 깐다. 표시는 깔기 전에 켜서, 창이 여럿 떠도 한 창만 깐다 */
 export async function maybeSeed(libCount: number): Promise<boolean> {
 	const st = useSettings.getState();
-	if (!st.loaded || st.s.samples || !st.s.library) return false;
-	st.set((s) => ({ ...s, samples: true }));
-	if (libCount || st.s.lang !== "ko") return false;
-	return (await seedSamples(st.s.library).catch(() => [])).length > 0;
+	try {
+		if (!st.loaded || st.s.samples || !st.s.library) return false;
+		st.set((s) => ({ ...s, samples: true }));
+		if (libCount || st.s.lang !== "ko") return false;
+		return (await seedSamples(st.s.library).catch(() => [])).length > 0;
+	} finally {
+		seedDone();
+	}
 }
+
+/** 이 창에서 처음 maybeSeed 가 끝났다(깔았든 건너뛰었든) (2026.12.04).
+ *  둘러보기 덱은 마지막에 깔린다. 처음 설정의 「둘러보기로 시작」을 바로 누르면 아직 없어, 덱 대신 처음 화면 따라 하기가 떴다 */
+let seedDone = () => {};
+export const seeded = new Promise<void>((r) => { seedDone = r; });

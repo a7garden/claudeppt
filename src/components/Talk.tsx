@@ -375,7 +375,7 @@ function HeldBox({ held }: { held: NonNullable<Turn["held"]> }) {
 	);
 }
 
-/** 턴 하나. memo — 글자가 흐르는 동안 바뀌는 것은 도는 턴 하나라 나머지 턴은 다시 그리지 않는다 (판 열기도 안에서 해 props 가 매번 새로 생기지 않게).
+/** 턴 하나. memo: 글자가 흐르는 동안 바뀌는 것은 도는 턴 하나라 나머지 턴은 다시 그리지 않는다 (판 열기도 안에서 해 props 가 매번 새로 생기지 않게).
  *  쪽 번호는 id · 파일만 본다. 메모를 저장할 때마다 덱 객체가 바뀌어도 보이는 턴이 전부 다시 그려지지 않는다 (2026.12.04) */
 const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; head: boolean }) {
 	const t = useT();

@@ -39,7 +39,7 @@ import type { SettingsTab } from "./Settings";
 import { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { SizeChip, SizePick, TplChip } from "./TplPick";
 import { fitsSize, sameRatio, type SizeId, sizeOf } from "../lib/formats";
-import { presets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
+import { freshPresets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
 import { addPreset } from "../lib/templates";
 import { contentSize, enoughChange, stopTitle, suggestTitle } from "../lib/suggest";
 import Snow from "./Snow";
@@ -143,7 +143,9 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 	// 이 크기에서 고를 수 있는 템플릿: 내 템플릿 가운데 맞는 것, 그리고 그 크기용 샘플 가운데 아직 들이지 않은 것
 	const dims = sizeOf(size);
 	const mine = useMemo(() => templates.filter((x) => fitsSize(x, dims)), [templates, dims]);
-	const samples = useMemo(() => presets(lang).filter((p) => p.size && sameRatio(p.size, dims) && !templates.some((x) => sampleIdOf(x.id) === p.id)), [lang, templates, dims]);
+	// 샘플은 템플릿 관리에서 고친 것까지(freshPresets). 전에는 원본 샘플을 보여 주고 들였다 (2026.12.04)
+	const sampleEdits = useSettings((x) => x.s.sampleEdits);
+	const samples = useMemo(() => freshPresets({ lang, sampleEdits }).filter((p) => p.size && sameRatio(p.size, dims) && !templates.some((x) => sampleIdOf(x.id) === p.id)), [lang, sampleEdits, templates, dims]);
 	const choices = useMemo(() => [...mine, ...samples], [mine, samples]);
 	// 고른 템플릿이 이 크기에 없으면 그 크기의 대표 샘플(들였으면 그 복사본), 없으면 설정의 「새 덱」 템플릿, 크기를 가리지 않는 것, 맞는 것 가운데 첫째 차례
 	const rep = SIZE_SAMPLE[size];
@@ -341,8 +343,8 @@ const TARGETS: DeckTarget[] = ["pptx", "web"];
 
 /** 갈래를 고르는 떠 있는 메뉴. 줄마다 이름과 무엇이 되는지 한 줄. 가져오기 · 만들 방향이 함께 쓴다.
  *  가져오기는 PPTX 만 그대로 옮기고 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
- *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
- *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다.
+ *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다. 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
+ *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다. 그때는 닫는다.
  *  right 면 단추 오른쪽 끝에 맞춘다 (주제 줄 오른쪽의 칩) */
 function ChoiceMenu<K extends string>({ items, onPick, onClose, right }: { items: { k: K; label: ReactNode; hint: string; on?: boolean }[]; onPick: (k: K) => void; onClose: () => void; right?: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);

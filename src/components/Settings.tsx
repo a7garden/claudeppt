@@ -23,9 +23,11 @@ import { ColorSuggest } from "./ColorSuggest";
 import { ExtSettings } from "./Extensions";
 import { below, openMenu } from "./ContextMenu";
 import { Cover, coverBox } from "./TplPick";
-import { templateBase } from "../lib/formats";
+import { sameRatio, templateBase } from "../lib/formats";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
+import { remote } from "../lib/transport";
+import { isMain } from "../lib/windows";
 
 export type SettingsTab = Tab;
 type Tab = "general" | "templates" | "agent" | "image" | "addins" | "collab" | "update";
@@ -94,6 +96,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 function General() {
 	const t = useT();
 	const { s, set } = useSettings();
+	const home = useDeck((x) => !x.deck) && isMain && !remote;
 	return (
 		<>
 			<Row k={t("language")}><Seg value={s.lang} options={[{ v: "ko", label: "한국어" }, { v: "en", label: "English" }]} onChange={(lang) => set((x) => ({ ...x, lang }))} /></Row>
@@ -109,9 +112,12 @@ function General() {
 				<Seg value={s.target} options={[{ v: "pptx", label: t("targetPptx") }, { v: "web", label: t("targetWeb") }]} onChange={(target) => set((x) => ({ ...x, target }))} />
 			</Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t(s.target === "web" ? "targetWebHint" : "targetPptxHint")}. {t("targetDefaultNote")}</span></Row>
-			<Row k={t("onboardK")}>
-				<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false, toured: false }))}>{t("onboardAgain")}</button>
-			</Row>
+			{/* 처음 설정은 main 창의 처음 화면에만 뜬다(App.tsx). 덱 안에서 누르면 아무 일 없다가 나중에 처음 화면에서 갑자기 떴다 (2026.12.04) */}
+			{home && (
+				<Row k={t("onboardK")}>
+					<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false, toured: false }))}>{t("onboardAgain")}</button>
+				</Row>
+			)}
 		</>
 	);
 }
@@ -150,7 +156,15 @@ function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 	const [busy, setBusy] = useState(false);
 	const extra = s.remote.skillDirs;
 	const load = () => api.remoteInfo().then(setInfo, () => {});
-	const loadSpots = () => api.skillList(extra).then(setSpots, () => setSpots([]));
+	// 설치가 끝난 뒤 다시 읽을 때는 그사이 더한 폴더까지 읽어야 한다. 설치를 시작한 화면의 extra 로 읽으면 방금 더한 폴더가 빠지고,
+	//   그 응답이 늦게 오면 새 줄을 덮어 지운다. 그래서 지금 목록(ref)으로 읽고, 나중에 보낸 읽기보다 늦게 온 응답은 버린다
+	const extraRef = useRef(extra);
+	extraRef.current = extra;
+	const seq = useRef(0);
+	const loadSpots = () => {
+		const n = ++seq.current;
+		return api.skillList(extraRef.current).then((v) => { if (n === seq.current) setSpots(v); }, () => { if (n === seq.current) setSpots([]); });
+	};
 	useEffect(() => {
 		load();
 		// 바깥 명령이 끝날 때마다 최근 명령을 다시 읽는다
@@ -184,13 +198,14 @@ function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 		{ label: t("skillRemove"), danger: true, disabled: !x.installed, run: () => void run(() => api.skillRemove(x.dir)) },
 		...(x.agent ? [] : [{ label: t("skillForget"), run: () => set((v) => ({ ...v, remote: { ...v.remote, skillDirs: v.remote.skillDirs.filter((d) => d !== x.dir) } })) }]),
 	]);
-	// 스킬 칸: 상태 · 설치(업데이트) · ⋯. 자리를 아직 못 읽었으면 비워 둔다
-	const skillCell = (x: SkillSpot | undefined, label: string, missing: boolean) => !x ? <span className="ag-skill" /> : (
+	// 스킬 칸: 상태 · 설치(업데이트) · ⋯. 자리를 아직 못 읽었으면 비워 둔다.
+	//   앱이 찾지 못한 에이전트에도 「설치」를 둔다. 다른 경로 · WSL 에 깔려 있거나, 에이전트보다 스킬을 먼저 깔 수 있다
+	const skillCell = (x: SkillSpot | undefined, label: string) => !x ? <span className="ag-skill" /> : (
 		<span className="ag-skill" title={x.dir.replace(/\\/g, "/")}>
 			<span className={"st" + (x.current ? " ok" : x.installed ? " stale" : "")} title={x.installed && !x.current && x.linked ? `${x.linked} → ${x.exe}` : undefined}>
 				{x.current ? t("skillCurrent") : x.installed ? t("skillStale") : t("skillMissing")}
 			</span>
-			{!x.current && !(missing && !x.installed) && <button className={x.installed ? "send" : "ghost"} disabled={busy} onClick={() => run(() => api.skillInstall(x.dir))}>{x.installed ? t("skillUpdate") : t("install")}</button>}
+			{!x.current && <button className={x.installed ? "send" : "ghost"} disabled={busy} onClick={() => run(() => api.skillInstall(x.dir))}>{x.installed ? t("skillUpdate") : t("install")}</button>}
 			<button className="more" aria-label={`${label} · ${t("tplMore")}`} title={t("tplMore")} onClick={(ev) => menu(below(ev.currentTarget), x)}>
 				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
 			</button>
@@ -218,19 +233,21 @@ function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 		<>
 			<div className="ag-table">
 				<div className="ag-head" aria-hidden><span>{t("agentPickHead")}</span><span>{t("skillHead")}</span></div>
-				<div role="radiogroup" aria-label={t("agentPickHead")}>
+				{/* 고르기는 같은 name 의 라디오. 줄 안에 스킬 단추 · 모델 칸이 함께 있어 radiogroup 으로 감싸면 화면 낭독기가 그것까지 고르기로 읽는다 */}
+				<div className="ag-engines">
 					{ENGINES.map((x) => {
 						const d = found[x];
 						const on = e === x;
 						return (
 							<div key={x} className={"ag-row" + (on ? " on" : "")}>
-								<div className="ag-line">
-									<button className="ag-pick" role="radio" aria-checked={on} onClick={() => put({ engine: x })}>
+								<div className="ag-line" onContextMenu={(ev) => { const sp = spotOf(x); if (sp) menu(ev, sp); }}>
+									<label className="ag-pick">
+										<input type="radio" name="ag-engine" checked={on} onChange={() => put({ engine: x })} aria-label={`${t("agentPickHead")} · ${ENGINE_NAME[x]}`} />
 										<span className="r" aria-hidden />
 										<b>{ENGINE_NAME[x]}</b>
 										<span className={"ver" + (d ? "" : " none")}>{d === undefined ? "…" : d ? versionOf(d.version) || t("detected") : t("engineNotFound")}</span>
-									</button>
-									{skillCell(spotOf(x), ENGINE_NAME[x], d === null)}
+									</label>
+									{skillCell(spotOf(x), ENGINE_NAME[x])}
 								</div>
 								{on && (
 									<div className="ag-detail">
@@ -279,7 +296,7 @@ function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 					<div key={x.dir} className="ag-row">
 						<div className="ag-line" onContextMenu={(ev) => menu(ev, x)}>
 							<span className="ag-pick ag-dir"><span className="r" aria-hidden /><b>{dirName(x.dir)}</b><span className="ver mono" title={x.dir}>{x.dir.replace(/\\/g, "/")}</span></span>
-							{skillCell(x, dirName(x.dir), false)}
+							{skillCell(x, dirName(x.dir))}
 						</div>
 					</div>
 				))}
@@ -307,12 +324,12 @@ function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 
 			<section className="ag-sec">
 				<h4>{t("agentOutside")}</h4>
-				<Opt k={t("remoteControl")} note={info && s.remote.enabled ? <span className="mono">127.0.0.1:{info.port}</span> : t("remoteOffNote")}>
+				<Opt k={t("remoteControl")} note={!s.remote.enabled ? t("remoteOffNote") : info ? <span className="mono">127.0.0.1:{info.port}</span> : "…"}>
 					{onOff(s.remote.enabled, (v) => set((x) => ({ ...x, remote: { ...x.remote, enabled: v } })))}
 				</Opt>
 				<div className="ag-recent">
 					<span className="k">{t("recentCli")}</span>
-					{!info?.recent.length && <span className="note">{t("noRecent")}</span>}
+					{!info ? <span className="note">…</span> : !info.recent.length && <span className="note">{t("noRecent")}</span>}
 					{[...(info?.recent ?? [])].reverse().slice(0, 12).map((r, i) => (
 						<div key={i} className={"ag-cmd" + (r.ok ? "" : " bad")} title={r.error || r.dir}>
 							<span className="mono at">{r.at}</span>
@@ -524,8 +541,8 @@ function Templates({ onClose }: { onClose: () => void }) {
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
 				{/* 크기를 정한 템플릿(카드뉴스 · 세로)은 16:9 칸 가운데에 제 비율로 (2026.12.04) */}
-				{/* 세로 템플릿(이력서 · A4 세로 · 9:16)은 가로 칸에 작게 넣지 않고 세로 표지 그대로 (2026.12.04 · 사용자) */}
-				{x.size && x.size.h > x.size.w
+				{/* 16:9 가 아닌 템플릿(이력서 · A4 세로 · 9:16 · 4:5 · 정사각)은 가로 칸에 작게 넣지 않고 그 모양 표지 그대로. 칸 양옆이 검게 남았다 (2026.12.04 · 사용자) */}
+				{x.size && !sameRatio(x.size, { w: 16, h: 9 })
 					? <span className="tpl-thumb tall" aria-hidden style={{ width: Math.round(coverBox(x.size).w * TALL_K) }}><span className="tpl-tile" style={{ width: coverBox(x.size).w }}><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={coverBox(x.size)} /></span></span>
 					: <span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={x.size ? coverBox(x.size, { w: 184, h: 104 }) : undefined} /></span></span>}
 				<span className="txt">
@@ -667,7 +684,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 /** 목록의 세로 표지: 표지 상자(높이 136)를 54px 높이로 줄인다 */
 const TALL_K = 54 / 136;
 
-/** 세로 템플릿(이력서 · A4 세로)의 미리보기 — 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
+/** 세로 템플릿(이력서 · A4 세로)의 미리보기: 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
 function TallPreview({ sh }: { sh: Template }) {
 	const size = sh.size!;
 	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);

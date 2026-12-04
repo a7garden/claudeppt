@@ -516,6 +516,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const typing = (e.target as Element).closest?.("input, textarea, [contenteditable]");
+			// 처음 설정 · 설정 같은 대화 상자가 떠 있으면 그 뒤의 목록을 건드리지 않는다. Ctrl+A · Delete 로 가려진 덱을 모두 휴지통에 넣을 수 있었다 (2026.12.04)
+			if (document.querySelector('[aria-modal="true"]')) return;
 			if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); search.current?.focus(); return; }
 			if (typing || drag) return;
 			if (e.key === "Escape" && sel.size) { e.preventDefault(); setSel(new Set()); }
@@ -854,7 +856,7 @@ function DeckCard(p: {
 	const title = titleOf(it);
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
-	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만 — 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
+	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만: 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
 	//   (2026.12.04 · 사용자). 공유 중인데 아직 아무도 없으면 사람 대신 공유 그림 하나
 	const people = p.live ?? [];
 	const with_ = p.live && (
@@ -1005,8 +1007,24 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 		})());
 		return () => { gone = true; off(); frame?.remove(); stop(); };
 	}, [near, key, fresh, item.dir]);
+	// 16:9 가 아닌 덱(세로 · A4 · 카드뉴스)은 칸 안에 그 쪽 모양 그대로, 아래에 맞춰 놓는다. 양옆 · 위의 빈 칸은 칠하지 않는다 (2026.12.04 · 사용자: 세로인데 양옆에 검은 화면이 보인다).
+	//   칸은 그대로 16:9 라 카드 줄의 높이와 제목 줄은 고르다. 테두리 · 고름 · 여는 중 표시는 쪽(.pg)에 그린다
+	const fit = Math.abs(size.w / size.h - 16 / 9) > 0.02;
+	const wait = !!first && !shown;
+	if (fit) {
+		const pw = size.w * k, ph = size.h * k;
+		return (
+			<span className="dthumb fit" ref={ref}>
+				{width > 0 && (
+					<span className={"pg" + (wait ? " skel" : "")} style={{ left: (width - pw) / 2, top: boxH - ph, width: pw, height: ph }}>
+						{shot && first && <img src={shot.url} alt="" draggable={false} onLoad={() => setShown(true)} style={{ left: 0, top: 0, width: pw, height: ph, opacity: shown ? 1 : 0, transition: "opacity 0.18s" }} />}
+					</span>
+				)}
+			</span>
+		);
+	}
 	return (
-		<span className={"dthumb" + (first && !shown ? " skel" : "")} ref={ref}>
+		<span className={"dthumb" + (wait ? " skel" : "")} ref={ref}>
 			{shot && first && width > 0 && (
 				<img src={shot.url} alt="" draggable={false} onLoad={() => setShown(true)}
 					style={{ position: "absolute", left: (width - size.w * k) / 2, top: (boxH - size.h * k) / 2, width: size.w * k, height: size.h * k, opacity: shown ? 1 : 0, transition: "opacity 0.18s" }} />
