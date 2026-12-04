@@ -854,7 +854,7 @@ function DeckCard(p: {
 	const title = titleOf(it);
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
-	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만 — 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
+	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만: 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
 	//   (2026.12.04 · 사용자). 공유 중인데 아직 아무도 없으면 사람 대신 공유 그림 하나
 	const people = p.live ?? [];
 	const with_ = p.live && (

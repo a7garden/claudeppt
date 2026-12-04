@@ -341,8 +341,8 @@ const TARGETS: DeckTarget[] = ["pptx", "web"];
 
 /** 갈래를 고르는 떠 있는 메뉴. 줄마다 이름과 무엇이 되는지 한 줄. 가져오기 · 만들 방향이 함께 쓴다.
  *  가져오기는 PPTX 만 그대로 옮기고 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
- *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
- *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다.
+ *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다. 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
+ *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다. 그때는 닫는다.
  *  right 면 단추 오른쪽 끝에 맞춘다 (주제 줄 오른쪽의 칩) */
 function ChoiceMenu<K extends string>({ items, onPick, onClose, right }: { items: { k: K; label: ReactNode; hint: string; on?: boolean }[]; onPick: (k: K) => void; onClose: () => void; right?: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);

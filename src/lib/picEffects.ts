@@ -1,4 +1,4 @@
-// 그림 픽셀 효과 — 「그림 서식」의 배경 제거 (2026.12.02).
+// 그림 픽셀 효과: 「그림 서식」의 배경 제거 (2026.12.02).
 // 2026.12.04 : 꾸밈 효과 여덟(연필 스케치 · 유리 · 시멘트 …)을 뺐다. PowerPoint 2010 시절 꾸밈이라 업무 덱에서 쓰지 않고, PowerPoint 에서 효과로 다시 고치지도 못했다.
 // 결과는 새 PNG 로 assets/ 에 두고 원본은 그대로 남긴다 (PicTools.tsx). PowerPoint 도 효과를 입힌 그림을 본 그림으로 담는다.
 // 쪽 HTML 에는 원본(data-pic-orig) · 배경 제거 값(data-pic-bg)을 남겨, 다시 고칠 때 원본에서 새로 만든다.
@@ -151,7 +151,7 @@ export function hash36(text: string) {
 	return (n >>> 0).toString(36);
 }
 
-/** 결과 파일 이름 — assets/<원본 이름>-nobg-<값 해시>.png. 같은 원본 · 같은 값이면 같은 이름이라 다시 쓰지 않아도 된다.
+/** 결과 파일 이름: assets/<원본 이름>-nobg-<값 해시>.png. 같은 원본 · 같은 값이면 같은 이름이라 다시 쓰지 않아도 된다.
  *  해시 글은 꾸밈 효과가 있던 때(효과 칸이 빈 것)와 같게 두어, 전에 만든 배경 제거 그림을 그대로 다시 쓴다 */
 export function picFileName(orig: string, bg: string) {
 	const base = (decodeURIComponent(orig.split(/[?#]/)[0].split("/").pop() || "picture").replace(/\.[^.]+$/, "").replace(/[^\w가-힣.-]+/g, "_") || "picture").slice(0, 40);

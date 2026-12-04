@@ -240,7 +240,7 @@ mod explorer {
 		1
 	}
 
-	/// 떠 있는 탐색기 창 — 위에 있는 것부터 (EnumWindows 차례)
+	/// 떠 있는 탐색기 창: 위에 있는 것부터 (EnumWindows 차례)
 	pub fn windows() -> Vec<Hwnd> {
 		let mut v: Vec<Hwnd> = Vec::new();
 		unsafe { EnumWindows(each, &mut v as *mut Vec<Hwnd> as isize) };
@@ -254,7 +254,7 @@ mod explorer {
 			std::thread::sleep(Duration::from_millis(100));
 			let now = windows();
 			let pick = now.iter().find(|h| !before.contains(h)).or_else(|| {
-				// 이미 있던 창을 다시 쓰면 새 창이 없다 — 조금 기다린 뒤에만 제목으로 찾는다 (새 창이 뜨는 중일 수 있다)
+				// 이미 있던 창을 다시 쓰면 새 창이 없다. 조금 기다린 뒤에만 제목으로 찾는다 (새 창이 뜨는 중일 수 있다)
 				if Instant::now() + Duration::from_millis(2000) > end { now.iter().find(|h| folder.as_deref() == Some(text(**h, false).as_str())) } else { None }
 			});
 			if let Some(&h) = pick {
@@ -270,7 +270,7 @@ mod explorer {
 	}
 }
 
-/// 탐색기 「/select,"경로"」 인자 — 슬래시는 역슬래시로
+/// 탐색기 「/select,"경로"」 인자: 슬래시는 역슬래시로
 #[cfg_attr(not(windows), allow(dead_code))]
 fn select_arg(path: &str) -> String {
 	format!("/select,\"{}\"", path.replace('/', "\\"))

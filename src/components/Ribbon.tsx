@@ -374,13 +374,13 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
 			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
 				<Quick {...c} />
-				{/* 2026.12.04 : 글자를 걷고 그림만 둔다 — 이름은 풍선 도움말 (사용자: 「굳이 텍스트까지 필요 없거나」) */}
+				{/* 2026.12.04 : 글자를 걷고 그림만 둔다. 이름은 풍선 도움말 (사용자: 「굳이 텍스트까지 필요 없거나」) */}
 				{onAsk && (
 					<button className="rb-ask" onClick={onAsk} title={`${t("askEl")} · ${t("askElHint")}`} aria-label={t("askEl")}>
 						<Icon d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" />
 					</button>
 				)}
-				{/* 고른 것이 무엇과 이어져 있는지 — 컴포넌트 ◇ · 같은 것 수 (CompMenu.tsx · 2026.12.03). 맨 끝에 두어 서고 걷혀도 앞의 단추 자리가 움직이지 않는다 */}
+				{/* 고른 것이 무엇과 이어져 있는지: 컴포넌트 ◇ · 같은 것 수 (CompMenu.tsx · 2026.12.03). 맨 끝에 두어 서고 걷혀도 앞의 단추 자리가 움직이지 않는다 */}
 				<SelChips win={win} info={info} />
 				<SameChip win={win} info={info} />
 			</div>
@@ -559,7 +559,7 @@ function Quick({ t, info, send, vars }: Ctx) {
 
 const DASHES = [["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const;
 
-/** 미니 도구 모음의 윤곽선 굵기 · 선 종류 — 단추 하나와 그 아래 목록. 굵기는 숫자, 종류는 지금 선 모양만 보인다 */
+/** 미니 도구 모음의 윤곽선 굵기 · 선 종류: 단추 하나와 그 아래 목록. 굵기는 숫자, 종류는 지금 선 모양만 보인다 */
 function LinePick({ t, info, send }: { t: Ctx["t"]; info: SelInfo; send: Ctx["send"] }) {
 	const cur = info.line?.w;
 	const shown = cur != null && cur > 0 ? Math.round(cur) : null;
@@ -919,7 +919,7 @@ function HomeTab(c: Ctx) {
 	);
 }
 
-/** 슬라이드 — 새 슬라이드(큰 단추 · ▾ 로 레이아웃 · 복제) · 레이아웃 · 다시 설정 · 구역 · 삭제. 홈 · 삽입이 함께 쓴다
+/** 슬라이드: 새 슬라이드(큰 단추 · ▾ 로 레이아웃 · 복제) · 레이아웃 · 다시 설정 · 구역 · 삭제. 홈 · 삽입이 함께 쓴다
  *  2026.12.04 : 같은 일을 하는 단추가 두 자리에 있던 것을 걷었다. 「슬라이드 복제」는 새 슬라이드 ▾ 안에만(PowerPoint 와 같다),
  *  「슬라이드 숨기기」는 슬라이드 쇼 탭 · 쪽 목록 우클릭에만 둔다. 열은 PowerPoint 홈 차례(레이아웃 · 다시 설정 · 구역) */
 function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
@@ -1041,7 +1041,7 @@ function ShapeGallery({ t, insert, placing }: Ctx) {
 	);
 }
 
-/** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다. 색 · 그라데이션 · 그림 (PowerPoint 「도형 채우기」 목록과 같은 차례).
+/** 도형 채우기: 홈 · 도형 서식이 함께 쓴다. 색 · 그라데이션 · 그림 (PowerPoint 「도형 채우기」 목록과 같은 차례).
  *  2026.12.04 : 질감을 뺐다. 바둑판 무늬 채우기는 PowerPoint 에서도 옛 꾸밈이라 업무 덱에서 쓰지 않는다 (쪽에 이미 있는 것은 그대로 그리고 내보낸다) */
 export function FillPop({ t, info, send, vars }: Ctx) {
 	// 그라데이션의 바탕 색 — 지금 채우기 색, 없으면 테마 강조 색
@@ -1167,7 +1167,7 @@ export function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: strin
 
 // ── 빠른 스타일 · 도형 효과 (2026.12.01) ──
 // 빠른 스타일은 PowerPoint 처럼 테마 색 × 여섯 세기(윤곽선 · 채우기 · 채우기만 · 연한 채우기 · 그라데이션 · 강한 효과). 고르면 채우기 · 윤곽선 · 글자 색 · 그림자를 한 번에 (되돌리기 한 칸)
-// 도형 효과는 그림자 · 네온 · 부드러운 가장자리 — 내보내면 PowerPoint 도형 효과(effectLst · sp3d · scene3d)가 된다 (rt.js setFx · exportPptx putEffects · put3d)
+// 도형 효과는 그림자 · 네온 · 부드러운 가장자리: 내보내면 PowerPoint 도형 효과(effectLst · sp3d · scene3d)가 된다 (rt.js setFx · exportPptx putEffects · put3d)
 // 2026.12.04 : 반사 · 입체 효과 · 3차원 회전 · 미리 설정을 리본에서 뺐다. PowerPoint 2007 시절 꾸밈이라 업무 덱에서 쓰지 않고, 화면은 PowerPoint 와 가깝게만 그렸다.
 //   쪽에 이미 있는 효과(--fx-bevel · --fx-3d · 반사)는 지금처럼 그리고 PPTX 로 내보낸다 (rt.js · exportPptx 는 그대로)
 type QStyle = { fill: string; line: { w: number; color: string } | null; text: string; shadow?: boolean };
@@ -1796,7 +1796,7 @@ function ShapeTab(c: Ctx) {
 const PIC_STEPS = [-0.4, -0.2, 0, 0.2, 0.4];
 const CROP_RATIOS: [string, number][] = [["1:1", 1], ["2:3", 2 / 3], ["3:2", 3 / 2], ["3:4", 3 / 4], ["4:3", 4 / 3], ["9:16", 9 / 16], ["16:9", 16 / 9]];
 
-/** 그림 서식 — PowerPoint 차례대로 조정(배경 제거 · 수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비)
+/** 그림 서식: PowerPoint 차례대로 조정(배경 제거 · 수정 · 색 · 투명도 · 원래대로) · 그림 스타일(테두리 · 효과) · 정렬 · 크기(자르기 · 높이 · 너비)
  *  2026.12.04 : 꾸밈 효과를 뺐다 (흐리게는 「수정」으로 옮겼다).
  *  2026.12.02 : 배경 제거 · 강조색으로 다시 칠하기(강조 1~6 × 어둡게 · 밝게) · 꾸밈 효과 여덟을 더했다. 배경 제거 · 꾸밈 효과는 새 그림을 assets/ 에 만들어
  *  덱 폴더에 써야 해서 협업 화면(remote)에서는 흐린다 */
@@ -1996,7 +1996,7 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 }
 
 /** 색 고르기: 단추 아래 띠가 지금 색이다. 칸을 누르면 바로 입히고 닫는다 */
-/** 색 판 아래에 덧붙이는 칸 — 고르면 판을 닫아야 하는 칸(그라데이션)은 close 를 받는다 */
+/** 색 판 아래에 덧붙이는 칸: 고르면 판을 닫아야 하는 칸(그라데이션)은 close 를 받는다 */
 type Extra = React.ReactNode | ((close: () => void) => React.ReactNode);
 
 export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, onOpen, extra, children }: {

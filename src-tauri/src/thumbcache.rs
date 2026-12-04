@@ -1,10 +1,10 @@
-// 쪽 목록 그림 저장소 (2026.12.04) — 구운 쪽 그림을 앱 캐시 폴더에 남겨, 덱을 다시 열 때 굽지 않고 바로 보인다.
+// 쪽 목록 그림 저장소 (2026.12.04): 구운 쪽 그림을 앱 캐시 폴더에 남겨, 덱을 다시 열 때 굽지 않고 바로 보인다.
 //
 //   까닭    쪽 그림 하나를 굽는 데 0.2~2초가 든다(rt.js 굽기가 요소마다 계산된 서식을 모두 읽는다). 59쪽 덱을 열면 보이는 12장이
 //           다 채워지기까지 7초쯤 회색 자리였다. 화면은 덱을 닫을 때 그림을 버리므로 열 때마다 처음부터 다시 구웠다.
 //   열쇠    그림이 바뀌는 것을 모두 넣은 SHA-256: 런타임(rt.js) · 화면이 준 소금(층 · 머리글/바닥글 · 굽는 폭) · 쪽 HTML 바이트 ·
 //           쪽이 부르는 서식(.css) 바이트 · 그 밖에 부르는 파일(그림 · 글꼴)의 크기와 고친 시각. 하나라도 바뀌면 다른 열쇠라 옛 그림을 쓰지 않는다.
-//   자리    <앱 로컬 데이터>/thumbs/<열쇠>.png — 덱 폴더 밖이라 판(git) · 공유에 섞이지 않는다. 덱이 달라도 내용이 같으면 같은 그림이다.
+//   자리    <앱 로컬 데이터>/thumbs/<열쇠>.png: 덱 폴더 밖이라 판(git) · 공유에 섞이지 않는다. 덱이 달라도 내용이 같으면 같은 그림이다.
 //   담기    굽기 전에 받은 열쇠를 함께 보낸다. 굽는 사이 쪽이 바뀌었으면 다시 센 열쇠가 달라 담지 않는다(옛 그림이 새 열쇠에 붙지 않게).
 //   크기    MAX_FILES 를 넘으면 오래 안 쓴 것부터 지운다. 꺼낼 때 고친 시각을 지금으로 바꿔 자주 쓰는 그림이 남는다.
 
@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager};
 
 /// 남겨 둘 그림 수. 쪽 그림 하나가 20~80KB 라 많아야 200MB 남짓이다
 const MAX_FILES: usize = 4000;
-/// 담기를 이만큼 할 때마다 한 번 크기를 본다 — 담을 때마다 폴더를 훑지 않게
+/// 담기를 이만큼 할 때마다 한 번 크기를 본다. 담을 때마다 폴더를 훑지 않게
 const PRUNE_EVERY: usize = 64;
 static PUTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -62,7 +62,7 @@ fn resolve(from: &str, href: &str) -> Option<String> {
 	(!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// HTML · CSS 글에서 부르는 주소 — src="…" · href="…" · url(…) · @import "…"
+/// HTML · CSS 글에서 부르는 주소: src="…" · href="…" · url(…) · @import "…"
 fn refs(text: &str) -> Vec<String> {
 	let mut out = Vec::new();
 	let b = text.as_bytes();
@@ -77,7 +77,7 @@ fn refs(text: &str) -> Vec<String> {
 		}
 		let mut j = i + skip;
 		while j < b.len() && (b[j] == b' ' || b[j] == b'\t') { j += 1; }
-		// @import url(…) — 「url(」 까지 주소로 읽지 않게 넘긴다
+		// @import url(…): 「url(」 까지 주소로 읽지 않게 넘긴다
 		if skip == 7 && b.len() - j >= 4 && b[j..j + 4].eq_ignore_ascii_case(b"url(") {
 			j += 4;
 			while j < b.len() && (b[j] == b' ' || b[j] == b'\t') { j += 1; }
@@ -96,7 +96,7 @@ fn refs(text: &str) -> Vec<String> {
 }
 
 /// 쪽 그림의 열쇠. 쪽 파일이 없으면 None.
-/// deps — 쪽 뒤에 깔리는 층 파일(마스터 · 레이아웃, 덱 기준 경로). 쪽 HTML 에 없는 그림 · 서식을 부르므로 함께 센다 (2026.12.04).
+/// deps: 쪽 뒤에 깔리는 층 파일(마스터 · 레이아웃, 덱 기준 경로). 쪽 HTML 에 없는 그림 · 서식을 부르므로 함께 센다 (2026.12.04).
 /// 빼면 레이아웃이 쓰는 그림을 같은 이름으로 바꿨을 때 층 HTML(소금)이 그대로라 옛 그림이 나왔다
 fn key_of(root: &Path, file: &str, salt: &str, deps: &[String]) -> Option<String> {
 	let full = crate::fsx::inside(&root.to_string_lossy(), file).ok()?;
@@ -109,7 +109,7 @@ fn key_of(root: &Path, file: &str, salt: &str, deps: &[String]) -> Option<String
 	h.update(&html);
 	let mut seen = std::collections::BTreeSet::new();
 	let mut todo: Vec<(String, String, u8)> = refs(&String::from_utf8_lossy(&html)).into_iter().map(|r| (file.to_string(), r, 0)).collect();
-	// 층 파일은 덱 기준 경로다 — 덱 뿌리("")에서 부른 것으로 푼다
+	// 층 파일은 덱 기준 경로다. 덱 뿌리("")에서 부른 것으로 푼다
 	todo.extend(deps.iter().map(|d| (String::new(), d.clone(), 0)));
 	while let Some((from, href, depth)) = todo.pop() {
 		let Some(rel) = resolve(&from, &href) else { continue };
@@ -119,13 +119,13 @@ fn key_of(root: &Path, file: &str, salt: &str, deps: &[String]) -> Option<String
 		let Ok(p) = crate::fsx::inside(&root.to_string_lossy(), &rel) else { continue };
 		let lower = rel.to_ascii_lowercase();
 		if lower.ends_with(".css") || lower.ends_with(".html") || lower.ends_with(".htm") {
-			// 서식 · 문서(층 · 라이브 요소)는 내용으로 센다 — 같은 크기로 색 하나만 바뀌어도 그림이 달라진다. 그것이 부르는 파일도 두 겹까지 본다
+			// 서식 · 문서(층 · 라이브 요소)는 내용으로 센다. 같은 크기로 색 하나만 바뀌어도 그림이 달라진다. 그것이 부르는 파일도 두 겹까지 본다
 			if let Ok(text) = std::fs::read(&p) {
 				h.update(&text);
 				if depth < 2 { todo.extend(refs(&String::from_utf8_lossy(&text)).into_iter().map(|r| (rel.clone(), r, depth + 1))); }
 			}
 		} else if let Ok(m) = std::fs::metadata(&p) {
-			// 그림 · 글꼴 · 라이브 문서는 크기와 고친 시각으로 — 큰 그림을 매번 읽지 않는다
+			// 그림 · 글꼴 · 라이브 문서는 크기와 고친 시각으로: 큰 그림을 매번 읽지 않는다
 			h.update(m.len().to_le_bytes());
 			if let Ok(t) = m.modified() && let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) {
 				h.update(d.as_nanos().to_le_bytes());
@@ -135,7 +135,7 @@ fn key_of(root: &Path, file: &str, salt: &str, deps: &[String]) -> Option<String
 	Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// 쪽 그림 꺼내기 — 지금 열쇠와, 그 열쇠로 담아 둔 그림이 있으면 그것
+/// 쪽 그림 꺼내기: 지금 열쇠와, 그 열쇠로 담아 둔 그림이 있으면 그것
 #[tauri::command]
 pub async fn thumb_cached(app: AppHandle, id: String, file: String, salt: String, deps: Vec<String>) -> Res<Cached> {
 	let Some(root) = root_of(&app, &id) else { return Ok(Cached { key: None, png: None }) };
@@ -144,7 +144,7 @@ pub async fn thumb_cached(app: AppHandle, id: String, file: String, salt: String
 		let Some(key) = key_of(&root, &file, &salt, &deps) else { return Cached { key: None, png: None } };
 		let p = d.join(format!("{key}.png"));
 		let png = std::fs::read(&p).ok().map(|b| {
-			// 쓴 그림은 고친 시각을 지금으로 — 크기를 줄일 때 오래 안 쓴 것부터 지운다
+			// 쓴 그림은 고친 시각을 지금으로: 크기를 줄일 때 오래 안 쓴 것부터 지운다
 			if let Ok(f) = std::fs::File::options().write(true).open(&p) { let _ = f.set_modified(std::time::SystemTime::now()); }
 			base64::engine::general_purpose::STANDARD.encode(b)
 		});
@@ -152,7 +152,7 @@ pub async fn thumb_cached(app: AppHandle, id: String, file: String, salt: String
 	}).await.map_err(err)
 }
 
-/// 쪽 그림 담기 — 굽기 전에 받은 열쇠(key)가 지금도 같을 때만. png 는 data:image/png;base64,… 또는 base64
+/// 쪽 그림 담기: 굽기 전에 받은 열쇠(key)가 지금도 같을 때만. png 는 data:image/png;base64,… 또는 base64
 #[tauri::command]
 pub async fn thumb_store(app: AppHandle, id: String, file: String, salt: String, deps: Vec<String>, key: String, png: String) -> Res<bool> {
 	let Some(root) = root_of(&app, &id) else { return Ok(false) };
@@ -163,7 +163,7 @@ pub async fn thumb_store(app: AppHandle, id: String, file: String, salt: String,
 		}
 		let b64 = png.split_once(',').map_or(png.as_str(), |(_, b)| b);
 		let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(err)?;
-		// 담기마다 다른 임시 이름 — 같은 그림(내용이 같은 두 쪽)을 함께 담아도 서로의 임시 파일을 덮지 않는다
+		// 담기마다 다른 임시 이름: 같은 그림(내용이 같은 두 쪽)을 함께 담아도 서로의 임시 파일을 덮지 않는다
 		let n = PUTS.fetch_add(1, Ordering::Relaxed);
 		let tmp = d.join(format!("{key}.{}.{n}.tmp", std::process::id()));
 		std::fs::write(&tmp, &bytes).map_err(err)?;

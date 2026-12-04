@@ -678,7 +678,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 /** 목록의 세로 표지: 표지 상자(높이 136)를 54px 높이로 줄인다 */
 const TALL_K = 54 / 136;
 
-/** 세로 템플릿(이력서 · A4 세로)의 미리보기 — 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
+/** 세로 템플릿(이력서 · A4 세로)의 미리보기: 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
 function TallPreview({ sh }: { sh: Template }) {
 	const size = sh.size!;
 	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);

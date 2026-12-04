@@ -83,7 +83,7 @@ export function varColor(vars: Record<string, string>, v: string) {
 	return x.includes("var(") || !x ? "transparent" : x;
 }
 
-/** Ribbon.tsx WEIGHTS 와 같다 — 미니 도구 모음 · 우클릭이 같은 굵기를 쓴다 */
+/** Ribbon.tsx WEIGHTS 와 같다. 미니 도구 모음 · 우클릭이 같은 굵기를 쓴다 */
 const LINE_W = [1, 2, 3, 4, 6, 8];
 
 type ShapeBits = {
@@ -118,7 +118,7 @@ function swatches(t: T, vars: Record<string, string>, current: string | null, pi
 }
 
 /** 우클릭 「도형 채우기 · 윤곽선 · 두께 · 대시」. 빈 배열이면 그림 · 표라 메뉴에 넣지 않는다 (2026.12.04).
- *  화살표의 「없음」은 런타임이 받지 않는다 — 선은 지우기로 없앤다 */
+ *  화살표의 「없음」은 런타임이 받지 않는다. 선은 지우기로 없앤다 */
 export function shapeMenuItems(t: T, info: ShapeBits | null, send: Send, vars: Record<string, string>): MenuItem[] {
 	if (!shapePaintable(info)) return [];
 	const fillOn = info.cell || (info.box && !info.image);

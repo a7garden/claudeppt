@@ -3528,7 +3528,7 @@
 				return;
 			}
 		}
-		// 고른 상자의 테두리 바깥 띠(화면 5px)를 누름 — 그 자리가 뒤에 깔린 판 · 쪽이어도 고른 상자를 옮긴다 (PowerPoint 의 테두리 잡기). 안쪽 띠는 아래 길이 맡는다.
+		// 고른 상자의 테두리 바깥 띠(화면 5px)를 누름: 그 자리가 뒤에 깔린 판 · 쪽이어도 고른 상자를 옮긴다 (PowerPoint 의 테두리 잡기). 안쪽 띠는 아래 길이 맡는다.
 		// 2026.12.04 : 고른 상자의 글 위가 I자(글자 고르기)가 되어, 글이 상자를 가득 채우면 옮길 데가 안쪽 띠 몇 px 뿐이었다
 		if (!edit && sel && !more.length && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.altKey && canMove(sel) && !sel.contains(e.target) && !e.target.closest?.("#deck-ui") && onRim(sel, e.clientX, e.clientY)) {
 			drag = { el: sel, x: e.clientX, y: e.clientY, ...posOf(sel), moved: false };
@@ -3639,7 +3639,7 @@
 	// 2026.12.01 : 범위 선택 · 옮기기 · 넣기 · 잉크가 쪽 밖으로 나가면 move 가 끊기고, 밖에서 뗀 up 을 못 받아 손을 뗀 뒤에도 끌기가 남았다
 	// 붙잡기만으로는 모자란 웹뷰가 있다 (iframe 밖으로 나가면 move 가 앱 창으로 간다) — 앱에 끌기 중임을 알려(grab) 앱 창이 받은 move · up 을 넘겨받는다(ptr · Workspace.tsx relay)
 	let grabbed = false;
-	// 옮기기 · 크기 · 회전 · 범위 고르기가 실제로 움직이기 시작했다 — 앱이 그동안 미니 도구 모음을 걷는다 (Canva · Google 프레젠테이션과 같다).
+	// 옮기기 · 크기 · 회전 · 범위 고르기가 실제로 움직이기 시작했다. 앱이 그동안 미니 도구 모음을 걷는다 (Canva · Google 프레젠테이션과 같다).
 	// grab 은 누르다 손이 조금 떨려도 가므로 쓰지 않는다: 그러면 누를 때마다 도구 모음이 번쩍인다 (2026.12.04)
 	let moving = false;
 	const setMoving = (on) => { if (moving !== on) { moving = on; post({ t: "moving", on }); } };
@@ -3774,7 +3774,7 @@
 					cur = onRim(edit.box, x, y) ? "move" : "";
 					if (!edit.el.contains(t)) hov = e.altKey ? deepAt(t) : unitAt(t);
 				} else if (sel && !more.length && !e.altKey && canMove(sel) && !sel.contains(t) && onRim(sel, x, y)) {
-					// 고른 상자의 테두리 바깥 띠 — 누르면 그 상자를 옮긴다 (pointerdown 의 테두리 잡기)
+					// 고른 상자의 테두리 바깥 띠: 누르면 그 상자를 옮긴다 (pointerdown 의 테두리 잡기)
 					cur = "move";
 				} else {
 					// 누르면 골라질 덩이에 옅은 테 — Alt 를 누르고 있으면 가장 안쪽 덩이
@@ -7349,7 +7349,7 @@
 		}
 		return { names, init, at, len: cs.length, first: cs[0], last: cs[cs.length - 1] };
 	}
-	/** 기본 서식이 정한 속성(uaOf)을 PROPS 차례의 참 · 거짓 목록으로 — 속성마다 Set 을 찾지 않게 */
+	/** 기본 서식이 정한 속성(uaOf)을 PROPS 차례의 참 · 거짓 목록으로: 속성마다 Set 을 찾지 않게 */
 	const uaFlagCache = new WeakMap();
 	function uaFlags(set) {
 		let f = uaFlagCache.get(set);
@@ -7379,7 +7379,7 @@
 		}
 		return [t, mine];
 	}
-	/** 예전 길 — 계산된 서식을 그 차례대로 하나씩. 값은 이름 → 값 객체로 돌려준다 */
+	/** 예전 길: 계산된 서식을 그 차례대로 하나씩. 값은 이름 → 값 객체로 돌려준다 */
 	async function ownStyleEach(s, cs, up, svg, ua, full) {
 		const mine = {};
 		const upA = Array.isArray(up) ? up : null;
