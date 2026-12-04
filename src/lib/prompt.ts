@@ -25,7 +25,7 @@ Work only inside the current folder (a working copy of the presentation; the app
 # Project layout
 - deck.json — title, slide size and slide ORDER (the "slides" array). It is the only source of truth for which slides exist and their order.
 - theme.css — shared styles for every slide: the template block between "@template start" and "@template end" (CSS variables --ink, --paper, --accent, --c1…, --muted, --line, --soft, --radius, --stroke, --margin, --font, --font-head and the type classes .t-display … .t-caption; the app rewrites this block when the template changes, so never edit inside it) and the .slide frame. Put repeated styles below it as small classes.
-- slides/<id>.html — one slide per file: a full HTML document that links "../theme.css" and contains exactly one <section class="slide"> of the deck size (default 1280×720 px).
+- slides/<id>.html — one slide per file: a full HTML document that links "../theme.css" and contains exactly one <section class="slide"> of the deck size (default 1280×720 px). A slide can have its own size: its deck.json entry has "size": {"w","h"} and its <section> has the same width and height inline (style="width:…px;height:…px"). Lay that slide out for its own size, keep both in step, and give a new slide inserted between such slides the same size.
 - assets/ — images and fonts. Reference them from slides as "../assets/<name>".
 - source/ — the original PPTX when the deck was imported, and source/pages/<n>.png: pictures of the original slides rendered by PowerPoint. When they exist, Read them and match the HTML to them as closely as possible.
 - Never edit .git, .decko or releases. You may Read files under .decko that a request points to (attachments, earlier versions).
@@ -238,7 +238,9 @@ export const pinLine = (p: PinNote) =>
  *  목록이 있으면 Claude 가 deck.json 을 읽으러 오가는 일도 준다. 아주 긴 덱은 앞 80쪽만 */
 export function deckOutline(deck: Deck) {
 	// 쪽 상태(작성 중 · 검토 요청 · 확정)도 — 확정한 쪽을 Claude 가 「덱 전체」 요청에 함께 고치지 않게 (2026.12.03)
-	const list = deck.slides.slice(0, 80).map((s, i) => `${i + 1}. ${s.file}${s.title ? ` "${s.title.replace(/\s+/g, " ").slice(0, 60)}"` : ""}${s.status ? ` [${s.status}]` : ""}`);
+	// 덱 크기와 다른 쪽은 크기도 (2026.12.04 쪽마다 다른 크기): Claude 가 그 쪽을 덱 크기로 짜지 않게
+	const own = (s: Deck["slides"][number]) => (s.size && (s.size.w !== deck.size.w || s.size.h !== deck.size.h) ? ` [${s.size.w}×${s.size.h}px]` : "");
+	const list = deck.slides.slice(0, 80).map((s, i) => `${i + 1}. ${s.file}${s.title ? ` "${s.title.replace(/\s+/g, " ").slice(0, 60)}"` : ""}${own(s)}${s.status ? ` [${s.status}]` : ""}`);
 	const more = deck.slides.length > 80 ? `\n… ${deck.slides.length - 80} more in deck.json` : "";
 	// 컴포넌트 목록도 요청마다 — 만들고 지울 때마다 시스템 프롬프트가 바뀌면 이어 온 대화의 캐시가 깨진다 (2026.12.03)
 	const comps = deck.components?.length ? `\nComponents: ${deck.components.slice(0, 40).map((c) => `${c.id} "${c.name.replace(/\s+/g, " ").slice(0, 40)}" (${compFile(c.id)})`).join(", ")}` : "";

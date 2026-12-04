@@ -90,6 +90,18 @@ export function fitSlideHtml(src: string, k: number, dx: number, dy: number): st
 	return (/^\s*<!doctype[^>]*>/i.exec(src)?.[0] ?? "<!doctype html>") + "\n" + doc.documentElement.outerHTML + "\n";
 }
 
+/** 쪽 하나만 다른 크기 (2026.12.04): <section class="slide"> 의 인라인 width · height 를 적는다. null 이면 걷어 덱 크기(theme.css)를 따르게 한다.
+ *  여는 태그만 고친다: 쪽 HTML 을 다시 쓰면 Claude 가 쓴 줄 모양 · 주석이 흐트러진다 */
+export function sectionSizeHtml(src: string, size: { w: number; h: number } | null): string {
+	return src.replace(/<section\b[^>]*\bclass="[^"]*\bslide\b[^"]*"[^>]*>/i, (tag) => {
+		const m = /\sstyle="([^"]*)"/i.exec(tag);
+		const rest = (m ? m[1] : "").split(";").map((x) => x.trim()).filter((x) => x && !/^(width|height)\s*:/i.test(x));
+		if (size) rest.unshift(`width:${size.w}px`, `height:${size.h}px`);
+		const style = rest.length ? ` style="${rest.join(";")}"` : "";
+		return m ? tag.replace(m[0], style) : tag.replace(/\s*>$/, `${style}>`);
+	});
+}
+
 /** theme.css — .slide 의 너비 · 높이를 새 크기로. k 를 주면 글자 크기 · 여백 변수와 .slide 기본 글자 크기도 k 배 */
 export function resizeThemeCss(css: string, size: { w: number; h: number }, k = 1): string {
 	let out = css.replace(/(\.slide\s*\{[^}]*?\bwidth\s*:\s*)\d*\.?\d+px/, `$1${size.w}px`).replace(/(\.slide\s*\{[^}]*?\bheight\s*:\s*)\d*\.?\d+px/, `$1${size.h}px`);

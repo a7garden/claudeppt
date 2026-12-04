@@ -7,7 +7,7 @@
 //   describe                   Claude 에게 보낼 말 — 좌표로 푼다
 //   markedPictures             보낼 때 표시를 그 쪽 그림 위에 그려 첨부로 남긴다 (Claude 가 Read 로 본다)
 import { api } from "./api";
-import type { Deck } from "./deck";
+import { type Deck, slideSize } from "./deck";
 import { ask, offscreen } from "./frames";
 import { type Key, tNow } from "./i18n";
 import type { PinNote } from "./prompt";
@@ -135,10 +135,10 @@ export const needsPicture = (n: { shape?: Shape; target?: { path: number[] | nul
 
 export async function markedPictures(dir: string, id: string, deck: Deck, notes: PinNote[]): Promise<string[]> {
 	const out: string[] = [];
-	const { w, h } = deck.size;
 	for (const slide of [...new Set(notes.map((n) => n.slide))]) {
 		const ref = deck.slides.find((s) => s.id === slide);
 		if (!ref) continue;
+		const { w, h } = slideSize(deck, ref);
 		const { win, dispose } = await offscreen(id, ref.file, w, h);
 		let snap: any;
 		try { snap = await ask(win, { t: "snapshot", scale: 1 }, 60000); } finally { dispose(); }

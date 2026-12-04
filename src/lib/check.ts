@@ -69,6 +69,8 @@ function coverage(boxes: Locked[], w: number, h: number) {
 /** given 은 방금 내보낸 PPTX — 같은 것을 견줘야 하고, 다시 만들면 몇십 초가 더 든다. 내보낸 파일은 사용자가 바로 열 수 있어 그 자리를 쓰지 않고 사본을 그린다 */
 export async function runCheck(dir: string, id: string, deck: Deck, version: number, step: (msg: string) => void, given?: Built): Promise<Report> {
 	const { w, h } = deck.size;
+	// 덱 크기와 다른 쪽은 PPTX 에 그 쪽 그림으로 들어간다(exportPptx): 도형으로 옮긴 것이 없어 견주지 않는다 (2026.12.04)
+	const odd = (r: Deck["slides"][number]) => !!r.size && (r.size.w !== w || r.size.h !== h);
 	step("PPTX");
 	const built = given ?? (await buildPptx(deck, id, (i, n) => step(`PPTX ${i}/${n}`)));
 	await api.writeBytes(dir, `${BASE}/check.pptx`, built.data);
@@ -80,6 +82,7 @@ export async function runCheck(dir: string, id: string, deck: Deck, version: num
 	for (let i = 0; i < deck.slides.length; i++) {
 		const ref = deck.slides[i];
 		step(`${i + 1}/${deck.slides.length}`);
+		if (odd(ref)) continue;
 		const { win, dispose } = await offscreen(id, ref.file, w, h);
 		let snap: any;
 		try { snap = await ask(win, { t: "snapshot", scale: 1 }, 60000); } finally { dispose(); }
@@ -93,6 +96,7 @@ export async function runCheck(dir: string, id: string, deck: Deck, version: num
 	const stamp = Date.now();
 	for (let i = 0; i < deck.slides.length; i++) {
 		const ref = deck.slides[i];
+		if (odd(ref)) continue;
 		const web = `${BASE}/web/${ref.id}.png`, ppt = `${BASE}/ppt/${i + 1}.png`, diff = `${BASE}/diff/${ref.id}.png`;
 		const [wi, pi] = await Promise.all([load(deckUrl(id, web) + "?t=" + stamp), load(deckUrl(id, ppt) + "?t=" + stamp)]);
 		const r = compare(pixels(wi, w, h), pixels(pi, w, h), w, h);

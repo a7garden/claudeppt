@@ -17,7 +17,7 @@
 //              기댈 표준이 없는 감이라 Claude 검토(review.ts REVIEW_GUIDE)로 옮겼다 — 개조식 장표처럼 빽빽한 것이 맞는 덱에서 쪽마다 걸려 정작 고칠 것이 묻혔다.
 //              대신 표준(WCAG 2.x 명도 대비)이 있는 대비 검사를 더했다
 import { api, bytesFromB64, join } from "./api";
-import type { Deck, Margins } from "./deck";
+import { type Deck, type Margins, slideSize } from "./deck";
 import { ask, offscreen } from "./frames";
 import { type Key, tNow } from "./i18n";
 import type { Template } from "./settings";
@@ -247,7 +247,6 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 	const review = kinds.includes("review");
 	const pm = opt.margins ?? null;
 	const margins = deck.page || !pm ? pm : { ...pm, t: 24, b: 24 };
-	const { w, h } = deck.size;
 	const per: { nodes: Node[]; H: number }[] = [];
 	const slides: SlideAudit[] = [];
 	const scope = opt.only?.length ? deck.slides.map((s, i) => (opt.only!.includes(s.id) ? i : -1)).filter((i) => i >= 0) : deck.slides.map((_, i) => i);
@@ -255,6 +254,8 @@ export async function runAudit(dir: string, id: string, deck: Deck, tpl: Templat
 		const i = scope[k];
 		const ref = deck.slides[i];
 		step(k, scope.length);
+		// 쪽마다 다른 크기 (2026.12.04): 그 쪽의 크기로 띄워 잰다
+		const { w, h } = slideSize(deck, ref);
 		const { win, dispose } = await offscreen(id, ref.file, w, h);
 		let res: any;
 		let shot: any = null;
@@ -326,11 +327,12 @@ async function measure(id: string, file: string, w: number, h: number, rev?: str
 export async function selfCheck(id: string, deck: Deck, tpl: Template | null, pm: Margins | null, files: string[], before: string | null, old: Set<string>): Promise<SelfFinding[]> {
 	const margins = deck.page || !pm ? pm : { ...pm, t: 24, b: 24 };
 	const web = deck.target === "web";
-	const { w, h } = deck.size;
 	const touched = new Set(files.map((f) => f.replace(/\\/g, "/")));
 	const out: SelfFinding[] = [];
 	for (const [i, ref] of deck.slides.entries()) {
 		if (!touched.has(ref.file.replace(/\\/g, "/"))) continue;
+		// 그 쪽의 크기로 잰다 (쪽마다 다른 크기 · 2026.12.04)
+		const { w, h } = slideSize(deck, ref);
 		try {
 			const now = await measure(id, ref.file, w, h);
 			const after = auditSlide(now.nodes, now.w, now.h, tpl, margins, web).filter((f) => !SELF_SKIP.has(f.rule));

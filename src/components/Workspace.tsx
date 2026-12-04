@@ -23,7 +23,7 @@ import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
 import { layerFor, useLayer } from "../lib/layer";
 import { layoutList } from "../lib/layouts";
-import { type Deck, type SlideStatus } from "../lib/deck";
+import { type Deck, type SlideStatus, slideSize } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
 import { hfOf, slideIndex } from "../lib/headerFooter";
@@ -59,7 +59,7 @@ import { gridKey, guideItems, StageGuides, useSnapSync } from "./Rulers";
 import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
 import { FontReplaceDialog } from "./FontReplace";
-import { SlideSizeDialog } from "./DesignTools";
+import { SlideSizeDialog, slideSizeMenu } from "./DesignTools";
 import { Outline, useOutline } from "./Outline";
 import { FindBar, useFind } from "./Find";
 import { compAct, compItems } from "./CompMenu";
@@ -515,7 +515,7 @@ function slideItems(i: number, n: number, t: ReturnType<typeof useT>, more: Menu
 		{ label: t("insertBelow"), run: () => st.addSlide(i + 1) },
 		{ label: t("duplicate"), run: () => st.duplicateSlide(i) },
 		{ label: t("skipSlide"), checked: !!st.deck?.slides[i]?.skip, run: () => st.toggleSkip(i) },
-		...(st.deck?.slides[i] ? [statusItems([st.deck.slides[i].id], t)] : []),
+		...(st.deck?.slides[i] ? [statusItems([st.deck.slides[i].id], t), slideSizeMenu([st.deck.slides[i].id], t)] : []),
 		"-",
 		{ label: t("moveUp"), run: () => st.moveSlide(i, i - 1), disabled: i === 0 },
 		{ label: t("moveDown"), run: () => st.moveSlide(i, i + 2), disabled: i >= n - 1 },
@@ -540,6 +540,7 @@ function multiItems(ids: string[], t: ReturnType<typeof useT>): MenuItem[] {
 		{ label: t("duplicateN").replace("{n}", n), run: () => { for (const k of [...at].reverse()) void st.duplicateSlide(k); } },
 		{ label: t("skipSlide"), checked: hidden, run: () => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, skip: hidden ? undefined : true } : s)) })) },
 		statusItems(ids, t),
+		slideSizeMenu(ids, t),
 		"-",
 		{ label: t("removeSlidesN").replace("{n}", n), kbd: "Delete", danger: true, run: () => st.removeSlides(ids), disabled: at.length >= slides.length },
 	];
@@ -930,9 +931,9 @@ function Rail() {
 							<SlideFaces slideId={sl.id} />
 							{!preview && <button className="at" onClick={() => mentionSlide(i + 1)} title={`${t("mention")} (@${i + 1})`} aria-label={`${t("mention")} @${i + 1}`}>@</button>}
 						</div>
-						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} draggable={false} onPointerDown={(e) => railDrag(e, i)}
+						<button className={"thumb" + (claudeAt.has(sl.file) && !preview ? " claude-" + claudeAt.get(sl.file) : "")} style={{ "--ar": slideSize(deck, sl).w / slideSize(deck, sl).h } as React.CSSProperties} draggable={false} onPointerDown={(e) => railDrag(e, i)}
 							onClick={(e) => { if (!dragged.current) pick(e, i); }} aria-pressed={!preview && picked.size > 1 ? picked.has(sl.id) : undefined} title={[sl.title || `${i + 1}`, vs && vdiff ? `#${vdiff.base.n} ${vs === "added" ? t("vsAdded") : t("vsChangedOne")}` : "", lastFiles.has(sl.file) ? t("changed") : ""].filter(Boolean).join(" · ")} aria-current={i === current}>
-							<ThumbFrame sid={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} revHash={preview?.hash} />
+							<ThumbFrame sid={sl.id} file={sl.file} w={slideSize(deck, sl).w} h={slideSize(deck, sl).h} revHash={preview?.hash} />
 							{lastFiles.has(sl.file) && !preview && <span className="fresh" aria-label={t("changed")} />}
 							{drag?.i === i && drag.n > 1 && <span className="drag-n" aria-hidden>{drag.n}</span>}
 						</button>
@@ -1125,6 +1126,8 @@ function Stage() {
 	const fmtPane = useFmtPane((s) => s.open);
 	const findOpen = useFind((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
+	// 지금 쪽의 크기 (2026.12.04): 쪽마다 다른 크기를 둘 수 있다. 무대 배율 · 자리 · 핀 · 안내선이 모두 이 크기를 쓴다
+	const size = slideSize(deck, slide);
 	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
 	// rev 맵 전체를 보면, 끌어 놓은 뒤 파일을 쓴 것만으로도 리본 · 무대가 통째로 다시 그려져 끝이 끊긴다 (2026.12.02)
 	const shownRev = useDeck((s) => (slide ? s.frameRev[slide.id] ?? s.rev[slide.id] ?? 0 : 0));
@@ -1135,7 +1138,9 @@ function Stage() {
 	if (at !== way.current.at) way.current = { at, d: at > way.current.at ? 1 : -1 };
 	const nearKey = useDeck((s) => JSON.stringify([at - 1, at + 1, at + 2 * way.current.d].flatMap((i) => {
 		const sl = deck.slides[i];
-		return sl ? [{ file: sl.file, rev: s.frameRev[sl.id] ?? s.rev[sl.id] ?? 0, at: i }] : [];
+		// 크기가 다른 쪽은 미리 읽지 않는다: 미리 띄운 창은 지금 쪽 크기로 그려져, 넘겼을 때 다시 그려야 한다
+		const o = sl && slideSize(deck, sl);
+		return sl && o!.w === size.w && o!.h === size.h ? [{ file: sl.file, rev: s.frameRev[sl.id] ?? s.rev[sl.id] ?? 0, at: i }] : [];
 	})));
 	const warm = useMemo(() => JSON.parse(nearKey) as Warm[], [nearKey]);
 	// 덱을 연 직후에는 보이는 쪽만 읽는다. 앞뒤 쪽을 같이 띄우면 첫 그림이 늦다.
@@ -1164,13 +1169,13 @@ function Stage() {
 	// 아래 여백 — 도구 띠(무대 아래 가운데) 자리. 맞춤 화면에서 띠가 슬라이드를 가리지 않게 비워 둔다 (2026.12.01 StageTools)
 	const foot = preview ? pad : TOOLS_FOOT;
 	// 맞춤 배율 · 지금 배율. 확대해서 쪽이 무대보다 크면 무대를 굴려 본다 (scrolls)
-	const fit = Math.max(0.05, Math.min((box.w - pad * 2) / deck.size.w, (box.h - pad - foot) / deck.size.h));
+	const fit = Math.max(0.05, Math.min((box.w - pad * 2) / size.w, (box.h - pad - foot) / size.h));
 	const zoom = useView((s) => s.zoom);
 	const scale = flow ? fit : zoom ?? fit;
 	const fitRef = useRef(fit), scaleRef = useRef(scale);
 	fitRef.current = fit;
-	const W = deck.size.w * scale, H = deck.size.h * scale;
-	const { left, top, sx: scrollX, sy: scrollY } = stageAt(scale, box.w, box.h, deck.size.w, deck.size.h, pad, foot, null);
+	const W = size.w * scale, H = size.h * scale;
+	const { left, top, sx: scrollX, sy: scrollY } = stageAt(scale, box.w, box.h, size.w, size.h, pad, foot, null);
 	const scrolls = useRef(false);
 	scrolls.current = !flow && (scrollX || scrollY);
 	// 무대 내용의 넓이 — 굴려 보면 굴리는 넓이, 아니면 무대 칸
@@ -1178,12 +1183,12 @@ function Stage() {
 	// 작업 영역 — 슬라이드 창이 무대 칸(굴려 보면 굴리는 넓이)을 꼭 덮는다. 쪽 밖에 둔 개체가 보이고, 쪽 밖에서 시작한 범위 선택 · 끌기가 끊기지 않는다 (PowerPoint 와 같다)
 	// 왼 · 위는 넉넉히 두고 웬만해선 바꾸지 않는다 (steadyBleed)
 	const bleedRef = useRef(NO_BLEED);
-	const bleed = bleedRef.current = steadyBleed(bleedRef.current, bleedOf(cw, ch, left, top, deck.size.w, deck.size.h, scale), scale);
+	const bleed = bleedRef.current = steadyBleed(bleedRef.current, bleedOf(cw, ch, left, top, size.w, size.h, scale), scale);
 
 	// ── 확대/축소 ── 움직이는 동안은 쪽(.sheet)을 transform 으로만 키우고, 다 끝나면 실제 배율로 그린다 (Show.tsx useLiveZoom)
 	const sheet = useRef<HTMLDivElement>(null);
 	const geo = useRef({ bw: 0, bh: 0, w: 0, h: 0, foot: 0 });
-	geo.current = { bw: box.w, bh: box.h, w: deck.size.w, h: deck.size.h, foot };
+	geo.current = { bw: box.w, bh: box.h, w: size.w, h: size.h, foot };
 	// 화면에 보이는 그대로의 배율 · 쪽 자리 · 무대 굴림 (transform 을 빼고). 새 배율로 그릴 때 브라우저가 굴림을 먼저 끝으로 잘라 버리므로
 	// 그때 el.scrollLeft 를 읽으면 늦다 — 2026.12.02 : 단추로 줄여 굴림 끝이 당겨지면 정하는 순간 쪽이 60px 튀었다
 	const shown = useRef({ k: scale, left, top, sl: 0, st: 0 });
@@ -1387,7 +1392,7 @@ function Stage() {
 			if (c && (!text || c.sys == null || sys === c.sys)) return tell(win.current, { t: "cmd", cmd: "paste", v: c.html, dx: c.slide === sid ? 20 * ++c.n : 0 });
 			if (!text || !deck) return;
 			const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-			const { w, h } = deck.size;
+			const { w, h } = size;
 			const html = `<div style="position:absolute;left:${Math.round(w * 0.1)}px;top:${Math.round(h * 0.35)}px;width:${Math.round(w * 0.8)}px">${text.split("\n").map(esc).join("<br>")}</div>`;
 			tell(win.current, { t: "cmd", cmd: "paste", v: html, dx: 0 });
 		});
@@ -1431,7 +1436,7 @@ function Stage() {
 		// 점 편집 중 점 · 선분을 우클릭했다 — PowerPoint 처럼 점 편집 메뉴만 연다 (rt.js ptOp · 2026.12.02)
 		if (hit?.pt && mode === "edit" && !flow && !compare) return openMenu(e, ptItems(hit.pt, t, (v) => cmd("ptOp", v)));
 		// 쪽 밖(작업 영역)을 누른 우클릭이면 핀을 꽂을 자리가 없다
-		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
+		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= size.w && y <= size.h;
 		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
 		const sheet = !flow && canvas.current?.querySelector(".sheet");
 		// 새 안내선을 둘 자리. 쪽 밖(작업 영역)을 눌렀으면 축마다 쪽 끝으로 당긴다 (「눈금 및 안내선 › 세로 · 가로 안내선 추가」)
@@ -1440,7 +1445,7 @@ function Stage() {
 			const r = sheet.getBoundingClientRect();
 			const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
 			if (!at && onSlide(x, y)) at = { x, y };
-			gp ??= { x: Math.min(Math.max(x, 0), deck.size.w), y: Math.min(Math.max(y, 0), deck.size.h) };
+			gp ??= { x: Math.min(Math.max(x, 0), size.w), y: Math.min(Math.max(y, 0), size.h) };
 		}
 		const i = current;
 		// 글자를 고친 채 누른 우클릭 — 개체 메뉴 대신 글자 서식 (크기 · 자간 · 굵게 · 단락)
@@ -1561,30 +1566,30 @@ function Stage() {
 				{/* 굴려 볼 때 오른쪽 · 아래 여백까지 닿게 하는 자리 */}
 				{scrolls.current && <div aria-hidden style={{ position: "absolute", left: 0, top: 0, width: W + pad * 2, height: H + pad + foot, pointerEvents: "none" }} />}
 				{flow ? <Flow deck={deck} revHash={preview?.hash} /> : box.w > 0 && (
-					<div className="sheet" ref={sheet} style={{ left, top, width: deck.size.w * scale, height: deck.size.h * scale }}>
-						<div style={{ width: deck.size.w * scale, height: deck.size.h * scale, position: "relative" }}>
+					<div className="sheet" ref={sheet} style={{ left, top, width: size.w * scale, height: size.h * scale }}>
+						<div style={{ width: size.w * scale, height: size.h * scale, position: "relative" }}>
 							{/* 작업 영역을 무대 내용 넓이로 잘라 낸다 — 창은 BLEED_STEP 으로 올려 잡아 그보다 크다 (bleedOf) */}
 							<div className="bleed-clip" style={{ position: "absolute", left: -left, top: -top, width: cw, height: ch, overflow: "hidden" }}>
 							<div style={{ position: "absolute", left, top }}>
-								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warmOn ? warm : []} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warmOn ? warm : []} w={size.w} h={size.h} width={size.w * scale} revHash={preview?.hash} bleed={bleed}
 									onReady={stageReady} poster={poster}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 							</div>
 						</div>
-						{!preview && !compare && <PageGuides w={deck.size.w} h={deck.size.h} scale={scale} />}
+						{!preview && !compare && <PageGuides w={size.w} h={size.h} scale={scale} />}
 						{!preview && !compare && <CheckMarks slideId={slide.id} scale={scale} />}
 						{!preview && !compare && <ClaudeMarks file={slide.file} scale={scale} win={win} winN={winN} />}
-						{compare && <VersionLens slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} />}
+						{compare && <VersionLens slideId={slide.id} w={size.w} h={size.h} scale={scale} />}
 						{!preview && !compare && (
-							<SlideMarks slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} onPin={pinAt} />
+							<SlideMarks slideId={slide.id} w={size.w} h={size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} onPin={pinAt} />
 						)}
-						{!preview && !compare && tool === "sketch" && <SketchBoard slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} room={box.h - top - deck.size.h * scale} />}
+						{!preview && !compare && tool === "sketch" && <SketchBoard slideId={slide.id} w={size.w} h={size.h} scale={scale} room={box.h - top - size.h * scale} />}
 						{selInfo && !preview && !compare && tool === "select" && !placing && !moving && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
 					</div>
 				)}
 				{/* 눈금자 · 눈금선 · 안내선 — 한 장씩 보기에서만 (이어 보기에는 고칠 쪽 하나가 없다) */}
-				{!flow && box.w > 0 && <StageGuides w={deck.size.w} h={deck.size.h} scale={scale} left={left} top={top} readOnly={!!preview || !!compare} />}
+				{!flow && box.w > 0 && <StageGuides w={size.w} h={size.h} scale={scale} left={left} top={top} readOnly={!!preview || !!compare} />}
 			</div>
 			{/* 애니메이션 창 — PowerPoint 처럼 무대 오른쪽에 붙어 슬라이드 자리를 줄인다 (2026.12.01) */}
 			{animPane && !preview && !flow && !compare && <AnimPane win={win} />}
@@ -1879,10 +1884,21 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 	// 앱이 지금 쪽으로 스크롤해 가는 중이면 그 목적지(px). 가는 길에 지나는 쪽을 지금 쪽으로 잡지 않는다 — 안 그러면 중간 쪽에서 멈춘다.
 	// 사용자가 도중에 휠을 굴리면 목적지에 닿지 않으므로 잠시 뒤 놓아준다
 	const aim = useRef<{ y: number; until: number } | null>(null);
+	// 쪽마다 자리 · 크기 (2026.12.04 쪽마다 다른 크기): 덱 크기 쪽이 flowWidth 너비가 되는 배율로 모든 쪽을 그린다. 그래야 크기 차이가 보인다.
+	// 그 배율로 무대보다 넓어지는 쪽만 무대 너비로 줄인다
 	const width = flowWidth(box.w, deck);
-	const height = (width * deck.size.h) / deck.size.w;
-	const step = height + FLOW_GAP;
-	const topOf = (i: number) => FLOW_PAD + i * step;
+	const items = useMemo(() => {
+		const k = width / deck.size.w, maxW = Math.max(160, box.w - FLOW_SIDE * 2);
+		let y = FLOW_PAD;
+		return deck.slides.map((sl) => {
+			const s = slideSize(deck, sl), w = Math.min(maxW, s.w * k), h = (w * s.h) / s.w;
+			const it = { top: y, w, h, s };
+			y += h + FLOW_GAP;
+			return it;
+		});
+	}, [deck, width, box.w]);
+	const topOf = (i: number) => (i < items.length ? items[i].top : items.length ? items[items.length - 1].top + items[items.length - 1].h + FLOW_GAP : FLOW_PAD);
+	const height = items[Math.min(current, items.length - 1)]?.h ?? 0;
 
 	useEffect(() => {
 		const el = ref.current;
@@ -1902,7 +1918,8 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 			aim.current = null;
 		}
 		const mid = el.scrollTop + el.clientHeight / 2;
-		const i = Math.max(0, Math.min(deck.slides.length - 1, Math.floor((mid - FLOW_PAD + FLOW_GAP / 2) / step)));
+		const hit = items.findIndex((it) => mid < it.top + it.h + FLOW_GAP / 2);
+		const i = hit < 0 ? deck.slides.length - 1 : hit;
 		if (i !== useDeck.getState().current) { fromScroll.current = true; setCurrent(i); }
 	};
 
@@ -1912,13 +1929,14 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 				<div ref={keepFrames} style={{ position: "relative", height: topOf(deck.slides.length) - FLOW_GAP + FLOW_PAD }}>
 					{deck.slides.map((sl, i) => {
 						const n = pinN.get(sl.id)?.all ?? 0;
+						const it = items[i];
 						const pinHere = async (x: number, y: number, shape?: Shape) => {
 							fromScroll.current = true;
 							setCurrent(i);
 							setActive(await placePin(sl.id, wins.current.get(sl.id) || null, x, y, shape));
 						};
 						return (
-							<div key={sl.id} className={"flow-item" + (i === current ? " on" : "")} style={{ top: topOf(i), left: (box.w - width) / 2, width, height }}
+							<div key={sl.id} className={"flow-item" + (i === current ? " on" : "")} style={{ top: it.top, left: (box.w - it.w) / 2, width: it.w, height: it.h }}
 								draggable={!revHash && !drawing} onDragStart={(e) => dragSlide(e, sl.id)}
 								onClick={() => setCurrent(i)} onDoubleClick={() => { if (drawing) return; setCurrent(i); setFlow(false); }}
 								onContextMenu={(e) => {
@@ -1927,10 +1945,10 @@ function Flow({ deck, revHash }: { deck: Deck; revHash?: string }) {
 									openMenu(e, [{ label: t("openSingle"), run: () => setFlow(false) }, "-", ...slideItems(i, deck.slides.length, t)]);
 								}}>
 								<span className="flow-no mono">{i + 1}{n > 0 && <i title={`${t("pins")} ${n}`} />}</span>
-								<FlowFrame id={sl.id} file={sl.file} w={deck.size.w} h={deck.size.h} width={width} revHash={revHash}
+								<FlowFrame id={sl.id} file={sl.file} w={it.s.w} h={it.s.h} width={it.w} revHash={revHash}
 									onWin={(w) => { if (w) wins.current.set(sl.id, w); else wins.current.delete(sl.id); }} />
 								{!revHash && (
-									<SlideMarks slideId={sl.id} w={deck.size.w} h={deck.size.h} scale={width / deck.size.w} drawing={drawing} active={active} setActive={setActive}
+									<SlideMarks slideId={sl.id} w={it.s.w} h={it.s.h} scale={it.w / it.s.w} drawing={drawing} active={active} setActive={setActive}
 										onMark={(s) => markToPin(s, pinHere)} onPin={pinHere} />
 								)}
 							</div>

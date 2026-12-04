@@ -20,7 +20,7 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, bytesFromB64, join } from "./api";
-import { createDeck, type Deck, readDeck } from "./deck";
+import { createDeck, type Deck, readDeck, slideSize } from "./deck";
 import { freeDir, importDeck } from "./flows";
 import { linkFonts } from "./fonts";
 import { ask, offscreen } from "./frames";
@@ -53,9 +53,9 @@ async function withDeck<T>(dir: string, fn: (id: string, deck: Deck) => Promise<
 
 /** PPTX 로 나갈 모양: 바깥 CLI 의 inspect 와 턴 도구 pptx 가 같이 쓴다 */
 async function inspectSlides(id: string, deck: Deck, list: { no: number; ref: Deck["slides"][number] }[]) {
-	const { w: W, h: H } = deck.size;
 	const out = [];
 	for (const { no, ref } of list) {
+		const { w: W, h: H } = slideSize(deck, ref);
 		const { win, dispose } = await offscreen(id, ref.file, W, H);
 		let res: any;
 		try { res = await ask(win, { t: "extract" }, 30000); } finally { dispose(); }
@@ -142,12 +142,12 @@ const agentHandlers: Record<string, (a: Args) => Promise<unknown>> = {
 			const tpl = deckTemplate(s, deck);
 			const pm = pageMargins(deck, tpl);
 			const margins = deck.page || !pm ? pm : { ...pm, t: 24, b: 24 };
-			const { w, h } = deck.size;
 			// 배율은 1280px 너비 기준: 큰 쪽 크기(1920 등)도 같은 토큰으로 본다
 			const k = Math.max(0.25, Math.min(1, Number(scale) || (list.length <= 2 ? 1 : 0.5)));
 			const { auditSlide, SELF_SKIP } = await import("./audit");
 			const content: unknown[] = [];
 			for (const { no, ref } of list) {
+				const { w, h } = slideSize(deck, ref);
 				const { win, dispose } = await offscreen(id, ref.file, w, h);
 				let res: any, snap: any;
 				// 같은 창에서 재고 찍는다: 잰 자리와 그림이 어긋나지 않게 (audit.ts runAudit 와 같은 까닭)
@@ -429,7 +429,7 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 			const n = Math.max(1, Math.min(12, frames || 1)), gap = Math.max(50, every || 500);
 			const files: { no: number; id: string; file: string; at?: number }[] = [];
 			for (const { no, ref } of list) {
-				const { win, dispose } = await offscreen(id, ref.file, deck.size.w, deck.size.h);
+				const { win, dispose } = await offscreen(id, ref.file, slideSize(deck, ref).w, slideSize(deck, ref).h);
 				try {
 					const t0 = Date.now();
 					for (let k = 0; k < n; k++) {

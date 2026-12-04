@@ -10,14 +10,15 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { themeVars } from "../lib/deck";
+import { slideSize, themeVars } from "../lib/deck";
+import { NEW_SIZES, sizeOf } from "../lib/formats";
 import { BG_STYLES, bgCss, colorVariants, FONT_PAIRS, fontPairCss, SIZES, type SlideSize, variantOf, variantPart, withoutVariants } from "../lib/design";
 import { fontIndex } from "../lib/fonts";
 import { firstNumOf } from "../lib/headerFooter";
 import { type Key, tNow, useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
-import { openMenu } from "./ContextMenu";
+import { type MenuItem, openMenu } from "./ContextMenu";
 import { Big, Caret, Col, type Ctx, Grp, Icon } from "./Ribbon";
 
 const st = () => useDeck.getState();
@@ -93,8 +94,33 @@ export function SlideSizeBtn({ t }: Pick<Ctx, "t">) {
 				...SIZES.map((s) => ({ label: `${t(`sz_${s.id}` as Key)} · ${(s.w * CM).toFixed(2)} × ${(s.h * CM).toFixed(2)} cm`, checked: size?.w === s.w && size?.h === s.h, run: () => useSizeDlg.getState().open(s) })),
 				"-" as const,
 				{ label: `${t("szCustom")}…`, run: () => useSizeDlg.getState().open("custom") },
+				"-" as const,
+				// 지금 쪽만 다른 크기 (2026.12.04). 위 항목들은 덱 전체 크기다
+				slideSizeMenu([useDeck.getState().deck?.slides[useDeck.getState().current]?.id ?? ""], t, t("szThisSlide")),
 			])} />
 	);
+}
+
+/** 쪽마다 다른 크기 (2026.12.04 사용자 「각 슬라이드마다 다른 해상도도 지원」): 고른 쪽들만 그 크기로. 내용은 맞춤(줄이거나 키워 가운데)으로 옮긴다.
+ *  「덱 크기 따르기」는 쪽의 크기 표시를 걷어 덱 크기로 되돌린다. 쪽 목록 우클릭 · 디자인 › 슬라이드 크기가 같이 쓴다 */
+export function slideSizeMenu(ids: string[], t: (k: Key) => string, label = t("szTitle")): MenuItem {
+	const st = useDeck.getState(), deck = st.deck;
+	if (!deck) return { label, disabled: true };
+	const refs = deck.slides.filter((s) => ids.includes(s.id));
+	const all = (w: number, h: number) => refs.length > 0 && refs.every((r) => { const z = slideSize(deck, r); return z.w === w && z.h === h; });
+	return {
+		label,
+		disabled: !refs.length,
+		sub: [
+			{ label: `${t("szDeck")} · ${deck.size.w}×${deck.size.h}`, checked: refs.every((r) => !r.size), run: () => void st.resizeSlides(ids, null, "fit") },
+			"-",
+			...NEW_SIZES.map((id): MenuItem => {
+				const s = sizeOf(id);
+				const name = t(`szn_${id}` as Key), ratio = t(`szr_${id}` as Key);
+				return { label: name.includes(ratio) ? name : `${name} (${ratio})`, checked: refs.some((r) => r.size) && all(s.w, s.h), run: () => void st.resizeSlides(ids, { w: s.w, h: s.h }, "fit") };
+			}),
+		],
+	};
 }
 
 export function SlideSizeDialog() {
