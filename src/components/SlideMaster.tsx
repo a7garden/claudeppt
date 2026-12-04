@@ -350,6 +350,8 @@ function Master({ onClose }: { onClose: () => void }) {
 				layouts: Object.keys(layouts).length ? layouts : undefined,
 				layoutList: d.layouts ? list.map((l) => ({ id: l.id, ...(l.name ? { name: l.name } : {}) })) : undefined,
 				master: d.master ? (await api.readText(st().dir, d.master).catch(() => "")).match(/<section[\s\S]*<\/section>/)?.[0] : undefined,
+				// 와이드스크린이 아닌 덱(카드뉴스 · 세로)에서 저장한 템플릿은 그 크기의 템플릿이다: 같은 비율의 새 덱에서만 고른다 (formats.ts · 2026.12.04)
+				size: d.size.w === 1280 && d.size.h === 720 ? base.size : { ...d.size },
 			},
 		};
 	};

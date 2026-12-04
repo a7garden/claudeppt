@@ -6,6 +6,7 @@
 
 import { compFile } from "./components";
 import type { Deck, Margins } from "./deck";
+import { fitTemplate } from "./formats";
 import { describe, type Shape } from "./markup";
 import { isImage } from "./materials";
 import type { Mention } from "./mention";
@@ -127,7 +128,8 @@ export const WRITING_RULES = `# Writing rules for slide text
 /** 덱이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 덱(옛 덱)은 기본 템플릿 */
 export function deckTemplate(s: Settings, deck: Deck): Template | null {
 	if (deck.source?.kind === "pptx" && !deck.template) return null;
-	return templateOf(s, deck.template);
+	// 덱 크기에 맞춘 글자 위계 · 여백: theme.css 를 지을 때와 같은 값을 Claude 에게 말한다 (formats.ts · 2026.12.04)
+	return fitTemplate(templateOf(s, deck.template), deck.size);
 }
 
 /** 덱의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
@@ -240,7 +242,9 @@ export function deckOutline(deck: Deck) {
 	const more = deck.slides.length > 80 ? `\n… ${deck.slides.length - 80} more in deck.json` : "";
 	// 컴포넌트 목록도 요청마다 — 만들고 지울 때마다 시스템 프롬프트가 바뀌면 이어 온 대화의 캐시가 깨진다 (2026.12.03)
 	const comps = deck.components?.length ? `\nComponents: ${deck.components.slice(0, 40).map((c) => `${c.id} "${c.name.replace(/\s+/g, " ").slice(0, 40)}" (${compFile(c.id)})`).join(", ")}` : "";
-	return `Deck now: "${deck.title}", ${deck.slides.length} slides (deck.json order):\n${list.join("\n")}${more}${comps}`;
+	// 제목 없이 만든 덱 (2026.12.04 새 덱 만들기): 요청 글을 제목으로 쓰지 않으므로 첫 요청에서 내용에 맞는 제목을 짓게 한다
+	const head = deck.title.trim() ? `"${deck.title}"` : `(no title yet: give it a short title that fits the content, in deck.json "title" and on the cover slide)`;
+	return `Deck now: ${head}, ${deck.slides.length} slides (deck.json order):\n${list.join("\n")}${more}${comps}`;
 }
 
 /** 범위가 「덱 전체」인 요청 — 보던 쪽은 자리일 뿐 한계가 아니다.

@@ -22,7 +22,8 @@ import { SharePanel } from "./Collab";
 import { ColorSuggest } from "./ColorSuggest";
 import { ExtSettings } from "./Extensions";
 import { below, openMenu } from "./ContextMenu";
-import { Cover } from "./TplPick";
+import { Cover, coverBox } from "./TplPick";
+import { templateBase } from "../lib/formats";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
 
@@ -409,7 +410,8 @@ function Templates({ onClose }: { onClose: () => void }) {
 			<div key={x.id} role="option" aria-selected={x.id === sh.id} tabIndex={x.id === sh.id ? 0 : -1} className={"tpl-item" + (sample ? " rec" : "")}
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
-				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} /></span></span>
+				{/* 크기를 정한 템플릿(카드뉴스 · 세로)은 16:9 칸 가운데에 제 비율로 (2026.12.04) */}
+				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={x.size ? coverBox(x.size, { w: 184, h: 104 }) : undefined} /></span></span>
 				<span className="txt">
 					<span className="nm">{x.name || t("untitled")}</span>
 					{meta && <span className="meta">{meta}</span>}
@@ -548,18 +550,18 @@ function Templates({ onClose }: { onClose: () => void }) {
  *  쪽 HTML 을 지금 템플릿 값의 theme.css 와 함께 그려, 색 · 글꼴 · 여백을 고치면 바로 따라 바뀌는 것을 보인다 */
 function StarterStrip({ sh }: { sh: Template }) {
 	const t = useT();
-	const size = sh.size ?? { w: 1280, h: 720 };
-	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);
+	// 템플릿을 그린 쪽 크기로 (카드뉴스 · 세로 샘플 · 2026.12.04). 16:9 칸에 넣으면 아래가 잘렸다. 높이 90 에 맞춰 줄인다
+	const page = templateBase(sh);
+	const css = useMemo(() => themeCss(sh, page).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh]);
 	const list = sh.starter!;
-	// 세로 문서(이력서 · A4)는 높이 90px 에 맞춰 줄인다. 가로는 지금처럼 너비 160px 에
-	const k = size.w >= size.h ? 160 / size.w : 90 / size.h;
+	const k = 90 / page.h, fw = Math.round(page.w * k);
 	return (
 		<div className="tpl-starter">
 			<div className="hd">{t("tplStarter").replace("{n}", String(list.length))}</div>
 			<div className="row">
 				{list.map((p, i) => (
-					<figure key={i} title={p.title} style={{ width: Math.round(size.w * k) }}>
-						<span className="frame" style={{ width: Math.round(size.w * k), height: Math.round(size.h * k) }}><iframe sandbox="" tabIndex={-1} aria-hidden style={{ width: size.w, height: size.h, transform: `scale(${k})` }} srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
+					<figure key={i} title={p.title} style={{ width: Math.max(fw, 64) }}>
+						<span className="frame" style={{ width: fw }}><iframe sandbox="" tabIndex={-1} aria-hidden style={{ width: page.w, height: page.h, transform: `scale(${k})` }} srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
 						<figcaption>{i + 1}. {p.title}</figcaption>
 					</figure>
 				))}
@@ -582,11 +584,14 @@ function Specimen({ sh }: { sh: Template }) {
 		: <svg width="40" height="40" viewBox="0 0 24 24" fill={sh.accent}><path d={d} /></svg>;
 	const bars = [0.55, 0.8, 0.65, 0.95, 0.72, 0.6];
 	const colors = sh.palette.length ? sh.palette : [sh.accent];
+	// 템플릿을 그린 쪽 크기 그대로 (카드뉴스 1080 · 세로 720×1280 · 2026.12.04). 가로는 폭 192, 세로는 높이 240 에 맞춰 줄인다
+	const page = templateBase(sh), r = page.w / page.h;
+	const boxW = r >= 1 ? 192 : Math.round(240 * r);
 	const keys: Key[] = ["tplSampleLine1", "tplSampleLine2", "tplSampleLine3"];
 	const lines: [string, string][] = (["M4 12h16M12 4v16", "M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M5 19V9m7 10V5m7 14v-7"] as const).map((d, i) => [own ? own.lines[i] : t(keys[i]), d]);
 	return (
-		<div className="specimen" aria-hidden>
-			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin }}>
+		<div className="specimen" aria-hidden style={{ width: boxW, aspectRatio: `${page.w} / ${page.h}` }}>
+			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin, width: page.w, height: page.h, transform: `scale(${boxW / page.w})` }}>
 				<div style={{ width: 56, height: 8, borderRadius: 4, background: sh.accent, marginBottom: 24 }} />
 				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{own?.title ?? t("tplSampleTitle")}</div>
 				<div className="sp-cols" style={{ marginTop: 40, gap: Math.max(24, sh.margin * 0.5) }}>
