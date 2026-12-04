@@ -3,7 +3,8 @@
 // 목차
 //   compAct      고른 요소로 컴포넌트 만들기 · 반영 · 되돌리기 · 분리 (store compMake …). 고른 것의 길은 슬라이드 창에 묻는다 (rt.js selHit)
 //   SelChips     미니 도구 모음 앞머리 — 고른 것이 무엇과 이어져 있는지와 그 자리에서 할 일.
-//                ◇ 컴포넌트 이름(원본과 다르면 「모두에 반영」 · 「되돌리기」) · 같은 부품이 더 있으면 「같은 것 n」(올리면 쪽에 점선 테)
+//                ◇ 컴포넌트 이름(원본과 다르면 「모두에 반영」 · 「되돌리기」)
+//   SameChip     미니 도구 모음 끝 — 같은 부품이 더 있으면 「같은 것 n」(올리면 쪽에 점선 테). 고른 상태가 잠깐 머문 뒤에 선다
 //   compItems    우클릭 메뉴 — 인스턴스면 반영 · 되돌리기 · 분리, 아니면 「컴포넌트 만들기」(여러 개면 그룹으로 묶어서)
 //   CompInsert   리본 판 — 컴포넌트마다 실제 모양 미리 보기 · 이름 · 쓰는 곳 수. 누르면 넣고, 우클릭으로 이름 바꾸기 · 삭제
 //   2026.12.03 : 리본 판이 줄마다 이름 입력칸 · 넣기 · × 라 고르는 판이 아니라 편집 판처럼 보였다. 부품은 눈으로 고르니 모양을 앞에 둔다
@@ -44,7 +45,7 @@ export async function compAct(win: Window | null, slideId: string | undefined, w
 
 const Diamond = () => <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M6 1l5 5-5 5-5-5z" /></svg>;
 
-/** 미니 도구 모음 앞머리 — 고른 것이 컴포넌트 인스턴스면 그 이름, 같은 부품이 더 있으면 「같은 것 n」 */
+/** 미니 도구 모음 앞머리 — 고른 것이 컴포넌트 인스턴스면 그 이름 (같은 것 칩은 도구 줄 끝 SameChip) */
 export function SelChips({ win, info }: { win: React.MutableRefObject<Window | null>; info: SelInfo }) {
 	const t = useT();
 	const sid = useDeck((s) => s.deck?.slides[s.current]?.id);
@@ -64,36 +65,55 @@ export function SelChips({ win, info }: { win: React.MutableRefObject<Window | n
 		}, 180);
 		return () => { on = false; clearTimeout(h); };
 	}, [key, rev]);
-	const same = info.same ?? 0;
-	const hover = (on: boolean) => tell(win.current, { t: "sameHover", on });
-	// 칩에서 마우스가 떠나기 전에 고르면 점선 테가 남는다 — 지금 고른 것이 바뀌면 걷는다
-	const shown = useRef(false);
-	useEffect(() => () => { if (shown.current) hover(false); }, [same]);
-	if (!comp && !same) return null;
+	if (!comp) return null;
 	return (
 		<span className="fb-chips">
-			{comp && (
-				<span className={"fb-comp" + (drift ? " drift" : "")}>
-					<span className="name" title={`${t("compTitle")} · ${comp.name}`}><Diamond />{comp.name}</span>
-					{drift && <span className="note">{t("compDrift")}</span>}
-					{/* 반영 · 되돌리기는 파일을 쓰는 일이라 소유자 앱에서만 (공유 참여자는 「원본과 다름」만 본다) */}
-					{drift && !remote && (
-						<>
-							<button onClick={() => void compAct(win.current, sid, "push", t)} title={t("compPushHint")}>{t("compPushShort")}</button>
-							<button onClick={() => void compAct(win.current, sid, "reset", t)} title={t("compReset")}>{t("compResetShort")}</button>
-						</>
-					)}
-				</span>
-			)}
-			{same > 0 && (
-				<button className="fb-same" title={t("sameChipHint").replace("{n}", String(same))}
-					onMouseEnter={() => { shown.current = true; hover(true); }} onMouseLeave={() => { shown.current = false; hover(false); }}
-					onClick={() => { shown.current = false; cmdTo(win, "selectSame"); }}>
-					<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden><rect x="1" y="1" width="5" height="4" rx="1" /><rect x="8" y="1" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="1" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="8" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /></svg>
-					{t("sameChip").replace("{n}", String(same))}
-				</button>
-			)}
+			<span className={"fb-comp" + (drift ? " drift" : "")}>
+				<span className="name" title={`${t("compTitle")} · ${comp.name}`}><Diamond />{comp.name}</span>
+				{drift && <span className="note">{t("compDrift")}</span>}
+				{/* 반영 · 되돌리기는 파일을 쓰는 일이라 소유자 앱에서만 (공유 참여자는 「원본과 다름」만 본다) */}
+				{drift && !remote && (
+					<>
+						<button onClick={() => void compAct(win.current, sid, "push", t)} title={t("compPushHint")}>{t("compPushShort")}</button>
+						<button onClick={() => void compAct(win.current, sid, "reset", t)} title={t("compReset")}>{t("compResetShort")}</button>
+					</>
+				)}
+			</span>
 		</span>
+	);
+}
+
+/** 같은 것을 띄우기 전에 고른 상태가 머무는 시간 — 글을 누르면 상자가 먼저 골라지고(칩이 섬) 손을 떼면 글 고치기로 가(칩이 걷힘) 칩이 번쩍였다 */
+const SAME_DELAY = 250;
+
+/** 미니 도구 모음 끝 — 이 쪽에 같은 부품이 더 있으면 「같은 것 n」. 누르면 모두 고르고, 올리면 쪽에 점선 테.
+ *  2026.12.04 : 도구 줄 위 머리 줄에 혼자 서 있어 단추 하나에 한 줄을 다 썼고, 누를 때마다 줄이 생겼다 없어지며 도구 모음이 위아래로 튀었다 */
+export function SameChip({ win, info }: { win: React.MutableRefObject<Window | null>; info: SelInfo }) {
+	const t = useT();
+	const n = info.editing ? 0 : info.same ?? 0;
+	const at = JSON.stringify(info.target ?? null);
+	const [same, setSame] = useState(0);
+	const shownAt = useRef("");
+	// 처음 고른 것은 SAME_DELAY 뒤에 띄운다. 이미 떠 있는 칩의 수가 바뀌면 바로 따른다
+	useEffect(() => {
+		if (!n) { shownAt.current = ""; return setSame(0); }
+		if (shownAt.current === at) return setSame(n);
+		setSame(0);
+		const h = setTimeout(() => { shownAt.current = at; setSame(n); }, SAME_DELAY);
+		return () => clearTimeout(h);
+	}, [n, at]);
+	const hover = (on: boolean) => tell(win.current, { t: "sameHover", on });
+	// 칩에서 마우스가 떠나기 전에 고르면 점선 테가 남는다 — 지금 고른 것이 바뀌면 걷는다
+	const hovered = useRef(false);
+	useEffect(() => () => { if (hovered.current) { hovered.current = false; hover(false); } }, [same, at]);
+	if (!same) return null;
+	return (
+		<button className="fb-same" title={t("sameChipHint").replace("{n}", String(same))}
+			onMouseEnter={() => { hovered.current = true; hover(true); }} onMouseLeave={() => { hovered.current = false; hover(false); }}
+			onClick={() => { hovered.current = false; cmdTo(win, "selectSame"); }}>
+			<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden><rect x="1" y="1" width="5" height="4" rx="1" /><rect x="8" y="1" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="1" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="8" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /></svg>
+			{t("sameChip").replace("{n}", String(same))}
+		</button>
 	);
 }
 

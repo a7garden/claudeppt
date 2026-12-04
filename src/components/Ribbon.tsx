@@ -69,7 +69,7 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
-import { CompInsert, SelChips } from "./CompMenu";
+import { CompInsert, SameChip, SelChips } from "./CompMenu";
 import { pollHtml } from "../lib/polls";
 import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
@@ -369,7 +369,7 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbMini")}
 			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
 			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
-				{/* 고른 것이 무엇과 이어져 있는지 · 그 자리에서 할 일 — 컴포넌트 · 같은 것 (CompMenu.tsx · 2026.12.03) */}
+				{/* 고른 것이 무엇과 이어져 있는지 · 그 자리에서 할 일 — 컴포넌트는 머리 줄, 같은 것은 도구 줄 끝 (CompMenu.tsx · 2026.12.03) */}
 				<SelChips win={win} info={info} />
 				<Quick {...c} />
 				{onAsk && (
@@ -378,6 +378,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 						<span>{t("askEl")}</span>
 					</button>
 				)}
+				{/* 맨 끝에 둔다 — 늦게 서고 걷히므로 앞의 단추 자리가 움직이지 않는다 */}
+				<SameChip win={win} info={info} />
 			</div>
 		</div>
 	);
