@@ -21,7 +21,8 @@ import { create } from "zustand";
 import { api } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
-import { GRID_STEPS, useGrid } from "../lib/grid";
+import { useGrid } from "../lib/grid";
+import { guideItems } from "./Rulers";
 import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
 import { ask, tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
@@ -624,21 +625,8 @@ export function ViewTab({ t }: Ctx) {
 				</Col>
 				<Col>
 					<label className="rb-check"><input type="checkbox" checked={notes} onChange={toggleNotes} />{t("notes")}</label>
-					<button className="wide" aria-haspopup="menu" title={t("rbGridSet")} onClick={(e) => {
-						const st = useDeck.getState(), d = st.deck;
-						const g = d?.guides ?? { x: [], y: [] };
-						// 새 안내선은 쪽 가운데에 — 거기서 끌어 옮긴다 (PowerPoint 와 같다)
-						const add = (axis: "x" | "y") => { if (!d) return; guides.set(true); st.setGuides({ ...g, [axis]: [...g[axis], axis === "x" ? d.size.w / 2 : d.size.h / 2] }); };
-						openMenu(e, [
-							...GRID_STEPS.map((v) => ({ label: t("rbGridStep").replace("{v}", String(v)), checked: grid.step === v, run: () => grid.set({ step: v }) })),
-							"-" as const,
-							{ label: t("rbSnapGrid"), checked: grid.snap, run: () => grid.set({ snap: !grid.snap }) },
-							"-" as const,
-							{ label: t("rbGuideAddH"), run: () => add("y") },
-							{ label: t("rbGuideAddV"), run: () => add("x") },
-							{ label: t("rbGuidesClear"), danger: true, disabled: !g.x.length && !g.y.length, run: () => st.setGuides({ x: [], y: [] }) },
-						]);
-					}}><Icon><path d="M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></Icon>{t("rbGridSet")}<Caret /></button>
+					{/* 새 안내선은 쪽 가운데에(이미 있으면 1cm 옆) — 거기서 끌어 옮긴다. 무대 빈 곳 우클릭과 같은 항목 (Rulers.tsx guideItems) */}
+					<button className="wide" aria-haspopup="menu" title={t("rbGridSet")} onClick={(e) => openMenu(e, guideItems(t, null, true))}><Icon><path d="M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></Icon>{t("rbGridSet")}<Caret /></button>
 				</Col>
 			</Grp>
 			<Grp label={t("rbZoomGrp")}>

@@ -53,7 +53,7 @@ import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
 import { NotesPane, SlideShow, StageStatus, stageAt, startShow, useLiveZoom, useView, useWheelNav, zoomAnchor, zoomWheel } from "./Show";
-import { StageGuides, useSnapSync } from "./Rulers";
+import { gridKey, guideItems, StageGuides, useSnapSync } from "./Rulers";
 import { useGrid } from "../lib/grid";
 import { SectionHead, sectionItems, setViewMode, useSections } from "./Sections";
 import { FontReplaceDialog } from "./FontReplace";
@@ -641,6 +641,8 @@ export default function Workspace() {
 		const k = (e: KeyboardEvent) => {
 			const tgt = e.target as Element;
 			if (e.key === "F5") { showKey(e.shiftKey, e.altKey); e.preventDefault(); return; }
+			// Alt+F9 안내선 · Shift+F9 눈금선 (PowerPoint 와 같다 · Rulers.tsx)
+			if (e.key === "F9" && !e.ctrlKey && gridKey(e.altKey, e.shiftKey)) { e.preventDefault(); return; }
 			if (e.ctrlKey && !e.altKey && barKey(e.key)) { e.preventDefault(); return; }
 			if (tgt.closest?.("input, textarea, [contenteditable]") || e.ctrlKey || e.altKey || e.metaKey) return;
 			if (!toolKey(e.key) && !navKey(e.key)) {
@@ -1203,7 +1205,7 @@ function Stage() {
 			if (scrolls.current && canvas.current) return void canvas.current.scrollBy({ left: m.dx || 0, top: m.dy });
 			return wheel(m.dy, m.mode || 0);
 		}
-		if (now && m.t === "key") return void (m.key === "Escape" ? escKey() : m.key === "F5" ? showKey(!!m.shift) : m.bar ? barKey(m.key) : navKey(m.key) || toolKey(m.key));
+		if (now && m.t === "key") return void (m.key === "Escape" ? escKey() : m.key === "F5" ? showKey(!!m.shift) : m.key === "F9" ? void gridKey(!!m.alt, !!m.shift) : m.bar ? barKey(m.key) : navKey(m.key) || toolKey(m.key));
 		// 2026.11.30 : 같은 서식이면 다시 넣지 않는다 — 글을 고치는 동안 글자 하나 · 커서 한 칸마다 같은 것이 와서 무대 · 서식 띠가 통째로 다시 그려졌다
 		if (now && m.t === "sel") {
 			selNow.current = m.info;
@@ -1382,10 +1384,13 @@ function Stage() {
 		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
 		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
 		const sheet = !flow && canvas.current?.querySelector(".sheet");
-		if (!at && sheet) {
+		// 새 안내선을 둘 자리 — 쪽 밖(작업 영역)을 눌렀으면 축마다 쪽 끝으로 당긴다 (「눈금 및 안내선 › 세로 · 가로 안내선 추가」)
+		let gp: { x: number; y: number } | null = at;
+		if (sheet) {
 			const r = sheet.getBoundingClientRect();
 			const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
-			if (onSlide(x, y)) at = { x, y };
+			if (!at && onSlide(x, y)) at = { x, y };
+			gp ??= { x: Math.min(Math.max(x, 0), deck.size.w), y: Math.min(Math.max(y, 0), deck.size.h) };
 		}
 		const i = current;
 		// 글자를 고친 채 누른 우클릭 — 개체 메뉴 대신 글자 서식 (크기 · 자간 · 굵게 · 단락)
@@ -1439,7 +1444,11 @@ function Stage() {
 			"-",
 			// 링크 · 대체 텍스트 (2026.12.01) — PowerPoint 우클릭의 「링크」 · 「대체 텍스트 보기」 자리
 			...(sel ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
-		] : editing ? [pasteItem, { label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => cmd("selectAll") }] : [];
+		] : editing ? [
+			pasteItem, { label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => cmd("selectAll") },
+			// 빈 곳 우클릭 「눈금 및 안내선」 — 누른 자리에 세로 · 가로 안내선을 더한다 (PowerPoint 와 같다 · 2026.12.04)
+			"-", { label: t("rbGridSet"), sub: guideItems(t, gp) },
+		] : [];
 		openMenu(e, [
 			el ? { label: `${t("askEl")} · ${tagWord(el.tag)}`, run: () => askAbout(el.x, el.y, { tag: el.tag, text: el.text, path: el.path }) } : { label: t("mention"), run: () => st.mentionSlide(i + 1) },
 			...(at && !flow && !compare ? [{ label: t("pinHere"), run: () => pinAt(at.x, at.y) }] : []),

@@ -4073,6 +4073,8 @@
 		if (ctrl && !e.shiftKey && k === "m") { if (edit) edit.el.blur(); post({ t: "key", key: "newSlide", bar: true }); e.preventDefault(); return; }
 		// F5 · Shift+F5 는 슬라이드 쇼 (PowerPoint 와 같다) — 웹뷰가 슬라이드 창을 새로 고치지 않게 앱으로 넘긴다
 		if (e.key === "F5") { if (edit) edit.el.blur(); post({ t: "key", key: "F5", shift: e.shiftKey }); e.preventDefault(); return; }
+		// Alt+F9 안내선 · Shift+F9 눈금선 켜고 끄기 (PowerPoint 와 같다) — 앱이 한다
+		if (e.key === "F9" && !ctrl && (e.altKey || e.shiftKey)) { post({ t: "key", key: "F9", alt: e.altKey, shift: e.shiftKey }); e.preventDefault(); return; }
 		// Tab · Shift+Tab — 다음 · 앞 개체를 고른다 (PowerPoint 와 같다). 글을 고치는 중이면 글의 Tab 이다
 		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { flushNudge(); cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다

@@ -6,6 +6,8 @@
 //   안내선은 덱에 둔다 — deck.json guides { x: [세로 안내선의 x], y: [가로 안내선의 y] } (쪽 px). PowerPoint 도 안내선을 덱 파일에 두어
 //   팀원 · 지난 판 · 내보낸 PPTX 가 같은 안내선을 본다. 안내선을 옮기는 것도 고치기라 되돌리기 한 칸이다.
 //   켜고 끄기는 「안내선」 하나다 — 쪽 여백 테두리(PageGuides)와 끌어 만든 안내선을 함께 보이고, 보일 때만 끌기가 안내선에 붙는다.
+//   2026.12.04 : 안내선을 한 번도 만지지 않은 덱(guides 없음)은 쪽 가운데 가로 · 세로 안내선 둘을 보인다 (PowerPoint 와 같다).
+//   전에는 켜도 여백 점선만 보여 「안내선이 안 된다」로 읽혔다. 하나라도 옮기거나 지우면 그때 덱에 쓴다 · 모두 지우면 빈 목록으로 남긴다.
 //
 // 자리 셈은 PowerPoint 처럼 쪽 가운데가 0 이다 — 눈금자 숫자가 가운데에서 양쪽으로 커지고, 눈금선도 가운데에서 간격마다 긋는다.
 //
@@ -14,6 +16,7 @@
 //   CM · GRID_STEPS   1cm 의 쪽 px · 간격 고르기
 //   ticks         눈금자 눈금 — 배율에 따라 0.25 · 0.5 · 1 · 2 cm 마다
 //   snapAxis      한 축의 값을 가운데 기준 눈금에 붙인다 (rt.js 와 같은 셈)
+//   guideList · freeSpot   덱의 안내선(없으면 가운데 둘) · 새 안내선을 둘 빈자리
 //   guideXml · putGuides   PPTX presentation.xml 의 p15:sldGuideLst
 import { create } from "zustand";
 
@@ -59,6 +62,26 @@ export function snapAxis(v: number, origin: number, step: number, tol: number): 
 	if (!(step > 0)) return null;
 	const at = origin + Math.round((v - origin) / step) * step;
 	return Math.abs(at - v) <= tol ? at : null;
+}
+
+export type Guides = { x: number[]; y: number[] };
+
+/** 이 덱의 안내선 — 한 번도 만지지 않았으면(guides 없음) 쪽 가운데 세로 · 가로 하나씩 */
+export function guideList(g: Guides | undefined, w: number, h: number): Guides {
+	return g ?? { x: [w / 2], y: [h / 2] };
+}
+
+/** 새 안내선을 둘 자리 — v 에 이미 있으면 1cm 씩 비껴 빈자리로. 겹쳐 두면 하나로 합쳐져 더한 것이 안 보인다 */
+export function freeSpot(list: number[], v: number, len: number): number {
+	const taken = (p: number) => list.some((q) => Math.abs(q - p) < 1);
+	const at = Math.round(Math.min(Math.max(v, 0), len) * 2) / 2;
+	for (let k = 0; k < 40; k++) {
+		for (const p of k ? [at + k * CM, at - k * CM] : [at]) {
+			const r = Math.round(p * 2) / 2;
+			if (r >= 0 && r <= len && !taken(r)) return r;
+		}
+	}
+	return at;
 }
 
 /** 안내선 하나를 쪽 안 자리로 다듬는다 — 쪽 밖이면 null (끌어 내 놓으면 지운다) */
