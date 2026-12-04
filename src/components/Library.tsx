@@ -51,7 +51,7 @@ import { below, type MenuItem, openMenu } from "./ContextMenu";
 import IconPicker from "./IconPicker";
 import SharedDecks from "./SharedDecks";
 
-export type View = { k: "all" } | { k: "starred" } | { k: "shared" } | { k: "unfiled" } | { k: "trash" } | { k: "folder"; id: string };
+export type View = { k: "all" } | { k: "starred" } | { k: "shared" } | { k: "trash" } | { k: "folder"; id: string };
 const VIEW_KEY = "decko.home.view";
 const OPEN_KEY = "decko.home.open";
 const readJson = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || "") ?? d; } catch { return d; } };
@@ -177,7 +177,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const lang = useSettings((x) => x.s.lang);
 	const library = useSettings((x) => x.s.library);
 	const busy = useDeck((x) => x.busy);
-	const [view, setViewRaw] = useState<View>(() => readJson<View>(VIEW_KEY, { k: "all" }));
+	// 2026.12.04 : 「미분류」 보기를 걷었다 — 지난번에 그 보기로 닫았으면 모든 덱으로 연다
+	const [view, setViewRaw] = useState<View>(() => { const x = readJson<View>(VIEW_KEY, { k: "all" }); return (x.k as string) === "unfiled" ? { k: "all" } : x; });
 	const [open, setOpen] = useState<Set<string>>(() => new Set(readJson<string[]>(OPEN_KEY, [])));
 	const [q, setQ] = useState("");
 	const [sel, setSel] = useState<Set<string>>(new Set());
@@ -239,7 +240,6 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		const f = where.get(keyOf(it.dir)) ?? null;
 		if (v.k === "trash") return false;
 		if (v.k === "starred") return isStarred(c, it.dir);
-		if (v.k === "unfiled") return !f;
 		if (v.k === "folder") return f === v.id;
 		if (v.k === "shared") return isLive(it.dir);
 		return true;
@@ -289,8 +289,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		if (!f) return;
 		const n = counts.get(id) || 0;
 		const kids = childrenOf(c, id).length;
-		const up = f.parent ? folderName(f.parent) : t("libUnfiled");
-		if ((n || kids) && (await askIn(t("folderDelete"), t("folderDeleteAsk").replace("{name}", f.name).replace("{n}", String(n)).replace("{up}", up), [{ id: "ok", label: t("folderDelete"), primary: true }], t("cancel"))) !== "ok") return;
+		const ask = f.parent ? t("folderDeleteAsk").replace("{up}", folderName(f.parent)) : t("folderDeleteAskTop");
+		if ((n || kids) && (await askIn(t("folderDelete"), ask.replace("{name}", f.name).replace("{n}", String(n)), [{ id: "ok", label: t("folderDelete"), primary: true }], t("cancel"))) !== "ok") return;
 		setCatalog((x) => removeFolder(x, id));
 	};
 
@@ -490,7 +490,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		if (p.k === "folder") return to === "top" ? !!c.folders.find((f) => f.id === p.id)?.parent : to.startsWith("f:") && !within(c, to.slice(2), p.id) && c.folders.find((f) => f.id === p.id)?.parent !== to.slice(2);
 		if (to === "starred") return p.dirs.some((d) => !isStarred(c, d));
 		if (to === "trash") return true;
-		const f = to === "unfiled" || to === "top" ? null : to.slice(2);
+		const f = to === "top" ? null : to.slice(2);
 		return p.dirs.some((d) => folderOf(c, d) !== f);
 	};
 	const drop = (p: Payload, to: string) => {
@@ -503,7 +503,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		}
 		if (to === "starred") return starDecks(p.dirs, true);
 		if (to === "trash") { const ks = new Set(p.dirs.map(keyOf)); return void trash((items ?? []).filter((it) => ks.has(keyOf(it.dir)))); }
-		moveDecks(p.dirs, to === "unfiled" || to === "top" ? null : to.slice(2));
+		moveDecks(p.dirs, to === "top" ? null : to.slice(2));
 	};
 	const { drag, begin, moved, ghost } = useDragMove(accept, drop, (id) => toggleOpen(id, true));
 	const lifting = drag?.p.k === "decks" ? new Set(drag.p.dirs.map(keyOf)) : null;
@@ -540,9 +540,9 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		);
 	};
 	const crumbs = v.k === "folder" ? pathOf(c, v.id) : [];
-	const title = v.k === "all" ? t("libAll") : v.k === "starred" ? t("libStarred") : v.k === "unfiled" ? t("libUnfiled") : v.k === "shared" ? t("sharedDecks") : v.k === "trash" ? t("libTrash") : "";
+	const title = v.k === "all" ? t("libAll") : v.k === "starred" ? t("libStarred") : v.k === "shared" ? t("sharedDecks") : v.k === "trash" ? t("libTrash") : "";
 	const empty = needle ? t("searchEmpty").replace("{q}", q.trim())
-		: v.k === "starred" ? t("starredEmpty") : v.k === "unfiled" ? t("unfiledEmpty") : v.k === "trash" ? t("trashEmpty") : v.k === "folder" ? (subfolders.length ? "" : t("folderEmpty")) : v.k === "shared" ? "" : t("decksEmpty");
+		: v.k === "starred" ? t("starredEmpty") : v.k === "trash" ? t("trashEmpty") : v.k === "folder" ? (subfolders.length ? "" : t("folderEmpty")) : v.k === "shared" ? "" : t("decksEmpty");
 	// 휴지통 카드의 미리보기 · 원래 자리: 목록을 다시 읽을 때만 새로 만든다 (DeckThumb 은 item 이 같으면 다시 그리지 않는다)
 	const binThumb = useMemo(() => new Map((bin ?? []).map((x) => [x.id, { dir: x.path, deck: x.deck, modified: x.at } as LibItem])), [bin]);
 	const fromOf = (it: TrashItem) => (it.keep?.folder && c.folders.some((f) => f.id === it.keep!.folder) ? pathName(it.keep.folder) : "");
@@ -563,8 +563,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 					<button className="add" onClick={() => addFolder(null)} aria-label={t("folderNew")} title={t("folderNew")}><Ico d={ICON.plus} /></button>
 				</div>
 				<div className="side-tree" role="tree" aria-label={t("libFolders")} onContextMenu={(e) => openMenu(e, [{ label: t("folderNew"), run: () => addFolder(null) }])}>
-					{/* 폴더가 없으면 미분류가 곧 모든 덱이라 숨긴다 */}
-					{c.folders.length > 0 && nav({ k: "unfiled" }, t("libUnfiled"), <Ico d={ICON.inbox} />, counts.get(null) || 0, "unfiled")}
+					{/* 2026.12.04 : 「미분류」 줄을 걷었다(사용자: 폴더를 만들면 미분류가 생기는 게 거슬린다). 덱을 폴더 밖으로 꺼내려면
+					    「폴더」 머리에 끌어 놓거나 「이동 › 폴더 없음」을 고른다 */}
 					{childrenOf(c, null).map((f) => (
 						<FolderRow key={f.id} id={f.id} depth={0} c={c} v={v} open={open} counts={deep.n} over={drag?.over ?? null} lifting={drag?.p.k === "folder" ? drag.p.id : null}
 							renaming={renamingFolder} onRenamed={(id, name) => { setRenamingFolder(null); setCatalog((x) => renameFolder(x, id, name)); }}
