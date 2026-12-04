@@ -107,7 +107,7 @@ pub struct Hub {
 	roster: Mutex<Option<(std::time::Instant, Option<crate::trust::Roster>)>>,
 }
 
-/// 호스트가 올린 상태. turns 는 따로 — 글자가 흐르는 동안 바뀐 턴만 오간다
+/// 호스트가 올린 상태. turns 는 따로 — 글자가 흐르는 동안은 새로 붙은 글자만 와서 여기에 붙인다 (merge_grow)
 #[derive(Default)]
 struct Shared {
 	seq: u64,
@@ -405,16 +405,7 @@ impl Hub {
 				}
 			}
 			if let Some(t) = patch.get("turns") {
-				if let Some(order) = t.get("order").and_then(Value::as_array) {
-					s.order = order.iter().filter_map(|x| x.as_str().map(String::from)).collect();
-					let keep: std::collections::HashSet<String> = s.order.iter().cloned().collect();
-					s.turns.retain(|k, _| keep.contains(k));
-				}
-				for turn in t.get("put").and_then(Value::as_array).into_iter().flatten() {
-					if let Some(id) = turn.get("id").and_then(Value::as_str) {
-						s.turns.insert(id.to_string(), turn.clone());
-					}
-				}
+				apply_turns(&mut s, t);
 			}
 			s.seq += 1;
 			// 담당이 바뀌면 담당 쪽만 보는 사람에게 보일 쪽이 달라진다 — 그때도 통째로
@@ -551,6 +542,73 @@ impl Allow {
 	}
 }
 
+/// 턴 목록 · 통째 턴 · 답 조각을 쌓아 둔 상태에 반영한다. 조각은 이미 있는 턴에만 붙인다
+fn apply_turns(s: &mut Shared, t: &Value) {
+	if let Some(order) = t.get("order").and_then(Value::as_array) {
+		s.order = order.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+		let keep: std::collections::HashSet<String> = s.order.iter().cloned().collect();
+		s.turns.retain(|k, _| keep.contains(k));
+	}
+	for turn in t.get("put").and_then(Value::as_array).into_iter().flatten() {
+		if let Some(id) = turn.get("id").and_then(Value::as_str) {
+			s.turns.insert(id.to_string(), turn.clone());
+		}
+	}
+	for g in t.get("grow").and_then(Value::as_array).into_iter().flatten() {
+		if let Some(id) = g.get("id").and_then(Value::as_str) {
+			if let Some(turn) = s.turns.get_mut(id) {
+				merge_grow(turn, g);
+			}
+		}
+	}
+}
+
+/// 답 · 생각 글이 뒤에 붙은 조각을 쌓아 둔 턴에 붙인다. 없는 칸(phase · cost · error)은 null 이면 지운다
+fn merge_grow(turn: &mut Value, g: &Value) {
+	if let Some(add) = g.get("replyAdd").and_then(Value::as_str) {
+		let reply = turn.get("reply").and_then(Value::as_str).unwrap_or("").to_string();
+		if let Some(obj) = turn.as_object_mut() {
+			obj.insert("reply".into(), Value::String(format!("{reply}{add}")));
+		}
+	}
+	let think_add = g.get("thinkAdd").and_then(Value::as_str).map(str::to_string);
+	let tokens = g.get("tokens").filter(|n| !n.is_null()).cloned();
+	let clear_tokens = g.get("tokens").is_some_and(Value::is_null);
+	let step_end = g.get("stepEnd").cloned();
+	if think_add.is_some() || tokens.is_some() || clear_tokens || step_end.is_some() {
+		if let Some(last) = turn.get_mut("trail").and_then(Value::as_array_mut).and_then(|steps| steps.last_mut()).and_then(Value::as_object_mut) {
+			let think = last.get("k").and_then(Value::as_str) == Some("think");
+			if think {
+				if let Some(add) = think_add {
+					let text = last.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+					last.insert("text".into(), Value::String(format!("{text}{add}")));
+				}
+				if let Some(n) = tokens {
+					last.insert("tokens".into(), n);
+				} else if clear_tokens {
+					last.remove("tokens");
+				}
+			}
+			if let Some(end) = step_end {
+				if end.is_null() {
+					last.remove("end");
+				} else {
+					last.insert("end".into(), end);
+				}
+			}
+		}
+	}
+	let Some(obj) = turn.as_object_mut() else { return };
+	for k in ["status", "phase", "cost", "error", "startedAt", "endedAt"] {
+		let Some(v) = g.get(k) else { continue };
+		if v.is_null() {
+			obj.remove(k);
+		} else {
+			obj.insert(k.into(), v.clone());
+		}
+	}
+}
+
 /// 담당 쪽만 보는 사람의 몫 (2026.11.27) — 맡지 않은 쪽은 자리(id)만 남기고 내용(파일 · 제목)을 뺀다. 자리를 빼면 쪽 번호가 어긋나
 /// 그 사람의 「@3」이 소유자 쪽에서 다른 쪽을 가리킨다. 그 쪽의 의견 · 고치는 중 · 다시 그릴 표식 · 담당도 뺀다.
 /// 변경 기록 · 판 · 보류는 제목에 남의 쪽 일이 적혀 있어 보내지 않고, 대화는 그 사람이 보낸 턴만
@@ -588,6 +646,9 @@ fn limit_view(patch: &Value, name: &str, s: &Shared) -> Value {
 	if let Some(t) = p.get_mut("turns").and_then(Value::as_object_mut) {
 		if let Some(Value::Array(put)) = t.get_mut("put") {
 			put.retain(|x| by(Some(x)));
+		}
+		if let Some(Value::Array(grow)) = t.get_mut("grow") {
+			grow.retain(|x| by(Some(x)));
 		}
 		if let Some(Value::Array(order)) = t.get_mut("order") {
 			order.retain(|id| by(id.as_str().and_then(|id| s.turns.get(id))));
@@ -633,6 +694,9 @@ fn pool_view(patch: &Value, want: Option<&str>, s: &Shared) -> Value {
 	if let Some(t) = p.get_mut("turns").and_then(Value::as_object_mut) {
 		if let Some(Value::Array(put)) = t.get_mut("put") {
 			put.retain(|x| mine(x.get("session").and_then(Value::as_str)));
+		}
+		if let Some(Value::Array(grow)) = t.get_mut("grow") {
+			grow.retain(|x| mine(x.get("session").and_then(Value::as_str)));
 		}
 		if let Some(Value::Array(order)) = t.get_mut("order") {
 			order.retain(|id| mine(id.as_str().and_then(|id| s.turns.get(id)).and_then(|x| x.get("session")).and_then(Value::as_str)));
@@ -1036,7 +1100,8 @@ pub fn collab_info(app: AppHandle) -> Option<Info> {
 	hub(&app).map(|h| h.info())
 }
 
-/// 호스트 화면이 바뀐 상태를 올린다 — { set?: {키: 값}, turns?: { order?, put? }, reset? }
+/// 호스트 화면이 바뀐 상태를 올린다 — { set?: {키: 값}, turns?: { order?, put?, grow? }, reset? }
+/// grow 는 이미 있는 턴의 답 · 생각 글이 뒤에 붙은 조각이다. 쌓아 둔 턴에 붙이고, 보는 사람에게는 그 조각만 보낸다
 #[tauri::command]
 pub fn collab_publish(app: AppHandle, patch: Value) {
 	if let Some(h) = hub(&app) {
@@ -2154,6 +2219,47 @@ mod tests {
 		assert_eq!(a["reset"], true);
 		assert_eq!(a["set"]["away"], true);
 		assert!(a["set"]["deck"].is_null() && a["set"]["dir"] == "" && a["turns"]["order"] == json!([]));
+	}
+
+	#[test]
+	fn streamed_reply_appends_to_the_stored_turn() {
+		let mut s = Shared::default();
+		apply_turns(&mut s, &json!({ "put": [{ "id": "t1", "session": "s1", "reply": "안녕", "phase": "그리는 중", "trail": [{ "k": "think", "text": "생" }] }] }));
+		apply_turns(&mut s, &json!({ "grow": [{ "id": "t1", "replyAdd": "하세요", "thinkAdd": "각", "tokens": 4, "stepEnd": 9, "phase": null, "status": "done" }] }));
+		assert_eq!(s.turns["t1"]["reply"], "안녕하세요");
+		assert_eq!(s.turns["t1"]["trail"][0]["text"], "생각");
+		assert_eq!(s.turns["t1"]["trail"][0]["tokens"], 4);
+		assert_eq!(s.turns["t1"]["trail"][0]["end"], 9);
+		assert!(s.turns["t1"].get("phase").is_none(), "끝난 표시는 지운다");
+		assert_eq!(s.turns["t1"]["status"], "done");
+		apply_turns(&mut s, &json!({ "grow": [{ "id": "t9", "replyAdd": "조각" }] }));
+		assert!(s.turns.get("t9").is_none(), "없는 턴은 조각만으로 만들지 않는다");
+	}
+
+	#[test]
+	fn reply_fragments_stay_in_their_pool() {
+		let mut s = Shared::default();
+		s.set.insert("sessions".into(), json!([{ "key": "s1" }, { "key": "s2", "owner": "dev1" }]));
+		let patch = json!({ "turns": { "grow": [
+			{ "id": "t1", "session": "s1", "replyAdd": "소유자 답" },
+			{ "id": "t2", "session": "s2", "replyAdd": "팀원 답" }
+		] } });
+		let adds = |v: &Value| v["turns"]["grow"].as_array().unwrap().iter().map(|t| t["replyAdd"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+		assert_eq!(adds(&pool_view(&patch, Some(""), &s)), ["소유자 답"]);
+		assert_eq!(adds(&pool_view(&patch, Some("dev1"), &s)), ["팀원 답"]);
+		assert!(adds(&pool_view(&patch, None, &s)).is_empty());
+	}
+
+	#[test]
+	fn reply_fragments_stay_with_their_author() {
+		let s = Shared::default();
+		let patch = json!({ "turns": { "grow": [
+			{ "id": "t1", "by": "민수", "replyAdd": "내 답" },
+			{ "id": "t2", "by": "은지", "replyAdd": "남의 답" }
+		] } });
+		let grow = limit_view(&patch, "민수", &s)["turns"]["grow"].as_array().unwrap().clone();
+		assert_eq!(grow.len(), 1);
+		assert_eq!(grow[0]["replyAdd"], "내 답");
 	}
 
 	#[test]
