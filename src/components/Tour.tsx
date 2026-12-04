@@ -1,11 +1,16 @@
 // 따라 하기 — 제목 줄 「?」(도움말)를 누르면 지금 화면의 주요 자리를 차례로 비추고 말풍선으로 무엇을 하는 곳인지 알린다.
 // 2026.12.02 : 처음 만들었다. 처음 쓰는 사람이 어디서 무엇을 하는지 README 를 읽어야 알 수 있었다.
 //   저절로 뜨지 않는다 — 「?」를 누를 때만 돈다(지금 쓰는 사람의 화면을 바꾸지 않게).
+// 2026.12.04 : 처음 설치 뒤 처음 연 덱에서만 한 번 저절로 돈다 (useFirstTour · settings.toured).
+//   사용자: 「샘플 덱을 열고 나서 도움말 안내들이 최초에 한 번 실행이 되도록 해서 바로 안내부터 보고 시작할 수 있도록」.
+//   처음 설정의 「둘러보기로 시작」이 샘플 덱을 열면 이것이 이어 받는다. 이미 쓰던 사람(옛 설정)에게는 돌지 않는다.
 //   처음 화면과 덱 화면의 차례를 따로 두고, 지금 화면에 없는 자리(접힌 대화칸 · 공유 브라우저에서 빠진 단추 등)는 건너뛴다.
 //   자리는 화면의 고정된 이름(class · data 속성)으로 찾는다. 이름이 바뀌어 못 찾으면 그 걸음만 빠지고 나머지는 돈다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { type Key, useT } from "../lib/i18n";
+import { useSettings } from "../lib/settings";
+import { useDeck } from "../lib/store";
 
 interface Step { sel: string; title: Key; body: Key }
 
@@ -33,6 +38,27 @@ export const useTour = create<{ on: boolean; start: () => void; stop: () => void
 	start: () => set({ on: true }),
 	stop: () => set({ on: false }),
 }));
+
+/** 처음 한 번: on 이 켜지면(처음 설치 · 덱이 열림) 덱 화면이 다 그려지기를 기다려 따라 하기를 켠다.
+ *  켜는 순간 settings.toured 를 켠다. 건너뛰어도 다시 돌지 않는다(「?」로 언제든 다시 본다).
+ *  덱을 여는 중(쪽 목록 · 무대가 아직 없음 · 진행 막대)에 켜면 비출 자리를 못 찾아 걸음이 빠진다. 5초 안에 못 그리면 이번에는 넘긴다 */
+export function useFirstTour(on: boolean) {
+	useEffect(() => {
+		if (!on) return;
+		let n = 0, ready = 0;
+		const id = setInterval(() => {
+			const drawn = shown(document.querySelector(".rail")) && shown(document.querySelector(".stage-main")) && !useDeck.getState().busy;
+			// 두 번 이어 그려져 있으면(0.4초) 자리가 잡힌 것으로 본다. 처음 그린 순간에는 칸 너비가 아직 움직인다
+			ready = drawn ? ready + 1 : 0;
+			if (ready >= 2) {
+				clearInterval(id);
+				useSettings.getState().set((x) => ({ ...x, toured: true }));
+				useTour.getState().start();
+			} else if (++n > 25) clearInterval(id);
+		}, 200);
+		return () => clearInterval(id);
+	}, [on]);
+}
 
 const shown = (el: Element | null): el is HTMLElement => {
 	if (!(el instanceof HTMLElement)) return false;

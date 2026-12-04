@@ -5,6 +5,7 @@ import DropZone from "./components/DropZone";
 import { ExtLayer } from "./components/Extensions";
 import Home from "./components/Home";
 import Onboarding from "./components/Onboarding";
+import { useFirstTour } from "./components/Tour";
 import { PrintHost } from "./components/Print";
 import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
@@ -59,6 +60,9 @@ export default function App() {
 	// 처음 설정 (Onboarding.tsx · 2026.12.04). 처음 설치 뒤 처음 화면에서 한 번. 덱 창 · 협업 브라우저에는 띄우지 않는다.
 	// 「설정 › 일반 › 다시 보기」로 켜면 설정 창을 닫고 그 자리에 뜬다
 	const onboard = host && !onboarded && !open;
+	// 처음 설치 뒤 처음 연 덱(대개 샘플 「Decko 둘러보기」)에서 덱 화면 따라 하기를 한 번 저절로 켠다 (Tour.tsx useFirstTour)
+	const toured = useSettings((s) => s.s.toured);
+	useFirstTour(host && onboarded && !toured && open);
 	useEffect(() => { if (onboard) setSettings(false); }, [onboard]);
 	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 덱을 만든다
 	useEffect(() => { if (host) startRemote().catch((e) => console.error("제어 통로", e)); }, [host]);
