@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Deck } from "./deck";
 import { putFields, putNotesHf } from "./exportPptx";
-import { dateText, firstNumOf, handoutMasterXml, hfOf, notesHfOf, putFirstNum, putHandoutMaster, putNotesMasterHf, putNotesSlideHf, slideIndex } from "./headerFooter";
+import { dateText, firstNumOf, handoutMasterXml, hfOf, notesHfOf, putFirstNum, putHandoutMaster, putNotesMasterHf, putNotesSlideHf, slideIndex, slideRefKey, slideRefs } from "./headerFooter";
 import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 
@@ -37,6 +37,16 @@ describe("쪽 파일 자리", () => {
 		expect(slideIndex(d, "a.html")).toBe(0);
 		expect(slideIndex(d, "nope.html")).toBe(-1);
 		expect(slideIndex(d, "b.html")).toBe(1);
+	});
+	it("메모만 바뀌면 쪽 열쇠가 같고, 제목이 바뀌면 다르다", () => {
+		const a = deck({ slides: [{ id: "a", file: "a.html", title: "제목\n둘", notes: "1" }] });
+		const b = deck({ slides: [{ id: "a", file: "a.html", title: "제목\n둘", notes: "2" }] });
+		const c = deck({ slides: [{ id: "a", file: "a.html", title: "다른", notes: "1" }] });
+		expect(slideRefKey(a)).toBe(slideRefKey(b));
+		expect(slideRefKey(a)).not.toBe(slideRefKey(c));
+		expect(slideRefs(slideRefKey(a))).toEqual([{ id: "a", file: "a.html", title: "제목\n둘" }]);
+		expect(slideRefs("")).toEqual([]);
+		expect(slideRefs(slideRefKey(a))).toBe(slideRefs(slideRefKey(b)));
 	});
 });
 

@@ -114,6 +114,32 @@ export function slideIndex(deck: Deck, file: string): number {
 	return map.get(file) ?? -1;
 }
 
+const refKeyOf = new WeakMap<Deck, string>();
+/** 쪽 id · 파일 · 제목만 잇는다. 메모 · 머리글 · 상태처럼 차례와 무관한 칸이 바뀌어도 같은 문자열이라,
+ *  대화의 쪽 번호와 @ 고르기가 덱을 저장할 때마다 다시 그려지지 않는다 (2026.12.04).
+ *  제목에 줄바꿈이 있어도 JSON 이라 한 줄이 한 쪽이다. */
+export function slideRefKey(deck: Deck | null | undefined): string {
+	if (!deck) return "";
+	let k = refKeyOf.get(deck);
+	if (k == null) {
+		k = deck.slides.map((s) => JSON.stringify([s.id, s.file, s.title || ""])).join("\n");
+		refKeyOf.set(deck, k);
+	}
+	return k;
+}
+
+let refRows: { key: string; rows: { id: string; file: string; title: string }[] } = { key: "\u0000", rows: [] };
+/** slideRefKey 를 쪽 목록으로. 같은 열쇠는 같은 배열이라 의존성으로 써도 매 그리기마다 새로 생기지 않는다 */
+export function slideRefs(key: string): { id: string; file: string; title: string }[] {
+	if (key === refRows.key) return refRows.rows;
+	const rows = key ? key.split("\n").map((line) => {
+		const [id, file, title] = JSON.parse(line) as [string, string, string];
+		return { id, file, title };
+	}) : [];
+	refRows = { key, rows };
+	return rows;
+}
+
 /** 쪽 i 에 보일 머리글/바닥글. 아무것도 없으면 null. num 은 쪽 차례(숨긴 슬라이드도 센다 · PowerPoint 와 같다) */
 export function hfOf(deck: Deck, i: number, now = new Date()): { date?: string; dateField?: { fmt: number; lang: string }; num?: string; footer?: string } | null {
 	const ref = deck.slides[i];

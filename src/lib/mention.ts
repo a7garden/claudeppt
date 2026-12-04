@@ -46,7 +46,7 @@ export function typingMention(text: string, caret: number): { start: number; q: 
 }
 
 /** 고르기 창 후보 — 번호를 적으면 그 번호로 시작하는 쪽, 글을 적으면 제목에 그 글이 든 쪽. 비어 있으면 지금 쪽부터 */
-export function mentionCandidates(deck: Deck, q: string, current: number, limit = 8): Mention[] {
+export function mentionCandidates(deck: { slides: { id: string; file: string; title?: string }[] }, q: string, current: number, limit = 8): Mention[] {
 	const all = deck.slides.map((s, i) => ({ no: i + 1, id: s.id, file: s.file, title: s.title }));
 	const k = q.trim().toLowerCase();
 	if (!k) return [...all.slice(current), ...all.slice(0, current)].slice(0, limit);

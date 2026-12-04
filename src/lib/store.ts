@@ -736,9 +736,6 @@ const findCache = new Map<string, { rev: number; texts: string[] }>();
  *  모두 다시 그려지고, 공유 중이면 팀원에게 덱을 통째로 다시 보낸다. saveDeck 뒤 감시가 같은 deck.json 을 한 번 더 읽어 늘 겹쳤다 */
 const sameDeck = (a: Deck | null, b: Deck) => !!a && JSON.stringify(a) === JSON.stringify(b);
 
-/** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다 — 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
- *  뺀 쪽의 HTML 파일은 남으므로 deck.json 만 되쓰면 되살아난다. 되쓴 deck.json 은 감시가 목차로 다시 읽는다.
- *  2026.11.27 : 전에는 쪽을 지우면 되돌릴 길이 비교(C)의 「빠진 쪽」뿐이었고, Ctrl+Z 는 다른 쪽의 예전 손 편집을 되돌렸다 */
 /** 개체 틀의 안내 글 — 앱 언어로 (layouts.ts PH_PROMPT) */
 export const phPrompt = (n: PhName) => tNow((PH_PROMPT[n] ?? PH_PROMPT[baseName(n)] ?? "phBody") as Key);
 
@@ -754,7 +751,10 @@ export async function layoutSection(dir: string, deck: Deck, id: string): Promis
 	return isBuiltIn(id) ? layoutHtml(id, phPrompt, tpl) : tpl?.[id] ?? null;
 }
 
-/** also — deck.json 과 함께 바뀌는 다른 파일(레이아웃을 바꾼 쪽 HTML · theme.css). 바뀐 것을 모두 한 묶음 걸음으로 쌓는다.
+/** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다 — 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
+ *  뺀 쪽의 HTML 파일은 남으므로 deck.json 만 되쓰면 되살아난다. 되쓴 deck.json 은 감시가 목차로 다시 읽는다.
+ *  2026.11.27 : 전에는 쪽을 지우면 되돌릴 길이 비교(C)의 「빠진 쪽」뿐이었고, Ctrl+Z 는 다른 쪽의 예전 손 편집을 되돌렸다.
+ *  also — deck.json 과 함께 바뀌는 다른 파일(레이아웃을 바꾼 쪽 HTML · theme.css). 바뀐 것을 모두 한 묶음 걸음으로 쌓는다.
  *  2026.12.02 : 전에는 deck.json 만 쌓아, 레이아웃 변경을 Ctrl+Z 하면 목차의 레이아웃 이름만 돌아가고 쪽은 새 배치로 남았다 */
 function deckStep(get: () => S, change: () => Promise<void>, also: string[] = []) {
 	return serial(async () => {

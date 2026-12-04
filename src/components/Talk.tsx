@@ -21,6 +21,7 @@ import { type AppCmd, appCmd } from "../lib/appCmd";
 import { TAKE_EXT, attachName, isImage, isPdf, isPdfText, materialOf, pdfAsText, useAttach } from "../lib/attach";
 import { MaterialBox } from "./MaterialBox";
 import { type Key, tNow, useT } from "../lib/i18n";
+import { slideRefKey, slideRefs } from "../lib/headerFooter";
 import { isVersionQuery, mentionCandidates, mentionTokens, typingMention, versionCandidates, versionTokens } from "../lib/mention";
 import { CommentsButton } from "./Collab";
 import { Trail } from "./Trail";
@@ -289,7 +290,7 @@ function SessionList({ onClose }: { onClose: () => void }) {
 	const { pool, sessions, talkKey, all: allSessions, ownerOf } = usePoolSessions();
 	const turns = useDeck((s) => s.turns);
 	const bind = useDeck((s) => s.bind);
-	const deck = useDeck((s) => s.deck)!;
+	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
 	const team = useSettings((x) => x.s.collab.on);
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -306,7 +307,7 @@ function SessionList({ onClose }: { onClose: () => void }) {
 			{[...sessions].reverse().map((s) => {
 				const mine = turns.filter((x) => (x.session ?? allSessions[0]?.key) === s.key);
 				const last = mine.at(-1);
-				const nos = team ? deck.slides.map((x, i) => (bind[bindKey(pool, x.id)] === s.key ? i + 1 : 0)).filter((n) => n > 0) : [];
+				const nos = team ? refs.map((x, i) => (bind[bindKey(pool, x.id)] === s.key ? i + 1 : 0)).filter((n) => n > 0) : [];
 				// 대화는 번호보다 무엇을 시켰는지로 알아본다 — 첫 요청 한 줄
 				const first = mine.find((x) => x.request)?.request.replace(/\s+/g, " ");
 				const on = s.key === talkKey;
@@ -324,12 +325,11 @@ function SessionList({ onClose }: { onClose: () => void }) {
 	);
 }
 
-/** 턴 하나. memo — 글자가 흐르는 동안 바뀌는 것은 도는 턴 하나라 나머지 턴은 다시 그리지 않는다 (판 열기도 안에서 해 props 가 매번 새로 생기지 않게) */
 /** 덱에 넣지 못하고 보류한 변경 (2026.11.27 vcs.rs 「작업 사본」) — 그사이 같은 곳을 남이 고쳤다. 사람이 고르기 전에는 덱이 그대로다.
  *  고르는 것은 소유자 화면만 — 팀원 화면에는 알림만 보인다. 이미 다른 곳에서 풀었으면(보류 목록에 없으면) 감춘다 */
 function HeldBox({ held }: { held: NonNullable<Turn["held"]> }) {
 	const t = useT();
-	const deck = useDeck((s) => s.deck)!;
+	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
 	const live = useDeck((s) => s.holds.some((h) => h.name === held.name));
 	const [busy, setBusy] = useState(false);
 	const [sure, setSure] = useState(false);
@@ -339,7 +339,7 @@ function HeldBox({ held }: { held: NonNullable<Turn["held"]> }) {
 		try { await f(held.name); } finally { setBusy(false); setSure(false); }
 	};
 	const where = held.files.map((f) => {
-		const no = deck.slides.findIndex((s) => s.file === f) + 1;
+		const no = refs.findIndex((s) => s.file === f) + 1;
 		return no ? t("slideNo").replace("{n}", String(no)) : f.split("/").pop();
 	}).join(" · ");
 	const st = useDeck.getState();
@@ -358,9 +358,11 @@ function HeldBox({ held }: { held: NonNullable<Turn["held"]> }) {
 	);
 }
 
+/** 턴 하나. memo — 글자가 흐르는 동안 바뀌는 것은 도는 턴 하나라 나머지 턴은 다시 그리지 않는다 (판 열기도 안에서 해 props 가 매번 새로 생기지 않게).
+ *  쪽 번호는 id · 파일만 본다. 메모를 저장할 때마다 덱 객체가 바뀌어도 보이는 턴이 전부 다시 그려지지 않는다 (2026.12.04) */
 const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; head: boolean }) {
 	const t = useT();
-	const deck = useDeck((s) => s.deck)!;
+	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const refill = useDeck((s) => s.refill);
 	const restore = useDeck((s) => s.restore);
@@ -399,8 +401,8 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 	const files = useMemo(() => [...new Set(turn.tools.filter((x) => x.name === "Write" || x.name === "Edit" || x.name === "MultiEdit").map((x) => x.file).filter((f): f is string => !!f))], [turn.tools]);
 	const reads = turn.tools.filter((x) => x.name === "Read").length;
 	// 고친 파일은 쪽 번호로 — slides/sw3xe48.html 같은 내부 이름은 읽을 수 없다. 파일 이름 · 비용은 마우스를 올리면 보인다
-	const touched = files.map((f) => deck.slides.findIndex((s) => s.file === f) + 1).filter((n) => n > 0).sort((a, b) => a - b);
-	const others = files.filter((f) => f !== "deck.json" && !deck.slides.some((s) => s.file === f));
+	const touched = files.map((f) => refs.findIndex((s) => s.file === f) + 1).filter((n) => n > 0).sort((a, b) => a - b);
+	const others = files.filter((f) => f !== "deck.json" && !refs.some((s) => s.file === f));
 	const detail = [...files, reads ? `read ×${reads}` : "", turn.cost != null ? `$${turn.cost.toFixed(3)}` : ""].filter(Boolean).join("  ");
 	const live = turn.status === "running";
 	const changed = touched.length > 0 || others.length > 0;
@@ -451,18 +453,19 @@ const TurnView = memo(function TurnView({ turn, head: isHead }: { turn: Turn; he
 /** 요청 글의 @쪽 을 눌러 그 쪽으로 가는 칩으로 그린다. 지난 턴은 보낼 때 푼 쪽(id)을 따른다 — 그 뒤 순서가 바뀌어도 같은 쪽으로 간다.
  *  @v<n> 은 누르면 그 판을 무대에서 본다 */
 function Mentioned({ text, turn }: { text: string; turn?: Turn }) {
-	const deck = useDeck((s) => s.deck)!;
-	const versions = useDeck((s) => s.versions);
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const setPreview = useDeck((s) => s.setPreview);
 	const toks = [...mentionTokens(text).map((x) => ({ ...x, v: 0 })), ...versionTokens(text).map((x) => ({ start: x.start, end: x.end, from: 0, to: 0, v: x.n }))].sort((a, b) => a.start - b.start);
 	if (!toks.length) return <>{text}</>;
+	// 누르는 순간에만 목차를 본다. 그리는 동안 덱 · 판 목록을 구독하면 메모 저장 · 새 판마다 요청 글이 전부 다시 그려진다
 	const go = (no: number) => {
+		const slides = useDeck.getState().deck?.slides ?? [];
 		const id = turn?.mentions?.find((m) => m.no === no)?.id;
-		const i = id ? deck.slides.findIndex((s) => s.id === id) : no - 1;
-		if (i >= 0 && i < deck.slides.length) setCurrent(i);
+		const i = id ? slides.findIndex((s) => s.id === id) : no - 1;
+		if (i >= 0 && i < slides.length) setCurrent(i);
 	};
 	const goV = (n: number) => {
+		const versions = useDeck.getState().versions;
 		const hash = turn?.versionMentions?.find((m) => m.n === n)?.hash;
 		const c = versions.find((x) => (hash ? x.hash === hash : x.n === n));
 		if (c) setPreview(c);
@@ -517,7 +520,9 @@ function Composer() {
 	const allPins = useDeck((s) => s.pins);
 	const meName = useSettings((x) => x.s.me).trim();
 	const pins = useMemo(() => allPins.filter((p) => isMine(p, meName)), [allPins, meName]);
-	const deck = useDeck((s) => s.deck)!;
+	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
+	const sw = useDeck((s) => s.deck?.size.w ?? 0);
+	const sh = useDeck((s) => s.deck?.size.h ?? 0);
 	// 지금 대화에서 도는 턴 — 멈춤은 이 턴만. 다른 세션이 돌고 있어도 보낼 수 있다(기다리거나 함께 돈다)
 	const myRun = useDeck((s) => (s.talkKey ? s.runs[s.talkKey] : undefined));
 	const running = useDeck((s) => !!s.running);
@@ -577,7 +582,7 @@ function Composer() {
 	const versions = useDeck((s) => s.versions);
 	// 「@v…」 를 적는 중이면 판 고르기, 아니면 쪽 고르기
 	const vpick = !!pick && isVersionQuery(pick.q);
-	const cands = useMemo(() => (pick && !vpick ? mentionCandidates(deck, pick.q, current) : []), [pick, vpick, deck, current]);
+	const cands = useMemo(() => (pick && !vpick ? mentionCandidates({ slides: refs }, pick.q, current) : []), [pick, vpick, refs, current]);
 	const vcands = useMemo(() => (pick && vpick ? versionCandidates(versions, pick.q) : []), [pick, vpick, versions]);
 	const count = vpick ? vcands.length : cands.length;
 	const sense = (value: string, caret: number) => {
@@ -709,13 +714,13 @@ function Composer() {
 		e.preventDefault();
 		useAttach.getState().addBlobs(files);
 	};
-	const slideNo = (id: string) => deck.slides.findIndex((s) => s.id === id) + 1;
+	const slideNo = (id: string) => refs.findIndex((s) => s.id === id) + 1;
 	// 슬라이드 차례로 늘어놓는다 — 같은 쪽 안은 꽂은 차례
 	const trayGroups = useMemo(() => {
 		const m = new Map<string, typeof pins>();
 		for (const p of pins) m.set(p.slide, [...(m.get(p.slide) || []), p]);
 		return [...m.entries()].sort((a, b) => slideNo(a[0]) - slideNo(b[0]));
-	}, [pins, deck]);
+	}, [pins, refs]);
 	// 칩을 누르면 그 쪽으로 가서 무대의 핀 메모를 연다 — 의견은 가리킨 자리 곁에서 고친다
 	const openPin = (id: string, slide: string) => { setCurrent(slideNo(slide) - 1); usePinOpen.setState({ id }); };
 
@@ -775,7 +780,7 @@ function Composer() {
 				onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
 				onDrop={(e) => {
 					setDropping(false);
-					const no = deck.slides.findIndex((s) => s.id === e.dataTransfer.getData(SLIDE_MIME)) + 1;
+					const no = refs.findIndex((s) => s.id === e.dataTransfer.getData(SLIDE_MIME)) + 1;
 					if (!no) return;
 					e.preventDefault();
 					mentionSlide(no);
@@ -814,7 +819,7 @@ function Composer() {
 								onMouseEnter={() => setPick({ ...pick, sel: i })}>
 								<span className="mono">@{m.no}</span>
 								{/* 작은 미리보기 — 제목이 없는 쪽(가져온 덱에 흔하다)도 모양으로 가려 고르게 */}
-								<span className="pthumb" style={{ height: (64 * deck.size.h) / deck.size.w }}><PickThumb id={m.id} file={m.file} w={deck.size.w} h={deck.size.h} /></span>
+								<span className="pthumb" style={{ height: sw ? (64 * sh) / sw : undefined }}><PickThumb id={m.id} file={m.file} w={sw} h={sh} /></span>
 								<span className="title">{m.title || t("untitled")}</span>
 								{m.no === current + 1 && <span className="here">{t("here")}</span>}
 							</button>
@@ -887,7 +892,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 	scope: string[]; setScope: (f: (v: string[]) => string[]) => void; addScope: (tag: string) => void; toScope: React.MutableRefObject<boolean>;
 }) {
 	const t = useT();
-	const deck = useDeck((s) => s.deck)!;
+	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
 	const current = useDeck((s) => s.current);
 	const versions = useDeck((s) => s.versions);
 	const setCurrent = useDeck((s) => s.setCurrent);
@@ -912,9 +917,9 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 	};
 	// 칩 — 범위(글 밖)와, 요청칸에 직접 친 @ (글 안). 글 안 것은 × 가 글에서 뺀다
 	const inText = useMemo(() => [
-		...mentionTokens(text).filter((x) => x.from >= 1 && x.from <= deck.slides.length).map((x) => ({ start: x.start, end: x.end, from: x.from, to: x.to, v: 0 })),
+		...mentionTokens(text).filter((x) => x.from >= 1 && x.from <= refs.length).map((x) => ({ start: x.start, end: x.end, from: x.from, to: x.to, v: 0 })),
 		...versionTokens(text).filter((x) => versions.some((c) => c.n === x.n)).map((x) => ({ start: x.start, end: x.end, from: 0, to: 0, v: x.n })),
-	].sort((a, b) => a.start - b.start), [text, deck, versions]);
+	].sort((a, b) => a.start - b.start), [text, refs, versions]);
 	const parse = (tag: string) => {
 		const v = /^@[#v](\d+)$/.exec(tag);
 		if (v) return { from: 0, to: 0, v: +v[1] };
@@ -925,7 +930,7 @@ function ScopeLine({ text, setText, ta, scope, setScope, addScope, toScope }: {
 		...scope.map((tag) => ({ key: "s" + tag, ...parse(tag), drop: () => setScope((x) => x.filter((y) => y !== tag)) })),
 		...inText.map((x) => ({ key: "t" + x.start, ...x, drop: () => { setText((text.slice(0, x.start) + text.slice(x.end).replace(/^ /, "")).replace(/^ /, "")); requestAnimationFrame(() => ta.current?.focus()); } })),
 	];
-	const slideTitle = (no: number) => deck.slides[no - 1]?.title || "";
+	const slideTitle = (no: number) => refs[no - 1]?.title || "";
 	const label = (x: { from: number; to: number; v: number }) =>
 		x.v ? t("scopeVer").replace("{n}", String(x.v)) : x.from === x.to ? t("scopeSlide").replace("{n}", String(x.from)) : t("scopeSlides").replace("{a}", String(x.from)).replace("{b}", String(x.to));
 	/** 덱 전체 — 범위와 글 안의 @ 를 모두 걷는다 */

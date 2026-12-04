@@ -4,6 +4,7 @@
 // 대상은 파일 이름이 아니라 슬라이드 번호로 — 누르면 그 슬라이드로 간다.
 // 2026.12.01 : 보내고 첫 글자가 올 때까지 뛰는 점 하나만 보여, Claude 가 일하는지 멈췄는지 알 수 없었다.
 import { memo, useEffect, useState } from "react";
+import { slideRefKey, slideRefs } from "../lib/headerFooter";
 import { type Key, useT } from "../lib/i18n";
 import { useDeck, type Turn } from "../lib/store";
 import { type Row, type Verb, clock, openStep, rows, tally, verbOf } from "../lib/trail";
@@ -133,22 +134,22 @@ function RowView({ row, sec }: { row: Row; sec: (ms: number) => string }) {
 /** 도구 줄의 글 — 동사 · 대상(슬라이드 칩) · 찾은 말 · 고친 뒤 글 */
 function ToolText({ row, live, name }: { row: Extract<Row, { k: "tool" }>; live?: boolean; name?: string }) {
 	const t = useT();
-	const deck = useDeck((s) => s.deck);
+	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
 	const setCurrent = useDeck((s) => s.setCurrent);
 	const keys = VERB[row.verb];
 	const key = live ? keys[0] : keys[1];
 	const verb = key ? t(key) : name || "";
 	// 대상 — 쪽 파일은 슬라이드 번호(누르면 그 쪽으로), 덱 목차 · 공통 서식은 이름, 그 밖은 파일 이름
 	// 찾기는 찾은 말이 요점이다 — 찾은 폴더(slides)는 보이지 않는다
-	const byFile = (row.verb === "find" ? row.files.filter((f) => deck?.slides.some((s) => s.file === f)) : row.files).map((f) => {
-		const i = deck?.slides.findIndex((s) => s.file === f) ?? -1;
+	const byFile = (row.verb === "find" ? row.files.filter((f) => refs.some((s) => s.file === f)) : row.files).map((f) => {
+		const i = refs.findIndex((s) => s.file === f);
 		if (i >= 0) return { key: f, no: i + 1, label: t("slideNo").replace("{n}", String(i + 1)), go: () => setCurrent(i) };
 		if (f === "deck.json") return { key: f, label: t("trailDeck") };
 		if (f.endsWith(".css")) return { key: f, label: t("trailTheme") };
 		return { key: f, label: f.split("/").pop() || f };
 	});
 	// 턴 도구는 슬라이드 번호로 부른다 (그려 봄 · 점검함). 그 순간의 번호라 지금 목록과 어긋날 수 있어도 대개 같다
-	const byNo = row.nos.filter((n) => deck && n >= 1 && n <= deck.slides.length).map((n) => ({ key: "#" + n, no: n, label: t("slideNo").replace("{n}", String(n)), go: () => setCurrent(n - 1) }));
+	const byNo = row.nos.filter((n) => n >= 1 && n <= refs.length).map((n) => ({ key: "#" + n, no: n, label: t("slideNo").replace("{n}", String(n)), go: () => setCurrent(n - 1) }));
 	const targets = [...byFile, ...byNo];
 	const more = targets.length > 4 ? targets.length - 4 : 0;
 	// 슬라이드가 둘 이상이면 「슬라이드」를 한 번만 쓰고 번호 칩을 늘어놓는다 — 좁은 대화칸에서 「슬라이드 1 슬라이드 2 …」가 줄을 넘겼다
