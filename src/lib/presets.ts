@@ -54,6 +54,41 @@ const PRESETS: Preset[] = [
 			en: "- For a 5 to 10 minute talk. One message per slide; little text, set large.\n- Cover: the role applied for and the name, plus a one-line slogan with only one key word in the accent.\n- Career and experience: a horizontal timeline (year, organisation, one-line result) with accent dots and years.\n- Strengths: three strengths side by side, each with one line of supporting experience.\n- Results: one key number as large as the cover title, with one line of context below.\n- Last slide: one line on why this company, three things to do after joining, and contact details.\n- Separate areas with a faint fill (ink mixed in at 6%), never outlined boxes.",
 		},
 	},
+	// 2026.12.04 : 크기별 샘플: 카드뉴스(1:1 · 4:5) · 세로 발표(9:16). size 가 있어 같은 비율의 새 덱에서만 보인다 (formats.ts fitsSize).
+	//   글자 위계는 그 크기에서 휴대폰으로 읽히는 값으로 따로 잡았다(1080 쪽의 본문 34px 은 휴대폰 화면에서 약 11pt)
+	{
+		id: "rec-card-square", name: { ko: "카드뉴스 (정사각)", en: "Card news (square)" }, size: { w: 1080, h: 1080 },
+		font: "Pretendard", headFont: "", ink: "#191919", paper: "#FFFFFF", accent: "#C2410C",
+		palette: ["#0F766E", "#1E3A8A", "#78716C"],
+		scale: { display: { size: 92, weight: 800 }, title: { size: 60, weight: 800 }, subtitle: { size: 38, weight: 700 }, body: { size: 34, weight: 400 }, caption: { size: 24, weight: 400 } },
+		margin: 96, radius: 28, stroke: 2, shadow: "none", icon: "solid", imageStyle: "밝고 단순한 평면 일러스트, 흰 바탕, 주황 포인트",
+		guide: {
+			ko: "- SNS 카드뉴스. 한 장에 한 메시지, 글은 두세 줄 안으로 크게. 넘겨 보며 읽으니 장마다 첫눈에 읽혀야 한다.\n- 표지: 짧은 분류 꼬리표(강조색) · 두 줄 안의 큰 제목 · 아래에 계정 이름과 「넘겨 보기 →」.\n- 본문 장: 위에 장 제목 한 줄, 가운데에 핵심 하나(큰 숫자 · 요점 세 개 · 그림 하나 중 하나). 요점은 옅은 강조색 면 위에 번호와 함께.\n- 숫자는 표지 제목보다 크게, 강조색으로. 출처는 장 아래 캡션 크기로.\n- 마지막 장: 요약 한 줄 · 저장 · 공유 권유 · 계정. 모든 장 아래 오른쪽에 쪽 번호(2 / 6).\n- 6~10장. 표 · 긴 문단 · 작은 글자는 쓰지 않는다.",
+			en: "- Social media card news. One message per card, two or three lines at most, set large. Readers swipe, so each card must read at a glance.\n- Cover: a short accent tag, a large title within two lines, and the account name with \"Swipe →\" at the bottom.\n- Inner cards: one title line at the top and a single focus in the middle (a big number, three points, or one picture). Points sit on a light accent fill with their numbers.\n- Numbers larger than the cover title, in the accent. Sources at caption size at the bottom.\n- Last card: a one-line summary, a prompt to save and share, and the account. Card numbers (2 / 6) at bottom right on every card.\n- 6 to 10 cards. No tables, long paragraphs or small text.",
+		},
+	},
+	{
+		id: "rec-card-45", name: { ko: "카드뉴스 (세로 4:5)", en: "Card news (4:5)" }, size: { w: 1080, h: 1350 },
+		font: "Pretendard", headFont: "", ink: "#F5F7FA", paper: "#102033", accent: "#FFD43B",
+		palette: ["#7DD3FC", "#86EFAC", "#94A3B8"],
+		scale: { display: { size: 96, weight: 800 }, title: { size: 62, weight: 800 }, subtitle: { size: 40, weight: 700 }, body: { size: 36, weight: 400 }, caption: { size: 26, weight: 400 } },
+		margin: 96, radius: 28, stroke: 2, shadow: "none", icon: "solid", imageStyle: "어두운 남색 바탕의 선명한 평면 일러스트, 노란 포인트",
+		guide: {
+			ko: "- 세로 4:5 카드뉴스(피드에서 가장 크게 보이는 비율). 한 장에 한 메시지, 위에서 아래로 읽힌다.\n- 표지: 위에 짧은 꼬리표, 쪽 가운데보다 조금 아래에 큰 제목 두 줄, 맨 아래에 계정 · 「넘겨 보기 →」.\n- 본문 장: 위 3분의 1 에 장 제목, 아래 3분의 2 에 핵심 하나(큰 숫자 · 요점 셋 · 그림).\n- 강조는 노란 강조색 한 가지. 요점은 옅은 면 위에, 테두리 상자는 쓰지 않는다.\n- 마지막 장: 요약 · 저장 권유 · 계정. 모든 장 아래 오른쪽에 쪽 번호.",
+			en: "- 4:5 portrait card news (the largest ratio in a feed). One message per card, read top to bottom.\n- Cover: a short tag at the top, a large two-line title a little below the middle, the account and \"Swipe →\" at the bottom.\n- Inner cards: the card title in the top third, one focus in the lower two thirds (a big number, three points or a picture).\n- Only the yellow accent for emphasis. Points on a light fill, never outlined boxes.\n- Last card: summary, a prompt to save, the account. Card numbers at bottom right on every card.",
+		},
+	},
+	{
+		id: "rec-story-916", name: { ko: "세로 발표 (9:16)", en: "Vertical deck (9:16)" }, size: { w: 720, h: 1280 },
+		font: "Pretendard", headFont: "", ink: "#161616", paper: "#F4F1EA", accent: "#2B59C3",
+		palette: ["#C2410C", "#15803D", "#78716C"],
+		scale: { display: { size: 64, weight: 800 }, title: { size: 42, weight: 700 }, subtitle: { size: 28, weight: 600 }, body: { size: 24, weight: 400 }, caption: { size: 17, weight: 400 } },
+		margin: 56, radius: 18, stroke: 1.5, shadow: "none", icon: "line", imageStyle: "따뜻한 종이 바탕의 차분한 사진, 세로 구도",
+		guide: {
+			ko: "- 휴대폰 · 세로 모니터로 보는 세로 발표. 위에서 아래로 한 줄기로 읽힌다.\n- 표지: 위에 작은 날짜 · 분류, 가운데에 큰 제목 두 줄과 한 줄 부제, 아래 절반에 대표 그림.\n- 본문 쪽: 맨 위에 쪽 제목, 그 아래 요점을 세로로 쌓는다(번호는 강조색 큰 글자). 가로로 두 칸 넘게 나누지 않는다.\n- 차트는 쪽 너비를 다 쓰고 높이를 짧게. 표는 두 열까지.\n- 마지막 쪽: 한 줄 마무리와 연락처.",
+			en: "- A vertical deck viewed on phones or portrait monitors, read top to bottom in one stream.\n- Cover: a small date or tag at the top, a large two-line title and one-line subtitle in the middle, a key picture in the lower half.\n- Content slides: the title at the top, points stacked vertically below (numbers in large accent text). Never more than two columns side by side.\n- Charts use the full width and stay short. Tables at most two columns.\n- Last slide: one closing line and contact details.",
+		},
+	},
 ];
 
 /** 견본 글 — 표지 · 미리보기 쪽에 넣는다. 「발표 제목 · 핵심을 한 줄로」 같은 두루 쓰는 글로는 포트폴리오 샘플이 어떤 발표인지 보이지 않았다 (2026.12.03).
@@ -71,6 +106,18 @@ const SAMPLES: Record<string, Record<Lang, SampleText>> = {
 	"rec-interview-intro": {
 		ko: { title: "문제를 끝까지 파고드는 개발자", lines: ["3년 경력 · 프로젝트 7개", "핵심 성과는 숫자 하나로", "왜 이 회사인가"], cap: "지원 직무 · 백엔드 개발" },
 		en: { title: "A developer who digs to the root", lines: ["3 years · 7 projects", "One key number", "Why this company"], cap: "Applying for · backend developer" },
+	},
+	"rec-card-square": {
+		ko: { title: "겨울철 산불 예방 수칙", lines: ["라이터 · 성냥은 두고 갑니다", "쓰레기를 태우지 않습니다", "연기를 보면 119"], cap: "@계정 이름 · 넘겨 보기 →" },
+		en: { title: "Winter wildfire safety", lines: ["Leave lighters at home", "Do not burn waste", "See smoke? Call 119"], cap: "@account · Swipe →" },
+	},
+	"rec-card-45": {
+		ko: { title: "월급 관리 다섯 가지", lines: ["통장을 셋으로 나눕니다", "고정비부터 줄입니다", "비상금 석 달 치"], cap: "@계정 이름 · 넘겨 보기 →" },
+		en: { title: "Five money habits", lines: ["Split into three accounts", "Cut fixed costs first", "Three months of savings"], cap: "@account · Swipe →" },
+	},
+	"rec-story-916": {
+		ko: { title: "새 서비스 출시 계획", lines: ["왜 지금인가", "첫해 목표", "함께할 일"], cap: "2027 · 1분기" },
+		en: { title: "New service launch plan", lines: ["Why now", "Year-one goal", "What we need"], cap: "2027 · Q1" },
 	},
 };
 /** 샘플 id — 샘플 자신이거나, 샘플에서 들인 내 템플릿(rec-…-꼬리)이면 그 샘플 id */

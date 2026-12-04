@@ -1281,10 +1281,31 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .home-top { display: flex; flex-direction: column; padding: 40px 0 22px; }
 .home-top .home-warn { margin-bottom: 22px; }
 .brief { display: grid; gap: 10px; }
-.brief .line { display: flex; align-items: flex-end; gap: 14px; border-bottom: 1.5px solid var(--hair-2); padding-bottom: 10px; }
-.brief .line:focus-within { border-color: var(--text); }
-.brief textarea { flex: 1; resize: none; border: 0; background: transparent; outline: none; font-size: 26px; line-height: 1.35; font-weight: 500; letter-spacing: -0.01em; user-select: text; field-sizing: content; max-height: 40vh; min-height: 36px; }
-.brief textarea::placeholder { color: var(--faint); }
+/* 2026.12.04 : 내용 칸 · 제목 줄 · 단추 막대 세 줄로 나눴다 (Home.tsx Composer). 내용이 길어지면 글자 크기 · 줄 간격 · 굵기를 Composer 가 변수로 주고(contentSize), 바뀔 때 부드럽게 따라간다 */
+.brief > textarea { width: 100%; resize: none; border: 0; border-bottom: 1.5px solid var(--hair-2); padding: 0 0 10px; background: transparent; outline: none; font-size: var(--fs, 26px); line-height: var(--lh, 1.35); font-weight: var(--fw, 500); letter-spacing: -0.01em; user-select: text; field-sizing: content; max-height: 40vh; min-height: 46px; transition: font-size 0.28s ease, line-height 0.28s ease, border-color 0.12s; }
+.brief > textarea:focus { border-color: var(--text); }
+.brief > textarea::placeholder { color: var(--faint); }
+@media (prefers-reduced-motion: reduce) { .brief > textarea { transition: none; } }
+.brief .line { display: flex; align-items: center; gap: 8px; }
+.brief .line .send { margin-left: auto; }
+.brief .line .count { margin-left: auto; font: 11.5px var(--mono); color: var(--faint); }
+.brief .line .count + .send { margin-left: 12px; }
+/* 제목 줄: 내용을 적기 시작하면 펴진다. 제안은 자리 글이라 옅지만, 아무것도 없을 때의 안내 글보다는 진하게 */
+.title-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.2s ease, opacity 0.16s ease; }
+.title-fold.on { grid-template-rows: 1fr; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .title-fold { transition: none; } }
+.title-line { min-height: 0; overflow: hidden; display: flex; align-items: center; gap: 12px; }
+.title-line > label { flex: none; font-size: 12px; color: var(--faint); padding-top: 1px; }
+.title-line input { flex: 1; min-width: 0; height: 34px; border: 0; background: transparent; outline: none; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); user-select: text; }
+.title-line input::placeholder { color: var(--faint); font-weight: 400; }
+.title-line input.has-proposal::placeholder { color: var(--dim); font-weight: 600; }
+.title-state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); }
+.title-state kbd { font: 10px var(--mono); padding: 1px 5px; border-radius: 4px; outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--dim); }
+.title-state .dots { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: title-ask 1s ease-in-out infinite; }
+@keyframes title-ask { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .title-state .dots { animation: none; } }
+.title-line .again { flex: none; width: 26px; height: 26px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--faint); }
+.title-line .again:hover { color: var(--text); background: var(--hair); }
 /* 2026.11.30 : 자료 넣기 — 템플릿 칩과 같은 낮은 단추. 넣은 자료는 주제 줄 바로 밑에 요청칸 첨부와 같은 꼴로 늘어선다 */
 .brief .material { flex: none; height: 28px; padding: 0 10px 0 8px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12.5px; }
 .brief .material:hover { color: var(--text); background: var(--hair); }
@@ -1406,8 +1427,26 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s ease, opacity 0.18s ease; }
 .tpl-fold.on { grid-template-rows: 1fr; opacity: 1; }
 /* 고른 표지의 바깥 테두리(4px)가 열 밖으로 나가므로 그만큼 넓혀 자른다 */
-.tpl-fold > .tpl-pick { min-height: 0; overflow: hidden; padding: 0 4px; margin-inline: -4px; }
-.tpl-fold .tpl-head { padding-top: 20px; } /* 위 여백은 잘리는 안쪽에 둔다 — 바깥 상자에 두면 접혀도 남는다 */
+.tpl-fold > .tpl-pick-wrap { min-height: 0; overflow: hidden; padding: 0 4px; margin-inline: -4px; display: grid; gap: 18px; }
+.tpl-fold .size-pick { padding-top: 20px; } /* 위 여백은 잘리는 안쪽에 둔다: 바깥 상자에 두면 접혀도 남는다 */
+/* 크기 고르기 (2026.12.04 TplPick.tsx SizePick): 크기마다 실제 비율 사각형 · 이름 · 비율과 쓰임. 표지 줄보다 낮게 두어 템플릿이 주인공으로 남게 */
+.size-pick { display: grid; gap: 10px; }
+.size-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.size-tile { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; cursor: pointer; transition: outline-color 0.12s, background 0.12s; }
+.size-tile:hover { outline-color: var(--hair-2); background: var(--hair); }
+.size-tile.on { outline: 2px solid var(--text); outline-offset: -2px; }
+.size-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.size-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.size-tile .shape { flex: none; width: 46px; height: 40px; display: grid; place-items: center; }
+.size-tile .shape i { display: block; border: 1.5px solid var(--faint); border-radius: 3px; background: var(--hair); }
+.size-tile.on .shape i { border-color: var(--text); background: var(--hair-2); }
+.size-tile .txt { display: grid; gap: 1px; }
+.size-tile .txt b { font-size: 13px; font-weight: 600; color: var(--dim); }
+.size-tile.on .txt b, .size-tile:hover .txt b { color: var(--text); }
+.size-tile .txt span { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+/* 주제 줄의 크기 칩: 템플릿 칩과 같은 꼴, 그림 자리에 비율 사각형 */
+.size-chip .shape { width: 20px; height: 16px; display: grid; place-items: center; flex: none; }
+.size-chip .shape i { display: block; border: 1.5px solid currentColor; border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) { .tpl-fold { transition: none; } }
 /* 주제 줄 안의 템플릿 칩 — 접혀 있어도 고른 템플릿(작은 표지 · 이름)이 읽힌다 */
 .tpl-chip { flex: none; height: 28px; padding: 0 9px 0 6px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12.5px; }
@@ -1432,6 +1471,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-tile:has(input:focus-visible) .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tpl-tile .cover .bar { width: 22px; height: 3px; border-radius: 2px; }
 .tpl-tile .cover b { line-height: 1.25; letter-spacing: -0.01em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all; overflow-wrap: anywhere; }
+.tpl-tile .cover.tall b { -webkit-line-clamp: 4; } /* 세로 표지는 폭이 좁아 두 줄이면 제목이 거의 잘린다 */
 .tpl-tile .cover .sub { font-size: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tpl-tile .cover .dots { position: absolute; right: 9px; bottom: 8px; display: flex; gap: 3px; }
 .tpl-tile .cover .dots i { width: 6px; height: 6px; border-radius: 50%; }
@@ -2819,6 +2859,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .tpl-thumb { width: 72px; height: 40.5px; overflow: hidden; border-radius: 4px; outline: 1px solid var(--hair); }
 .tpl-thumb > span { display: block; width: 184px; transform: scale(0.3913); transform-origin: 0 0; pointer-events: none; }
 .tpl-thumb .cover { margin: 0; outline: 0; border-radius: 0 !important; }
+.tpl-thumb .tpl-tile { height: 104px; display: flex; justify-content: center; background: var(--well); } /* 크기를 정한 템플릿은 가운데에 제 비율로 · 2026.12.04 */
 .tpl-item .txt { display: grid; gap: 1px; min-width: 0; }
 .tpl-item .nm { font-size: 12.5px; line-height: 1.35; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .tpl-item:hover .nm, .tpl-item[aria-selected="true"] .nm { color: var(--text); }

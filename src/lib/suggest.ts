@@ -62,3 +62,77 @@ export function parseSuggestion(text: string): NameSuggestion {
 		: "";
 	return { name, notes };
 }
+
+// ── 새 덱 제목 제안 (2026.12.04) ──
+// 처음 화면에서 내용을 쓰다 멈추면 그 내용으로 덱 제목 한 줄을 받는다. 제목 칸을 채우지 않고 자리 글로 보이며, 비워 둔 채 시작하면 그 제안을 쓴다 (Home.tsx Composer).
+// 요청 글 첫 줄을 그대로 제목으로 쓰던 것을 바꿨다: 「~만들어 줘」 같은 부탁 말이 표지 제목이 됐다 (사용자)
+
+const TITLE_SYSTEM = (lang: "ko" | "en") => `You title a presentation before it is made, from what the author wrote about it.
+
+Reply with only this JSON, no prose, no tools:
+{"title":"<title>"}
+
+- Write it in ${lang === "ko" ? "Korean" : "English"}, unless the description is clearly in another language.
+- A real presentation title of 4 to 24 characters that names the subject (e.g. ${lang === "ko" ? "\"겨울철 산불 예방 수칙\", \"2027 상반기 영업 전략\"" : "\"Winter wildfire safety\", \"Sales plan for H1 2027\""}).
+- Never echo the request itself: no "make", "please", "slides", "presentation", "card news" or other words about the making.
+- Keep names, numbers and dates the author gave. No quotes, emoji or trailing punctuation. Do not use em dashes.`;
+
+let titleTurn: string | null = null;
+/** 묻는 중인 제목 제안을 멈춘다: 내용을 다시 고쳐 새로 묻거나 시작했을 때 */
+export const stopTitle = () => { if (titleTurn) api.claudeStop(titleTurn).catch(() => {}); titleTurn = null; };
+
+/** 내용 → 덱 제목 한 줄. 자료 이름이 있으면 함께 준다 (내용이 짧을 때 주제를 가늠하는 단서가 된다) */
+export async function suggestTitle(content: string, files: string[] = []): Promise<string> {
+	const s = useSettings.getState().s;
+	const { data } = await api.paths();
+	stopTitle();
+	const turn = "t" + Date.now().toString(36);
+	titleTurn = turn;
+	let result = "";
+	const un = await listen<{ turn: string; line: string }>("claude", (e) => {
+		if (e.payload.turn !== turn) return;
+		try { const m = JSON.parse(e.payload.line); if (m.type === "result") result = m.result || ""; } catch { /* 줄 하나가 깨져도 다음 줄은 읽는다 */ }
+	});
+	try {
+		const r = await api.claudeRun({
+			turn, dir: data, mode: "review", system: TITLE_SYSTEM(s.lang),
+			// 아주 긴 글은 앞 4000자면 주제가 드러난다
+			prompt: `Description:\n${content.trim().slice(0, 4000)}` + (files.length ? `\n\nAttached files: ${files.slice(0, 8).join(", ")}` : ""),
+			...engineRun(s), effort: "low",
+		});
+		if (titleTurn !== turn) throw new Error("stopped");
+		if (r.code !== 0 && !result) throw new Error(r.stderr.trim().split("\n").slice(-2).join(" ") || `exit ${r.code}`);
+	} finally {
+		un();
+		if (titleTurn === turn) titleTurn = null;
+	}
+	return parseTitle(result);
+}
+
+/** 엔진의 답을 읽는다: 한 줄 48자. 꼴이 틀리면 버린다 */
+export function parseTitle(text: string): string {
+	let v: any;
+	try { v = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || ""); } catch { throw new Error("bad title"); }
+	const title = typeof v?.title === "string" ? v.title.replace(/\s+/g, " ").replace(/^["'「『]+|["'」』.。!?]+$/g, "").trim().slice(0, 48) : "";
+	if (!title) throw new Error("bad title");
+	return title;
+}
+
+/** 지난번에 물은 내용과 견줘 제목을 다시 물을 만큼 달라졌는가: 처음이거나, 앞머리가 바뀌었거나, 길이가 4분의 1 넘게(24자 이상) 바뀌었을 때 */
+export function enoughChange(prev: string, now: string) {
+	if (!prev) return true;
+	if (prev === now) return false;
+	// 앞머리는 지난번 글 길이까지만 견준다: 짧은 글 뒤에 이어 쓴 것을 앞머리가 바뀐 것으로 보지 않게
+	const n = Math.min(40, prev.length);
+	if (prev.slice(0, n) !== now.slice(0, n)) return true;
+	return Math.abs(now.length - prev.length) >= Math.max(24, prev.length * 0.25);
+}
+
+/** 내용 칸 글자 크기: 80자까지 26px, 그 뒤로 길이가 두 배가 될 때마다 3.6px 씩 작아져 15px 에서 멈춘다. 줄바꿈 하나는 30자로 센다.
+ *  글이 작아질수록 줄 사이를 넓히고 굵기를 낮춘다: 큰 글의 빽빽한 줄 간격 · 500 굵기를 작은 글에 그대로 쓰면 긴 글이 덩어리로 보인다 */
+export function contentSize(text: string) {
+	const len = text.length + (text.match(/\n/g)?.length ?? 0) * 30;
+	const size = len <= 80 ? 26 : Math.max(15, 26 - 3.6 * Math.log2(len / 80));
+	const k = (26 - size) / 11;
+	return { size: Math.round(size * 10) / 10, line: Math.round((1.35 + 0.2 * k) * 100) / 100, weight: size > 19 ? 500 : 400 };
+}

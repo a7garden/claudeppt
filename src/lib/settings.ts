@@ -58,6 +58,9 @@ export interface Template {
 	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/source/original.pptx · 장표 폴더로 풀어 둠)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
 	 *  색 · 글꼴만 뽑는 「파일에서 추가」로는 원본 배치가 남지 않았다. 앱 데이터 폴더 기준 상대 경로 */
 	original?: string;
+	/** 이 템플릿을 그린 쪽 크기 (카드뉴스 · 세로 샘플 · 원본 PPTX): 같은 비율의 새 덱에서만 고른다 (formats.ts fitsSize · 2026.12.04).
+	 *  없으면 크기를 가리지 않는 템플릿이다: 1280×720 기준으로 그렸고, 다른 크기로 만들면 글자 크기 · 여백을 짧은 변 비율만큼 맞춘다 (fitTemplate) */
+	size?: { w: number; h: number };
 }
 
 /** 초대 링크를 내주는 길 — app: 앱끼리(p2p.rs) · office: 같은 사무실 망 브라우저(collab_lan) · internet: 어디서나 브라우저(tunnel.rs) */
@@ -153,6 +156,8 @@ export function normalizeTemplate(x: any): Template {
 	t.starter = Array.isArray(x?.starter) ? x.starter.filter((p: any) => typeof p?.title === "string" && typeof p?.html === "string" && /<section/i.test(p.html)).slice(0, 40).map((p: any) => ({ title: p.title.slice(0, 80), html: p.html })) : undefined;
 	if (!t.starter?.length) delete t.starter;
 	if (typeof t.original !== "string" || !/^templates\/[\w-]+\/(source\/)?original\.pptx$/.test(t.original)) delete t.original;
+	t.size = Number.isFinite(+x?.size?.w) && Number.isFinite(+x?.size?.h) && +x.size.w >= 100 && +x.size.h >= 100 ? { w: Math.round(+x.size.w), h: Math.round(+x.size.h) } : undefined;
+	if (!t.size) delete t.size;
 	return t;
 }
 
