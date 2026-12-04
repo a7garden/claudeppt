@@ -12,6 +12,7 @@
 // 2026.12.01 : 요청칸에서 ↑ ↓ 로 지난 요청을 꺼낸다(셸 · Claude Code 처럼). 「/」 로 시작하면 명령 창 — 새 대화 · 내보내기 · 점검 · 변경 기록 · 설정 · 슬라이드 쇼.
 //              목록에 없는 /명령은 글 그대로 Claude 에게 간다(격리를 끄면 내 스킬 · 명령이 받는다 · claude.rs 머리말).
 //              범위 줄은 한 줄을 지킨다. 좁은 대화칸에서 클립이 둘째 줄로 떨어졌다. 클립을 맨 앞에 두고, 칩이 넘치면 옆으로 민다.
+import { urlOk } from "../lib/urlAsk";
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -709,8 +710,10 @@ function Composer() {
 	// 내 Claude 를 쓰던 중 끊겼다 — 소유자 Claude 로 넘기지 않고 보내기를 막는다. 단추를 누르면 소유자 Claude 로 바꾼다
 	const runnerLost = remote && !ownOnly && mine.use && mine.seen && !hasRunner;
 	const can = (team || !running) && !needName && !offline && !runnerLost && !needRunner && (text.trim() || pins.length || attach.length);
-	const go = () => {
+	const go = async () => {
 		if (!can) return;
+		// 주소가 있는데 웹 찾기가 꺼져 있으면 묻는다 (urlAsk.ts · 2026.12.04). 묻는 동안 글은 그대로 칸에 있다
+		if (!(await urlOk(full))) return;
 		// 보내다 실패하면(그 사이 끊김 · 호스트 거절) 비웠던 글 · 첨부를 되살린다. 그새 새로 적은 글은 덮지 않는다
 		const was = { text, attach, scope };
 		send(full, attach).catch(() => {
