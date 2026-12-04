@@ -10,7 +10,7 @@
 //   「어제」는 따로 두지 않는다 — 한두 장짜리 묶음이 줄 하나를 통째로 차지해 아래로 길어졌다.
 //   폴더 수는 하위 폴더 안의 것까지 센다 · 폴더 타일에 든 수와 마지막으로 고친 때 · 카드의 폴더 표시는 경로 전체.
 // 2026.12.03 : 협업 표식 · 분류: 공유는 「누구와」가 궁금한 일이라 「공유」 딱지 대신 사람을 보인다.
-//   카드: 이 PC 에서 공유한 덱은 아래 줄 끝에 함께 쓴 사람 머리글자(catalog.ts hosted), 지금 공유 중이면 미리보기 위에 「공유 중 · n명」.
+//   카드: 지금 공유 중이면 미리보기 위에 「공유 중 · n명」, 아래 줄 끝에 들어와 있는 사람 머리글자. 공유가 끝나면 둘 다 사라진다 (2026.12.04).
 //   왼쪽 「공유 덱」은 「내가 공유함」(내 카드 그대로 · 공유 중인 것이 먼저)과 「나와 공유됨」(참여한 곳 · SharedDecks) 두 묶음이다.
 //   전에는 참여한 곳만 모여 내가 공유한 덱은 다른 카드와 구별되지 않았다.
 // 2026.12.03 : 폴더 아이콘(이모지). 나무 줄의 아이콘 자리에 마우스를 올리면 펼침 단추가 된다(노션). 펼침 단추 자리를 따로 비워 두니
@@ -31,7 +31,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, deckUrl, type LibItem, type TrashItem, type TrashKeep } from "../lib/api";
 import {
-	type Catalog, childrenOf, type Folder, flatTree, folderOf, forgetDirs, hideHosted, type Hosted, hostedOf, isStarred, keyOf, knownDirs, moveFolder, newFolder,
+	type Catalog, childrenOf, type Folder, flatTree, folderOf, forgetDirs, isStarred, keyOf, knownDirs, moveFolder, newFolder,
 	noteHosted, pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
 } from "../lib/catalog";
 import { readDeck, writeDeck } from "../lib/deck";
@@ -205,7 +205,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const live = useLiveShare();
 	const isLive = (dir: string) => !!live && keyOf(live.dir) === keyOf(dir);
 	// 「공유 덱 › 내가 공유함」은 지금 공유 중인 덱만 (2026.12.03 · 사용자: 공유를 닫은 덱이 공유 덱에 남아 있었다).
-	//   공유한 기록(hosted)은 지우지 않는다 — 모든 덱 카드의 함께 쓴 사람 표시 · 「공유 표시 지우기」가 그대로 쓴다
+	//   공유한 기록(hosted)은 지우지 않는다 — 카드 메뉴 「공유 표시 지우기」가 그대로 쓴다
 	const hostedN = items ? items.filter((it) => isLive(it.dir)).length : live ? 1 : 0;
 	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 덱으로
 	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared && !hostedN ? { k: "all" } : view;
@@ -454,7 +454,6 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 			{ label: t("deckReveal"), run: () => api.reveal(it.dir) },
 			"-",
 			// 공유한 기록만 지운다: 지금 공유 중이면 끄는 곳은 덱 안 「공유」다
-			...(hostedOf(c, it.dir) && !isLive(it.dir) ? [{ label: t("hostedForget"), run: () => setCatalog((x) => hideHosted(x, [it.dir])) }] : []),
 			...(inLib.has(keyOf(it.dir)) ? [] : [{ label: t("deckForget"), run: () => forget([it.dir]) }]),
 			{ label: t("deckTrash"), danger: true, run: () => void trash([it]) },
 		]);
@@ -712,7 +711,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 												{g && <h3 className="deck-group">{g[0]}<span className="c">{g[1]}</span></h3>}
 												<DeckCard it={it} t={t} lang={lang} selected={sel.has(k)} selecting={sel.size > 0} starred={isStarred(c, it.dir)}
 													folder={v.k !== "folder" && f ? pathName(f) : ""} folderIcon={f ? c.folders.find((x) => x.id === f)?.icon : undefined} lifting={!!lifting?.has(k)} renaming={renaming === it.dir}
-													hosted={hostedOf(c, it.dir)} live={live && isLive(it.dir) ? live.people : null}
+													live={live && isLive(it.dir) ? live.people : null}
 													onOpen={(e) => { if (moved.current) return; if (e.ctrlKey || e.metaKey || e.shiftKey || sel.size) pick(e, k); else openAny(it.dir); }}
 													onPick={(e) => pick(e, k)} onStar={() => starDecks([it.dir], !isStarred(c, it.dir))} onMenu={(e) => deckMenu(e, it)}
 													onRename={() => setRenaming(it.dir)} onRenamed={(title) => void rename(it.dir, title)}
@@ -859,8 +858,8 @@ function FIcon({ f, open }: { f?: Folder; open?: boolean }) {
 
 function DeckCard(p: {
 	it: LibItem; t: ReturnType<typeof useT>; lang: string; selected: boolean; selecting: boolean; starred: boolean; folder: string; folderIcon?: string; lifting: boolean; renaming: boolean;
-	/** hosted: 이 PC 에서 공유한 기록 · live: 지금 공유 중이면 들어와 있는 사람(없으면 빈 배열), 아니면 null */
-	hosted?: Hosted; live: string[] | null;
+	/** live: 지금 공유 중이면 들어와 있는 사람(없으면 빈 배열), 아니면 null */
+	live: string[] | null;
 	onOpen: (e: React.MouseEvent) => void; onPick: (e: React.MouseEvent) => void; onStar: () => void; onMenu: (e: React.MouseEvent | MouseEvent) => void;
 	onRename: () => void; onRenamed: (title: string) => void; onDrag: (e: React.PointerEvent) => void;
 }) {
@@ -869,10 +868,11 @@ function DeckCard(p: {
 	const title = titleOf(it);
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
-	// 함께 쓴 사람: 아래 줄 끝. 아직 아무도 들어오지 않았으면 사람 대신 공유 그림 하나
-	const people = p.hosted?.people ?? [];
-	const with_ = p.hosted && (
-		<span className="with" title={people.length ? t("sharedWith").replace("{names}", people.join(", ")) : t("sharedNoOne")}>
+	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만 — 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
+	//   (2026.12.04 · 사용자). 공유 중인데 아직 아무도 없으면 사람 대신 공유 그림 하나. 지난 기록(hosted)은 그대로 두고 쓰지 않는다
+	const people = p.live ?? [];
+	const with_ = p.live && (
+		<span className="with" title={people.length ? t("shareLiveWho").replace("{names}", people.join(", ")) : t("shareLiveNoOne")}>
 			{people.length ? <NameFaces names={people} /> : <Ico d={ICON.shared} />}
 		</span>
 	);
