@@ -180,6 +180,26 @@ pub fn unpack_deck(file: String, dest: String) -> Res<String> {
 }
 
 /// 탐색기에서 폴더를 연다. 파일이면 그 폴더를 열고 파일을 골라 둔다.
+/// 2026.12.04 : macOS 는 Finder(open, 파일이면 -R 로 골라 둔다), 그 밖은 xdg-open 으로 연다. 전에는 어디서나 explorer 를 불러 macOS 에서 늘 실패했다
+#[cfg(not(windows))]
+#[tauri::command]
+pub fn reveal(path: String) -> Res<()> {
+	let p = Path::new(&path);
+	#[cfg(target_os = "macos")]
+	{
+		let mut cmd = std::process::Command::new("open");
+		if p.is_file() { cmd.arg("-R"); }
+		cmd.arg(p).spawn().map_err(err)?;
+	}
+	#[cfg(not(target_os = "macos"))]
+	{
+		let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p };
+		std::process::Command::new("xdg-open").arg(dir).spawn().map_err(err)?;
+	}
+	Ok(())
+}
+
+#[cfg(windows)]
 #[tauri::command]
 pub fn reveal(path: String) -> Res<()> {
 	let p = Path::new(&path);
@@ -187,26 +207,17 @@ pub fn reveal(path: String) -> Res<()> {
 	if p.is_file() {
 		// 2026.12.04 : 경로에 빈칸이 있으면 .arg 가 「"/select,C:\a b\c.pdf"」로 통째 따옴표를 쳐 탐색기가 못 읽고 문서 폴더를 연다.
 		// 탐색기는 「/select,"경로"」 꼴만 읽어 따옴표를 직접 붙인다 (경로에 " 는 올 수 없다). 슬래시도 탐색기가 못 읽어 바꾼다
-		#[cfg(windows)]
-		{
-			use std::os::windows::process::CommandExt;
-			cmd.raw_arg(select_arg(&path));
-		}
-		#[cfg(not(windows))]
-		cmd.arg(p);
+		use std::os::windows::process::CommandExt;
+		cmd.raw_arg(select_arg(&path));
 	} else {
 		cmd.arg(p);
 	}
-	#[cfg(windows)]
 	let before = explorer::windows();
 	cmd.spawn().map_err(err)?;
 	// 2026.12.04 : 새 탐색기 창은 이미 떠 있는 explorer.exe 가 열어, 앞으로 나올 권한이 없어 앱 뒤에 열리고 작업 표시줄만 깜빡였다
 	// (AllowSetForegroundWindow 로 권한을 넘겨도 마찬가지였다). 방금 눌린 앱은 앞 창을 바꿀 수 있어, 새 창을 찾아 직접 앞으로 꺼낸다
-	#[cfg(windows)]
-	{
-		let folder = if p.is_file() { p.parent() } else { Some(p) }.and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned());
-		std::thread::spawn(move || explorer::raise(before, folder));
-	}
+	let folder = if p.is_file() { p.parent() } else { Some(p) }.and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned());
+	std::thread::spawn(move || explorer::raise(before, folder));
 	Ok(())
 }
 
@@ -285,7 +296,9 @@ pub fn open_pdf(path: String) -> Res<()> {
 	if !p.is_file() || !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
 		return Err("PDF 파일이 아니다".into());
 	}
-	std::process::Command::new("explorer").arg(p).spawn().map_err(err)?;
+	// 기본 PDF 프로그램으로 연다: Windows 탐색기 · macOS open · 그 밖 xdg-open
+	let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+	std::process::Command::new(opener).arg(p).spawn().map_err(err)?;
 	Ok(())
 }
 

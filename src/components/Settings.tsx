@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Detected, type EngineModel, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
+import { api, type Detected, type EngineModel, join, type RemoteInfo, type SkillSpot, type Tool } from "../lib/api";
 import { type Key, useT } from "../lib/i18n";
 import { withOld } from "../lib/legacy";
 import { themeCss, themeVars } from "../lib/deck";
@@ -186,7 +186,7 @@ function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 		const p = await open({ directory: true, title: t("skillAddDir") });
 		if (typeof p !== "string") return;
 		// 고른 것이 스킬 모음 폴더면 그 안에 decko 를 만든다. decko 폴더 자신을 골랐으면 그대로
-		const dir = /[\\/]decko$/i.test(p) ? p : p.replace(/[\\/]+$/, "") + "\\decko";
+		const dir = /[\\/]decko$/i.test(p) ? p : join(p, "decko");
 		if ((spots ?? []).some((x) => x.dir.toLowerCase() === dir.toLowerCase())) return;
 		set((x) => ({ ...x, remote: { ...x.remote, skillDirs: [...x.remote.skillDirs, dir] } }));
 		await run(() => api.skillInstall(dir));
