@@ -524,7 +524,10 @@ function Templates({ onClose }: { onClose: () => void }) {
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
 				{/* 크기를 정한 템플릿(카드뉴스 · 세로)은 16:9 칸 가운데에 제 비율로 (2026.12.04) */}
-				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={x.size ? coverBox(x.size, { w: 184, h: 104 }) : undefined} /></span></span>
+				{/* 세로 템플릿(이력서 · A4 세로 · 9:16)은 가로 칸에 작게 넣지 않고 세로 표지 그대로 (2026.12.04 · 사용자) */}
+				{x.size && x.size.h > x.size.w
+					? <span className="tpl-thumb tall" aria-hidden style={{ width: Math.round(coverBox(x.size).w * TALL_K) }}><span className="tpl-tile" style={{ width: coverBox(x.size).w }}><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={coverBox(x.size)} /></span></span>
+					: <span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={x.size ? coverBox(x.size, { w: 184, h: 104 }) : undefined} /></span></span>}
 				<span className="txt">
 					<span className="nm">{x.name || t("untitled")}</span>
 					{meta && <span className="meta">{meta}</span>}
@@ -580,7 +583,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 							{peek && s.sampleEdits?.[peek.id] && <button className="tpl-reset" onClick={() => set((x) => { const { [peek.id]: _, ...rest } = x.sampleEdits || {}; return { ...x, sampleEdits: rest }; })} title={t("tplRecResetHint")}>{t("tplRecReset")}</button>}
 						</div>
 					</div>
-					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}>{sh.original ? <span className="specimen orig"><Cover tpl={sh} title={sh.name} /></span> : <Specimen sh={sh} />}</div>
+					<div className="tpl-side" title={t("tplPreviewNote")} aria-label={t("tplPreview")}>{sh.original ? <span className="specimen orig"><Cover tpl={sh} title={sh.name} /></span> : sh.size && sh.size.h > sh.size.w && sh.starter?.length ? <TallPreview sh={sh} /> : <Specimen sh={sh} />}</div>
 				</div>
 				{!!sh.starter?.length && <StarterStrip sh={sh} />}
 
@@ -661,6 +664,23 @@ function Templates({ onClose }: { onClose: () => void }) {
  *  2026.12.01 : 「Aa 가나 123」 과 빈 상자 셋이던 것을 바꿨다 — 글자 위계 · 여백을 고쳐도 견본이 따라 바뀌지 않았다 */
 /** 시작 쪽 미리보기 — 이 템플릿으로 새로 만들면 깔리는 쪽들을 작게 늘어놓는다 (starters.ts · 2026.12.03).
  *  쪽 HTML 을 지금 템플릿 값의 theme.css 와 함께 그려, 색 · 글꼴 · 여백을 고치면 바로 따라 바뀌는 것을 보인다 */
+/** 목록의 세로 표지: 표지 상자(높이 136)를 54px 높이로 줄인다 */
+const TALL_K = 54 / 136;
+
+/** 세로 템플릿(이력서 · A4 세로)의 미리보기 — 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
+function TallPreview({ sh }: { sh: Template }) {
+	const size = sh.size!;
+	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);
+	const box = coverBox(size, { w: 192, h: 272 });
+	const k = box.w / size.w;
+	return (
+		<span className="specimen tall" aria-hidden style={{ width: box.w, height: box.h }}>
+			<iframe sandbox="" tabIndex={-1} style={{ width: size.w, height: size.h, transform: `scale(${k})` }} srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}
+body{overflow:hidden}</style>${sh.starter![0].html}`} />
+		</span>
+	);
+}
+
 function StarterStrip({ sh }: { sh: Template }) {
 	const t = useT();
 	// 템플릿을 그린 쪽 크기로 (카드뉴스 · 세로 샘플 · 2026.12.04). 16:9 칸에 넣으면 아래가 잘렸다. 높이 90 에 맞춰 줄인다
