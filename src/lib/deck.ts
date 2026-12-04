@@ -34,7 +34,13 @@ export const FORMAT = "decko/1";
 /** layout — 이 쪽을 만든 슬라이드 레이아웃 (layouts.ts). 제목 슬라이드(머리글/바닥글의 「제목 슬라이드에는 표시 안 함」) · 새 슬라이드의 틀을 정한다 */
 /** hideBg — 「배경 그래픽 숨기기」: 마스터 · 레이아웃 그림을 이 쪽 뒤에 깔지 않는다 (layer.ts · PPTX showMasterSp="0") · 2026.12.02 */
 /** status — 이 쪽의 검토 상태 (Figma 「Ready for dev」 · 2026.12.03). 작성 중 · 검토 요청 · 확정. 쪽 목록에 표가 서고, 확정한 쪽은 Claude 가 짚어 말하지 않으면 고치지 않는다 (prompt.ts) */
-export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean; status?: SlideStatus }
+/** size: 이 쪽만 다른 크기 (2026.12.04). 없으면 덱 크기. 쪽 파일의 <section class="slide"> 에도 같은 width · height 를 인라인으로 적는다(slideSizeHtml) */
+export interface SlideRef { id: string; file: string; title?: string; notes?: string; hidden?: boolean; skip?: boolean; transition?: Transition; hf?: HeaderFooter; layout?: string; hideBg?: boolean; status?: SlideStatus; size?: { w: number; h: number } }
+
+/** 이 쪽의 크기: 쪽마다 정한 크기(ref.size), 없으면 덱 크기 (2026.12.04 슬라이드마다 다른 크기) */
+export const slideSize = (deck: Pick<Deck, "size">, ref?: Pick<SlideRef, "size"> | null): { w: number; h: number } => ref?.size ?? deck.size;
+/** 덱 크기와 다른 크기의 쪽이 있는가: 내보내기 안내 · PPTX 가 본다 */
+export const mixedSizes = (deck: Pick<Deck, "size" | "slides">) => deck.slides.some((x) => x.size && (x.size.w !== deck.size.w || x.size.h !== deck.size.h));
 export type SlideStatus = "draft" | "review" | "done";
 export const SLIDE_STATUSES: SlideStatus[] = ["draft", "review", "done"];
 

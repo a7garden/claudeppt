@@ -5,13 +5,14 @@
 //   imagePdf    JPEG 쪽 그림들 → PDF 바이트. 라이브러리 없이 쓴다 — 그림만 담는 PDF 는 객체 다섯 갈래뿐이다
 //   snapSlide   쪽 하나를 화면 밖 창에 그려 굽는다(rt.js snapshot) — PNG 데이터 주소. 인쇄(print.ts)도 쓴다
 //   slidesPdf   덱의 쪽을 구워 JPEG 로 바꿔 imagePdf 로. 숨긴 슬라이드는 뺀다 (PowerPoint 의 PDF 와 같다)
-import type { Deck } from "./deck";
+import { type Deck, slideSize } from "./deck";
 import { ask, offscreen } from "./frames";
 
 const enc = new TextEncoder();
 
 /** 쪽마다 JPEG 하나를 쪽 크기(pt)에 꽉 차게. title 은 문서 속성 제목 */
-export function imagePdf(pages: { jpeg: Uint8Array; w: number; h: number }[], pw: number, ph: number, title = ""): Uint8Array {
+/** pw · ph 는 쪽 크기(pt). 쪽마다 다르면 그 쪽의 pw · ph 를 쓴다 (2026.12.04 쪽마다 다른 크기) */
+export function imagePdf(pages: { jpeg: Uint8Array; w: number; h: number; pw?: number; ph?: number }[], pw: number, ph: number, title = ""): Uint8Array {
 	const parts: Uint8Array[] = [];
 	const offsets: number[] = [];
 	let size = 0;
@@ -33,8 +34,9 @@ export function imagePdf(pages: { jpeg: Uint8Array; w: number; h: number }[], pw
 	obj(3, `<< /Title ${hex(title)} /Producer (Decko) >>`);
 	pages.forEach((pg, i) => {
 		const n = 4 + i * 3;
-		obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(pw)} ${f(ph)}] /Resources << /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
-		const draw = enc.encode(`q ${f(pw)} 0 0 ${f(ph)} 0 0 cm /Im0 Do Q`);
+		const W = pg.pw ?? pw, H = pg.ph ?? ph;
+		obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(W)} ${f(H)}] /Resources << /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
+		const draw = enc.encode(`q ${f(W)} 0 0 ${f(H)} 0 0 cm /Im0 Do Q`);
 		obj(n + 1, [draw], `<< /Length ${draw.length} >>`);
 		obj(n + 2, [pg.jpeg], `<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>`);
 	});
@@ -66,7 +68,9 @@ async function toJpeg(png: string): Promise<{ jpeg: Uint8Array; w: number; h: nu
 
 /** 쪽 하나를 scale 배로 굽는다 — PNG 데이터 주소 */
 export async function snapSlide(deck: Deck, projectId: string, file: string, scale: number): Promise<string> {
-	const { win, dispose } = await offscreen(projectId, file, deck.size.w, deck.size.h);
+	// 그 쪽의 크기로 (쪽마다 다른 크기 · 2026.12.04)
+	const sz = slideSize(deck, deck.slides.find((s) => s.file === file));
+	const { win, dispose } = await offscreen(projectId, file, sz.w, sz.h);
 	try {
 		const r: any = await ask(win, { t: "snapshot", scale }, 60000);
 		if (r.error) throw new Error(`${file}: ${r.error}`);
@@ -77,10 +81,11 @@ export async function snapSlide(deck: Deck, projectId: string, file: string, sca
 /** 덱 → 쪽 그림 PDF. 숨긴 슬라이드 · 자리만 받은 쪽(공유 덱에서 담당이 아닌 쪽)은 뺀다 */
 export async function slidesPdf(deck: Deck, projectId: string, progress: (i: number, n: number) => void): Promise<Uint8Array> {
 	const list = deck.slides.filter((s) => !s.skip && s.file);
-	const pages: { jpeg: Uint8Array; w: number; h: number }[] = [];
+	const pages: { jpeg: Uint8Array; w: number; h: number; pw: number; ph: number }[] = [];
 	for (let i = 0; i < list.length; i++) {
 		progress(i, list.length);
-		pages.push(await toJpeg(await snapSlide(deck, projectId, list[i].file, 2)));
+		const sz = slideSize(deck, list[i]);
+		pages.push({ ...(await toJpeg(await snapSlide(deck, projectId, list[i].file, 2))), pw: sz.w * 0.75, ph: sz.h * 0.75 });
 	}
 	progress(list.length, list.length);
 	return imagePdf(pages, deck.size.w * 0.75, deck.size.h * 0.75, deck.title);

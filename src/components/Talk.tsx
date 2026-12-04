@@ -33,6 +33,7 @@ import { SKETCH_ICON } from "./RibbonTabs";
 import { startShow } from "./Show";
 import { useSettings } from "../lib/settings";
 import { bindKey, inPool, isMine, me, sessionBy, type Turn, useDeck, usePinHot, usePinOpen } from "../lib/store";
+import { slideSize } from "../lib/deck";
 import { MARK_GLYPH, pointed } from "../lib/markup";
 import { HScroll } from "./HScroll";
 import { noteDraft } from "../lib/updater";
@@ -537,8 +538,9 @@ function Composer() {
 	const meName = useSettings((x) => x.s.me).trim();
 	const pins = useMemo(() => allPins.filter((p) => isMine(p, meName)), [allPins, meName]);
 	const refs = slideRefs(useDeck((s) => slideRefKey(s.deck)));
-	const sw = useDeck((s) => s.deck?.size.w ?? 0);
-	const sh = useDeck((s) => s.deck?.size.h ?? 0);
+	// 지금 쪽의 크기 (쪽마다 다른 크기 · 2026.12.04)
+	const sw = useDeck((s) => (s.deck ? slideSize(s.deck, s.deck.slides[s.current]).w : 0));
+	const sh = useDeck((s) => (s.deck ? slideSize(s.deck, s.deck.slides[s.current]).h : 0));
 	// 지금 대화에서 도는 턴 — 멈춤은 이 턴만. 다른 세션이 돌고 있어도 보낼 수 있다(기다리거나 함께 돈다)
 	const myRun = useDeck((s) => (s.talkKey ? s.runs[s.talkKey] : undefined));
 	const running = useDeck((s) => !!s.running);

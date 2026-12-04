@@ -13,7 +13,7 @@ import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { deckUrl } from "./api";
 import { type ChartLook, type ChartSpec, chartPptx, chartXml } from "./chart";
-import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, pathSegs, type Transition, TRANSITION_DIRS, trDir } from "./deck";
+import { type Anim, animClass, animSort, animsOf, animSteps, type Deck, pathSegs, slideSize, type Transition, TRANSITION_DIRS, trDir } from "./deck";
 import { putCustShows, putShowPr } from "./showSetup";
 import { installedNames } from "./fonts";
 import { inkPoints } from "./slideInk";
@@ -172,7 +172,7 @@ const PICTURE_TAGS = new Set(["img", "svg", "canvas", "video", "picture"]);
  */
 export interface Built { data: Uint8Array; missingFonts: string[]; locked: Locked[][]; /** 묶기 · 구역 · 안내선 후처리가 실패해 그 서식 없이 저장했다 */ partial: boolean;
 	/** 웹에서만 도는 것 — 라이브 요소 수 · CSS 움직임 수 · 그 쪽 번호. PPTX 에는 그 순간의 그림 · 멈춘 모습으로 들어갔다 (2026.12.02) */
-	still: { live: number; motion: number; slides: number[] } }
+	still: { live: number; motion: number; slides: number[]; /** 덱 크기와 다른 쪽: 그 쪽 그림을 덱 쪽 가운데에 맞춰 넣었다 (2026.12.04) */ sized?: number[] } }
 
 /**
  * exact=true 면 쪽마다 웹을 2배로 구운 그림 한 장을 깔고, 그 위에 같은 자리의 글상자를 투명하게 얹는다.
@@ -191,7 +191,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 	// 쪽마다 만든 도형의 묶음 사슬 · 묶음 이름 · 애니메이션 — exact 는 그림 한 장 위 투명 글이라 묶지도 움직이지도 않는다(null)
 	const plan: (Plan | null)[] = [];
 	const locked: Locked[][] = [];
-	const still: Built["still"] = { live: 0, motion: 0, slides: [] };
+	const still: Built["still"] = { live: 0, motion: 0, slides: [], sized: [] };
 	// 쪽마다 PowerPoint 필드로 바꿀 것 (번호 · 자동 날짜) — 다 쓴 뒤 표지 글을 필드로 바꾼다 (putFields)
 	const fields: Fld[][] = [];
 	// 쪽마다 넣은 차트 (addChart 차례) — 다 쓴 차트 XML 에 추세선 · 오차 막대 · 스타일을 넣는다 (chart.ts chartXml)
@@ -207,13 +207,17 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		//              전에는 쪽마다 창을 둘 띄우고(글꼴 기다림 두 번) 그림 · 장식을 모두 구워 버렸다. 점검이 같은 창에서 재기 · 쪽 그림을 하듯 하고,
 		//              extract 가 잠깐 바꾸는 것(돌린 요소의 transform)은 끝나면 되돌려 둔다
 		let res: any, snap: any;
+		// 덱 크기와 다른 쪽 (2026.12.04 쪽마다 다른 크기): PPTX 는 한 파일에 쪽 크기가 하나뿐이다.
+		//   그 쪽은 제 크기로 그린 그림을 덱 쪽 가운데에 맞춰 넣는다(남는 자리는 바탕). 고칠 수 있는 도형으로 옮기면 자리 · 글자 크기를 모두 다시 셈해야 하고,
+		//   덱 크기로 줄이면 카드뉴스 글이 읽히지 않을 만큼 작아진다. 내보내기 창이 미리 알린다 (DeckActions sizedRow)
+		const sz = slideSize(deck, ref), odd = sz.w !== deck.size.w || sz.h !== deck.size.h;
 		for (let attempt = 0; ; attempt++) {
-			const { win, dispose } = await offscreen(projectId, ref.file, deck.size.w, deck.size.h);
+			const { win, dispose } = await offscreen(projectId, ref.file, sz.w, sz.h);
 			try {
 				// 머리글/바닥글을 먼저 그리게 한다 — 뽑기가 그 자리 · 글꼴을 잰다. 화면 밖 창은 앱이 쪽마다 보내 주지 않는다
 				tell(win, { t: "hf", ...(hfOf(deck, i) ?? {}) });
-				res = await ask(win, exact ? { t: "extract", bake: false } : { t: "extract" }, 20000);
-				if (exact && !res.error) snap = await ask(win, { t: "snapshot", scale: 2 }, 60000);
+				res = await ask(win, exact || odd ? { t: "extract", bake: false } : { t: "extract" }, 20000);
+				if ((exact || odd) && !res.error) snap = await ask(win, { t: "snapshot", scale: 2 }, 60000);
 				break;
 			}
 			catch (e) { if (attempt >= 1) throw e; }
@@ -223,7 +227,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		const data = res.data;
 		const lv = data.items.filter((it: any) => it.baked === "live").length, mv = (data.motion || []).length;
 		if (lv || mv) { still.live += lv; still.motion += mv; still.slides.push(i + 1); }
-		locked.push(data.items
+		locked.push(odd ? [] : data.items
 			.filter((it: any) => it.type === "image" && it.baked === "whole" && !PICTURE_TAGS.has(it.tag))
 			.map((it: any) => ({ x: Math.round(it.x), y: Math.round(it.y), w: Math.round(it.w), h: Math.round(it.h), tag: it.tag })));
 		const master = ref.layout ? titles.get(ref.layout) : undefined;
@@ -250,6 +254,16 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 			}
 			return boxes.length;
 		};
+		if (odd) {
+			if (snap.error) throw new Error(`${i + 1}쪽: ${snap.error}`);
+			plan.push(null);
+			still.sized!.push(i + 1);
+			const k = Math.min(deck.size.w / sz.w, deck.size.h / sz.h), w = sz.w * k, h = sz.h * k;
+			if (data.background) slide.background = { color: data.background.hex };
+			slide.addImage({ data: snap.data.replace(/^data:/, ""), x: IN((deck.size.w - w) / 2), y: IN((deck.size.h - h) / 2), w: IN(w), h: IN(h) });
+			if (ref.notes) slide.addNotes(ref.notes);
+			continue;
+		}
 		if (exact) {
 			if (snap.error) throw new Error(`${i + 1}쪽: ${snap.error}`);
 			plan.push(null);

@@ -20,7 +20,7 @@
 //   previewTransition  「전환 › 미리 보기」 — 창 안에서 지금 쪽의 전환을 한 번 보이고 닫는다
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { drawsTransition, type SlideRef } from "../lib/deck";
+import { drawsTransition, type SlideRef, slideSize } from "../lib/deck";
 import { useT } from "../lib/i18n";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
@@ -442,7 +442,7 @@ export function SlideShow() {
 	const sendSlide = (from: SlideRef | null) => {
 		const st = useDeck.getState(), sl = st.deck?.slides[st.current];
 		if (!st.deck || !sl) return;
-		toAud({ t: "slide", id: st.id, size: st.deck.size, slide: sl, rev: st.rev[sl.id] || 0, from, fromRev: from ? st.rev[from.id] || 0 : 0, dir: enter.current });
+		toAud({ t: "slide", id: st.id, size: slideSize(st.deck, sl), slide: sl, rev: st.rev[sl.id] || 0, from, fromRev: from ? st.rev[from.id] || 0 : 0, dir: enter.current });
 	};
 	const goRef = useRef<(d: number) => void>(() => {});
 	const closeRef = useRef<() => void>(() => {});
@@ -642,7 +642,7 @@ export function SlideShow() {
 		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
 		if (!win || !el || !d || ended) return null;
 		// 쇼 확대(돋보기) 중이면 쪽이 커져 있다 — 확대 판 안 덮개의 그려진 크기로 잰다
-		const r = (el.querySelector(".show-cover") ?? el).getBoundingClientRect(), k = r.width / d.size.w;
+		const r = (el.querySelector(".show-cover") ?? el).getBoundingClientRect(), k = r.width / slideSize(d, d.slides[useDeck.getState().current]).w;
 		if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return null;
 		try { return await ask(win, { t: "linkAt", x: (cx - r.left) / k, y: (cy - r.top) / k, hover: over }, 400); } catch { return null; }
 	};
@@ -666,7 +666,7 @@ export function SlideShow() {
 	const triggerAt = async (cx: number, cy: number) => {
 		const win = build.current.win, el = sheetRef.current, d = useDeck.getState().deck;
 		if (!win || !el || !d || ended) return false;
-		const r = (el.querySelector(".show-cover") ?? el).getBoundingClientRect(), k = r.width / d.size.w;
+		const r = (el.querySelector(".show-cover") ?? el).getBoundingClientRect(), k = r.width / slideSize(d, d.slides[useDeck.getState().current]).w;
 		if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom) return false;
 		const x = (cx - r.left) / k, y = (cy - r.top) / k;
 		const res = await ask<{ hit: boolean }>(win, { t: "triggerAt", x, y }, 400).catch(() => null);
@@ -698,10 +698,12 @@ export function SlideShow() {
 	const BAR = 32;
 	const reading = readingOn && !presenter;
 	const area = presenter ? { x: PAD, y: HEAD + PAD, w: box.w * 0.62 - PAD * 1.5, h: box.h - HEAD - FOOT - PAD * 2 } : reading ? { x: 0, y: 0, w: box.w, h: box.h - BAR } : { x: 0, y: 0, w: box.w, h: box.h };
-	const s = Math.min(area.w / deck.size.w, area.h / deck.size.h);
-	const w = deck.size.w * s, h = deck.size.h * s;
+	// 지금 쪽의 크기 (2026.12.04 쪽마다 다른 크기)
+	const size = slideSize(deck, slide);
+	const s = Math.min(area.w / size.w, area.h / size.h);
+	const w = size.w * s, h = size.h * s;
 	// 확대 — 누른 곳을 두 배로 (그 점이 제자리에 남는다)
-	const zoomStyle: React.CSSProperties | undefined = zoom ? { transformOrigin: `${(zoom[0] / deck.size.w) * 100}% ${(zoom[1] / deck.size.h) * 100}%`, transform: "scale(2)" } : undefined;
+	const zoomStyle: React.CSSProperties | undefined = zoom ? { transformOrigin: `${(zoom[0] / size.w) * 100}% ${(zoom[1] / size.h) * 100}%`, transform: "scale(2)" } : undefined;
 	const sheet = ended
 		? <div className="show-end">{t("showEnd")}</div>
 		: <div ref={sheetRef} className={"show-sheet" + (onLink ? " on-link" : "") + (waiting && anim && !morphOn ? " tr-wait" : "")} style={{ width: w, height: h, left: area.x + (area.w - w) / 2, top: area.y + (presenter ? 0 : (area.h - h) / 2), ...(anim && tr ? { "--tr": `${tr.dur}s` } as React.CSSProperties : {}) }}
@@ -711,14 +713,14 @@ export function SlideShow() {
 					{/* 전환 중에 뒤로 오면 한 렌더 동안 앞 쪽이 지금 쪽과 같은 객체다. 자리로 가려 같은 key 가 둘 서지 않게 한다 (둘이면 옛 층이 걷히지 않고 남았다 · 2026.12.03) */}
 					{[anim?.from ?? (waiting ? ready : null), slide].filter((x, i): x is SlideRef => !!x && (i === 1 || x.id !== slide.id)).map((r) => (
 						<div key={r.id} className={"show-layer" + (zoomIn ? (r === slide ? " zoom-in" : "") : anim && tr ? trClass(tr, r === slide, !!anim.from, morph.run) : "") + (r === slide && waiting && !anim ? " show-wait" : "")}
-							style={zoomIn && r === slide ? { "--zx": `${(zoomIn.x * w) / deck.size.w}px`, "--zy": `${(zoomIn.y * h) / deck.size.h}px`, "--zk": zoomIn.w / deck.size.w, animationDuration: `${zoomIn.dur}s` } as React.CSSProperties : undefined}>
-							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={deck.size.w} h={deck.size.h} width={w}
+							style={zoomIn && r === slide ? { "--zx": `${(zoomIn.x * w) / size.w}px`, "--zy": `${(zoomIn.y * h) / size.h}px`, "--zk": zoomIn.w / size.w, animationDuration: `${zoomIn.dur}s` } as React.CSSProperties : undefined}>
+							<SlideFrame file={r.file} rev={rev[r.id] || 0} w={slideSize(deck, r).w} h={slideSize(deck, r).h} width={r === slide ? w : slideSize(deck, r).w * Math.min(w / slideSize(deck, r).w, h / slideSize(deck, r).h)}
 								onPlay={preview ? undefined : (win) => void onPlay(win, r.id)} onView={preview ? (win) => morph.register(r.id, win) : undefined} />
 						</div>
 					))}
 					{/* 슬라이드 창이 누름 · 키를 가져가지 않게 덮는다 */}
-					<div className="show-cover" style={holes.length ? { clipPath: holePath(w, h, holes, w / deck.size.w) } : undefined} />
-					{!preview && <InkLayer slideId={slide.id} w={deck.size.w} h={deck.size.h} laserColor={deck.show?.laserColor} onChange={onInk} />}
+					<div className="show-cover" style={holes.length ? { clipPath: holePath(w, h, holes, w / size.w) } : undefined} />
+					{!preview && <InkLayer slideId={slide.id} w={size.w} h={size.h} laserColor={deck.show?.laserColor} onChange={onInk} />}
 				</div>
 				{presenter && <ShowScreen />}
 			</div>;
@@ -728,7 +730,8 @@ export function SlideShow() {
 		const order = showOrder(deck, custom);
 		const next = deck.slides[order[order.indexOf(current) + 1] ?? (setup.loop ? order[0] : -1)];
 		const sideX = area.x + area.w + PAD, sideW = box.w - sideX - PAD;
-		const nw = Math.max(0, Math.min(sideW, (area.h * 0.42 * deck.size.w) / deck.size.h));
+		const ns = next ? slideSize(deck, next) : size;
+		const nw = Math.max(0, Math.min(sideW, (area.h * 0.42 * ns.w) / ns.h));
 		return (
 			<div className="show presenter" role="dialog" aria-label={t("pvTitle")} tabIndex={-1} ref={(d) => d?.focus()}
 				onContextMenu={(e) => { e.preventDefault(); go(-1); }} onWheel={(e) => wheel(e.deltaY, e.deltaMode)}>
@@ -740,10 +743,10 @@ export function SlideShow() {
 				{sheet}
 				<div className="pv-side" style={{ left: sideX, top: area.y, width: sideW, bottom: FOOT }}>
 					<div className="pv-lbl">{left > 0 ? t("pvClicksLeft").replace("{n}", String(left)) : t("pvNext")}</div>
-					<div className="pv-next" style={{ width: nw, height: (nw * deck.size.h) / deck.size.w }}>
+					<div className="pv-next" style={{ width: nw, height: (nw * ns.h) / ns.w }}>
 						{!next || ended
 							? <div className="pv-none">{t("showEnd")}</div>
-							: <SlideFrame quiet key={next.id} file={next.file} rev={rev[next.id] || 0} w={deck.size.w} h={deck.size.h} width={nw} />}
+							: <SlideFrame quiet key={next.id} file={next.file} rev={rev[next.id] || 0} w={ns.w} h={ns.h} width={nw} />}
 					</div>
 					<div className="pv-lbl">{t("notes")}</div>
 					<div className="pv-notes" style={{ fontSize: noteSize }}>{slide.notes?.trim() || <span className="dim">{t("pvNoNotes")}</span>}</div>

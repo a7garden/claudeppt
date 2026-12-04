@@ -139,7 +139,10 @@ export function renderPage(c: HTMLCanvasElement, o: PrintOpts, aspect: number, i
 	L.cells.forEach((r, i) => {
 		const img = imgs[i];
 		if (!img) return;
-		g.drawImage(img, r.x, r.y, r.w, r.h);
+		// 칸과 비율이 다른 쪽(쪽마다 다른 크기 · 2026.12.04)은 늘이지 않고 칸 가운데에 맞춰 넣는다
+		const nw = (img as HTMLImageElement).naturalWidth || r.w, nh = (img as HTMLImageElement).naturalHeight || r.h;
+		const k = Math.min(r.w / nw, r.h / nh), iw = nw * k, ih = nh * k;
+		g.drawImage(img, r.x + (r.w - iw) / 2, r.y + (r.h - ih) / 2, iw, ih);
 		if (o.frame) { g.strokeStyle = "#444"; g.lineWidth = 2; g.strokeRect(r.x, r.y, r.w, r.h); }
 		const ln = L.lines[i];
 		if (ln) {

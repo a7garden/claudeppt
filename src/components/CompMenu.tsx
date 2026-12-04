@@ -13,6 +13,7 @@ import { drifted } from "../lib/components";
 import { ask, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
+import { slideSize } from "../lib/deck";
 import { remote } from "../lib/transport";
 import { type MenuItem, openMenu, under } from "./ContextMenu";
 import { cmdTo, Icon, Pop, type SelInfo } from "./Ribbon";
@@ -213,7 +214,10 @@ const NO_COMPS: never[] = [];
 export function CompInsert({ win, onDone }: { win: React.MutableRefObject<Window | null>; onDone: () => void }) {
 	const t = useT();
 	const comps = useDeck((s) => s.deck?.components ?? NO_COMPS);
-	const size = useDeck((s) => s.deck?.size);
+	// 지금 쪽의 크기 (쪽마다 다른 크기 · 2026.12.04). 숫자로 따로 골라 store 가 바뀔 때마다 새 객체가 생기지 않게
+	const sw = useDeck((s) => (s.deck ? slideSize(s.deck, s.deck.slides[s.current]).w : 1280));
+	const sh = useDeck((s) => (s.deck ? slideSize(s.deck, s.deck.slides[s.current]).h : 720));
+	const size = { w: sw, h: sh };
 	const [busy, setBusy] = useState(false);
 	const [uses, setUses] = useState<Record<string, number> | null>(null);
 	const [renaming, setRenaming] = useState<string | null>(null);

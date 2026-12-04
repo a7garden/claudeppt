@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { addPoint, eraseAt, HL, inkHtml, PEN, PEN_COLORS, type ShowTool, type Stroke, strokePath } from "../lib/ink";
 import { useT } from "../lib/i18n";
+import { slideSize } from "../lib/deck";
 import { useDeck } from "../lib/store";
 import { SlideFrame } from "./Workspace";
 
@@ -231,7 +232,7 @@ export function ShowGrid({ onPick }: { onPick: (i: number) => void }) {
 			<div className="sg-list">
 				{deck.slides.map((s, i) => (
 					<button key={s.id} className={"sg-item" + (i === current ? " on" : "") + (s.skip ? " skip" : "")} onClick={(e) => { e.stopPropagation(); set({ grid: false }); onPick(i); }}>
-						<GridThumb file={s.file} rev={rev[s.id] || 0} w={deck.size.w} h={deck.size.h} width={tw} />
+						<GridThumb file={s.file} rev={rev[s.id] || 0} w={slideSize(deck, s).w} h={slideSize(deck, s).h} width={tw} />
 						<span className="sg-no mono">{i + 1}{s.title ? ` · ${s.title}` : ""}</span>
 					</button>
 				))}

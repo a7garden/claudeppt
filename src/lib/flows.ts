@@ -234,7 +234,7 @@ async function importDeckoHtml(path: string, own: NonNullable<ReturnType<typeof 
 		const id = i ? newId() : deck.slides[0].id;
 		const file = i ? `slides/${id}.html` : deck.slides[0].file;
 		await api.writeText(dir, file, x.html);
-		refs.push({ id, file, ...(x.title ? { title: x.title } : {}), ...(x.notes ? { notes: x.notes } : {}), ...(x.tr ? { transition: x.tr as any } : {}) });
+		refs.push({ id, file, ...(x.title ? { title: x.title } : {}), ...(x.notes ? { notes: x.notes } : {}), ...(x.tr ? { transition: x.tr as any } : {}), ...(x.w && x.h ? { size: { w: x.w, h: x.h } } : {}) });
 	}
 	await writeDeck(dir, { ...deck, size: own.size, slides: refs });
 	await api.commit(dir, "HTML 가져옴", me());

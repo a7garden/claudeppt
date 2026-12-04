@@ -952,7 +952,8 @@ const DeckThumb = memo(function DeckThumb({ item }: { item: LibItem }) {
 	// 그림이 읽히기 전에는 빈 틀이 물결친다(스켈레톤). 다 읽히면 살며시 드러난다. 전에는 빈 칸에 쪽이 툭 튀어나왔다 (2026.12.02)
 	const [shown, setShown] = useState(false);
 	const first = item.deck?.slides?.[0]?.file as string | undefined;
-	const size = item.deck?.size || { w: 1280, h: 720 };
+	// 첫 쪽의 크기 (쪽마다 다른 크기 · 2026.12.04): 첫 쪽만 카드뉴스 크기인 덱도 있다
+	const size = item.deck?.slides?.[0]?.size || item.deck?.size || { w: 1280, h: 720 };
 	useLayoutEffect(() => {
 		const el = ref.current!;
 		const ro = new ResizeObserver(() => setWidth(el.clientWidth));
