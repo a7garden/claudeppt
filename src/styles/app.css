@@ -2796,6 +2796,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ask-acts button:not(.send) { height: 28px; padding: 0 12px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--text); }
 .ask-acts button:not(.send):hover { background: var(--hair); }
 .ask-acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ask-acts .send.danger { background: var(--err); color: #fff; }
 @keyframes ask-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @media (prefers-reduced-motion: reduce) { .ask-scrim, .ask-dlg { animation: none; } }
 

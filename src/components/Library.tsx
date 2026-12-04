@@ -27,7 +27,7 @@
 //   FolderRow     폴더 나무 한 줄 (하위는 스스로 그린다) · FIcon 폴더 아이콘
 //   DeckCard      카드 한 장 · DeckThumb 첫 쪽 미리보기
 //   TrashCard     휴지통 카드 한 장 (누르면 고르기 · 복원 단추)
-import { ask } from "@tauri-apps/plugin-dialog";
+import { askIn } from "./AskBox";
 import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, deckUrl, type LibItem, type TrashItem, type TrashKeep } from "../lib/api";
 import {
@@ -290,7 +290,7 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		const n = counts.get(id) || 0;
 		const kids = childrenOf(c, id).length;
 		const up = f.parent ? folderName(f.parent) : t("libUnfiled");
-		if ((n || kids) && !(await ask(t("folderDeleteAsk").replace("{name}", f.name).replace("{n}", String(n)).replace("{up}", up), { title: t("folderDelete"), kind: "warning", okLabel: t("folderDelete"), cancelLabel: t("cancel") }))) return;
+		if ((n || kids) && (await askIn(t("folderDelete"), t("folderDeleteAsk").replace("{name}", f.name).replace("{n}", String(n)).replace("{up}", up), [{ id: "ok", label: t("folderDelete"), primary: true }], t("cancel"))) !== "ok") return;
 		setCatalog((x) => removeFolder(x, id));
 	};
 
@@ -361,7 +361,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		const msg = all ? t("trashEmptyAsk").replace("{n}", String(list.length))
 			: list.length === 1 ? t("trashPurgeAsk").replace("{name}", titleOf(list[0])) : t("trashPurgeManyAsk").replace("{n}", String(list.length));
 		const label = all ? t("trashEmptyAll") : t("trashPurge");
-		if (!(await ask(msg, { title: label, kind: "warning", okLabel: label, cancelLabel: t("cancel") }))) return;
+		// 2026.12.04 : Windows 메시지 창 대신 앱 안 상자(AskBox)로 묻는다 (사용자). 되살릴 수 없어 단추를 붉게
+		if ((await askIn(label, msg, [{ id: "ok", label, danger: true }], t("cancel"))) !== "ok") return;
 		let n = 0;
 		const fail: string[] = [];
 		for (const it of list) {

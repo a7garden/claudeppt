@@ -4,7 +4,8 @@
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 
-export type AskBtn = { id: string; label: string; primary?: boolean };
+/** danger: 되돌릴 수 없는 일(영구 삭제) — 붉은 단추 */
+export type AskBtn = { id: string; label: string; primary?: boolean; danger?: boolean };
 type Q = { title: string; text: string; buttons: AskBtn[]; cancel: string; done: (id: string | null) => void };
 
 const useAsk = create<{ q: Q | null }>(() => ({ q: null }));
@@ -31,7 +32,7 @@ export default function AskBox() {
 				<div className="ask-acts">
 					{/* 처음 고르는 자리는 취소 — Enter 한 번으로 도는 일을 멈추지 않게 */}
 					<button ref={first} onClick={() => end(null)}>{q.cancel}</button>
-					{q.buttons.map((b) => <button key={b.id} className={b.primary ? "send" : undefined} onClick={() => end(b.id)}>{b.label}</button>)}
+					{q.buttons.map((b) => <button key={b.id} className={b.danger ? "send danger" : b.primary ? "send" : undefined} onClick={() => end(b.id)}>{b.label}</button>)}
 				</div>
 			</div>
 		</div>
