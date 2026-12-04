@@ -2181,6 +2181,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    우물보다 한 단 밝은 바탕에 옅은 빛이 지나간다. 다 읽히면 그 자리에 쪽이 들어선다 — 틀과 쪽의 크기가 같아 자리가 흔들리지 않는다 */
 .slide-skel, .deck-card .dthumb.skel, .skel-line, .thumb .thumb-wait { background: linear-gradient(100deg, var(--hair) 40%, var(--hair-2) 50%, var(--hair) 60%) 0 0 / 300% 100%; animation: shimmer 1.6s linear infinite; }
 .slide-skel { position: absolute; left: 0; top: 0; border-radius: 2px; pointer-events: none; }
+/* 새 쪽 창이 그려질 때까지 무대에 늘여 보이는 쪽 목록 그림 (Workspace.tsx SwapFrame poster). 누름은 받아서 밑의 옛 쪽으로 보내지 않는다 */
+.slide-poster { position: absolute; left: 0; top: 0; display: block; user-select: none; }
 .skel-card { pointer-events: none; }
 .skel-line { display: block; height: 12px; width: 60%; border-radius: 4px; margin-top: 4px; }
 .pop.assign-board { position: fixed; top: 84px; left: 160px; right: auto; width: auto; max-width: min(720px, calc(100vw - 180px)); max-height: 70vh; display: flex; flex-direction: column; }

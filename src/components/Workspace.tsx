@@ -254,10 +254,13 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
  *  보이는 창 하나만 불투명하고 나머지는 투명(opacity 0) · 누름을 받지 않는다. visibility: hidden 이나 화면 밖으로 두면
  *  브라우저(Chromium)가 남의 출처 창의 그리기를 멈출 수 있어 다 그려졌다는 답(settle · rAF 두 번)이 늦는다.
  *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다).
- *  onReady — 지금 쪽이 다 그려졌을 때. 쪽 목록 그림과 앞뒤 쪽 미리 읽기를 그때 푼다 (2026.12.04) */
+ *  onReady — 지금 쪽이 다 그려졌을 때. 쪽 목록 그림과 앞뒤 쪽 미리 읽기를 그때 푼다 (2026.12.04).
+ *  poster — 지금 쪽의 쪽 목록 그림. 지금 쪽 창이 아직이면 옛 쪽 · 빈 틀 위에 이것을 쪽 크기로 늘여 보인다 (2026.12.04).
+ *  휠을 빨리 굴려 미리 읽은 앞뒤 쪽을 넘어가면 새 창이 그려질 때까지(실측 최대 0.4초) 옛 쪽에 멈춰 있었다. 그동안 누름은 그림이 받는다.
+ *  보이는 것은 새 쪽인데 밑의 옛 쪽이 눌려 고쳐지지 않게 */
 type Layer = { k: string; file: string; rev: number; revHash?: string; at?: number };
 export type Warm = { file: string; rev: number; at: number };
-export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, onReady, asleep, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void; onReady?: () => void; asleep?: boolean }) {
+export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, onReady, asleep, poster, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void; onReady?: () => void; asleep?: boolean; poster?: string }) {
 	const keyOf = (f: string, r: number) => `${f}|${r}|${revHash || ""}`;
 	const cur: Layer = { k: keyOf(file, rev), file, rev, revHash, at };
 	const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -295,9 +298,12 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, onReady
 	// 아직 다 그려진 창이 하나도 없다(처음 뜰 때) — 읽는 창은 숨기고 쪽 크기의 빈 틀(스켈레톤)을 보인다.
 	// 전에는 읽는 동안의 빈 창이 그대로 보여, 덱을 열거나 쪽 목록을 굴리면 빈 칸에 글 · 그림이 조각조각 튀어나왔다 (2026.12.02)
 	const blank = !ready.current.has(v.k);
+	const sheetH = size.height ?? (size.width * size.h) / size.w;
+	// 다른 쪽으로 넘어갈 때(또는 처음 뜰 때)만. 같은 쪽을 고쳐 다시 읽는 동안은 보이던 창이 더 새 모습이다 — 쪽 목록 그림은 아직 고치기 전 모습일 수 있다
+	const posterOn = !!poster && !ready.current.has(cur.k) && (blank || v.file !== cur.file);
 	return (
 		<>
-			{blank && <div className="slide-skel" aria-hidden style={{ width: size.width, height: size.height ?? (size.width * size.h) / size.w }} />}
+			{blank && !posterOn && <div className="slide-skel" aria-hidden style={{ width: size.width, height: sheetH }} />}
 			{layers.map((l) => {
 				const on = l.k === v.k && !blank;
 				return (
@@ -324,6 +330,7 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, onReady
 					</div>
 				);
 			})}
+			{posterOn && <img className="slide-poster" src={poster} alt="" draggable={false} style={{ width: size.width, height: sheetH }} />}
 		</>
 	);
 }
@@ -1147,6 +1154,8 @@ function Stage() {
 		return () => window.clearTimeout(t);
 	}, [deckId]);
 	const stageReady = () => { releaseBakes(); setWarmOn(true); };
+	// 지금 쪽의 쪽 목록 그림 — 새 쪽 창이 그려질 때까지 무대에 크게 보인다 (SwapFrame poster)
+	const poster = useThumbs((s) => s.shots[`${deckId}|${slide.file}|${preview?.hash ?? ""}`]?.url);
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 
@@ -1550,7 +1559,7 @@ function Stage() {
 							<div className="bleed-clip" style={{ position: "absolute", left: -left, top: -top, width: cw, height: ch, overflow: "hidden" }}>
 							<div style={{ position: "absolute", left, top }}>
 								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warmOn ? warm : []} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
-									onReady={stageReady}
+									onReady={stageReady} poster={poster}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 							</div>
