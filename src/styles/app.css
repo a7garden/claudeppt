@@ -2787,6 +2787,18 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .home-warn { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--r-float); background: var(--raise-2); outline: 1px solid var(--hair-2); color: var(--text); font-size: 13px; line-height: 1.5; }
 .home-warn span { flex: 1 1 320px; }
 
+/* 앱 안 묻기 상자 (AskBox.tsx · 2026.12.04) — 홈으로 · 창 닫기를 Windows 메시지 창 대신 여기서 묻는다 */
+.ask-scrim { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; animation: tr-fade 0.12s ease-out; }
+.ask-dlg { width: min(440px, calc(100vw - 48px)); padding: 20px 22px 16px; background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: ask-in 0.16s ease-out; }
+.ask-dlg h3 { margin: 0 0 8px; font-size: 15px; font-weight: 650; color: var(--text); }
+.ask-dlg p { margin: 0 0 18px; font-size: 13px; line-height: 1.6; color: var(--dim); white-space: pre-line; }
+.ask-acts { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ask-acts button:not(.send) { height: 28px; padding: 0 12px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--text); }
+.ask-acts button:not(.send):hover { background: var(--hair); }
+.ask-acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@keyframes ask-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .ask-scrim, .ask-dlg { animation: none; } }
+
 /* 인쇄 창 (Print.tsx) — 왼쪽 설정 · 오른쪽 A4 미리 보기 */
 .print-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; animation: in 0.14s ease-out; }
 .print-dlg { width: min(980px, calc(100vw - 48px)); height: min(680px, calc(100vh - 80px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-columns: 300px 1fr; overflow: hidden; }
