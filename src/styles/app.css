@@ -1566,6 +1566,15 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .deck-card .dthumb { grid-column: 1 / -1; position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: var(--well); outline: 1px solid var(--hair); transition: outline-color 0.12s, transform 0.12s; }
 .deck-card:hover .dthumb { outline: 1.5px solid var(--text); }
 .deck-card .dthumb img { position: absolute; display: block; pointer-events: none; }
+/* 16:9 가 아닌 덱: 칸은 비워 두고 쪽 모양(.pg)에 테 · 바탕을 그린다 (Library.tsx DeckThumb · 2026.12.04) */
+.deck-card .dthumb.fit { overflow: visible; background: none; outline: none; border-radius: 0; }
+.deck-card .dthumb.fit .pg { position: absolute; display: block; overflow: hidden; border-radius: 6px; background: var(--well); outline: 1px solid var(--hair); transition: outline-color 0.12s; }
+.deck-card:hover .dthumb.fit { outline: none; }
+.deck-card:hover .dthumb.fit .pg { outline: 1.5px solid var(--text); }
+.deck-item.opening .dthumb.fit { outline: none; }
+.deck-item.opening .dthumb.fit .pg { outline: 1.5px solid var(--accent); }
+.deck-item.sel .dthumb.fit, .deck-item.sel .deck-card:hover .dthumb.fit { outline: none; }
+.deck-item.sel .dthumb.fit .pg { outline: 2.5px solid var(--accent); outline-offset: 2px; }
 .deck-card .t { font-weight: 560; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .deck-card .n { font: 11px var(--mono); color: var(--faint); }
 /* 2026.12.02 : 고친 때 · 든 폴더 한 줄 (모든 덱 · 즐겨찾기 보기에서만 폴더) */
@@ -2255,7 +2264,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .slide-locked { display: grid; place-items: center; background: var(--raise); color: var(--faint); font-size: 12px; border-radius: 2px; outline: 1px dashed var(--hair-2); outline-offset: -1px; }
 /* 스켈레톤 — 쪽 그림 · 최근 카드가 처음 읽히는 동안의 빈 틀 (2026.12.02). 빈 칸에 쪽이 툭 튀어나오거나 「없습니다」가 떴다가 바뀌며 아래가 밀리던 것을 줄인다.
    우물보다 한 단 밝은 바탕에 옅은 빛이 지나간다. 다 읽히면 그 자리에 쪽이 들어선다 — 틀과 쪽의 크기가 같아 자리가 흔들리지 않는다 */
-.slide-skel, .deck-card .dthumb.skel, .skel-line, .thumb .thumb-wait { background: linear-gradient(100deg, var(--hair) 40%, var(--hair-2) 50%, var(--hair) 60%) 0 0 / 300% 100%; animation: shimmer 1.6s linear infinite; }
+.slide-skel, .deck-card .dthumb.skel, .deck-card .dthumb .pg.skel, .skel-line, .thumb .thumb-wait { background: linear-gradient(100deg, var(--hair) 40%, var(--hair-2) 50%, var(--hair) 60%) 0 0 / 300% 100%; animation: shimmer 1.6s linear infinite; }
 .slide-skel { position: absolute; left: 0; top: 0; border-radius: 2px; pointer-events: none; }
 /* 새 쪽 창이 그려질 때까지 무대에 늘여 보이는 쪽 목록 그림 (Workspace.tsx SwapFrame poster). 누름은 받아서 밑의 옛 쪽으로 보내지 않는다 */
 .slide-poster { position: absolute; left: 0; top: 0; display: block; user-select: none; }
