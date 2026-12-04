@@ -859,7 +859,6 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 /* 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대에서 한 번 크게 숨 쉰다 */
 .pinmark.hot .dot { animation: pin-hot 0.9s ease-in-out infinite; z-index: 1; }
 @keyframes pin-hot { 50% { box-shadow: 0 0 0 2px #fff, 0 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent), 0 2px 8px rgba(0, 0, 0, 0.35); } }
-.ribbon .rb-ask { width: auto; gap: 4px; padding: 0 8px; font-size: 12px; }
 
 /* 판 비교 렌즈 — 아래가 지금(무대 iframe), 위가 고른 판. 가름선 왼쪽이 고른 판이다.
    이름표는 슬라이드 안 아래 모서리에 — 위 여백은 도구 띠 · 비교 단추가 쓴다 */
@@ -2369,20 +2368,13 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 미니 도구 모음 (Ribbon.tsx FormatBar) — 고른 요소 곁 한 줄 */
 .fmtbar .fb-row { border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
 .fmtbar { position: absolute; z-index: 6; }
-/* 미니 도구 모음 머리 줄 (CompMenu.tsx SelChips · 2026.12.03) — 고른 것이 무엇인지 도구 줄 위에 한 줄로. 컴포넌트는 보라(무대의 인스턴스 테와 같은 색), 같은 것은 점선.
-   도구 줄 앞에 끼우면 줄이 넘쳐 「요청에 넣기」가 아랫줄로 밀렸다 */
-.fmtbar .fb-chips { flex-basis: 100%; display: flex; align-items: center; gap: 4px; padding: 0 0 3px 2px; margin-bottom: 1px; border-bottom: 1px solid var(--hair); }
-.fmtbar .fb-comp { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 6px; border-radius: var(--r-ctl); }
-.fmtbar .fb-comp .name { display: inline-flex; align-items: center; gap: 5px; max-width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: #b48cff; }
-.fmtbar .fb-comp .name svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; }
-.fmtbar .fb-comp.drift { background: color-mix(in srgb, #9747ff 14%, transparent); }
-.fmtbar .fb-comp .note { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
-.fmtbar .fb-comp button { height: 22px; padding: 0 8px; border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--text); outline: 1px solid var(--hair-2); }
-.fmtbar .fb-comp button:first-of-type { color: #fff; background: #7c3aed; outline: none; }
-.fmtbar .fb-comp button:hover { filter: brightness(1.12); }
-.fmtbar .fb-same { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 12px; white-space: nowrap; color: var(--dim); }
-.fmtbar .fb-same svg { fill: none; stroke: currentColor; stroke-width: 1.2; }
-.fmtbar .fb-same:hover { color: var(--text); background: var(--hair-2); }
+/* 미니 도구 모음 끝 칩 (CompMenu.tsx SelChips · SameChip) — 고른 것이 무엇과 이어져 있는지. 그림만 두고 이름 · 설명은 풍선 도움말.
+   2026.12.04 : 도구 줄 위 머리 줄에 글자 칩(컴포넌트 이름 · 「같은 것 n」 · 반영 단추)을 두어 단추 하나에 한 줄을 다 썼다 */
+.fmtbar .fb-comp, .fmtbar .fb-same { position: relative; gap: 4px; font-variant-numeric: tabular-nums; animation: tr-fade 0.12s ease-out; }
+.fmtbar .fb-comp svg, .fmtbar .fb-same svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; }
+/* 컴포넌트는 보라(무대의 인스턴스 테와 같은 색). 원본과 다르면 오른쪽 위 점 */
+.ribbon .fb-comp, .ribbon .fb-comp:hover:not([disabled]) { color: #b48cff; }
+.fmtbar .fb-comp.drift::after { content: ""; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #9747ff; box-shadow: 0 0 0 1.5px var(--raise); }
 .fmtbar .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: max-content; padding: 3px 6px 3px 3px; }
 /* 띠가 무대 아래쪽이면 색 · 목록 판을 위로 연다 */
 .fmtbar.up .rb-menu { top: auto; bottom: calc(100% + 4px); }

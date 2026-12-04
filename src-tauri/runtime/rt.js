@@ -3506,6 +3506,13 @@
 				return;
 			}
 		}
+		// 고른 상자의 테두리 바깥 띠(화면 5px)를 누름 — 그 자리가 뒤에 깔린 판 · 쪽이어도 고른 상자를 옮긴다 (PowerPoint 의 테두리 잡기). 안쪽 띠는 아래 길이 맡는다.
+		// 2026.12.04 : 고른 상자의 글 위가 I자(글자 고르기)가 되어, 글이 상자를 가득 채우면 옮길 데가 안쪽 띠 몇 px 뿐이었다
+		if (!edit && sel && !more.length && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.altKey && canMove(sel) && !sel.contains(e.target) && !e.target.closest?.("#deck-ui") && onRim(sel, e.clientX, e.clientY)) {
+			drag = { el: sel, x: e.clientX, y: e.clientY, ...posOf(sel), moved: false };
+			e.preventDefault();
+			return;
+		}
 		// 글을 고치는 중 그 글 밖을 누름 — 먼저 고치기를 마친다(쓴 글은 원본에 쓴다). 그 뒤는 고치지 않을 때의 길을 그대로 탄다:
 		// 다른 글상자의 글이면 끌면 옮기기 · 떼면 누른 자리 커서, Shift · Ctrl 이면 고른 것에 더하기, 빈 곳이면 풀기 · 범위 고르기.
 		// 2026.12.02 : 아래 길들의 preventDefault 가 웹뷰의 포커스 이동도 막아 고치던 글이 blur 되지 않았다 — 다른 글상자를 눌러도
@@ -3573,7 +3580,10 @@
 		if (tt) {
 			picked = Date.now();
 			const box = m && canMove(m) ? m : canMove(tt) ? tt : null;
-			if (!box) return startEdit(tt, { x: e.clientX, y: e.clientY });
+			// 고르지 않은 상자이거나 옮길 수 없는 글이면 누르자마자 고친다. 이미 고른 상자의 글이면 I자 커서대로 그 자리에 커서를 두고, 끌면 글자를 고른다.
+			// 고른 상자는 테두리 띠(textHit 가 뺀다)와 글 밖 자리로 옮긴다 (PowerPoint 와 같다)
+			// 2026.12.04 : 고른 상자의 글 위도 이동 커서였다 (사용자: 「텍스트 박스 선택 상태에서 텍스트에 커서가 가있다면 텍스트 커서로 바뀌어야 해」)
+			if (!box || (box === sel && !more.length)) return startEdit(tt, { x: e.clientX, y: e.clientY });
 			select(box);
 			drag = { el: box, x: e.clientX, y: e.clientY, ...posOf(box), moved: false, editAt: tt };
 			e.preventDefault();
@@ -3607,6 +3617,10 @@
 	// 2026.12.01 : 범위 선택 · 옮기기 · 넣기 · 잉크가 쪽 밖으로 나가면 move 가 끊기고, 밖에서 뗀 up 을 못 받아 손을 뗀 뒤에도 끌기가 남았다
 	// 붙잡기만으로는 모자란 웹뷰가 있다 (iframe 밖으로 나가면 move 가 앱 창으로 간다) — 앱에 끌기 중임을 알려(grab) 앱 창이 받은 move · up 을 넘겨받는다(ptr · Workspace.tsx relay)
 	let grabbed = false;
+	// 옮기기 · 크기 · 회전 · 범위 고르기가 실제로 움직이기 시작했다 — 앱이 그동안 미니 도구 모음을 걷는다 (Canva · Google 프레젠테이션과 같다).
+	// grab 은 누르다 손이 조금 떨려도 가므로 쓰지 않는다: 그러면 누를 때마다 도구 모음이 번쩍인다 (2026.12.04)
+	let moving = false;
+	const setMoving = (on) => { if (moving !== on) { moving = on; post({ t: "moving", on }); } };
 	const hold = (e, cap) => {
 		if (cap) try { if (e.pointerId != null && !document.documentElement.hasPointerCapture(e.pointerId)) document.documentElement.setPointerCapture(e.pointerId); } catch {}
 		if (!grabbed) { grabbed = true; post({ t: "grab", on: true }); }
@@ -3636,6 +3650,7 @@
 		const ev = moveQueued;
 		moveQueued = null;
 		if (ev) paintMove(ev);
+		if (!moving && (drag?.moved || size || turn?.moved || band?.moved)) setMoving(true);
 	}
 	function move(e) {
 		e = inView(e);
@@ -3726,7 +3741,7 @@
 			// 손을 떼고 움직이는 중 — 끌면 무엇이 될지 커서로 보인다. 손잡이는 자기 커서(↔)를 쓴다.
 			//   고치는 중: 테두리 띠는 이동(✥), 글 위는 I자(글자 고르기)
 			//   고치지 않을 때: 옮길 수 있는 상자는 글 위까지 이동(✥) — 끌면 상자가 옮겨진다. 끌지 않고 떼면 그 자리에 커서가 선다.
-			//   옮길 수 없는 글만 I자 (누르자마자 고치기)
+			//   옮길 수 없는 글 · 이미 고른 상자의 글은 I자 (누르자마자 고치기)
 			// 2026.12.02 : 글 위를 I자로 보여 끌면 글자가 골라질 것처럼 보였는데 상자가 옮겨졌다 — 이동 커서는 테두리 5px 띠에서만 보였다
 			if (mode === "edit" && !e.buttons) {
 				const t = e.target, x = e.clientX, y = e.clientY;
@@ -3735,11 +3750,16 @@
 				else if (edit) {
 					cur = onRim(edit.box, x, y) ? "move" : "";
 					if (!edit.el.contains(t)) hov = e.altKey ? deepAt(t) : unitAt(t);
+				} else if (sel && !more.length && !e.altKey && canMove(sel) && !sel.contains(t) && onRim(sel, x, y)) {
+					// 고른 상자의 테두리 바깥 띠 — 누르면 그 상자를 옮긴다 (pointerdown 의 테두리 잡기)
+					cur = "move";
 				} else {
 					// 누르면 골라질 덩이에 옅은 테 — Alt 를 누르고 있으면 가장 안쪽 덩이
 					const m = t && t !== root && root.contains(t) && !isFrame(t) ? unitAt(t) : null, tt = e.altKey ? null : textHit(t, m, x, y);
 					hov = e.altKey ? deepAt(t) : m || (tt && canMove(tt) ? tt : null);
-					if (tt) cur = (m && canMove(m)) || canMove(tt) ? "move" : "text";
+					// 이미 고른 상자 하나의 글 위는 I자 (누르면 그 자리에 커서 · 끌면 글자 고르기). 테두리 띠는 textHit 가 빼므로 이동으로 남는다
+					const box = tt && (m && canMove(m) ? m : canMove(tt) ? tt : null);
+					if (tt) cur = box && !(box === sel && !more.length) ? "move" : "text";
 					else if (hov && canMove(hov)) cur = "move";
 				}
 				if (document.documentElement.dataset.deckCur !== cur) document.documentElement.dataset.deckCur = cur;
@@ -3794,6 +3814,7 @@
 		e = inView(e);
 		try {
 		if (grabbed) { grabbed = false; post({ t: "grab", on: false }); }
+		setMoving(false);
 		if (inkUp()) return;
 		if (ptDrag) return ptUp();
 		if (place && place.x0 != null) return finishPlace(e);
