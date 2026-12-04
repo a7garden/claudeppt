@@ -9,8 +9,8 @@ export const isSnowSeason = (d = new Date()) => d.getMonth() === 11;
 
 interface Flake { x: number; y: number; r: number; vy: number; sway: number; phase: number; a: number }
 
-/** 지금 어두운 테마인가 — <html data-theme> 를 지켜본다 */
-function useDark() {
+/** 지금 어두운 테마인가 — <html data-theme> 를 지켜본다 (Mascot.tsx 의 머리 위 눈도 쓴다) */
+export function useDark() {
 	const read = () => document.documentElement.dataset.theme === "dark";
 	const [dark, setDark] = useState(read);
 	useEffect(() => {
