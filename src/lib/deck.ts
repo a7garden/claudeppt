@@ -44,7 +44,8 @@ export const SLIDE_STATUSES: SlideStatus[] = ["draft", "review", "done"];
 export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "uncover" | "zoom" | "cut" | "circle" | "wheel" | "blinds" | "morph" | "none";
 /** l · r · u · d 는 PPTX dir 값 그대로 — 움직이는 쪽이다(l = 왼쪽으로 = 오른쪽에서 들어온다). 나누기는 「방향-안팎」, 블라인드는 horz · vert */
 export type TransitionDir = "l" | "r" | "u" | "d" | "horz-out" | "horz-in" | "vert-out" | "vert-in" | "horz" | "vert";
-export interface Transition { kind: TransitionKind; dur: number; after?: number; dir?: TransitionDir }
+/** noClick: 「마우스를 클릭할 때」를 끈 쪽: 쇼에서 눌러도 쪽을 넘기지 않는다(클릭 애니메이션은 돈다 · 키보드로는 넘긴다). PPTX advClick="0" (2026.12.04) */
+export interface Transition { kind: TransitionKind; dur: number; after?: number; dir?: TransitionDir; noClick?: true }
 export const TRANSITIONS: TransitionKind[] = ["morph", "fade", "push", "wipe", "split", "cover", "uncover", "zoom", "circle", "wheel", "blinds", "cut"];
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
 export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, uncover: 1, zoom: 0.5, cut: 0, circle: 2, wheel: 2, blinds: 1.6, morph: 2, none: 0 };

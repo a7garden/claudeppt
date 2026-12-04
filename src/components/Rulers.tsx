@@ -16,7 +16,7 @@ import { type Key, useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 
-/** 안내선 하나를 더한다 — at 은 쪽 px 자리(없으면 쪽 가운데). 같은 자리에 있으면 1cm 비껴 둔다. 꺼져 있으면 함께 켠다 */
+/** 안내선 하나를 더한다. at 은 쪽 px 자리(없으면 쪽 가운데). 같은 자리에 있으면 1cm 비껴 둔다. 꺼져 있으면 함께 켠다 */
 export function addGuide(axis: "x" | "y", at?: number) {
 	const st = useDeck.getState(), d = st.deck;
 	if (!d) return;
@@ -33,7 +33,7 @@ export function gridKey(alt: boolean, shift: boolean): boolean {
 	return false;
 }
 
-/** 「눈금 및 안내선」 항목 — at 은 우클릭한 쪽 자리(새 안내선을 거기에). steps 면 눈금 간격도 (리본 메뉴) */
+/** 「눈금 및 안내선」 항목. at 은 우클릭한 쪽 자리(새 안내선을 거기에). steps 면 눈금 간격도 (리본 메뉴) */
 export function guideItems(t: (k: Key) => string, at?: { x: number; y: number } | null, steps = false): MenuItem[] {
 	const grid = useGrid.getState(), on = useGuides.getState().on;
 	const d = useDeck.getState().deck;
@@ -97,7 +97,7 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 		if (readOnly || e.button !== 0) return;
 		e.preventDefault();
 		e.stopPropagation();
-		// Ctrl 을 누른 채 끌면 복사 — 본래 선은 두고 새 선을 꺼낸다 (PowerPoint 와 같다)
+		// Ctrl 을 누른 채 끌면 복사. 본래 선은 두고 새 선을 꺼낸다 (PowerPoint 와 같다)
 		setDrag({ axis, i: e.ctrlKey ? null : i, v: at(e, axis) });
 		// 눈금자에서 꺼내면 안내선을 함께 보인다 — 꺼져 있으면 만든 안내선이 바로 사라진다
 		if (!shown) useGuides.getState().set(true);

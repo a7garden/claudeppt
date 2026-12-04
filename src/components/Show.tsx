@@ -678,7 +678,10 @@ export function SlideShow() {
 		if (at?.href && follow(at.href, at.zoom)) return;
 		if (await triggerAt(e.clientX, e.clientY)) return;
 		// 대화형 자동 진행(키오스크)은 링크 · 동작 · 트리거만 — 누르기로 쪽을 넘기지 않는다 (PowerPoint 와 같다)
-		if (!kiosk) go(1);
+		if (kiosk) return;
+		// 「마우스를 클릭할 때」를 끈 쪽은 클릭 애니메이션만 돌리고 쪽은 넘기지 않는다 (키보드 · 다음 시간 후로 넘긴다)
+		if (!ended && slide?.transition?.noClick) return void stepAnim(1);
+		go(1);
 	};
 	const move = (e: React.MouseEvent) => {
 		const now = performance.now();

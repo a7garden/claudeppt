@@ -23,7 +23,7 @@ import { useGlide } from "../lib/glide";
 import { api, deckUrl } from "../lib/api";
 import { layerFor, useLayer } from "../lib/layer";
 import { layoutList } from "../lib/layouts";
-import { type Deck, SLIDE_STATUSES, type SlideStatus } from "../lib/deck";
+import { type Deck, type SlideStatus } from "../lib/deck";
 import { ranges } from "../lib/sections";
 import { appCmd } from "../lib/appCmd";
 import { hfOf, slideIndex } from "../lib/headerFooter";
@@ -43,6 +43,7 @@ import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
 import { useCollab, useFrameMode, useRole } from "../lib/collab";
 import { CheckBar, CheckMarks, PageGuides } from "./CheckMarks";
+import { statusItems } from "../lib/slideStatus";
 import { ClaudeMarks, ClaudeStatus, RAIL_LABEL, useClaudeRail } from "./ClaudeMarks";
 import { remote } from "../lib/transport";
 import { useSettings } from "../lib/settings";
@@ -441,22 +442,6 @@ export const SLIDE_MIME = "application/x-decko-slide";
 function dragSlide(e: React.DragEvent, id: string) {
 	e.dataTransfer.setData(SLIDE_MIME, id);
 	e.dataTransfer.effectAllowed = "copyMove";
-}
-
-/** 쪽 상태 하위 메뉴 — 고른 쪽들의 상태를 한 걸음으로 바꾼다. 모두 같은 상태면 그 줄에 표 (2026.12.03 · Figma 「Ready for dev」) */
-function statusItems(ids: string[], t: ReturnType<typeof useT>): MenuItem & { sub: MenuItem[] } {
-	const st = useDeck.getState();
-	const slides = (st.deck?.slides ?? []).filter((s) => ids.includes(s.id));
-	const now = slides.every((s) => s.status === slides[0]?.status) ? slides[0]?.status ?? null : undefined;
-	const put = (v: SlideStatus | null) => void st.editDeck((d) => ({ ...d, slides: d.slides.map((s) => (ids.includes(s.id) ? { ...s, status: v ?? undefined } : s)) }));
-	return {
-		label: t("statusMenu"),
-		sub: [
-			{ label: t("statusNone"), checked: now === null, run: () => put(null) },
-			"-",
-			...SLIDE_STATUSES.map((v): MenuItem => ({ label: t(`status_${v}`), checked: now === v, run: () => put(v) })),
-		],
-	};
 }
 
 /** 쪽 상태 표 — 쪽 목록 번호 칸. 상태가 없으면 아무것도 그리지 않는다. 누르면 그 자리에서 상태를 바꾼다 (2026.12.03 · 전에는 우클릭 하위 메뉴뿐이었다) */
@@ -1384,7 +1369,7 @@ function Stage() {
 		const onSlide = (x: number, y: number) => x >= 0 && y >= 0 && x <= deck.size.w && y <= deck.size.h;
 		let at = hit && onSlide(hit.x, hit.y) ? { x: hit.x, y: hit.y } : null;
 		const sheet = !flow && canvas.current?.querySelector(".sheet");
-		// 새 안내선을 둘 자리 — 쪽 밖(작업 영역)을 눌렀으면 축마다 쪽 끝으로 당긴다 (「눈금 및 안내선 › 세로 · 가로 안내선 추가」)
+		// 새 안내선을 둘 자리. 쪽 밖(작업 영역)을 눌렀으면 축마다 쪽 끝으로 당긴다 (「눈금 및 안내선 › 세로 · 가로 안내선 추가」)
 		let gp: { x: number; y: number } | null = at;
 		if (sheet) {
 			const r = sheet.getBoundingClientRect();
@@ -1446,7 +1431,7 @@ function Stage() {
 			...(sel ? [{ label: t("linkInsert"), kbd: "Ctrl+K", run: () => useFind.getState().show("link") }, { label: t("altTitle"), run: () => useFind.getState().show("alt") }] : []),
 		] : editing ? [
 			pasteItem, { label: t("rbSelectAll"), kbd: "Ctrl+A", run: () => cmd("selectAll") },
-			// 빈 곳 우클릭 「눈금 및 안내선」 — 누른 자리에 세로 · 가로 안내선을 더한다 (PowerPoint 와 같다 · 2026.12.04)
+			// 빈 곳 우클릭 「눈금 및 안내선」: 누른 자리에 세로 · 가로 안내선을 더한다 (PowerPoint 와 같다 · 2026.12.04)
 			"-", { label: t("rbGridSet"), sub: guideItems(t, gp) },
 		] : [];
 		openMenu(e, [

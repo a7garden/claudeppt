@@ -19,6 +19,7 @@
 //     FontList    찾기 칸이 붙은 글꼴 목록
 //     InsertTab   새 슬라이드 · 표(칸 고르기) · 그림 · 도형 · 링크 · 글상자 · 머리글/바닥글 · 슬라이드 번호 · 날짜 및 시간 · 기호
 //     ShapeTab    채우기 · 윤곽선(색 · 두께 · 대시) · 그림자 · 모서리 · 투명도 · 텍스트 상자(자동 맞춤 · 텍스트 방향 · 여백 · 단) · 정렬 · 맞춤 · 크기(cm)
+//                 · 레이아웃 · 컴포넌트(FigmaGrp: 자동 레이아웃 · 컴포넌트 만들기 · 반영 · 되돌리기 · 분리 · 2026.12.04)
 //                 · 도형 편집(EditShapePop: 도형 모양 변경 · 점 편집) · 회전(흐름 배치 요소도 · info.turn)
 //     TextDirBtn · ColumnsPop · InsetPop   텍스트 방향 · 단 · 텍스트 상자 여백 — 홈 › 단락과 도형 서식 › 텍스트 상자가 함께 쓴다 (2026.12.02)
 //     ZoomTab     확대/축소를 고르면 「그림 서식」 대신 — 이미지 변경 · 확대/축소로 돌아가기 · 확대/축소 배경 · 기간 · 테두리 · 효과 · 정렬 · 크기 (2026.12.02)
@@ -68,7 +69,7 @@ import { ChartInsert, ChartTab } from "./ChartTab";
 import { AddinsTab } from "./Extensions";
 import { remote } from "../lib/transport";
 import { IconPop } from "./InkTools";
-import { CompInsert, SelChips } from "./CompMenu";
+import { compAct, CompInsert, compItems, SelChips } from "./CompMenu";
 import { pollHtml } from "../lib/polls";
 import { type ObjRow, useSelPane } from "./SelPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
@@ -814,18 +815,19 @@ function HomeTab(c: Ctx) {
 			</Grp>
 
 			<Grp label={t("rbParagraph")} stack>
+				{/* 글머리 · 번호 · 들여쓰기도 가로 맞춤처럼 포커스를 뺏지 않는다 (2026.12.04). 뺏으면 고치던 글이 끝나 고른 문단이 풀린다 */}
 				<Line>
-					<button disabled={noText} aria-pressed={info?.list === "bu"} onClick={() => send("list", "bu")} title={t("rbBullets")} aria-label={t("rbBullets")}>
+					<button disabled={noText} aria-pressed={info?.list === "bu"} onMouseDown={hold} onClick={() => send("list", "bu")} title={t("rbBullets")} aria-label={t("rbBullets")}>
 						<Icon><circle cx="3.5" cy="4.5" r="1" /><circle cx="3.5" cy="8" r="1" /><circle cx="3.5" cy="11.5" r="1" /><path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h7" /></Icon>
 					</button>
-					<button disabled={noText} aria-pressed={info?.list === "num"} onClick={() => send("list", "num")} title={t("rbNumbers")} aria-label={t("rbNumbers")}>
+					<button disabled={noText} aria-pressed={info?.list === "num"} onMouseDown={hold} onClick={() => send("list", "num")} title={t("rbNumbers")} aria-label={t("rbNumbers")}>
 						<Icon d="M3 3.5h1v3M2.5 6.5h2M2.5 9.5c.3-.6 2-.8 2 .2 0 .8-2 1.4-2 2.3h2M6.5 4.5h7M6.5 8h7M6.5 11.5h7" />
 					</button>
 					<i className="sep thin" />
-					<button disabled={noText} onClick={() => send("indent", -1)} title={t("rbOutdent")} aria-label={t("rbOutdent")}>
+					<button disabled={noText} onMouseDown={hold} onClick={() => send("indent", -1)} title={t("rbOutdent")} aria-label={t("rbOutdent")}>
 						<Icon d="M2.5 3h11M7 6.5h6.5M7 9.5h6.5M2.5 13h11M5 6L3 8l2 2" />
 					</button>
-					<button disabled={noText} onClick={() => send("indent", 1)} title={t("rbIndent")} aria-label={t("rbIndent")}>
+					<button disabled={noText} onMouseDown={hold} onClick={() => send("indent", 1)} title={t("rbIndent")} aria-label={t("rbIndent")}>
 						<Icon d="M2.5 3h11M7 6.5h6.5M7 9.5h6.5M2.5 13h11M3 6l2 2-2 2" />
 					</button>
 					<i className="sep thin" />
@@ -941,7 +943,7 @@ function SlidesGrp({ t, onDone, full = true }: Ctx & { full?: boolean }) {
 					</button>
 				</Col>
 			)}
-			{/* 리본 한 열은 세 줄까지다 — 네 줄이면 홈 탭만 리본이 높아져 탭을 바꿀 때마다 슬라이드가 위아래로 뛰었다 (2026.12.01) */}
+			{/* 리본 한 열은 세 줄까지다. 네 줄이면 홈 탭만 리본이 높아져 탭을 바꿀 때마다 슬라이드가 위아래로 뛰었다 (2026.12.01) */}
 			{full && (
 				<Col>
 					<button className="wide" disabled={n <= 1} onClick={del} title={t("removeSlide")}><Icon d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9" />{t("removeSlide")}</button>
@@ -1054,6 +1056,13 @@ function FillPop({ t, info, send, vars }: Ctx) {
 // 값은 CSS background 하나다 — rt.js 가 그대로 그리고, 내보낼 때 PowerPoint 그라데이션 · 그림 채우기가 된다 (rt.js bgOf · exportPptx putFill).
 // 그라데이션 갤러리는 PowerPoint 와 같게 지금 색의 밝은 변형 · 어두운 변형 × 방향 다섯
 
+/** 색 판의 「지금 색」 꼴(RRGGBB). var(--x, 대체) 는 덱 테마 값으로 푼다. 풀지 못하면 null (2026.12.04 · 표 펜 색) */
+export function curHex(c: string | null | undefined, vars: Record<string, string>): string | null {
+	if (!c) return null;
+	const m = /^var\((--[\w-]+)(?:\s*,\s*(.+))?\)$/.exec(c.trim());
+	const v = m ? vars[m[1]] || m[2] || "" : c;
+	return v.trim() ? cssHex(v).slice(1).toUpperCase() : null;
+}
 /** CSS 색 → #RRGGBB (테마 변수 값 · 이름 색 모두) */
 function cssHex(c: string) {
 	const x = document.createElement("canvas").getContext("2d")!;
@@ -1311,6 +1320,33 @@ export function layoutItems(t: ReturnType<typeof useT>, info: SelInfo | null, se
 		});
 	}
 	return out;
+}
+
+/** 자동 레이아웃 · 컴포넌트: Figma 에서 가져온 두 기능의 리본 자리 (도형 서식 · 2026.12.04).
+ *  전에는 정렬 ▾ 안 하위 메뉴 · 우클릭 · 단축키(Shift+A · Ctrl+Alt+K)로만 닿아 있는 줄 몰랐다. 메뉴는 우클릭과 같은 항목이다 */
+function FigmaGrp({ t, info, send, win }: Ctx) {
+	const L = info?.layout;
+	const comp = remote ? [] : compItems(t, info, (what) => {
+		if (what === "make") return send("comp");
+		const st = useDeck.getState();
+		void compAct(win.current, st.deck?.slides[st.current]?.id, what, t);
+	});
+	// 하위 메뉴는 바로 펼친다: 자동 레이아웃이 있으면 그 설정(맨 끝 항목), 없으면 추가 갈래 · 컴포넌트 인스턴스면 반영 · 되돌리기 · 분리
+	const subOf = (x: MenuItem | undefined): MenuItem[] => (x && x !== "-" && x.sub) || [];
+	const compMenu = comp.length === 1 && subOf(comp[0]).length ? subOf(comp[0]) : comp;
+	return (
+		<Grp label={t("rbFigmaGrp")}>
+			<Big icon={<Icon><rect x="1.5" y="3" width="13" height="10" rx="1.5" /><rect x="3.5" y="5.5" width="3" height="5" rx=".5" /><rect x="9.5" y="5.5" width="3" height="5" rx=".5" /><path d="M7.5 8h1" /></Icon>}
+				label={t("rbAutoLayout")} title={`${t(L ? "rbAutoLayout" : "rbFrameWrap")} (Shift+A)`} disabled={!L && !info?.framable}
+				menu={(e) => openMenu(e, [
+					...(L ? subOf(layoutItems(t, info, send).at(-1)) : layoutItems(t, info, send).flatMap(subOf)),
+					...(info?.frame ? ["-" as const, { label: t("rbFrameUnwrap"), kbd: "Ctrl+Shift+G", run: () => send("ungroup") }] : []),
+				])} />
+			<Big icon={<Icon><path d="M8 1.8l2.6 2.6L8 7 5.4 4.4zM8 9l2.6 2.6L8 14.2l-2.6-2.6zM4.4 5.4L7 8l-2.6 2.6L1.8 8zM11.6 5.4L14.2 8l-2.6 2.6L9 8z" /></Icon>}
+				label={t("compTitle")} title={`${t("compMake")} (Ctrl+Alt+K)`} disabled={!compMenu.length}
+				menu={(e) => openMenu(e, compMenu)} />
+		</Grp>
+	);
 }
 
 /** 정렬(앞뒤 순서 · 그룹) · 맞춤(하나면 쪽에, 여럿이면 서로에게 · 간격 같게) · 회전: 홈의 그리기와 도형 서식이 함께 쓴다 (PowerPoint 「정렬」) */
@@ -1705,6 +1741,7 @@ function ShapeTab(c: Ctx) {
 			<Grp label={t("rbArrange")}>
 				<Arrange t={t} info={info} send={send} />
 			</Grp>
+			<FigmaGrp {...c} />
 			<Grp label={t("rbSizeGrp")}>
 				<DimFields t={t} info={info} send={send} />
 			</Grp>
@@ -1745,7 +1782,7 @@ function PictureTab(c: Ctx) {
 						...PIC_STEPS.map((v) => ({ label: `${t("rbBrightness")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.bright ?? 0) - v) < 0.05, run: () => send("picAdjust", { bright: v }) })),
 						"-" as const,
 						...PIC_STEPS.map((v) => ({ label: `${t("rbContrast")} ${v ? sign(v) : t("rbNormal0")}`, checked: Math.abs((pic?.contrast ?? 0) - v) < 0.05, run: () => send("picAdjust", { contrast: v }) })),
-						// 흐리게 — PowerPoint 「수정 › 선명하게/부드럽게」 자리. 꾸밈 효과 판을 뺀 뒤 여기로 옮겼다 (2026.12.04)
+						// 흐리게: PowerPoint 「수정 › 선명하게/부드럽게」 자리. 꾸밈 효과 판을 뺀 뒤 여기로 옮겼다 (2026.12.04)
 						"-" as const,
 						...[0, 2, 4, 8].map((v) => ({ label: v ? `${t("rbBlur")} ${v}px` : `${t("rbBlur")} ${t("chNone")}`, checked: Math.abs((pic?.blur ?? 0) - v) < 0.5, run: () => send("picAdjust", { blur: v }) })),
 					])} />
@@ -1928,14 +1965,14 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 /** 색 판 아래에 덧붙이는 칸 — 고르면 판을 닫아야 하는 칸(그라데이션)은 close 를 받는다 */
 type Extra = React.ReactNode | ((close: () => void) => React.ReactNode);
 
-export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, extra, children }: {
+export function ColorPop({ label, current, disabled, vars, std = STD, noTheme, onPick, onNone, onOpen, extra, children }: {
 	label: string; current?: string | null; disabled: boolean; vars: Record<string, string>; std?: string[]; noTheme?: boolean;
-	onPick: (c: string) => void; onNone?: () => void; extra?: Extra; children: React.ReactNode;
+	onPick: (c: string) => void; onNone?: () => void; onOpen?: () => void; extra?: Extra; children: React.ReactNode;
 }) {
 	const t = useT();
 	const theme = noTheme ? [] : themeSwatches(vars, t);
 	return (
-		<Pop label={label} icon={children} disabled={disabled} current={current ?? null}>
+		<Pop label={label} icon={children} disabled={disabled} current={current ?? null} onOpen={onOpen}>
 			{(close) => <ColorPanel {...{ current, vars, std, theme, onPick, onNone, extra, close }} />}
 		</Pop>
 	);

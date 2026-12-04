@@ -66,12 +66,12 @@ export function snapAxis(v: number, origin: number, step: number, tol: number): 
 
 export type Guides = { x: number[]; y: number[] };
 
-/** 이 덱의 안내선 — 한 번도 만지지 않았으면(guides 없음) 쪽 가운데 세로 · 가로 하나씩 */
+/** 이 덱의 안내선. 한 번도 만지지 않았으면(guides 없음) 쪽 가운데 세로 · 가로 하나씩 */
 export function guideList(g: Guides | undefined, w: number, h: number): Guides {
 	return g ?? { x: [w / 2], y: [h / 2] };
 }
 
-/** 새 안내선을 둘 자리 — v 에 이미 있으면 1cm 씩 비껴 빈자리로. 겹쳐 두면 하나로 합쳐져 더한 것이 안 보인다 */
+/** 새 안내선을 둘 자리. v 에 이미 있으면 1cm 씩 비껴 빈자리로. 겹쳐 두면 하나로 합쳐져 더한 것이 안 보인다 */
 export function freeSpot(list: number[], v: number, len: number): number {
 	const taken = (p: number) => list.some((q) => Math.abs(q - p) < 1);
 	const at = Math.round(Math.min(Math.max(v, 0), len) * 2) / 2;

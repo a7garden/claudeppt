@@ -4063,7 +4063,7 @@
 		if (ctrl && !e.shiftKey && k === "m") { if (edit) edit.el.blur(); post({ t: "key", key: "newSlide", bar: true }); e.preventDefault(); return; }
 		// F5 · Shift+F5 는 슬라이드 쇼 (PowerPoint 와 같다) — 웹뷰가 슬라이드 창을 새로 고치지 않게 앱으로 넘긴다
 		if (e.key === "F5") { if (edit) edit.el.blur(); post({ t: "key", key: "F5", shift: e.shiftKey }); e.preventDefault(); return; }
-		// Alt+F9 안내선 · Shift+F9 눈금선 켜고 끄기 (PowerPoint 와 같다) — 앱이 한다
+		// Alt+F9 안내선 · Shift+F9 눈금선 켜고 끄기 (PowerPoint 와 같다). 앱이 한다
 		if (e.key === "F9" && !ctrl && (e.altKey || e.shiftKey)) { post({ t: "key", key: "F9", alt: e.altKey, shift: e.shiftKey }); e.preventDefault(); return; }
 		// Tab · Shift+Tab — 다음 · 앞 개체를 고른다 (PowerPoint 와 같다). 글을 고치는 중이면 글의 Tab 이다
 		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { flushNudge(); cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
@@ -6439,6 +6439,9 @@
 			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 틀고, 끝난 모습으로 열어 둔 등장 움직임을 처음부터 다시 튼다 (restMotion)
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
 			if (m.enter) replayMotion();
+		} else if (m.t === "slideBg") {
+			// 디자인 › 배경 판이 지금 쪽 바탕 색을 표시하려고 묻는다 (2026.12.04)
+			post({ t: "slideBg", req: m.req, hex: color(css(root).backgroundColor)?.hex || null });
 		} else if (m.t === "triggerAt") {
 			post({ t: "triggered", req: m.req, hit: triggerAt(+m.x || 0, +m.y || 0) });
 		} else if (m.t === "animNames") {

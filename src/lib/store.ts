@@ -2085,7 +2085,7 @@ export const useDeck = create<S>()((set, get) => ({
 		const deck = get().deck;
 		if (!deck) return;
 		const uniq = (a: number[]) => [...new Set(a.map((v) => Math.round(v * 2) / 2))].sort((p, q) => p - q);
-		// 모두 지워도 빈 목록으로 남긴다 — guides 가 없으면 가운데 안내선 둘이 다시 보인다 (grid.ts guideList · 2026.12.04)
+		// 모두 지워도 빈 목록으로 남긴다. guides 가 없으면 가운데 안내선 둘이 다시 보인다 (grid.ts guideList · 2026.12.04)
 		await get().saveDeck({ ...deck, guides: { x: uniq(g.x), y: uniq(g.y) } });
 	}),
 
