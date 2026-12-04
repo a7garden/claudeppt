@@ -309,6 +309,8 @@
 	// holdPost 이면 setStyle 은 화면만 고치고 파일은 아직 쓰지 않는다
 	let flushFmt = () => {};
 	let holdPost = false;
+	// 서식 창 밀대를 끄는 중: 글을 고치는 중이면 끌기 앞 모습을 한 번만 찍는다(liveMark). noMark 인 동안은 editMark 가 찍지 않는다 (2026.12.04)
+	let liveMark = false, noMark = false;
 	const select = (el, others = []) => {
 		flushFmt();
 		if (sel) sel.removeAttribute("data-deck-sel");
@@ -1113,7 +1115,7 @@
 	};
 	/** 글을 바꾸기 직전에 부른다. kind 가 "type"(치기) · "del"(지우기)이면 같은 종류가 1.5초 안에 이어질 때 한 걸음으로 묶는다 */
 	const editMark = (kind = "op") => {
-		if (!edit) return;
+		if (!edit || noMark) return;
 		const now = Date.now(), joined = kind !== "op" && kind === eh.kind && now - eh.at < 1500;
 		eh.kind = kind;
 		eh.at = now;
@@ -2771,9 +2773,9 @@
 		select(kids[0], kids.slice(1));
 		keep(kids[0]);
 	};
-	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
 	/** 서식 창 밀대가 끄는 동안 보내는 명령 (cmd live): 화면만 바꾼다 */
 	const LIVE = new Set(["adj", "opacity"]);
+	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
 	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "shapeTo", "arrange", "fx", "qstyle", "tshadow", "tstroke", "tdir", "cols", "inset"]);
 	/** 고치기를 마친 뒤에도 고른 글자가 있으면 그 범위로 다시 들어간다.
 	 *  우클릭 메뉴는 창 포커스를 걷어 고치기가 끝나므로, 서식 명령 앞에서 고른 글자를 되돌린다 */
@@ -2859,7 +2861,8 @@
 		if (cmd === "points") return pointsToggle();
 		if (cmd === "ptOp") return ptOp(v);
 		if (cmd === "fit") return fitCmd(v);
-		if (cmd === "adj") return adjCmd(v);
+		// 값 칸이 잡아 둔 대상(m.path)이 있으면 그 도형에. 칸에 치다가 다른 도형을 누르면 친 값은 칸을 연 때의 도형에 들어간다 (EACH 와 같다)
+		if (cmd === "adj") return adjCmd(v, m?.path ? atPath(m.path) || root : null);
 		if (PIC_CMDS.has(cmd)) {
 			// 그림 여럿을 골랐으면 그림마다 같은 서식을 한 걸음으로 — 자르기 · 그림 바꾸기는 하나에만 (2026.12.02 · 전에는 첫째에만 들어갔다)
 			const imgs = !edit && more.length && !["crop", "picFile"].includes(cmd) ? picks().map(shapeOf).filter((b) => b?.tagName === "IMG") : [];
@@ -5822,6 +5825,14 @@
 			let [x, y] = hd.at(F.w, F.h, s, sp.a);
 			// 둥글지 않은 네모: 모서리 크기 손잡이와 겹치지 않게 위 변을 따라 조금 안쪽에 둔다
 			if (sp.kind === "radius") x = Math.max(x, Math.min(scr(14), F.w / 2));
+			// 크기 손잡이(모서리 · 변 가운데) 위에 오면 도형 가운데 쪽으로 비켜 둔다. 조절점이 먼저 잡혀 그 손잡이로 크기를 못 바꾸게 된다
+			// (삼각형 꼭짓점 기본값은 위 가운데 손잡이와 같은 자리다). 보이는 자리만 옮긴다: 끌기는 끈 만큼을 값 자리에 더하므로 튀지 않는다
+			const d = scr(12);
+			if ([0, 0.5, 1].some((u) => [0, 0.5, 1].some((v) => (u !== 0.5 || v !== 0.5) && Math.hypot(x - u * F.w, y - v * F.h) < d))) {
+				const dx = F.w / 2 - x, dy = F.h / 2 - y, L = Math.hypot(dx, dy) || 1, k = Math.min(d * 1.4, L) / L;
+				x += dx * k;
+				y += dy * k;
+			}
 			const [X, Y] = toScreen(F, x / F.w, y / F.h);
 			adjEls[i].style.left = X + "px";
 			adjEls[i].style.top = Y + "px";
@@ -5844,12 +5855,14 @@
 			setStyle(el, { "clip-path": clipOf(kind, el.offsetWidth, el.offsetHeight, v) });
 		});
 	};
-	/** 서식 창 밀대: v { i, v }: i 째 조절값을 v 로 */
-	const adjCmd = (v) => {
-		const b = sel && !more.length ? shapeOf(sel) : null, sp = adjSpec(b);
+	/** 서식 창 밀대: v { i, v } 는 i 째 조절값을 v 로, v { i, p } 는 그 도형의 끝값에 대한 p % 로.
+	 *  값 칸은 % 를 보낸다. 칸에 치다가 다른 도형을 누르면 칸을 연 도형(at)에 들어가는데, 끝값은 도형 크기마다 달라 % 를 그 도형에서 센다 */
+	const adjCmd = (v, at) => {
+		const b = at ? (at === root ? null : shapeOf(at)) : sel && !more.length ? shapeOf(sel) : null, sp = adjSpec(b);
 		if (!sp || !sp.hs[v?.i]) return;
 		const w = b.offsetWidth, h = b.offsetHeight, s = Math.min(w, h) || 1, a = [...sp.a];
-		a[v.i] = Math.min(Math.max(0, +v.v || 0), sp.hs[v.i].max(w, h, s));
+		const max = sp.hs[v.i].max(w, h, s);
+		a[v.i] = v.p != null ? (Math.min(100, Math.max(0, +v.p || 0)) / 100) * max : Math.min(Math.max(0, +v.v || 0), max);
 		adjSet(b, sp.kind, a);
 	};
 	const adjDown = (e, h) => {
@@ -6646,8 +6659,19 @@
 			post({ t: "claudeFind", req: m.req, groups });
 		} else if (m.t === "cmd") {
 			// live: 서식 창 밀대를 끄는 동안. 화면만 바꾸고 파일은 손을 뗄 때 한 번 쓴다 (되돌리기 한 칸 · 2026.12.04)
-			if (mode === "edit" && m.live && LIVE.has(m.cmd)) { holdPost = true; try { command(m.cmd, m.v, m); } finally { holdPost = false; } placeHandles(); }
-			else if (mode === "edit") command(m.cmd, m.v, m);
+			//   글을 고치는 중이면 고치기 되돌리기에 끌기 앞 모습을 한 번만 찍는다. 눈금마다 찍으면 Ctrl+Z 가 끈 걸음을 하나씩 되밟는다.
+			//   done 은 끌다가 처음 값에 놓았다는 뜻: 처음 값으로 화면만 돌리고 끌기를 마친다
+			if (mode === "edit" && m.live && LIVE.has(m.cmd)) {
+				if (!liveMark) { editMark(); liveMark = true; }
+				holdPost = noMark = true;
+				try { command(m.cmd, m.v, m); } finally { holdPost = noMark = false; }
+				if (m.done) liveMark = false;
+				placeHandles();
+			} else if (mode === "edit" && liveMark && LIVE.has(m.cmd)) {
+				liveMark = false;
+				noMark = true;
+				try { command(m.cmd, m.v, m); } finally { noMark = false; }
+			} else if (mode === "edit") command(m.cmd, m.v, m);
 		} else if (m.t === "anim") {
 			// 쪽에 들어왔다(enter 를 받음) — 트리거로 돈 것을 비운다
 			if ("enter" in m) trigPlayed.clear();

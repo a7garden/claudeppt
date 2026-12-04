@@ -64,6 +64,8 @@ describe("모양 도형 조절값", () => {
 		expect(isRibbonAttr("data-adj")).toBe(true);
 		expect(okRibbonValue("data-adj", "25000")).toBe(true);
 		expect(okRibbonValue("data-adj", "50000 70000")).toBe(true);
+		// 1920×15 띠 평행 사변형의 끝값 12800000 (100000 × 긴 변 / 짧은 변)
+		expect(okRibbonValue("data-adj", "12800000")).toBe(true);
 		expect(okRibbonValue("data-adj", "1;x")).toBe(false);
 		expect(okRibbonValue("data-adj", null)).toBe(true);
 	});
