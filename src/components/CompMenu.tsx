@@ -2,9 +2,8 @@
 //
 // 목차
 //   compAct      고른 요소로 컴포넌트 만들기 · 반영 · 되돌리기 · 분리 (store compMake …). 고른 것의 길은 슬라이드 창에 묻는다 (rt.js selHit)
-//   SelChips     미니 도구 모음 앞머리 — 고른 것이 무엇과 이어져 있는지와 그 자리에서 할 일.
-//                ◇ 컴포넌트 이름(원본과 다르면 「모두에 반영」 · 「되돌리기」)
-//   SameChip     미니 도구 모음 끝 — 같은 부품이 더 있으면 「같은 것 n」(올리면 쪽에 점선 테). 고른 상태가 잠깐 머문 뒤에 선다
+//   SelChips     미니 도구 모음 끝 ◇ 단추 — 고른 것이 컴포넌트 인스턴스면. 원본과 다르면 점, 누르면 반영 · 되돌리기 · 분리 메뉴
+//   SameChip     미니 도구 모음 끝 — 같은 부품이 더 있으면 그 수(올리면 쪽에 점선 테). 고른 상태가 잠깐 머문 뒤에 선다
 //   compItems    우클릭 메뉴 — 인스턴스면 반영 · 되돌리기 · 분리, 아니면 「컴포넌트 만들기」(여러 개면 그룹으로 묶어서)
 //   CompInsert   리본 판 — 컴포넌트마다 실제 모양 미리 보기 · 이름 · 쓰는 곳 수. 누르면 넣고, 우클릭으로 이름 바꾸기 · 삭제
 //   2026.12.03 : 리본 판이 줄마다 이름 입력칸 · 넣기 · × 라 고르는 판이 아니라 편집 판처럼 보였다. 부품은 눈으로 고르니 모양을 앞에 둔다
@@ -15,7 +14,7 @@ import { ask, tell } from "../lib/frames";
 import { useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
-import { type MenuItem, openMenu } from "./ContextMenu";
+import { type MenuItem, openMenu, under } from "./ContextMenu";
 import { cmdTo, Icon, Pop, type SelInfo } from "./Ribbon";
 
 type T = ReturnType<typeof useT>;
@@ -45,7 +44,8 @@ export async function compAct(win: Window | null, slideId: string | undefined, w
 
 const Diamond = () => <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M6 1l5 5-5 5-5-5z" /></svg>;
 
-/** 미니 도구 모음 앞머리 — 고른 것이 컴포넌트 인스턴스면 그 이름 (같은 것 칩은 도구 줄 끝 SameChip) */
+/** 미니 도구 모음 끝 — 고른 것이 컴포넌트 인스턴스면 ◇ 단추. 이름은 풍선 도움말, 원본과 다르면 점, 누르면 반영 · 되돌리기 · 분리 메뉴.
+ *  2026.12.04 : 이름 · 「원본과 다름」 · 두 단추가 도구 줄 위 머리 줄을 한 줄 다 썼다 (사용자: 「컴포넌트 버튼 같은 것이 너무 커. 굳이 텍스트까지 필요 없거나」) */
 export function SelChips({ win, info }: { win: React.MutableRefObject<Window | null>; info: SelInfo }) {
 	const t = useT();
 	const sid = useDeck((s) => s.deck?.slides[s.current]?.id);
@@ -66,20 +66,20 @@ export function SelChips({ win, info }: { win: React.MutableRefObject<Window | n
 		return () => { on = false; clearTimeout(h); };
 	}, [key, rev]);
 	if (!comp) return null;
+	const tip = `${t("compTitle")} · ${comp.name}` + (drift ? ` (${t("compDrift")})` : "");
+	// 반영 · 되돌리기 · 분리는 파일을 쓰는 일이라 소유자 앱에서만 (공유 참여자는 이름과 「원본과 다름」만 본다)
+	const items: MenuItem[] = [
+		{ label: tip, head: true },
+		...(remote ? [] : ["-" as const,
+			{ label: t("compPush"), disabled: !drift, run: () => void compAct(win.current, sid, "push", t) },
+			{ label: t("compReset"), disabled: !drift, run: () => void compAct(win.current, sid, "reset", t) },
+			"-" as const,
+			{ label: t("compDetach"), run: () => void compAct(win.current, sid, "detach", t) }]),
+	];
 	return (
-		<span className="fb-chips">
-			<span className={"fb-comp" + (drift ? " drift" : "")}>
-				<span className="name" title={`${t("compTitle")} · ${comp.name}`}><Diamond />{comp.name}</span>
-				{drift && <span className="note">{t("compDrift")}</span>}
-				{/* 반영 · 되돌리기는 파일을 쓰는 일이라 소유자 앱에서만 (공유 참여자는 「원본과 다름」만 본다) */}
-				{drift && !remote && (
-					<>
-						<button onClick={() => void compAct(win.current, sid, "push", t)} title={t("compPushHint")}>{t("compPushShort")}</button>
-						<button onClick={() => void compAct(win.current, sid, "reset", t)} title={t("compReset")}>{t("compResetShort")}</button>
-					</>
-				)}
-			</span>
-		</span>
+		<button className={"fb-comp" + (drift ? " drift" : "")} title={tip} aria-label={tip} onClick={(e) => openMenu(under(e.currentTarget), items)}>
+			<Diamond />
+		</button>
 	);
 }
 
@@ -108,11 +108,11 @@ export function SameChip({ win, info }: { win: React.MutableRefObject<Window | n
 	useEffect(() => () => { if (hovered.current) { hovered.current = false; hover(false); } }, [same, at]);
 	if (!same) return null;
 	return (
-		<button className="fb-same" title={t("sameChipHint").replace("{n}", String(same))}
+		<button className="fb-same" title={t("sameChipHint").replace("{n}", String(same))} aria-label={t("sameChipHint").replace("{n}", String(same))}
 			onMouseEnter={() => { hovered.current = true; hover(true); }} onMouseLeave={() => { hovered.current = false; hover(false); }}
 			onClick={() => { hovered.current = false; cmdTo(win, "selectSame"); }}>
 			<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden><rect x="1" y="1" width="5" height="4" rx="1" /><rect x="8" y="1" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="1" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /><rect x="8" y="7" width="5" height="4" rx="1" strokeDasharray="1.5 1.5" /></svg>
-			{t("sameChip").replace("{n}", String(same))}
+			{same}
 		</button>
 	);
 }

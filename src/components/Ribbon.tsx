@@ -369,16 +369,15 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 		<div className={"ribbon fmtbar" + (up ? " up" : "")} role="toolbar" aria-label={t("rbMini")}
 			style={{ left: x, top: y, visibility: row.w ? undefined : "hidden" }} onClick={(e) => e.stopPropagation()}>
 			<div ref={rowRef} className="fb-row" style={{ maxWidth: at.w - EDGE * 2 }}>
-				{/* 고른 것이 무엇과 이어져 있는지 · 그 자리에서 할 일 — 컴포넌트는 머리 줄, 같은 것은 도구 줄 끝 (CompMenu.tsx · 2026.12.03) */}
-				<SelChips win={win} info={info} />
 				<Quick {...c} />
+				{/* 2026.12.04 : 글자를 걷고 그림만 둔다 — 이름은 풍선 도움말 (사용자: 「굳이 텍스트까지 필요 없거나」) */}
 				{onAsk && (
-					<button className="rb-ask" onClick={onAsk} title={t("askElHint")} aria-label={t("askEl")}>
+					<button className="rb-ask" onClick={onAsk} title={`${t("askEl")} · ${t("askElHint")}`} aria-label={t("askEl")}>
 						<Icon d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" />
-						<span>{t("askEl")}</span>
 					</button>
 				)}
-				{/* 맨 끝에 둔다 — 늦게 서고 걷히므로 앞의 단추 자리가 움직이지 않는다 */}
+				{/* 고른 것이 무엇과 이어져 있는지 — 컴포넌트 ◇ · 같은 것 수 (CompMenu.tsx · 2026.12.03). 맨 끝에 두어 서고 걷혀도 앞의 단추 자리가 움직이지 않는다 */}
+				<SelChips win={win} info={info} />
 				<SameChip win={win} info={info} />
 			</div>
 		</div>
