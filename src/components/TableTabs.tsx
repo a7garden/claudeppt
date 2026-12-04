@@ -114,7 +114,7 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 						</div>
 					)}
 				</Pop>
-				<ColorPop label={t("rbShading")} current={cell ? info?.fill : null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { shade: v })} onNone={() => send("tbl", { shade: "" })}>
+				<ColorPop label={t("rbShading")} current={tb?.cell?.fill ?? null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { shade: v })} onNone={() => send("tbl", { shade: "" })}>
 					<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" /><span className="rb-bigtext">{t("rbShading")}</span>
 				</ColorPop>
 			</Grp>
