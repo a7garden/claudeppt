@@ -113,14 +113,17 @@ function useBox(ref: React.RefObject<HTMLElement | null>): { w: number; h: numbe
 	return box;
 }
 
+/** 쪽 파일 하나에 깔 층 파일 — 「마스터|레이아웃」(덱 기준 경로). 깔 것이 없으면(마스터도 덱 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 글 */
+function layerFilesOf(d: Deck | null, file: string): string {
+	const i = d ? slideIndex(d, file) : -1, ref = i >= 0 ? d!.slides[i] : undefined;
+	const lay = d && ref ? layoutList(d).find((l) => l.id === ref.layout)?.file : undefined;
+	return d && ref && !ref.hideBg && (d.master || lay) ? `${d.master ?? ""}|${lay ?? ""}` : "";
+}
+
 /** 쪽 파일 하나의 마스터 · 레이아웃 층 HTML (layer.ts) — 읽는 동안은 null. 층에 드는 것(마스터 · 그 쪽 레이아웃 · 배경 그래픽 숨기기 · 틀 파일 번호)이 바뀔 때만 다시 읽는다 */
 function useLayerHtml(file: string): string | null {
-	// 깔 것이 없으면(마스터도 덱 파일인 레이아웃도 없다 · 배경 그래픽 숨기기) 빈 열쇠 — 읽지 않는다
-	const key = useDeck((s) => {
-		const d = s.deck, i = d ? slideIndex(d, file) : -1, ref = i >= 0 ? d!.slides[i] : undefined;
-		const lay = d && ref ? layoutList(d).find((l) => l.id === ref.layout)?.file : undefined;
-		return d && ref && !ref.hideBg && (d.master || lay) ? `${d.master ?? ""}|${lay ?? ""}` : "";
-	});
+	// 깔 것이 없으면 빈 열쇠 — 읽지 않는다
+	const key = useDeck((s) => layerFilesOf(s.deck, file));
 	const rev = useLayer((s) => s.rev);
 	const [html, setHtml] = useState<string | null>(null);
 	useEffect(() => {
@@ -979,8 +982,12 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	}, []);
 	const id = useDeck((s) => s.id);
 	// 층(마스터 · 레이아웃) · 머리글/바닥글이 바뀌어도 다시 굽는다 — 둘 다 쪽 파일 밖에 있어 rev 가 그대로다
-	// 깔 층이 없는 쪽은 null 로 남는다(useLayerHtml) — 빈 층으로 친다. 층이 늦게 읽히면 열쇠가 바뀌어 한 번 더 굽는다
-	const layer = useLayerHtml(p.file) ?? "";
+	// 깔 층이 없는 쪽은 null 로 남는다(useLayerHtml) — 빈 층으로 친다. 깔 층이 있는 쪽은 다 읽을 때까지 굽지 않는다 (2026.12.04).
+	// 전에는 층 없이 한 번 굽고 층이 읽히면 또 구웠다. 디스크에 남기면서는 층 빠진 그림이 다음에 열 때 먼저 보였다
+	const layerFiles = useDeck((s) => layerFilesOf(s.deck, p.file));
+	const layerHtml = useLayerHtml(p.file);
+	const layer = layerHtml ?? "";
+	const layerReady = !layerFiles || layerHtml !== null;
 	const hf = useDeck((s) => {
 		const d = s.deck, i = d ? slideIndex(d, p.file) : -1;
 		const v = d && i >= 0 ? hfOf(d, i) : null;
@@ -996,24 +1003,25 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	}, [cssNow]);
 	const bw = width > 0 ? bakeWidth(width) : 0;
 	const slot = `${id}|${p.file}|${p.revHash ?? ""}`;
-	const key = !bw ? null : `${rev}|${css}|${digest(layer)}|${digest(hf)}|${bw}`;
+	const key = !bw || !layerReady ? null : `${rev}|${css}|${digest(layer)}|${digest(hf)}|${bw}`;
 	const shot = useThumbs((s) => s.shots[slot]);
 	const fresh = !!shot && shot.key === key;
 	// 구울 자리를 받은 동안만 슬라이드 창을 띄운다. done — 받은 자리를 돌려주기
 	const [baking, setBaking] = useState(false);
 	const done = useRef<() => void>(() => {});
 	// 디스크에 남긴 그림 (thumbcache.rs · 2026.12.04). 굽기 전에 앱 캐시 폴더에서 먼저 찾고, 없으면 구워서 담는다.
-	// 화면 열쇠의 rev · css 는 이번에 연 동안만 쓰는 수라 빼고 층 · 머리글 · 폭만 소금으로 준다. 쪽 파일 · 서식 · 그림은 Rust 가 내용으로 센다.
+	// 화면 열쇠의 rev · css 는 이번에 연 동안만 쓰는 수라 빼고 층 · 머리글 · 폭만 소금으로 준다. 쪽 파일 · 서식 · 그림 · 층 파일(deps)은 Rust 가 내용으로 센다.
 	// 지난 판 미리 보기(revHash)와 협업 브라우저(remote)는 쓰지 않는다
-	const disk = useRef<{ key: string; salt: string; disk: string } | null>(null);
+	const disk = useRef<{ key: string; salt: string; deps: string[]; disk: string } | null>(null);
 	useEffect(() => {
 		if (!near || !key || fresh || !p.file) return;
 		let off = false, stop = () => {};
 		const salt = `${digest(layer)}|${digest(hf)}|${bw}`;
-		const found = remote || p.revHash ? Promise.resolve(null) : api.thumbCached(id, p.file, salt).catch(() => null);
+		const deps = layerFiles.split("|").filter(Boolean);
+		const found = remote || p.revHash ? Promise.resolve(null) : api.thumbCached(id, p.file, salt, deps).catch(() => null);
 		void found.then((d) => {
 			if (off) return;
-			disk.current = d?.key ? { key, salt, disk: d.key } : null;
+			disk.current = d?.key ? { key, salt, deps, disk: d.key } : null;
 			if (d?.png) return void putShot(slot, key, "data:image/png;base64," + d.png);
 			stop = takeSlot((release) => { done.current = release; setBaking(true); }, () => railDistance(ref.current));
 		});
@@ -1044,7 +1052,7 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 				if (r?.data) {
 					await putShot(slot, want, r.data);
 					// 굽기 전에 받은 열쇠로 담는다. 그 사이 쪽이 바뀌었으면 Rust 가 다시 센 열쇠가 달라 담지 않는다
-					if (keep) void api.thumbStore(id, p.file, keep.salt, keep.disk, r.data).catch(() => {});
+					if (keep) void api.thumbStore(id, p.file, keep.salt, keep.deps, keep.disk, r.data).catch(() => {});
 				}
 			} catch { /* 굽지 못하면 지난 그림을 그대로 둔다 — 다음에 쪽이 바뀌면 다시 굽는다 */ }
 			finally { finish(mine); }
