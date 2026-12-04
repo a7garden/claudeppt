@@ -1,5 +1,5 @@
 // 설정 — 창 가운데 대화 상자(PowerPoint 「옵션」 꼴 · 2026.12.01 오른쪽 서랍에서 바꿨다). 왼쪽 낱말 머리로 갈래를 고르고, 오른쪽은 「이름 · 값」 줄.
-// 갈래: 일반 · 템플릿(덱을 만드는 스타일 한 벌) · 에이전트(앱 안 요청을 처리할 CLI) · 이미지 · 추가 기능(Extensions.tsx) · 에이전트 스킬(앱 밖 에이전트의 스킬 · CLI) · 업데이트
+// 갈래: 일반 · 템플릿(덱을 만드는 스타일 한 벌) · 에이전트(앱 안 요청을 처리할 CLI · 앱 밖 에이전트의 스킬) · 이미지 · 추가 기능(Extensions.tsx) · 공유 · 업데이트
 // 2026.11.24 : 「도형」 탭을 「템플릿」으로 바꿨다 — 한 벌만 고치던 것을 이름 붙여 여러 벌 두고, 덱마다 어느 것으로 만들었는지 남겨 같은 스타일을 다시 낸다.
 //              Claude 탭의 「프롬프트」 · 「추가 지침」 칸은 없앴다 (prompt.ts 머리말).
 import { getVersion } from "@tauri-apps/api/app";
@@ -22,12 +22,13 @@ import { SharePanel } from "./Collab";
 import { ColorSuggest } from "./ColorSuggest";
 import { ExtSettings } from "./Extensions";
 import { below, openMenu } from "./ContextMenu";
-import { Cover } from "./TplPick";
+import { Cover, coverBox } from "./TplPick";
+import { templateBase } from "../lib/formats";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
 
 export type SettingsTab = Tab;
-type Tab = "general" | "templates" | "agent" | "image" | "addins" | "connect" | "collab" | "update";
+type Tab = "general" | "templates" | "agent" | "image" | "addins" | "collab" | "update";
 
 function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
 	return (
@@ -64,8 +65,8 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 		addEventListener("mousedown", k);
 		return () => removeEventListener("mousedown", k);
 	}, [onClose]);
-	const tabs: Tab[] = ["general", "templates", "agent", "image", "addins", "connect", "collab", "update"];
-	const names: Record<Tab, Key> = { general: "general", templates: "templates", agent: "agent", image: "image", addins: "addins", connect: "agentSkills", collab: "collab", update: "update" };
+	const tabs: Tab[] = ["general", "templates", "agent", "image", "addins", "collab", "update"];
+	const names: Record<Tab, Key> = { general: "general", templates: "templates", agent: "agent", image: "image", addins: "addins", collab: "collab", update: "update" };
 	return (
 		<>
 		<div className="settings-scrim" aria-hidden />
@@ -79,10 +80,9 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 				<h3>{t(names[tab])}</h3>
 				{tab === "general" && <General />}
 				{tab === "templates" && <Templates onClose={onClose} />}
-				{tab === "agent" && <Agent />}
+				{tab === "agent" && <Agent onTab={setTab} />}
 				{tab === "image" && <Images />}
 				{tab === "addins" && <ExtSettings />}
-				{tab === "connect" && <Connect />}
 				{tab === "collab" && <Collab />}
 				{tab === "update" && <Update />}
 			</div>
@@ -116,31 +116,90 @@ function General() {
 	);
 }
 
-/** 에이전트 — 앱 안 요청(대화 · 점검 검토 · 글꼴 찾기 · 색 제안 …)을 처리할 CLI (engine.rs 머리말).
- *  경로 · 모델은 에이전트마다 따로 둔다. 추론 강도 · 격리는 함께 쓴다 (Gemini CLI 에는 추론 강도 인자가 없어 감춘다).
- *  2026.12.02 : 「Claude」 탭을 「에이전트」로 바꿨다. Codex CLI · Gemini CLI 도 돌리게 되어 이름이 맞지 않았고,
- *    찾은 실행 파일은 비어 있는 「경로」 칸 옆의 작은 판 번호로만 보였으며, Claude 말고는 모델 이름을 손으로 쳐야 했다.
- *    - 맨 위 목록이 에이전트마다 이 PC 에서 찾았는지와 판을 보이고, 거기서 고른다
- *    - 실행 파일 줄은 찾은 경로를 그대로 보인다. 다른 파일을 쓸 때만 「찾아보기」
- *    - 모델은 드롭다운 — Codex 는 그 CLI 가 받아 둔 목록(engine.rs models). 목록에 없는 이름은 「직접 입력」 */
-function Agent() {
+/** 에이전트: 이 PC 의 에이전트 CLI(Claude Code · Codex CLI · Gemini CLI) 한 곳 (engine.rs · control.rs · cli.rs · remote.ts).
+ *  에이전트는 두 길로 앱과 일한다: 앱 안 요청(대화 · 점검 검토 · 글꼴 찾기 · 색 제안 …)을 처리하고, 스킬 「decko」를 깔면 앱 밖에서 CLI 로 앱을 부린다.
+ *  2026.12.04 : 「에이전트」와 「에이전트 스킬」 두 탭을 하나로 합쳤다. 같은 에이전트 셋을 탭마다 따로 찾아 늘어놓아,
+ *    Codex 를 쓰려면 두 탭을 오가며 찾았는지 · 스킬이 있는지를 맞춰 봐야 했다. 켬/끔 줄마다 설명이 줄 하나를 더 차지해 화면 절반이 설명이었다.
+ *    - 맨 위 표: 에이전트마다 한 줄. 왼쪽 동그라미가 앱 안 요청에 쓸 것, 오른쪽이 그 에이전트의 Decko 스킬 상태 · 설치.
+ *      고른 줄 바로 아래에 그 에이전트의 실행 파일 · 모델 · 추론 강도(Claude 면 사용량)가 붙는다. 경로 · 모델은 에이전트마다 따로 둔다.
+ *    - 「앱 안 요청」: 격리 · 고친 뒤 점검 · 작업 중 그려 보기 · 웹 찾기. 이름과 설명을 한 칸에, 고르는 단추를 오른쪽에 둔다. 모든 에이전트가 함께 쓴다.
+ *    - 「앱 밖에서 부르기」: 명령 받기 · 최근 명령.
+ *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다. 2026.12.02 부터 앱이 뜰 때 저절로 맞춘다 (control.rs refresh_skills).
+ *  다른 자리에 둔 앱이 깐 스킬은 그대로 두므로 그때만 줄의 「업데이트」를 누른다 */
+function Agent({ onTab }: { onTab: (t: Tab) => void }) {
 	const t = useT();
 	const { s, set } = useSettings();
+	const notify = useDeck((x) => x.notify);
 	const c = s.claude;
 	const e = c.engine;
 	const put = (p: Partial<typeof c>) => set((x) => ({ ...x, claude: { ...x.claude, ...p } }));
 	const cliOf = (x: Engine) => (x === "claude" ? { path: c.path, model: c.model } : c[x]);
 	const cli = cliOf(e);
 	const putCli = (p: Partial<EngineCli>) => (e === "claude" ? put(p) : e === "codex" ? put({ codex: { ...c.codex, ...p } }) : put({ gemini: { ...c.gemini, ...p } }));
-	// 에이전트마다 찾은 실행 파일 — 없는 키는 찾는 중, null 은 이 PC 에 없음
+	// 에이전트마다 찾은 실행 파일. 없는 키는 찾는 중, null 은 이 PC 에 없음
 	const [found, setFound] = useState<Partial<Record<Engine, Detected | null>>>({});
 	const paths = ENGINES.map((x) => cliOf(x).path).join("\n");
 	useEffect(() => {
 		setFound({});
 		for (const x of ENGINES) api.claudeDetect(cliOf(x).path, x).then((d) => setFound((f) => ({ ...f, [x]: d })), () => setFound((f) => ({ ...f, [x]: null })));
 	}, [paths]);
+
+	// 스킬 자리 · 명령 받기
+	const [info, setInfo] = useState<RemoteInfo | null>(null);
+	const [spots, setSpots] = useState<SkillSpot[] | null>(null);
+	const [busy, setBusy] = useState(false);
+	const extra = s.remote.skillDirs;
+	const load = () => api.remoteInfo().then(setInfo, () => {});
+	const loadSpots = () => api.skillList(extra).then(setSpots, () => setSpots([]));
+	useEffect(() => {
+		load();
+		// 바깥 명령이 끝날 때마다 최근 명령을 다시 읽는다
+		const un = listen("remote-log", () => load());
+		return () => { un.then((f) => f()); };
+	}, []);
+	useEffect(() => { load(); }, [s.remote.enabled]);
+	useEffect(() => { loadSpots(); }, [extra.join("\n")]);
+	const run = async (f: () => Promise<unknown>) => {
+		setBusy(true);
+		try { await f(); } catch (err) { notify(String(err), "err"); }
+		finally { setBusy(false); await loadSpots(); }
+	};
+	const spotOf = (x: Engine) => spots?.find((y) => y.agent === x);
+	const others = (spots ?? []).filter((y) => !y.agent);
+	// 이 PC 에 없는 에이전트의 깔리지 않은 자리는 「모두 설치」에서 뺀다
+	const todo = (spots ?? []).filter((y) => !y.current && (!y.agent || y.installed || !!found[y.agent as Engine]));
+	const addDir = async () => {
+		const p = await open({ directory: true, title: t("skillAddDir") });
+		if (typeof p !== "string") return;
+		// 고른 것이 스킬 모음 폴더면 그 안에 decko 를 만든다. decko 폴더 자신을 골랐으면 그대로
+		const dir = /[\\/]decko$/i.test(p) ? p : p.replace(/[\\/]+$/, "") + "\\decko";
+		if ((spots ?? []).some((x) => x.dir.toLowerCase() === dir.toLowerCase())) return;
+		set((x) => ({ ...x, remote: { ...x.remote, skillDirs: [...x.remote.skillDirs, dir] } }));
+		await run(() => api.skillInstall(dir));
+	};
+	const dirName = (d: string) => d.replace(/[\\/]decko$/i, "").split(/[\\/]/).slice(-2).join("/");
+	const menu = (ev: React.MouseEvent | MouseEvent, x: SkillSpot) => openMenu(ev, [
+		{ label: t("openFolder"), run: () => void api.reveal(x.dir), disabled: !x.installed },
+		"-",
+		{ label: t("skillRemove"), danger: true, disabled: !x.installed, run: () => void run(() => api.skillRemove(x.dir)) },
+		...(x.agent ? [] : [{ label: t("skillForget"), run: () => set((v) => ({ ...v, remote: { ...v.remote, skillDirs: v.remote.skillDirs.filter((d) => d !== x.dir) } })) }]),
+	]);
+	// 스킬 칸: 상태 · 설치(업데이트) · ⋯. 자리를 아직 못 읽었으면 비워 둔다
+	const skillCell = (x: SkillSpot | undefined, label: string, missing: boolean) => !x ? <span className="ag-skill" /> : (
+		<span className="ag-skill" title={x.dir.replace(/\\/g, "/")}>
+			<span className={"st" + (x.current ? " ok" : x.installed ? " stale" : "")} title={x.installed && !x.current && x.linked ? `${x.linked} → ${x.exe}` : undefined}>
+				{x.current ? t("skillCurrent") : x.installed ? t("skillStale") : t("skillMissing")}
+			</span>
+			{!x.current && !(missing && !x.installed) && <button className={x.installed ? "send" : "ghost"} disabled={busy} onClick={() => run(() => api.skillInstall(x.dir))}>{x.installed ? t("skillUpdate") : t("install")}</button>}
+			<button className="more" aria-label={`${label} · ${t("tplMore")}`} title={t("tplMore")} onClick={(ev) => menu(below(ev.currentTarget), x)}>
+				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
+			</button>
+		</span>
+	);
+
+	// 고른 에이전트의 모델
 	const [models, setModels] = useState<EngineModel[]>([]);
-	// 「직접 입력」을 고른 뒤 — 칸이 비어 있어도 드롭다운이 「기본 모델」로 돌아가지 않게
+	// 「직접 입력」을 고른 뒤: 칸이 비어 있어도 드롭다운이 「기본 모델」로 돌아가지 않게
 	const [typing, setTyping] = useState(false);
 	useEffect(() => { setModels([]); setTyping(false); api.engineModels(e).then(setModels, () => {}); }, [e]);
 	const f = found[e];
@@ -153,78 +212,133 @@ function Agent() {
 		const p = await open({ title: name, defaultPath: f?.path, filters: [{ name, extensions: ["exe", "cmd", "bat", "js", "mjs"] }] });
 		if (typeof p === "string") putCli({ path: p });
 	};
+	const onOff = (v: boolean, to: (v: boolean) => void) => <Seg value={v ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(n) => to(!!n)} />;
+
 	return (
 		<>
-			<div className="row" style={{ alignItems: "start" }}>
-				<div className="k" style={{ paddingTop: 8 }}>{t("agentUse")}</div>
-				<div className="v">
-					<div className="providers" role="radiogroup" aria-label={t("agentUse")}>
-						{ENGINES.map((x) => {
-							const d = found[x];
-							return (
-								<button key={x} className="provider" role="radio" aria-checked={e === x} aria-pressed={e === x} onClick={() => put({ engine: x })}>
-									<span className="r" /><span>{ENGINE_NAME[x]}</span>
-									<span className={"st" + (d ? " ok" : "")}>{d === undefined ? "…" : d ? versionOf(d.version) || t("detected") : t("engineNotFound")}</span>
-								</button>
-							);
-						})}
+			<div className="ag-table">
+				<div className="ag-head" aria-hidden><span>{t("agentPickHead")}</span><span>{t("skillHead")}</span></div>
+				<div role="radiogroup" aria-label={t("agentPickHead")}>
+					{ENGINES.map((x) => {
+						const d = found[x];
+						const on = e === x;
+						return (
+							<div key={x} className={"ag-row" + (on ? " on" : "")}>
+								<div className="ag-line">
+									<button className="ag-pick" role="radio" aria-checked={on} onClick={() => put({ engine: x })}>
+										<span className="r" aria-hidden />
+										<b>{ENGINE_NAME[x]}</b>
+										<span className={"ver" + (d ? "" : " none")}>{d === undefined ? "…" : d ? versionOf(d.version) || t("detected") : t("engineNotFound")}</span>
+									</button>
+									{skillCell(spotOf(x), ENGINE_NAME[x], d === null)}
+								</div>
+								{on && (
+									<div className="ag-detail">
+										<div className="ag-kv">
+											<span className="k">{t("exePath")}</span>
+											<div className="v">
+												{f
+													? <span className="mono agent-exe" title={f.path}>{homeShort(f.path)}</span>
+													: <span className="note agent-exe">{f === undefined ? "…" : t("noEngine").replace("{name}", name)}</span>}
+												{f && <span className="note">{cli.path ? t("exeCustom") : t("exeAuto")}</span>}
+												{cli.path && <button className="ghost" onClick={() => putCli({ path: "" })}>{t("exeReset")}</button>}
+												<button className="ghost" onClick={() => void browse()}>{t("exeBrowse")}</button>
+												{f === null && <button className="ghost" onClick={() => void openUrl(ENGINE_INSTALL[e]).catch(() => {})}>{t("claudeInstall")} ↗</button>}
+											</div>
+										</div>
+										<div className="ag-kv">
+											<span className="k">{t("model")}</span>
+											<div className="v">
+												<select className="field agent-model" value={custom ? CUSTOM : cli.model} aria-label={t("model")} onChange={(ev) => {
+													const v = ev.target.value;
+													setTyping(v === CUSTOM);
+													if (v !== CUSTOM) putCli({ model: v });
+												}}>
+													<option value="">{t("modelDefault")}</option>
+													{models.map((m) => <option key={m.id} value={m.id}>{m.name.toLowerCase() === m.id ? m.name : `${m.name} · ${m.id}`}</option>)}
+													<option value={CUSTOM}>{t("modelCustom")}</option>
+												</select>
+												{custom && <input className="field mono" style={{ fontSize: 12, flex: 1, minWidth: 120 }} autoFocus={typing} placeholder={t("modelCustomPh")} value={cli.model} onChange={(ev) => putCli({ model: ev.target.value.trim() })} aria-label={t("modelCustom")} />}
+											</div>
+										</div>
+										{e !== "gemini" && (
+											<div className="ag-kv">
+												<span className="k">{t("effort")}</span>
+												<div className="v"><Seg value={c.effort} options={[{ v: "", label: t("auto") }, ...efforts.map((v) => ({ v, label: v }))]} onChange={(effort) => put({ effort })} /></div>
+											</div>
+										)}
+										{e === "claude" ? <UsageRows Row={AgRow} /> : <p className="note ag-other">{t("engineOtherNote")}</p>}
+									</div>
+								)}
+							</div>
+						);
+					})}
+				</div>
+				{/* 목록에 없는 에이전트: 사용자가 더한 스킬 폴더. 앱 안 요청에는 못 쓰므로 동그라미 없이 스킬 칸만 */}
+				{others.map((x) => (
+					<div key={x.dir} className="ag-row">
+						<div className="ag-line" onContextMenu={(ev) => menu(ev, x)}>
+							<span className="ag-pick ag-dir"><span className="r" aria-hidden /><b>{dirName(x.dir)}</b><span className="ver mono" title={x.dir}>{x.dir.replace(/\\/g, "/")}</span></span>
+							{skillCell(x, dirName(x.dir), false)}
+						</div>
 					</div>
+				))}
+				<div className="ag-foot">
+					<span className="note">{t("skillAboutNote")}</span>
+					{todo.length > 1 && <button className="ghost" disabled={busy} onClick={() => run(async () => { for (const x of todo) await api.skillInstall(x.dir); })}>{t("skillAll").replace("{n}", String(todo.length))}</button>}
+					<button className="link" onClick={addDir} disabled={busy}>+ {t("skillAddDir")}</button>
 				</div>
 			</div>
-			<Row k={t("exePath")}>
-				{f
-					? <span className="mono agent-exe" title={f.path}>{homeShort(f.path)}</span>
-					: <span className="note agent-exe">{f === undefined ? "…" : t("noEngine").replace("{name}", name)}</span>}
-				{f && <span className="note">{cli.path ? t("exeCustom") : t("exeAuto")}</span>}
-				{cli.path && <button className="ghost" onClick={() => putCli({ path: "" })}>{t("exeReset")}</button>}
-				<button className="ghost" onClick={() => void browse()}>{t("exeBrowse")}</button>
-				{f === null && <button className="ghost" onClick={() => void openUrl(ENGINE_INSTALL[e]).catch(() => {})}>{t("claudeInstall")} ↗</button>}
-			</Row>
-			<Row k={t("model")}>
-				<select className="field agent-model" value={custom ? CUSTOM : cli.model} aria-label={t("model")} onChange={(ev) => {
-					const v = ev.target.value;
-					setTyping(v === CUSTOM);
-					if (v !== CUSTOM) putCli({ model: v });
-				}}>
-					<option value="">{t("modelDefault")}</option>
-					{models.map((m) => <option key={m.id} value={m.id}>{m.name.toLowerCase() === m.id ? m.name : `${m.name} · ${m.id}`}</option>)}
-					<option value={CUSTOM}>{t("modelCustom")}</option>
-				</select>
-				{custom && <input className="field mono" style={{ fontSize: 12 }} autoFocus={typing} placeholder={t("modelCustomPh")} value={cli.model} onChange={(ev) => putCli({ model: ev.target.value.trim() })} aria-label={t("modelCustom")} />}
-			</Row>
-			{e !== "gemini" && (
-				<Row k={t("effort")}>
-					<Seg value={c.effort} options={[{ v: "", label: t("auto") }, ...efforts.map((v) => ({ v, label: v }))]} onChange={(effort) => put({ effort })} />
-				</Row>
-			)}
-			{/* 2026.12.01 : 늘 격리였던 것을 고를 수 있게 했다. 끄면 대화 요청이 내 CLAUDE.md · 스킬 · MCP 를 쓴다 (claude.rs 머리말) */}
-			<Row k={t("isolation")}>
-				<Seg value={c.isolated ? "on" : "off"} options={[{ v: "on", label: t("isolationOn") }, { v: "off", label: e === "claude" ? t("isolationOff") : t("engineOwnSettings").replace("{name}", name.split(" ")[0]) }]} onChange={(v) => put({ isolated: v === "on" })} />
-			</Row>
-			<Row k=""><span className={"note" + (c.isolated ? " ok" : "")} style={{ whiteSpace: "normal" }}>{t(e === "claude" ? (c.isolated ? "isolationOnNote" : "isolationOffNote") : e === "codex" ? (c.isolated ? "codexIsolatedNote" : "codexOwnNote") : (c.isolated ? "geminiIsolatedNote" : "geminiOwnNote"))}</span></Row>
-			{e !== "claude" && <Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("engineOtherNote")}</span></Row>}
-			{/* 2026.12.03 : 고친 뒤 점검 (audit.ts selfCheck). 턴마다 쪽을 그려 재고 가끔 한 번 더 돌아 사용량이 늘 수 있어 끌 수 있게 둔다 */}
-			<Row k={t("selfCheck")}>
-				<Seg value={c.selfCheck ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ selfCheck: !!v })} />
-			</Row>
-			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("selfCheckNote")}</span></Row>
-			{/* 2026.12.03 : 작업 중 그려 보기 (mcp.rs). 그림 값만큼 사용량이 늘어 끌 수 있게 둔다. Gemini 에는 붙지 않는다 */}
-			{e !== "gemini" && (
-				<>
-					<Row k={t("agentTools")}>
-						<Seg value={c.tools ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ tools: !!v })} />
-					</Row>
-					<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("agentToolsNote")}</span></Row>
-				</>
-			)}
-			{/* 2026.12.03 : 웹 찾기. 기본 끔: 덱 내용이 검색어로 나가고, 웹 글에 숨은 지시가 섞여 들 수 있다 (claude.rs 머리말) */}
-			<Row k={t("agentWeb")}>
-				<Seg value={c.web ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => put({ web: !!v })} />
-			</Row>
-			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("agentWebNote")}</span></Row>
-			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("styleInTemplate")}</span></Row>
-			{e === "claude" && <UsageRows Row={Row} />}
+
+			<section className="ag-sec">
+				<h4>{t("agentInApp")}</h4>
+				{/* 2026.12.01 : 늘 격리였던 것을 고를 수 있게 했다. 끄면 대화 요청이 내 CLAUDE.md · 스킬 · MCP 를 쓴다 (claude.rs 머리말) */}
+				<Opt k={t("isolation")} note={t(e === "claude" ? (c.isolated ? "isolationOnNote" : "isolationOffNote") : e === "codex" ? (c.isolated ? "codexIsolatedNote" : "codexOwnNote") : (c.isolated ? "geminiIsolatedNote" : "geminiOwnNote"))}>
+					<Seg value={c.isolated ? "on" : "off"} options={[{ v: "on", label: t("isolationOn") }, { v: "off", label: e === "claude" ? t("isolationOff") : t("engineOwnSettings").replace("{name}", name.split(" ")[0]) }]} onChange={(v) => put({ isolated: v === "on" })} />
+				</Opt>
+				{/* 2026.12.03 : 고친 뒤 점검 (audit.ts selfCheck). 턴마다 쪽을 그려 재고 가끔 한 번 더 돌아 사용량이 늘 수 있어 끌 수 있게 둔다 */}
+				<Opt k={t("selfCheck")} note={t("selfCheckNote")}>{onOff(c.selfCheck, (v) => put({ selfCheck: v }))}</Opt>
+				{/* 2026.12.03 : 작업 중 그려 보기 (mcp.rs). 그림 값만큼 사용량이 늘어 끌 수 있게 둔다. Gemini 에는 붙지 않는다 */}
+				{e !== "gemini" && <Opt k={t("agentTools")} note={t("agentToolsNote")}>{onOff(c.tools, (v) => put({ tools: v }))}</Opt>}
+				{/* 2026.12.03 : 웹 찾기. 기본 끔: 덱 내용이 검색어로 나가고, 웹 글에 숨은 지시가 섞여 들 수 있다 (claude.rs 머리말) */}
+				<Opt k={t("agentWeb")} note={t("agentWebNote")}>{onOff(c.web, (v) => put({ web: v }))}</Opt>
+				<p className="note ag-tpl">{t("styleInTemplate")} <button className="link" onClick={() => onTab("templates")}>{t("styleInTemplateGo")} →</button></p>
+			</section>
+
+			<section className="ag-sec">
+				<h4>{t("agentOutside")}</h4>
+				<Opt k={t("remoteControl")} note={info && s.remote.enabled ? <span className="mono">127.0.0.1:{info.port}</span> : t("remoteOffNote")}>
+					{onOff(s.remote.enabled, (v) => set((x) => ({ ...x, remote: { ...x.remote, enabled: v } })))}
+				</Opt>
+				<div className="ag-recent">
+					<span className="k">{t("recentCli")}</span>
+					{!info?.recent.length && <span className="note">{t("noRecent")}</span>}
+					{[...(info?.recent ?? [])].reverse().slice(0, 12).map((r, i) => (
+						<div key={i} className={"ag-cmd" + (r.ok ? "" : " bad")} title={r.error || r.dir}>
+							<span className="mono at">{r.at}</span>
+							<span className="mono">{r.cmd}</span>
+							<span className="what">{r.ok ? r.dir.split(/[\\/]/).pop() || r.dir : r.error}</span>
+							<span className="mono at">{r.ms < 1000 ? `${r.ms}ms` : `${(r.ms / 1000).toFixed(1)}s`}</span>
+						</div>
+					))}
+				</div>
+			</section>
 		</>
+	);
+}
+
+/** 고른 에이전트 아래 줄 (실행 파일 · 모델 · 사용량). 설정의 .row 보다 이름 칸이 좁고 밑줄이 없다 */
+function AgRow({ k, children }: { k: string; children: React.ReactNode }) {
+	return <div className="ag-kv"><span className="k">{k}</span><div className="v">{children}</div></div>;
+}
+
+/** 켬/끔 같은 선택 한 줄: 왼쪽에 이름과 설명, 오른쪽에 고르는 단추. 설명이 따로 한 줄을 차지하지 않게 */
+function Opt({ k, note, children }: { k: string; note: React.ReactNode; children: React.ReactNode }) {
+	return (
+		<div className="opt">
+			<div className="opt-txt"><b>{k}</b><span className="note">{note}</span></div>
+			<div className="opt-ctl">{children}</div>
+		</div>
 	);
 }
 
@@ -409,7 +523,8 @@ function Templates({ onClose }: { onClose: () => void }) {
 			<div key={x.id} role="option" aria-selected={x.id === sh.id} tabIndex={x.id === sh.id ? 0 : -1} className={"tpl-item" + (sample ? " rec" : "")}
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
-				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} /></span></span>
+				{/* 크기를 정한 템플릿(카드뉴스 · 세로)은 16:9 칸 가운데에 제 비율로 (2026.12.04) */}
+				<span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={x.size ? coverBox(x.size, { w: 184, h: 104 }) : undefined} /></span></span>
 				<span className="txt">
 					<span className="nm">{x.name || t("untitled")}</span>
 					{meta && <span className="meta">{meta}</span>}
@@ -548,18 +663,18 @@ function Templates({ onClose }: { onClose: () => void }) {
  *  쪽 HTML 을 지금 템플릿 값의 theme.css 와 함께 그려, 색 · 글꼴 · 여백을 고치면 바로 따라 바뀌는 것을 보인다 */
 function StarterStrip({ sh }: { sh: Template }) {
 	const t = useT();
-	const size = sh.size ?? { w: 1280, h: 720 };
-	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);
+	// 템플릿을 그린 쪽 크기로 (카드뉴스 · 세로 샘플 · 2026.12.04). 16:9 칸에 넣으면 아래가 잘렸다. 높이 90 에 맞춰 줄인다
+	const page = templateBase(sh);
+	const css = useMemo(() => themeCss(sh, page).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh]);
 	const list = sh.starter!;
-	// 세로 문서(이력서 · A4)는 높이 90px 에 맞춰 줄인다. 가로는 지금처럼 너비 160px 에
-	const k = size.w >= size.h ? 160 / size.w : 90 / size.h;
+	const k = 90 / page.h, fw = Math.round(page.w * k);
 	return (
 		<div className="tpl-starter">
 			<div className="hd">{t("tplStarter").replace("{n}", String(list.length))}</div>
 			<div className="row">
 				{list.map((p, i) => (
-					<figure key={i} title={p.title} style={{ width: Math.round(size.w * k) }}>
-						<span className="frame" style={{ width: Math.round(size.w * k), height: Math.round(size.h * k) }}><iframe sandbox="" tabIndex={-1} aria-hidden style={{ width: size.w, height: size.h, transform: `scale(${k})` }} srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
+					<figure key={i} title={p.title} style={{ width: Math.max(fw, 64) }}>
+						<span className="frame" style={{ width: fw }}><iframe sandbox="" tabIndex={-1} aria-hidden style={{ width: page.w, height: page.h, transform: `scale(${k})` }} srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
 						<figcaption>{i + 1}. {p.title}</figcaption>
 					</figure>
 				))}
@@ -582,11 +697,14 @@ function Specimen({ sh }: { sh: Template }) {
 		: <svg width="40" height="40" viewBox="0 0 24 24" fill={sh.accent}><path d={d} /></svg>;
 	const bars = [0.55, 0.8, 0.65, 0.95, 0.72, 0.6];
 	const colors = sh.palette.length ? sh.palette : [sh.accent];
+	// 템플릿을 그린 쪽 크기 그대로 (카드뉴스 1080 · 세로 720×1280 · 2026.12.04). 가로는 폭 192, 세로는 높이 240 에 맞춰 줄인다
+	const page = templateBase(sh), r = page.w / page.h;
+	const boxW = r >= 1 ? 192 : Math.round(240 * r);
 	const keys: Key[] = ["tplSampleLine1", "tplSampleLine2", "tplSampleLine3"];
 	const lines: [string, string][] = (["M4 12h16M12 4v16", "M12 3l8 4.5v9L12 21l-8-4.5v-9z", "M5 19V9m7 10V5m7 14v-7"] as const).map((d, i) => [own ? own.lines[i] : t(keys[i]), d]);
 	return (
-		<div className="specimen" aria-hidden>
-			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin }}>
+		<div className="specimen" aria-hidden style={{ width: boxW, aspectRatio: `${page.w} / ${page.h}` }}>
+			<div className="sp-page" style={{ background: sh.paper, color: sh.ink, fontFamily: body, padding: sh.margin, width: page.w, height: page.h, transform: `scale(${boxW / page.w})` }}>
 				<div style={{ width: 56, height: 8, borderRadius: 4, background: sh.accent, marginBottom: 24 }} />
 				<div style={{ ...lv("title"), fontFamily: head, lineHeight: 1.2, letterSpacing: "-0.01em" }}>{own?.title ?? t("tplSampleTitle")}</div>
 				<div className="sp-cols" style={{ marginTop: 40, gap: Math.max(24, sh.margin * 0.5) }}>
@@ -602,111 +720,6 @@ function Specimen({ sh }: { sh: Template }) {
 				</div>
 			</div>
 		</div>
-	);
-}
-
-/** 에이전트 스킬 — 앱 밖 에이전트(Claude Code · Codex CLI · Gemini CLI …)가 스킬 「decko」와 CLI 로 이 앱을 부린다 (control.rs · cli.rs · remote.ts).
- *  2026.12.02 : 「Claude Code 연결」을 바꿨다. 스킬이 Claude Code 자리에만 깔렸고, 사용법 글 · CLI 경로가 설정 줄에 붙어 있었다.
- *    에이전트마다 자기 스킬 폴더를 읽으므로 줄마다 설치 · 업데이트 · 삭제한다. 목록에 없는 에이전트는 그 스킬 폴더를 더한다.
- *  스킬은 실행 파일에 담겨 있어 앱을 새 판으로 올리면 깔린 스킬과 어긋난다 — 2026.12.02 부터 앱이 뜰 때 저절로 맞춘다 (control.rs refresh_skills).
- *  다른 자리에 둔 앱이 깐 스킬은 그대로 두므로 그때만 줄의 「업데이트」를 누른다 */
-function Connect() {
-	const t = useT();
-	const { s, set } = useSettings();
-	const notify = useDeck((x) => x.notify);
-	const [info, setInfo] = useState<RemoteInfo | null>(null);
-	const [spots, setSpots] = useState<SkillSpot[] | null>(null);
-	const [busy, setBusy] = useState(false);
-	// 이 PC 에 있는 엔진 — 없는 엔진 줄은 흐리게 두고 「모두 설치」에서 뺀다
-	const [has, setHas] = useState<Partial<Record<Engine, boolean>>>({});
-	const extra = s.remote.skillDirs;
-	const load = () => api.remoteInfo().then(setInfo, () => {});
-	const loadSpots = () => api.skillList(extra).then(setSpots, () => setSpots([]));
-	useEffect(() => {
-		load();
-		// 바깥 명령이 끝날 때마다 최근 명령을 다시 읽는다
-		const un = listen("remote-log", () => load());
-		return () => { un.then((f) => f()); };
-	}, []);
-	useEffect(() => { load(); }, [s.remote.enabled]);
-	useEffect(() => { loadSpots(); }, [extra.join("\n")]);
-	useEffect(() => {
-		for (const e of ENGINES) {
-			const p = e === "claude" ? s.claude.path : s.claude[e].path;
-			api.claudeDetect(p, e).then((d) => setHas((h) => ({ ...h, [e]: !!d })), () => setHas((h) => ({ ...h, [e]: false })));
-		}
-	}, []);
-	const run = async (f: () => Promise<unknown>) => {
-		setBusy(true);
-		try { await f(); } catch (e) { notify(String(e), "err"); }
-		finally { setBusy(false); await loadSpots(); }
-	};
-	const nameOf = (x: SkillSpot) => (x.agent ? ENGINE_NAME[x.agent as Engine] ?? x.agent : x.dir.replace(/[\\/]decko$/i, "").split(/[\\/]/).slice(-2).join("/"));
-	// 집 폴더는 ~ 로 — 줄이 짧아지고 어느 에이전트 자리인지 끝이 읽힌다
-	const home = info?.control.match(/^([A-Za-z]:[\\/]Users[\\/][^\\/]+)/i)?.[1];
-	const short = (d: string) => (home && d.toLowerCase().startsWith(home.toLowerCase()) ? "~" + d.slice(home.length) : d).replace(/\\/g, "/");
-	const wanted = (x: SkillSpot) => !x.agent || x.installed || has[x.agent as Engine];
-	const todo = (spots ?? []).filter((x) => wanted(x) && !x.current);
-	const addDir = async () => {
-		const p = await open({ directory: true, title: t("skillAddDir") });
-		if (typeof p !== "string") return;
-		// 고른 것이 스킬 모음 폴더면 그 안에 decko 를 만든다. decko 폴더 자신을 골랐으면 그대로
-		const dir = /[\\/]decko$/i.test(p) ? p : p.replace(/[\\/]+$/, "") + "\\decko";
-		if ((spots ?? []).some((x) => x.dir.toLowerCase() === dir.toLowerCase())) return;
-		set((x) => ({ ...x, remote: { ...x.remote, skillDirs: [...x.remote.skillDirs, dir] } }));
-		await run(() => api.skillInstall(dir));
-	};
-	const menu = (e: React.MouseEvent | MouseEvent, x: SkillSpot) => openMenu(e, [
-		{ label: t("openFolder"), run: () => void api.reveal(x.dir), disabled: !x.installed },
-		"-",
-		{ label: t("skillRemove"), danger: true, disabled: !x.installed, run: () => void run(() => api.skillRemove(x.dir)) },
-		...(x.agent ? [] : [{ label: t("skillForget"), run: () => set((v) => ({ ...v, remote: { ...v.remote, skillDirs: v.remote.skillDirs.filter((d) => d !== x.dir) } })) }]),
-	]);
-	if (!info || !spots) return null;
-	return (
-		<>
-			<div className="skill-spots" role="list" aria-label={t("skill")}>
-				{spots.map((x) => {
-					const missing = !!x.agent && has[x.agent as Engine] === false;
-					return (
-						<div key={x.dir} role="listitem" className={"skill-spot" + (missing && !x.installed ? " off" : "")} onContextMenu={(e) => menu(e, x)}>
-							<div className="who">
-								<b>{nameOf(x)}</b>
-								<span className="mono" title={x.dir}>{short(x.dir)}</span>
-							</div>
-							<span className={"st" + (x.current ? " ok" : x.installed ? " stale" : "")} title={x.installed && !x.current && x.linked ? `${x.linked} → ${x.exe}` : undefined}>
-								{x.current ? t("skillCurrent") : x.installed ? t("skillStale") : missing ? t("skillNoAgent") : t("skillMissing")}
-							</span>
-							{!x.current && <button className={x.installed ? "send" : "ghost"} disabled={busy} onClick={() => run(() => api.skillInstall(x.dir))}>{x.installed ? t("skillUpdate") : t("install")}</button>}
-							<button className="more" aria-label={`${nameOf(x)} · ${t("deckMenu")}`} title={t("deckMenu")} onClick={(e) => menu(below(e.currentTarget), x)}>⋯</button>
-						</div>
-					);
-				})}
-				<div className="skill-foot">
-					<button className="link" onClick={addDir} disabled={busy}>+ {t("skillAddDir")}</button>
-					{todo.length > 1 && <button className="ghost" disabled={busy} onClick={() => run(async () => { for (const x of todo) await api.skillInstall(x.dir); })}>{t("skillAll").replace("{n}", String(todo.length))}</button>}
-				</div>
-			</div>
-			<p className="note skill-note">{t("skillAutoNote")}</p>
-			<Row k={t("remoteControl")}>
-				<Seg value={s.remote.enabled ? 1 : 0} options={[{ v: 1, label: t("remoteOn") }, { v: 0, label: t("remoteOff") }]} onChange={(v) => set((x) => ({ ...x, remote: { ...x.remote, enabled: !!v } }))} />
-				<span className={"note" + (s.remote.enabled ? " mono" : "")}>{s.remote.enabled ? `127.0.0.1:${info.port}` : t("remoteOffNote")}</span>
-			</Row>
-			<div className="row" style={{ alignItems: "start" }}>
-				<div className="k">{t("recentCli")}</div>
-				<div className="v" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
-					{!info.recent.length && <span className="note">{t("noRecent")}</span>}
-					{[...info.recent].reverse().slice(0, 12).map((r, i) => (
-						<div key={i} style={{ display: "grid", gridTemplateColumns: "62px 60px 1fr auto", gap: 8, alignItems: "baseline", fontSize: 12 }} title={r.error || r.dir}>
-							<span className="mono" style={{ color: "var(--faint)" }}>{r.at}</span>
-							<span className="mono">{r.cmd}</span>
-							<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: r.ok ? "var(--dim)" : "var(--err)" }}>{r.ok ? r.dir.split(/[\\/]/).pop() || r.dir : r.error}</span>
-							<span className="mono" style={{ color: "var(--faint)" }}>{r.ms < 1000 ? `${r.ms}ms` : `${(r.ms / 1000).toFixed(1)}s`}</span>
-						</div>
-					))}
-				</div>
-			</div>
-		</>
 	);
 }
 

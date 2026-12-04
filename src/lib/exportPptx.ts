@@ -499,7 +499,7 @@ function trElement(tr: Transition) {
 export function transitionXml(tr: Transition | undefined) {
 	if (!tr) return "";
 	const spd = tr.kind === "cut" || tr.dur <= 0.5 ? "fast" : tr.dur <= 0.9 ? "med" : "slow";
-	const adv = tr.after != null ? ` advTm="${Math.round(tr.after * 1000)}"` : "";
+	const adv = (tr.noClick ? ` advClick="0"` : "") + (tr.after != null ? ` advTm="${Math.round(tr.after * 1000)}"` : "");
 	// 효과 없이 시간만 둔 쪽 (전환 「없음」 · 예행 연습) — PowerPoint 도 효과 요소 없이 이렇게 쓴다
 	if (tr.kind === "none") return adv ? `<p:transition${adv}/>` : "";
 	const plain = `<p:transition spd="${spd}"${adv}>${trElement(tr)}</p:transition>`;

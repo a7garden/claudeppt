@@ -37,15 +37,18 @@ const titleOf = (brief: string) => {
 };
 
 /** 새 덱. 처음 화면에 모아 둔 자료(attach.ts staged)가 있으면 첫 요청에 붙인다.
- *  2026.11.30 : 주제 없이 자료만 넣어도 시작한다 — 제목은 첫 자료의 이름, 요청은 「자료로 만들어 달라」
- *  2026.12.04 : target 은 처음 화면에서 고른 만들 방향. 없으면 설정의 기본값 (createDeck) */
-export async function startNew(brief: string, template?: string, name?: string, target?: DeckTarget) {
+ *  2026.11.30 : 주제 없이 자료만 넣어도 시작한다: 제목은 첫 자료의 이름, 요청은 「자료로 만들어 달라」
+ *  2026.12.04 : brief 는 Claude 에게 보낼 내용, opts.title 은 덱 제목(직접 적었거나 Claude 가 제안한 것), opts.size 는 쪽 크기.
+ *    요청 글 첫 줄을 제목 · 표지에 넣지 않는다(사용자). 제목이 없으면 비워 두고 첫 요청에서 Claude 가 짓는다 (prompt.ts deckOutline).
+ *    폴더 이름은 자료 이름이나 「제목 없는 덱」. name 은 가져오기(PDF · HTML · 문서)가 넘기는 원본 파일 이름이라 그대로 제목이 된다
+ *  2026.12.04 : opts.target 은 처음 화면에서 고른 만들 방향. 없으면 설정의 기본값 (createDeck) */
+export async function startNew(brief: string, template?: string, name?: string, opts: { title?: string; size?: { w: number; h: number }; target?: DeckTarget } = {}) {
 	const s = useSettings.getState().s;
 	const into = homeFolder.id;
 	const staged = useAttach.getState().staged;
-	const title = name ? titleOf(name) : brief.trim() ? titleOf(brief) : staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled");
-	const dir = await freeDir(title);
-	await createDeck(dir, title, s, template, target);
+	const title = opts.title?.trim() ? titleOf(opts.title) : name ? titleOf(name) : "";
+	const dir = await freeDir(title || (staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled")));
+	await createDeck(dir, title, s, template, { size: opts.size, target: opts.target });
 	fileInto(into, dir);
 	await useDeck.getState().openProject(dir);
 	const files = staged.length ? await useAttach.getState().flush() : [];

@@ -17,7 +17,7 @@ import type { Key } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { CM, DEFAULT_OPTS, TBL_COLORS, TBL_DIRS, TBL_KINDS, TBL_OPTS, TBL_PADS, type TblColor, type TblDir, type TblKind, type TblOpt, type TblPad, tblCellStyle, tblRules } from "../lib/tableStyle";
 import { openMenu } from "./ContextMenu";
-import { Big, Col, ColorPop, type Ctx, Field, Grp, hold, Icon, Line, Pop } from "./Ribbon";
+import { Big, Col, ColorPop, type Ctx, curHex, Field, Grp, hold, Icon, Line, Pop } from "./Ribbon";
 import { parseLen } from "../lib/units";
 
 /** 테두리 선 — PowerPoint 「테두리 그리기」의 펜 스타일 · 두께 · 색. 테두리 메뉴의 선이 이것이다 */
@@ -114,7 +114,7 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 						</div>
 					)}
 				</Pop>
-				<ColorPop label={t("rbShading")} current={null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { shade: v })} onNone={() => send("tbl", { shade: "" })}>
+				<ColorPop label={t("rbShading")} current={cell ? info?.fill : null} disabled={!cell} vars={vars} onPick={(v) => send("tbl", { shade: v })} onNone={() => send("tbl", { shade: "" })}>
 					<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" /><span className="rb-bigtext">{t("rbShading")}</span>
 				</ColorPop>
 			</Grp>
@@ -128,7 +128,7 @@ export function TableDesignTab({ t, info, send, vars }: Ctx) {
 						onClick={(e) => openMenu(e, PEN_PT.map((v) => ({ label: `${v}pt`, checked: pen.w === v, run: () => pen.set({ w: v }) })))}>
 						<span className="mono">{pen.w}pt</span>{t("rbPenWeight")}
 					</button>
-					<ColorPop label={t("rbPenColor")} current={null} disabled={false} vars={vars} onPick={(v) => pen.set({ color: v })}>
+					<ColorPop label={t("rbPenColor")} current={curHex(pen.color, vars)} disabled={false} vars={vars} onPick={(v) => pen.set({ color: v })}>
 						<Icon d="M3 13l2-5 6-6 3 3-6 6zM3 13l5-2" /><span className="rb-bigtext">{t("rbPenColor")}</span>
 					</ColorPop>
 				</Col>

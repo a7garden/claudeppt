@@ -33,6 +33,7 @@ import { type Morph, morphOps } from "./morph";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { baseName, type DeckLayout, isBuiltIn, layoutHtml, layoutLabel, layoutList, type PhName, PH_PROMPT, relayout, sectionOf, withLayoutId } from "./layouts";
 import { fitPlan, fitSlideHtml, resizeThemeCss } from "./design";
+import { fitTemplate } from "./formats";
 import { layerFor, placeholdersOnly, useLayer } from "./layer";
 import { setLayerSource } from "./frames";
 // 내보내기 · 검사(pptxgenjs · jszip)는 쓸 때 불러온다 — 시작 청크를 가볍게
@@ -1845,7 +1846,8 @@ export const useDeck = create<S>()((set, get) => ({
 		return deckStep(get, async () => {
 			const { dir, deck } = get();
 			if (!deck) return;
-			await api.writeText(dir, file, rethemeCss(await api.readText(dir, file), tpl));
+			// 덱 크기에 맞춘 글자 크기 · 여백으로 (카드뉴스 덱에 가로 템플릿을 적용해도 글이 작아지지 않게 · formats.ts · 2026.12.04)
+			await api.writeText(dir, file, rethemeCss(await api.readText(dir, file), fitTemplate(tpl, deck.size)));
 			await get().saveDeck({ ...deck, template: tpl.id });
 			tplToastDone(get, set);
 		}, [file]);
@@ -2085,8 +2087,8 @@ export const useDeck = create<S>()((set, get) => ({
 		const deck = get().deck;
 		if (!deck) return;
 		const uniq = (a: number[]) => [...new Set(a.map((v) => Math.round(v * 2) / 2))].sort((p, q) => p - q);
-		const guides = { x: uniq(g.x), y: uniq(g.y) };
-		await get().saveDeck({ ...deck, guides: guides.x.length || guides.y.length ? guides : undefined });
+		// 모두 지워도 빈 목록으로 남긴다. guides 가 없으면 가운데 안내선 둘이 다시 보인다 (grid.ts guideList · 2026.12.04)
+		await get().saveDeck({ ...deck, guides: { x: uniq(g.x), y: uniq(g.y) } });
 	}),
 
 	addPin: (p, by = me(), id) => {

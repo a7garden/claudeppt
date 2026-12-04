@@ -49,8 +49,8 @@ const PRESENTER_KEY = "decko.presenter";
 /** 보는 사람 화면을 띄울 모니터 — auto(발표자 보기가 없는 모니터) · primary(주 모니터) · 모니터 순번. 이 PC 에 기억 */
 const MONITOR_KEY = "decko.monitor";
 /** reading — 읽기용 보기: 쇼를 앱 창 안에서(전체 화면 없이) 아래 상태 줄과 함께 (PowerPoint 「보기 › 읽기용 보기」 · 2026.12.01)
- *  tone — 보기의 컬러 · 회색조 · 흑백. 화면에만 걸고 파일은 바꾸지 않는다 (PowerPoint 「보기 › 컬러/회색조」) */
-export type Tone = "color" | "gray" | "bw";
+ *  tone — 보기의 컬러 · 회색조. 화면에만 걸고 파일은 바꾸지 않는다 (PowerPoint 「보기 › 컬러/회색조」) */
+export type Tone = "color" | "gray";
 export const useView = create<{ custom: string | null; rehearse: boolean; zoom: number | null; notes: boolean; show: boolean; preview: boolean; reading: boolean; tone: Tone; setTone: (t: Tone) => void; presenter: boolean; usePresenter: boolean; monitor: string; setMonitor: (m: string) => void; badges: boolean; setZoom: (z: number | null) => void; toggleNotes: () => void; setShow: (on: boolean, preview?: boolean, presenter?: boolean) => void; setUsePresenter: (on: boolean) => void; setBadges: (on: boolean) => void }>()((set, get) => ({
 	zoom: null,
 	reading: false,
@@ -678,7 +678,10 @@ export function SlideShow() {
 		if (at?.href && follow(at.href, at.zoom)) return;
 		if (await triggerAt(e.clientX, e.clientY)) return;
 		// 대화형 자동 진행(키오스크)은 링크 · 동작 · 트리거만 — 누르기로 쪽을 넘기지 않는다 (PowerPoint 와 같다)
-		if (!kiosk) go(1);
+		if (kiosk) return;
+		// 「마우스를 클릭할 때」를 끈 쪽은 클릭 애니메이션만 돌리고 쪽은 넘기지 않는다 (키보드 · 다음 시간 후로 넘긴다)
+		if (!ended && slide?.transition?.noClick) return void stepAnim(1);
+		go(1);
 	};
 	const move = (e: React.MouseEvent) => {
 		const now = performance.now();

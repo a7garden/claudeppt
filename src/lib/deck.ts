@@ -18,9 +18,11 @@ import fontUrl from "pretendard/dist/web/variable/woff2/PretendardVariable.woff2
 import { api, join } from "./api";
 import type { Section } from "./sections";
 import type { HeaderFooter, NotesHF } from "./headerFooter";
-import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
+import { type DeckLayout, isBuiltIn, layoutFile, layoutHtml, PH_PROMPT } from "./layouts";
 import { MASTER_FILE } from "./layer";
 import type { CompRef } from "./components";
+import { fitTemplate, sameRatio } from "./formats";
+import { type Key, tNow } from "./i18n";
 import { type DeckTarget, type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "decko/1";
@@ -44,7 +46,8 @@ export const SLIDE_STATUSES: SlideStatus[] = ["draft", "review", "done"];
 export type TransitionKind = "fade" | "push" | "wipe" | "split" | "cover" | "uncover" | "zoom" | "cut" | "circle" | "wheel" | "blinds" | "morph" | "none";
 /** l · r · u · d 는 PPTX dir 값 그대로 — 움직이는 쪽이다(l = 왼쪽으로 = 오른쪽에서 들어온다). 나누기는 「방향-안팎」, 블라인드는 horz · vert */
 export type TransitionDir = "l" | "r" | "u" | "d" | "horz-out" | "horz-in" | "vert-out" | "vert-in" | "horz" | "vert";
-export interface Transition { kind: TransitionKind; dur: number; after?: number; dir?: TransitionDir }
+/** noClick: 「마우스를 클릭할 때」를 끈 쪽: 쇼에서 눌러도 쪽을 넘기지 않는다(클릭 애니메이션은 돈다 · 키보드로는 넘긴다). PPTX advClick="0" (2026.12.04) */
+export interface Transition { kind: TransitionKind; dur: number; after?: number; dir?: TransitionDir; noClick?: true }
 export const TRANSITIONS: TransitionKind[] = ["morph", "fade", "push", "wipe", "split", "cover", "uncover", "zoom", "circle", "wheel", "blinds", "cut"];
 /** PowerPoint 가 전환마다 처음 주는 기간(초) */
 export const TRANSITION_DUR: Record<TransitionKind, number> = { fade: 0.7, push: 1, wipe: 1, split: 1.25, cover: 1, uncover: 1, zoom: 0.5, cut: 0, circle: 2, wheel: 2, blinds: 1.6, morph: 2, none: 0 };
@@ -418,10 +421,17 @@ export function coverFromLayout(section: string, title: string) {
 	return section.replace(/(<[^>]*\sdata-ph="title"[^>]*>)\s*(<\/)/, (_, open: string, close: string) => `${open}${escapeHtml(title)}${close}`);
 }
 
-export async function createDeck(dir: string, title: string, s: Settings, template?: string, target: DeckTarget = s.target): Promise<Deck> {
-	const tpl = templateOf(s, template);
+/** opts.size 는 새 덱 만들기에서 고른 쪽 크기 (formats.ts · 2026.12.04). 템플릿이 같은 비율의 크기를 정해 두었으면 그 크기를 그대로 쓴다:
+ *  시작 쪽이 그 크기의 px 로 놓여 있다(A4 이력서 794×1123). 크기를 주지 않으면 템플릿 크기, 그것도 없으면 1280×720.
+ *  템플릿은 그 크기에 맞춰 글자 크기 · 여백을 고쳐 쓴다(fitTemplate). title 이 비면 표지의 제목 자리를 비워 두고, 첫 요청에서 Claude 가 짓는다 (prompt.ts deckOutline)
+ *  opts.target 은 처음 화면에서 고른 만들 방향, 없으면 설정의 기본값 */
+export async function createDeck(dir: string, title: string, s: Settings, template?: string, opts: { size?: { w: number; h: number }; target?: DeckTarget } = {}): Promise<Deck> {
+	const picked = templateOf(s, template);
+	const want = opts.size;
+	const size = want && !(picked.size && sameRatio(picked.size, want)) ? want : picked.size ?? want ?? { w: 1280, h: 720 };
+	const tpl = fitTemplate(picked, size);
 	// 만들 방향 (2026.12.04): 처음 화면에서 고른 것, 없으면 설정의 기본값. deck.json 에는 web 일 때만 적는다(없으면 PowerPoint 편집 우선)
-	const aim = target === "web" ? { target: "web" as const } : {};
+	const aim = (opts.target ?? s.target) === "web" ? { target: "web" as const } : {};
 	// 원본 그대로 들인 템플릿 — 보관해 둔 PPTX 를 가져오기와 같은 길로 들여 원본 쪽 · 배치 · 그림을 그대로 쓴다 (2026.12.03).
 	// 보관 파일이 없으면(지웠거나 다른 PC 에서 옮겨 온 설정) 아래 보통 길로 만든다
 	if (tpl.original) {
@@ -441,11 +451,17 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	const starter = tpl.starter?.length ? tpl.starter.map((p) => ({ ...p, id: newId() })) : null;
 	// 템플릿이 제목 슬라이드 틀을 고쳤으면 표지를 그 틀로 짓고 제목 자리에 덱 제목을 넣는다 (2026.12.03).
 	//   전에는 늘 기본 표지(가운데 큰 제목)라, 마스터 보기에서 고친 제목 틀이 새 덱 첫 쪽에 보이지 않아 템플릿 저장이 안 된 것처럼 보였다 (사용자)
-	const cover = !starter && tpl.layouts?.title ? coverFromLayout(tpl.layouts.title, title) : null;
+	// 2026.12.04 : 제목이 아직 없거나 가로 16:9 가 아니면 제목 슬라이드 틀로 짓는다. 요청 글을 제목 자리에 넣지 않고(사용자),
+	//   아래 기본 표지(64px · 좌우 120px)는 1280×720 에만 맞아 세로 · 카드뉴스에서 넘쳤다. 틀은 쪽 % 와 테마 글자 크기를 쓴다
+	const wide = size.w === 1280 && size.h === 720;
+	const cover = starter ? null
+		: tpl.layouts?.title ? coverFromLayout(tpl.layouts.title, title)
+		: !title || !wide ? coverFromLayout(layoutHtml("title", (n) => tNow((PH_PROMPT[n] ?? "phBody") as Key)), title)
+		: null;
 	const deck: Deck = {
 		format: FORMAT,
 		title,
-		size: tpl.size ? { ...tpl.size } : { w: 1280, h: 720 },
+		size: { w: size.w, h: size.h },
 		slides: starter ? starter.map((p) => ({ id: p.id, file: `slides/${p.id}.html`, title: p.title })) : [{ id, file: `slides/${id}.html`, title, ...(cover ? { layout: "title" } : {}) }],
 		theme: "theme.css",
 		source: { kind: "new" },
@@ -454,7 +470,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 		...aim,
 	};
 	await embedFont(dir);
-	await api.writeText(dir, "theme.css", themeCss(tpl, deck.size));
+	await api.writeText(dir, "theme.css", themeCss(tpl, size));
 	if (starter) for (const p of starter) await api.writeText(dir, `slides/${p.id}.html`, slideHtml(p.html, s.lang));
 	else if (cover) await api.writeText(dir, `slides/${id}.html`, slideHtml(cover, s.lang));
 	else await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">

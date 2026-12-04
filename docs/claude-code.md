@@ -18,7 +18,7 @@ decko.exe help           # 명령 목록
 ```
 
 > [!TIP]
-> 스킬은 **「설정 › 에이전트 스킬」**에서도 깔고 업데이트할 수 있어요. Claude Code · Codex CLI · Gemini CLI 를 한 화면에서 관리해요.
+> 스킬은 **「설정 › 에이전트」**에서도 깔고 업데이트할 수 있어요. Claude Code · Codex CLI · Gemini CLI 를 한 표에서 관리해요.
 
 ## 자주 하는 일
 
@@ -97,11 +97,13 @@ decko.exe help           # 명령 목록
 </details>
 
 <details>
-<summary>「설정 › 에이전트 스킬」 화면</summary>
+<summary>「설정 › 에이전트」 화면</summary>
 
-2026.12.02 「Claude Code 연결」에서 이름을 바꿨다.
+2026.12.02 「Claude Code 연결」에서 「에이전트 스킬」로 이름을 바꿨고, 2026.12.04 「에이전트」 탭에 합쳤다. 같은 에이전트 셋을 두 탭이 따로 늘어놓았다.
 
-- 에이전트마다 한 줄: Claude Code(`~/.claude/skills`) · Codex CLI(`~/.agents/skills`, Agent Skills 표준 자리) · Gemini CLI(`~/.gemini/skills`). 줄마다 상태(설치 안 됨 · 최신 · 업데이트 필요 · 이 PC 에 없음)와 「설치 · 업데이트」, ⋯ 에 폴더 열기 · 스킬 삭제.
+- 맨 위 표에 에이전트마다 한 줄: 왼쪽 동그라미는 앱 안 요청에 쓸 에이전트, 오른쪽은 그 에이전트의 Decko 스킬. 고른 줄 아래에 실행 파일 · 모델 · 추론 강도(Claude Code 면 사용량)가 붙는다.
+- 그 아래 「앱 안 요청」 묶음(격리 · 고친 뒤 점검 · 작업 중 그려 보기 · 웹 찾기)과 「앱 밖에서 부르기」 묶음(명령 받기 · 최근 명령).
+- 스킬 자리: Claude Code(`~/.claude/skills`) · Codex CLI(`~/.agents/skills`, Agent Skills 표준 자리) · Gemini CLI(`~/.gemini/skills`). 줄마다 상태(설치 안 됨 · 최신 · 업데이트 필요)와 「설치 · 업데이트」(이 PC 에 없는 에이전트는 단추를 감춘다), ⋯ 에 폴더 열기 · 스킬 삭제.
   목록에 없는 에이전트는 「다른 에이전트 폴더에 설치」로 그 스킬 폴더를 더한다. 두 곳 넘게 손볼 것이 있으면 「모두 설치」. 앱을 새 버전으로 올리거나 옮기면 앱이 뜰 때 깔린 스킬을 저절로 이 판으로 맞춘다(2026.12.02). 다른 자리에 둔 앱이 깐 스킬은 건드리지 않아 「업데이트 필요」로 남고, 그때는 줄의 「업데이트」를 누른다.
   SKILL.md 의 꾸러미 경로(`DECKO=…/decko`)는 깐 자리에 맞춰 적힌다. CLI 로는 `decko skill --for claude|codex|gemini|all` · `--to <폴더>`.
 - 명령 받기 켜기/끄기: 끄면 앱에 넘기는 명령을 거절한다. 통로는 열어 두고 ping 에만 답한다. 닫으면 CLI 가 앱이 꺼진 줄 알고 하나 더 띄운다.

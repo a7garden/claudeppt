@@ -529,7 +529,7 @@ fn wrapper() -> String {
 	WRAPPER.replace("{exe}", &exe_slash())
 }
 
-/// SKILL.md 와 decko 꾸러미를 쓴다. 설정 화면 「에이전트 스킬」과 CLI skill 이 같이 쓴다
+/// SKILL.md 와 decko 꾸러미를 쓴다. 설정 화면 「에이전트」의 스킬 칸과 CLI skill 이 같이 쓴다
 pub fn install_skill(to: Option<PathBuf>) -> R<()> {
 	let to = to.unwrap_or_else(skill_dir);
 	std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
@@ -787,12 +787,12 @@ fn status(a: &Args) -> R<Value> {
 
 // ── 앱 부르기 ──
 
-const OFF: &str = "앱의 「설정 › Claude Code 연결 › 명령 받기」가 꺼져 있다 — 사용자에게 켜 달라고 한다";
+const OFF: &str = "앱의 「설정 › 에이전트 › 명령 받기」가 꺼져 있다. 사용자에게 켜 달라고 한다";
 
 struct Conn {
 	port: u16,
 	token: String,
-	// 설정 「Claude Code 연결 › 명령 받기」가 켜져 있는지. 꺼져 있어도 ping 에는 답한다 — 그래야 CLI 가 앱을 하나 더 띄우지 않는다
+	// 설정 「에이전트 › 명령 받기」가 켜져 있는지. 꺼져 있어도 ping 에는 답한다. 그래야 CLI 가 앱을 하나 더 띄우지 않는다
 	enabled: bool,
 }
 
