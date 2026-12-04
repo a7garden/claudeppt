@@ -123,19 +123,24 @@ function layerFilesOf(d: Deck | null, file: string): string {
 
 /** 쪽 파일 하나의 마스터 · 레이아웃 층 HTML (layer.ts) — 읽는 동안은 null. 층에 드는 것(마스터 · 그 쪽 레이아웃 · 배경 그래픽 숨기기 · 틀 파일 번호)이 바뀔 때만 다시 읽는다 */
 function useLayerHtml(file: string): string | null {
+	return useLayerRead(file).html;
+}
+
+/** 층 HTML 과 그것이 어느 층 파일 묶음(「마스터|레이아웃」)에서 읽은 것인지. 레이아웃을 바꾸면 새 층을 다 읽을 때까지 html 은 옛 층이다 */
+function useLayerRead(file: string): { html: string | null; of: string } {
 	// 깔 것이 없으면 빈 열쇠: 읽지 않는다
 	const key = useDeck((s) => layerFilesOf(s.deck, file));
 	const rev = useLayer((s) => s.rev);
-	const [html, setHtml] = useState<string | null>(null);
+	const [read, setRead] = useState<{ html: string | null; of: string }>({ html: null, of: "" });
 	useEffect(() => {
 		const { dir, deck } = useDeck.getState();
 		const i = deck ? slideIndex(deck, file) : -1;
-		if (!deck || i < 0 || !key) return setHtml((h) => (h ? "" : h));
+		if (!deck || i < 0 || !key) return setRead((r) => (r.html ? { html: "", of: key } : r));
 		let on = true;
-		void layerFor(deck, i, (rel) => api.readText(dir, rel)).then((h) => { if (on) setHtml(h); });
+		void layerFor(deck, i, (rel) => api.readText(dir, rel)).then((h) => { if (on) setRead({ html: h, of: key }); });
 		return () => { on = false; };
 	}, [file, key, rev]);
-	return html;
+	return read;
 }
 
 /** 담당이 아니라 내용 없이 자리만 받은 쪽 (2026.11.27 collab.rs limit_view) — 쪽 그림 대신. 소유자가 「담당 쪽만 보이기」를 켠 사람에게만 생긴다 */
@@ -979,9 +984,10 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	// 깔 층이 없는 쪽은 null 로 남는다(useLayerHtml): 빈 층으로 친다. 깔 층이 있는 쪽은 다 읽을 때까지 굽지 않는다 (2026.12.04).
 	// 전에는 층 없이 한 번 굽고 층이 읽히면 또 구웠다. 디스크에 남기면서는 층 빠진 그림이 다음에 열 때 먼저 보였다
 	const layerFiles = useDeck((s) => layerFilesOf(s.deck, p.file));
-	const layerHtml = useLayerHtml(p.file);
-	const layer = layerHtml ?? "";
-	const layerReady = !layerFiles || layerHtml !== null;
+	const layerRead = useLayerRead(p.file);
+	const layer = layerRead.html ?? "";
+	// 레이아웃을 바꾼 직후에는 옛 층이 남아 있다. 새 층 파일 묶음을 다 읽은 뒤에 굽는다 (2026.12.04 · 전에는 옛 층으로 한 번 더 구웠다)
+	const layerReady = !layerFiles || (layerRead.html !== null && layerRead.of === layerFiles);
 	const hf = useDeck((s) => {
 		const d = s.deck, i = d ? slideIndex(d, p.file) : -1;
 		const v = d && i >= 0 ? hfOf(d, i) : null;
@@ -1008,9 +1014,12 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	// 지난 판 미리 보기(revHash)와 협업 브라우저(remote)는 쓰지 않는다
 	const disk = useRef<{ key: string; salt: string; deps: string[]; disk: string } | null>(null);
 	useEffect(() => {
+		// 지난 판 미리 보기로 들어가고 나올 때도 다시 찾는다(slot). 전에는 디스크 열쇠가 남아 지난 판 그림이 지금 쪽 그림으로 담겼다 (2026.12.04)
+		disk.current = null;
 		if (!near || !key || fresh || !p.file) return;
 		let off = false, stop = () => {};
-		const salt = `${digest(layer)}|${digest(hf)}|${bw}`;
+		// 쪽 크기도 넣는다. 파일이 같아도 크기가 다른 덱이면 그림 비율이 다르다 (2026.12.04)
+		const salt = `${digest(layer)}|${digest(hf)}|${bw}|${p.w}x${p.h}`;
 		const deps = layerFiles.split("|").filter(Boolean);
 		const found = remote || p.revHash ? Promise.resolve(null) : api.thumbCached(id, p.file, salt, deps).catch(() => null);
 		void found.then((d) => {
@@ -1021,7 +1030,7 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 		});
 		// 열쇠가 바뀌면 지난 굽기를 걷는다. 새 자리를 받으면 다시 띄운다
 		return () => { off = true; stop(); setBaking(false); };
-	}, [near, key, fresh, p.file]);
+	}, [near, key, fresh, slot]);
 	useEffect(() => () => done.current(), []);
 	// mine — 그 굽기가 받았던 자리. 굽는 사이 열쇠가 바뀌어 새 굽기가 자리를 받았으면 지난 굽기는 새 굽기를 걷지 않는다.
 	// 2026.12.03 : 전에는 지난 굽기가 끝나며 새 굽기의 창과 자리까지 걷어, 다음 편집까지 쪽 그림이 옛 모습으로 멈춰 있었다
@@ -1033,7 +1042,7 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	};
 	const bake = (win: Window) => {
 		const want = key!, mine = done.current;
-		const keep = disk.current?.key === want ? disk.current : null;
+		const keep = !p.revHash && disk.current?.key === want ? disk.current : null;
 		void (async () => {
 			try {
 				// 층은 이 쪽 창이 따로 읽어 늦게 깔 수 있다 — 구울 그림에 들어가게 먼저 깔고 기다린다
@@ -1142,7 +1151,12 @@ function Stage() {
 	}, [deckId]);
 	const stageReady = () => { releaseBakes(); setWarmOn(true); };
 	// 지금 쪽의 쪽 목록 그림: 새 쪽 창이 그려질 때까지 무대에 크게 보인다 (SwapFrame poster)
-	const poster = useThumbs((s) => s.shots[`${deckId}|${slide.file}|${preview?.hash ?? ""}`]?.url);
+	// 쪽 목록 그림이 이 쪽의 지금 rev 로 구운 것일 때만 (열쇠 앞머리가 rev). Claude 가 화면 밖 쪽을 고친 뒤 넘어가면 옛 그림이 잠깐 보였다 (2026.12.04)
+	const slideRev = useDeck((s) => (slide ? s.rev[slide.id] || 0 : 0));
+	const poster = useThumbs((s) => {
+		const shot = slide ? s.shots[`${deckId}|${slide.file}|${preview?.hash ?? ""}`] : undefined;
+		return shot?.key.startsWith(`${slideRev}|`) ? shot.url : undefined;
+	});
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 

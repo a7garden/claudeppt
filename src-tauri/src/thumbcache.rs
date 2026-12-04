@@ -64,6 +64,8 @@ fn resolve(from: &str, href: &str) -> Option<String> {
 
 /// HTML · CSS 글에서 부르는 주소: src="…" · href="…" · url(…) · @import "…"
 fn refs(text: &str) -> Vec<String> {
+	// 런타임이 고친 요소는 outerHTML 로 쓰여 style 속성 안 따옴표가 &quot; 가 된다. 풀지 않으면 url(&quot;…&quot;) 를 「&quot」 로 읽어 그 그림을 열쇠에 넣지 못했다 (2026.12.04)
+	let text = &text.replace("&quot;", "\"").replace("&#34;", "\"").replace("&#39;", "'");
 	let mut out = Vec::new();
 	let b = text.as_bytes();
 	let mut i = 0;
@@ -215,6 +217,7 @@ mod tests {
 	fn finds_refs() {
 		let r = refs(r#"<link rel="stylesheet" href="../theme.css"><img src='../assets/a.png' style="background:url(../assets/b.png)"> @import "x.css"; url( "../c.svg" ) @import url(y.css);"#);
 		assert_eq!(r, vec!["../theme.css", "../assets/a.png", "../assets/b.png", "x.css", "../c.svg", "y.css"]);
+		assert_eq!(refs(r#"<div style="background-image: url(&quot;../assets/bg.png&quot;);">"#), vec!["../assets/bg.png"]);
 	}
 
 	#[test]
