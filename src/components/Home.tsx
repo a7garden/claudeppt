@@ -39,7 +39,7 @@ import type { SettingsTab } from "./Settings";
 import { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { SizeChip, SizePick, TplChip } from "./TplPick";
 import { fitsSize, sameRatio, type SizeId, sizeOf } from "../lib/formats";
-import { presets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
+import { freshPresets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
 import { addPreset } from "../lib/templates";
 import { contentSize, enoughChange, stopTitle, suggestTitle } from "../lib/suggest";
 import Snow from "./Snow";
@@ -143,7 +143,9 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 	// 이 크기에서 고를 수 있는 템플릿: 내 템플릿 가운데 맞는 것, 그리고 그 크기용 샘플 가운데 아직 들이지 않은 것
 	const dims = sizeOf(size);
 	const mine = useMemo(() => templates.filter((x) => fitsSize(x, dims)), [templates, dims]);
-	const samples = useMemo(() => presets(lang).filter((p) => p.size && sameRatio(p.size, dims) && !templates.some((x) => sampleIdOf(x.id) === p.id)), [lang, templates, dims]);
+	// 샘플은 템플릿 관리에서 고친 것까지(freshPresets). 전에는 원본 샘플을 보여 주고 들였다 (2026.12.04)
+	const sampleEdits = useSettings((x) => x.s.sampleEdits);
+	const samples = useMemo(() => freshPresets({ lang, sampleEdits }).filter((p) => p.size && sameRatio(p.size, dims) && !templates.some((x) => sampleIdOf(x.id) === p.id)), [lang, sampleEdits, templates, dims]);
 	const choices = useMemo(() => [...mine, ...samples], [mine, samples]);
 	// 고른 템플릿이 이 크기에 없으면 그 크기의 대표 샘플(들였으면 그 복사본), 없으면 설정의 「새 덱」 템플릿, 크기를 가리지 않는 것, 맞는 것 가운데 첫째 차례
 	const rep = SIZE_SAMPLE[size];
