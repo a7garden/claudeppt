@@ -38,7 +38,7 @@ import { HScroll } from "./HScroll";
 import { noteDraft } from "../lib/updater";
 import { appWindow, remote } from "../lib/transport";
 import { useCollab, useMine, usePool, useRole } from "../lib/collab";
-import { TALK_PAGE, talkTail } from "../lib/talkTail";
+import { TALK_PAGE, nearTalkTop, talkTail } from "../lib/talkTail";
 
 /** 이 화면의 세션 묶음 (2026.11.27) — 소유자가 세션 공유를 켜지 않았으면 내 묶음의 세션만 보이고, 지금 대화도 그 안에서.
  *  지금 대화(talkKey)가 묶음 밖이면(소유자 것을 처음 받았을 때) 묶음의 마지막 세션으로 본다 */
@@ -88,26 +88,37 @@ export default function Talk() {
 	// 2026.11.26 : 협업을 꺼도 대화를 나눈다. 전에는 「새 대화」가 협업을 켜야만 보여, 새로 시작하는 길을 찾지 못했다
 	// 묶음에 세션이 아직 없으면 세션 없는 옛 턴만 (남의 묶음 대화를 내 대화처럼 보이지 않게)
 	const turns = useMemo(() => (talkKey ? all.filter((x) => (x.session ?? allSessions[0]?.key) === talkKey) : pool === undefined ? all : all.filter((x) => !x.session)), [all, allSessions, talkKey, pool]);
-	// 긴 대화는 끝만 그린다. 덱을 열거나 다른 대화를 열 때 지난 턴을 한꺼번에 만들면 첫 쪽이 늦게 뜬다
+	// 긴 대화는 끝만 그린다. 덱을 열거나 다른 대화를 열 때 지난 턴을 한꺼번에 만들면 첫 쪽이 늦게 뜬다.
+	// 펼친 만큼은 대화마다 기억한다. 다른 대화에 갔다 와도 다시 끝 24개로 접히지 않는다 (2026.12.04)
+	const shownByKey = useRef(new Map<string, number>());
 	const [winKey, setWinKey] = useState(talkKey);
 	const [shown, setShown] = useState(TALK_PAGE);
-	if (winKey !== talkKey) { setWinKey(talkKey); setShown(TALK_PAGE); }
+	if (winKey !== talkKey) {
+		shownByKey.current.set(winKey ?? "", shown);
+		setWinKey(talkKey);
+		setShown(shownByKey.current.get(talkKey ?? "") ?? TALK_PAGE);
+	} else shownByKey.current.set(talkKey ?? "", shown);
 	const { tail, hidden } = useMemo(() => talkTail(turns, shown), [turns, shown]);
 	// 지금 대화가 비었으면 새 대화를 열 까닭이 없다 (store.newTalk 도 빈 세션을 다시 쓴다)
 	const fresh = turns.length === 0;
 	const logRef = useRef<HTMLDivElement>(null);
 	const stick = useRef(true);
 	const pin = useRef<{ top: number; h: number } | null>(null);
+	// 스크롤로 붙인 직후의 scrollTop 조정이 또 맨 위로 보이지 않게, 한 번에 한 묶음만 연다
+	const loadingEarlier = useRef(false);
 	useLayoutEffect(() => {
 		const el = logRef.current, p = pin.current;
 		pin.current = null;
 		if (el && p) el.scrollTop = p.top + (el.scrollHeight - p.h);
+		loadingEarlier.current = false;
 	}, [tail]);
 	useEffect(() => {
 		const el = logRef.current;
 		if (el && stick.current) el.scrollTop = el.scrollHeight;
 	}, [turns, folded]);
-	const earlier = () => {
+	const earlier = (auto = false) => {
+		if (hidden <= 0 || (auto && loadingEarlier.current)) return;
+		if (auto) loadingEarlier.current = true;
 		const el = logRef.current;
 		if (el) pin.current = { top: el.scrollTop, h: el.scrollHeight };
 		setShown((n) => n + TALK_PAGE);
@@ -151,8 +162,13 @@ export default function Talk() {
 					</button>
 					{list && <SessionList onClose={() => setList(false)} />}
 				</header>
-				<div className="log" ref={logRef} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-					{hidden > 0 && <button type="button" className="log-earlier" onClick={earlier}>{t("talkEarlier").replace("{n}", String(hidden))}</button>}
+				<div className="log" ref={logRef} onScroll={(e) => {
+					const el = e.currentTarget;
+					stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+					// 맨 위까지 올리면 이전 대화를 붙인다. 칸이 대화를 다 담는 동안에는 단추가 보여도 한꺼번에 펼치지 않는다
+					if (hidden > 0 && nearTalkTop(el.scrollTop, el.scrollHeight, el.clientHeight)) earlier(true);
+				}}>
+					{hidden > 0 && <button type="button" className="log-earlier" onClick={() => earlier()}>{t("talkEarlier").replace("{n}", String(hidden))}</button>}
 					{turns.length === 0 ? (
 						<EmptyTalk />
 					) : (

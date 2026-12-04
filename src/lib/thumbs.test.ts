@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 // 라이브 요소 그림 기억. 버린 뒤 늦게 온 답은 옛 모습이라 기억하지 않는다 (thumbs.ts liveAsk · npm test)
-import { describe, expect, it } from "vitest";
-import { dropLiveShots, dropShots, keepLive, liveAsk } from "./thumbs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { dropLiveShots, dropShots, keepLive, liveAsk, pauseBakes, releaseBakes, takeSlot } from "./thumbs";
 
 describe("라이브 요소 그림 기억", () => {
 	it("굽기 답에 실려 온 그림을 모으고, 다음 굽기에 싣는다", () => {
@@ -22,5 +23,32 @@ describe("라이브 요소 그림 기억", () => {
 		keepLive({ "u|400x300|0.5": "data:image/png;base64,A" }, liveAsk().gen);
 		dropShots();
 		expect(liveAsk().known).toEqual({});
+	});
+});
+
+describe("쪽 그림 굽기 대기", () => {
+	afterEach(() => {
+		releaseBakes();
+		vi.useRealTimers();
+	});
+	it("무대가 그려지면 남은 대기를 풀고, 신호가 없으면 상한까지 기다린다", () => {
+		vi.useFakeTimers();
+		pauseBakes(1200);
+		let n = 0;
+		const stop = takeSlot((release) => { n++; release(); });
+		expect(n).toBe(0);
+		vi.advanceTimersByTime(500);
+		expect(n).toBe(0);
+		releaseBakes();
+		expect(n).toBe(1);
+		stop();
+		pauseBakes(1200);
+		let m = 0;
+		const stop2 = takeSlot((release) => { m++; release(); });
+		vi.advanceTimersByTime(1199);
+		expect(m).toBe(0);
+		vi.advanceTimersByTime(1);
+		expect(m).toBe(1);
+		stop2();
 	});
 });

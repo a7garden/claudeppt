@@ -12,3 +12,8 @@ export function talkTail<T extends { status?: string }>(turns: T[], shown: numbe
 	}
 	return { tail: turns.slice(from), hidden: from };
 }
+
+/** 위로 끌어 이전 대화에 닿았는지. 내용이 칸보다 짧으면 단추가 아래에 붙어 있어도 아직 끌어 올린 것이 아니다 */
+export function nearTalkTop(scrollTop: number, scrollHeight: number, clientHeight: number) {
+	return scrollTop < 48 && scrollHeight > clientHeight + 8;
+}

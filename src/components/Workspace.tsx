@@ -64,7 +64,7 @@ import { compAct, compItems } from "./CompMenu";
 import { PaintBox } from "./Paints";
 import { TplReview } from "./TplReview";
 import { useZoomThumbs } from "./Zoom";
-import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, takeSlot, useThumbs } from "../lib/thumbs";
+import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, releaseBakes, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
@@ -249,10 +249,11 @@ export function SlideFrame({ file, rev, width, height, w, h, onWin, revHash, onP
  *  2026.12.02 : 넘길 때마다 쪽 HTML · 글꼴을 새로 읽어 그린 뒤에야 바뀌어, 휠을 잇달아 굴리면 옛 쪽에 멈췄다가 한꺼번에 건너뛰었다.
  *  보이는 창 하나만 불투명하고 나머지는 투명(opacity 0) · 누름을 받지 않는다. visibility: hidden 이나 화면 밖으로 두면
  *  브라우저(Chromium)가 남의 출처 창의 그리기를 멈출 수 있어 다 그려졌다는 답(settle · rAF 두 번)이 늦는다.
- *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다) */
+ *  onWin 이 없으면 보기 전용 쪽(썸네일)이다. onGone — 이것이 통째로 내려갈 때 (새 창이 옛 창을 걷을 때는 부르지 않는다).
+ *  onReady — 지금 쪽이 다 그려졌을 때. 쪽 목록 그림과 앞뒤 쪽 미리 읽기를 그때 푼다 (2026.12.04) */
 type Layer = { k: string; file: string; rev: number; revHash?: string; at?: number };
 export type Warm = { file: string; rev: number; at: number };
-export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, asleep, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void; asleep?: boolean }) {
+export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, onReady, asleep, ...size }: { file: string; rev: number; revHash?: string; at?: number; warm?: Warm[]; width: number; height?: number; w: number; h: number; bleed?: Bleed; onWin?: (win: Window, file: string, rev: number) => void; onGone?: () => void; onReady?: () => void; asleep?: boolean }) {
 	const keyOf = (f: string, r: number) => `${f}|${r}|${revHash || ""}`;
 	const cur: Layer = { k: keyOf(file, rev), file, rev, revHash, at };
 	const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -267,7 +268,14 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, asleep,
 	latest.current = cur;
 	const gone = useRef(onGone);
 	gone.current = onGone;
-	useEffect(() => () => gone.current?.(), []);
+	const readyCb = useRef(onReady);
+	readyCb.current = onReady;
+	const alive = useRef(true);
+	useEffect(() => {
+		alive.current = true;
+		return () => { alive.current = false; gone.current?.(); };
+	}, []);
+	useEffect(() => { if (!file) readyCb.current?.(); }, [file]);
 	// 보일 창 — 지금 쪽이 다 그려졌으면 그것, 아니면 보이던 창을 그대로 둔다 (처음에는 지금 쪽)
 	const was = vis.current;
 	const v = ready.current.has(cur.k) ? cur : was && born.current.has(was.k) ? was : cur;
@@ -301,7 +309,10 @@ export function SwapFrame({ file, rev, revHash, at, warm, onWin, onGone, asleep,
 									if (born.current.get(l.k) !== mine) return;
 									ready.current.add(l.k);
 									const c = latest.current, o = vis.current;
-									if (l.k === c.k) return redraw();
+									if (l.k === c.k) {
+										if (alive.current) readyCb.current?.();
+										return redraw();
+									}
 									// 가는 길에 지나는 쪽 — 마지막 쪽이 아직이면 먼저 보인다. 휠을 잇달아 굴려도 옛 쪽에 멈춰 있지 않는다
 									if (!ready.current.has(c.k) && o && l.at != null && c.at != null && o.at != null && (l.at - o.at) * (c.at - l.at) > 0) { vis.current = l; redraw(); }
 								});
@@ -1083,14 +1094,18 @@ function Stage() {
 		return sl ? [{ file: sl.file, rev: s.frameRev[sl.id] ?? s.rev[sl.id] ?? 0, at: i }] : [];
 	})));
 	const warm = useMemo(() => JSON.parse(nearKey) as Warm[], [nearKey]);
-	// 덱을 연 직후에는 보이는 쪽만 읽는다. 앞뒤 쪽을 같이 띄우면 첫 그림이 늦다. 쪽을 넘길 때는 그대로 미리 읽어 둔다
+	// 덱을 연 직후에는 보이는 쪽만 읽는다. 앞뒤 쪽을 같이 띄우면 첫 그림이 늦다.
+	// 지금 쪽이 다 그려지면 바로 풀고, 그 신호가 없으면 800ms 가 상한이다 (2026.12.04)
 	const deckId = useDeck((s) => s.id);
 	const [warmOn, setWarmOn] = useState(false);
+	const warmGen = useRef(0);
 	useEffect(() => {
+		const gen = ++warmGen.current;
 		setWarmOn(false);
-		const t = window.setTimeout(() => setWarmOn(true), 800);
+		const t = window.setTimeout(() => { if (warmGen.current === gen) setWarmOn(true); }, 800);
 		return () => window.clearTimeout(t);
 	}, [deckId]);
+	const stageReady = () => { releaseBakes(); setWarmOn(true); };
 	// 눈금 · 안내선 붙기를 무대 슬라이드 창에 알린다 (Rulers.tsx)
 	const sendSnap = useSnapSync(win);
 
@@ -1487,6 +1502,7 @@ function Stage() {
 							<div className="bleed-clip" style={{ position: "absolute", left: -left, top: -top, width: cw, height: ch, overflow: "hidden" }}>
 							<div style={{ position: "absolute", left, top }}>
 								<SwapFrame file={slide.file} rev={shownRev} at={at} warm={warmOn ? warm : []} w={deck.size.w} h={deck.size.h} width={deck.size.w * scale} revHash={preview?.hash} bleed={bleed}
+									onReady={stageReady}
 									onWin={(w, file, r) => { win.current = w; setWinN((n) => n + 1); sendSnap(w); const id = useDeck.getState().deck?.slides.find((s) => s.file === file)?.id; if (id) owner.current.set(w, { id, rev: r }); }} />
 							</div>
 							</div>
@@ -1873,7 +1889,7 @@ function FlowFrame({ id, ...p }: { id: string; file: string; w: number; h: numbe
 	const { onWin, ...rest } = p;
 	// 이어 보기에서 지금 쪽이 아닌 창은 끝없이 도는 움직임을 멈춘다 — 근처에 뜬 쪽마다 돌면 굴릴 때 끊긴다
 	const here = useDeck((s) => s.deck?.slides[s.current]?.id === id);
-	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} rev={rev} asleep={!here} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
+	return <div ref={ref} className="flow-sheet">{near && <SwapFrame {...rest} rev={rev} asleep={!here} onReady={here ? releaseBakes : undefined} onWin={onWin && ((w) => onWin(w))} onGone={onWin && (() => onWin(null))} />}<div className="flow-cover" /></div>;
 }
 
 /** 핀 메모가 닫히면(다른 핀을 열거나 닫거나 바깥을 눌러) 꽂기만 하고 아무것도 적지 않은 핀을 없앤다 — 되돌리기 기록에서도 뺀다.

@@ -1569,7 +1569,8 @@ export const useDeck = create<S>()((set, get) => ({
 		clearUndo();
 		findCache.clear();
 		set({ dir, id, deck, rev: {}, frameRev: {}, cssRev: Date.now(), current: 0, mode: "edit", tool: "select", pins, polls, assign, turns, sessions, bind: talk.bind ?? {}, talkKey, versions: [], releases, holds: [], line, sians: [], preview: null, vdiff: null });
-		// 쪽 그림 굽기는 보이는 쪽이 뜬 뒤로 미룬다. 열자마자 목록 창과 무대 창이 같이 뜨면 첫 쪽이 늦게 나온다
+		// 쪽 그림 굽기는 무대가 그린 뒤로 미룬다. 열자마자 목록 창과 무대 창이 같이 뜨면 첫 쪽이 늦게 나온다.
+		// 1.2초는 상한이다. 무대가 먼저 그려지면 releaseBakes 가 남은 대기를 푼다 (2026.12.04)
 		pauseBakes(1200);
 		// 템플릿 편집용 덱(tplEdit)도 올리지 않는다 — 앱 데이터 폴더에 두고 설정 › 템플릿에서만 연다 (2026.12.03)
 		if (!line?.sian && !deck.tplEdit) useSettings.getState().remember(dir);
