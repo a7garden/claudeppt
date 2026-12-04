@@ -365,7 +365,8 @@ export function FormatBar({ win, info, onAsk, at }: { win: React.MutableRefObjec
 	const minY = -at.top + EDGE, maxY = at.h - at.top - row.h - EDGE;
 	const above = sy - GAP - row.h, below = sb + GAP;
 	const y = above >= -EDGE ? above : below <= maxY ? below : Math.max(minY, Math.min(maxY, sy + GAP));
-	const x = Math.max(-at.left + EDGE, Math.min(at.w - at.left - row.w - EDGE, info.x * at.scale));
+	// 2026.12.04 : 도형 왼쪽 끝에 붙으면 넓은 도형에서 도구가 한쪽으로 치우친다. 가로 가운데 위에 둔다
+	const x = Math.max(-at.left + EDGE, Math.min(at.w - at.left - row.w - EDGE, (info.x + info.w / 2) * at.scale - row.w / 2));
 	// 색 · 목록 판은 아래로 열면 무대 끝에 잘릴 때 위로 연다
 	const up = at.top + y + row.h + 300 > at.h;
 	return (
@@ -539,28 +540,43 @@ function Quick({ t, info, send, vars }: Ctx) {
 							<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
 						</ColorPop>
 					)}
-					{/* 2026.12.04 : 채우기만 있어 윤곽선 색 · 굵기 · 선 종류는 리본 판을 열어야 했다. 채우기 옆에 한 줄로 둔다.
-					    선이 없는 도형도 굵기 · 대시를 누르면 2px 실선이 생긴다 (rt.js setLine). 화살표는 「없음」을 받지 않는다 */}
+					{/* 2026.12.04 : 굵기 여섯 · 선 종류 셋을 나란히 두면 줄이 길다. 지금 값 하나만 보이고, 숫자는 목록에서 고른다.
+					    선이 없는 도형도 굵기 · 대시를 고르면 2px 실선이 생긴다 (rt.js setLine). 화살표는 「없음」을 받지 않는다 */}
 					{lineOn && (
 						<>
 							{fillOn && <i className="sep thin" />}
 							<ColorPop label={t("rbOutline")} current={info.arrow ? info.color : info.line?.hex} disabled={false} vars={vars} onPick={(v) => send("line", { color: v })} onNone={info.arrow ? undefined : () => send("line", { none: true })}>
 								<Icon><rect x="3" y="3" width="10" height="10" rx="1" /></Icon>
 							</ColorPop>
-							{WEIGHTS.map((w) => (
-								<button key={w} className="rb-w" aria-pressed={info.line?.w === w} onMouseDown={hold} onClick={() => send("line", { width: w })} title={`${t("rbWeight")} ${w}px`} aria-label={`${t("rbWeight")} ${w}`}>
-									<span style={{ height: w }} />
-								</button>
-							))}
-							{([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => (
-								<button key={v} className="rb-dash" aria-pressed={!!info.line && (info.dash || "solid") === v} onMouseDown={hold} onClick={() => send("line", { dash: v })} title={t(k)} aria-label={t(k)}>
-									<span style={{ borderTopStyle: v }} />
-								</button>
-							))}
+							<LinePick t={t} info={info} send={send} />
 						</>
 					)}
 				</Grp>
 			)}
+		</>
+	);
+}
+
+const DASHES = [["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const;
+
+/** 미니 도구 모음의 윤곽선 굵기 · 선 종류 — 단추 하나와 그 아래 목록. 굵기는 숫자, 종류는 지금 선 모양만 보인다 */
+function LinePick({ t, info, send }: { t: Ctx["t"]; info: SelInfo; send: Ctx["send"] }) {
+	const cur = info.line?.w;
+	const shown = cur != null && cur > 0 ? Math.round(cur) : null;
+	const dash = (DASHES.find(([v]) => v === (info.line ? info.dash || "solid" : "solid")) ?? DASHES[0])[0];
+	return (
+		<>
+			<button className="rb-wpick" onMouseDown={hold} title={t("rbWeight")} aria-label={t("rbWeight")} aria-haspopup="menu"
+				onClick={(e) => openMenu(under(e.currentTarget), WEIGHTS.map((n) => ({ label: `${n}px`, checked: cur != null && Math.abs(cur - n) < 0.51, run: () => send("line", { width: n }) })))}>
+				<span className="bar" style={{ height: Math.min(shown ?? 2, 6) }} />
+				<b>{shown ?? "–"}</b>
+				<Caret />
+			</button>
+			<button className="rb-dpick" onMouseDown={hold} title={t("rbDash")} aria-label={t("rbDash")} aria-haspopup="menu"
+				onClick={(e) => openMenu(under(e.currentTarget), DASHES.map(([v, k]) => ({ label: t(k), checked: !!info.line && dash === v, run: () => send("line", { dash: v }) })))}>
+				<span className="bar" style={{ borderTopStyle: dash }} />
+				<Caret />
+			</button>
 		</>
 	);
 }

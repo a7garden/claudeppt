@@ -2644,8 +2644,12 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-drop:disabled { opacity: 0.4; }
 .ribbon .rb-dash { width: 44px; padding: 0 6px; }
 .ribbon .rb-dash span { display: block; width: 100%; border-top: 2px currentColor; }
-/* 미니 도구 모음의 대시 — 채우기 옆 한 줄에 굵기와 같이 선다 (2026.12.04) */
-.ribbon.fmtbar .rb-dash { width: 28px; padding: 0 4px; }
+/* 미니 도구 모음의 굵기 · 선 종류 — 지금 값 하나와 ▾. 숫자는 목록에서 고른다 (2026.12.04) */
+.ribbon .rb-wpick, .ribbon .rb-dpick { gap: 4px; padding: 0 3px 0 7px; }
+.ribbon .rb-wpick .bar, .ribbon .rb-dpick .bar { display: block; flex: none; }
+.ribbon .rb-wpick .bar { width: 16px; background: currentColor; border-radius: 1px; }
+.ribbon .rb-wpick b { min-width: 8px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ribbon .rb-dpick .bar { width: 18px; border-top: 2px currentColor; }
 .rb-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
 .ribbon .rb-grid button { height: 20px; min-width: 0; padding: 0; border-radius: 2px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
 .ribbon .rb-grid button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 30%, transparent); outline-color: var(--accent); }
