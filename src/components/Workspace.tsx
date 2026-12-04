@@ -65,7 +65,7 @@ import { compAct, compItems } from "./CompMenu";
 import { PaintBox } from "./Paints";
 import { TplReview } from "./TplReview";
 import { useZoomThumbs } from "./Zoom";
-import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, releaseBakes, takeSlot, useThumbs } from "../lib/thumbs";
+import { bakeHost, bakeWidth, digest, dropCardShot, dropShots, keepLive, liveAsk, putShot, quietBakes, releaseBakes, takeSlot, useThumbs } from "../lib/thumbs";
 import { pickedIds, pickSlides, useRailSel } from "../lib/railSel";
 import { inkState, recognize, smoothPath, splitStroke, triangleInk, useInk } from "../lib/slideInk";
 import { useInkMath } from "./InkMath";
@@ -862,6 +862,8 @@ function Rail() {
 
 	return (
 		<nav className="rail" ref={listRef} aria-label={t("slides")}
+			// 굴리는 동안은 쪽 그림을 새로 굽지 않고, 멈추면 그때 보이는 쪽부터 굽는다 (thumbs.ts quietBakes · 2026.12.04)
+			onScroll={() => quietBakes(250)}
 			onKeyDown={(e) => {
 				if (preview || (e.target as Element).closest?.("input, textarea, [contenteditable]")) return;
 				const order = live.slides.map((s) => s.id);
@@ -946,6 +948,14 @@ function Rail() {
 	);
 }
 
+/** 쪽 목록에서 이 미리보기가 보이는 자리에서 얼마나 떨어져 있는가 (px · 보이면 0). 굽기 차례에 쓴다 (thumbs.ts takeSlot prio) */
+function railDistance(el: HTMLElement | null): number {
+	const list = el?.closest(".rail");
+	if (!el || !list) return 0;
+	const r = el.getBoundingClientRect(), v = list.getBoundingClientRect();
+	return r.bottom < v.top ? v.top - r.bottom : r.top > v.bottom ? r.top - v.bottom : 0;
+}
+
 /** 쪽 목록 미리보기는 목록에서 보이는 언저리(위아래 한 화면쯤)에 있을 때만 굽는다.
  *  쪽마다 늘 띄우면 큰 덱(수백 쪽 · 큰 그림)을 여는 순간 iframe 이 쪽 수만큼 원본 크기로 그림을 읽어 웹뷰가 버벅이거나 멈춘다.
  *  내보내기 · 비교 검사는 화면 밖 틀(offscreen)을 따로 쓰므로 이것과 무관하다.
@@ -992,11 +1002,23 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	// 구울 자리를 받은 동안만 슬라이드 창을 띄운다. done — 받은 자리를 돌려주기
 	const [baking, setBaking] = useState(false);
 	const done = useRef<() => void>(() => {});
+	// 디스크에 남긴 그림 (thumbcache.rs · 2026.12.04). 굽기 전에 앱 캐시 폴더에서 먼저 찾고, 없으면 구워서 담는다.
+	// 화면 열쇠의 rev · css 는 이번에 연 동안만 쓰는 수라 빼고 층 · 머리글 · 폭만 소금으로 준다. 쪽 파일 · 서식 · 그림은 Rust 가 내용으로 센다.
+	// 지난 판 미리 보기(revHash)와 협업 브라우저(remote)는 쓰지 않는다
+	const disk = useRef<{ key: string; salt: string; disk: string } | null>(null);
 	useEffect(() => {
 		if (!near || !key || fresh || !p.file) return;
-		const stop = takeSlot((release) => { done.current = release; setBaking(true); });
+		let off = false, stop = () => {};
+		const salt = `${digest(layer)}|${digest(hf)}|${bw}`;
+		const found = remote || p.revHash ? Promise.resolve(null) : api.thumbCached(id, p.file, salt).catch(() => null);
+		void found.then((d) => {
+			if (off) return;
+			disk.current = d?.key ? { key, salt, disk: d.key } : null;
+			if (d?.png) return void putShot(slot, key, "data:image/png;base64," + d.png);
+			stop = takeSlot((release) => { done.current = release; setBaking(true); }, () => railDistance(ref.current));
+		});
 		// 열쇠가 바뀌면 지난 굽기를 걷는다. 새 자리를 받으면 다시 띄운다
-		return () => { stop(); setBaking(false); };
+		return () => { off = true; stop(); setBaking(false); };
 	}, [near, key, fresh, p.file]);
 	useEffect(() => () => done.current(), []);
 	// mine — 그 굽기가 받았던 자리. 굽는 사이 열쇠가 바뀌어 새 굽기가 자리를 받았으면 지난 굽기는 새 굽기를 걷지 않는다.
@@ -1009,6 +1031,7 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 	};
 	const bake = (win: Window) => {
 		const want = key!, mine = done.current;
+		const keep = disk.current?.key === want ? disk.current : null;
 		void (async () => {
 			try {
 				// 층은 이 쪽 창이 따로 읽어 늦게 깔 수 있다 — 구울 그림에 들어가게 먼저 깔고 기다린다
@@ -1018,7 +1041,11 @@ const ThumbFrame = memo(function ThumbFrame({ sid, ...p }: { sid: string; file: 
 				const live = liveAsk();
 				const r: any = await ask(win, { t: "snapshot", scale: bw / p.w, live: live.known }, 20000);
 				keepLive(r?.live, live.gen);
-				if (r?.data) await putShot(slot, want, r.data);
+				if (r?.data) {
+					await putShot(slot, want, r.data);
+					// 굽기 전에 받은 열쇠로 담는다. 그 사이 쪽이 바뀌었으면 Rust 가 다시 센 열쇠가 달라 담지 않는다
+					if (keep) void api.thumbStore(id, p.file, keep.salt, keep.disk, r.data).catch(() => {});
+				}
 			} catch { /* 굽지 못하면 지난 그림을 그대로 둔다 — 다음에 쪽이 바뀌면 다시 굽는다 */ }
 			finally { finish(mine); }
 		})();
@@ -1054,7 +1081,9 @@ function Stage() {
 	const tool = useDeck((s) => s.tool);
 	// 비교 렌즈는 한 쪽 무대에만 있다 — 비교 중에는 이어 보기를 잠시 접는다
 	const flow = flowOn && !compare;
-	const wheel = useWheelNav();
+	const wheelNav = useWheelNav();
+	// 휠로 쪽을 넘기는 동안은 쪽 목록 그림을 새로 굽지 않는다. 굽는 창이 뜨는 일이 넘기기와 겹쳐 끊기지 않게 (thumbs.ts quietBakes · 2026.12.04)
+	const wheel = (dy: number, mode = 0) => { quietBakes(300); wheelNav(dy, mode); };
 	const canvas = useRef<HTMLDivElement>(null);
 	const box = useBox(canvas);
 	const [active, setActive] = useState<string | null>(null);
