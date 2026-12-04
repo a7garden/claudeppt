@@ -23,7 +23,7 @@ import { ColorSuggest } from "./ColorSuggest";
 import { ExtSettings } from "./Extensions";
 import { below, openMenu } from "./ContextMenu";
 import { Cover, coverBox } from "./TplPick";
-import { templateBase } from "../lib/formats";
+import { sameRatio, templateBase } from "../lib/formats";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
 
@@ -535,8 +535,8 @@ function Templates({ onClose }: { onClose: () => void }) {
 				onClick={() => setEdit(x.id)} onContextMenu={sample ? undefined : (e) => tileMenu(e, x)}
 				title={sample ? `${x.name}\n${t("tplRecHint")}` : x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
 				{/* 크기를 정한 템플릿(카드뉴스 · 세로)은 16:9 칸 가운데에 제 비율로 (2026.12.04) */}
-				{/* 세로 템플릿(이력서 · A4 세로 · 9:16)은 가로 칸에 작게 넣지 않고 세로 표지 그대로 (2026.12.04 · 사용자) */}
-				{x.size && x.size.h > x.size.w
+				{/* 16:9 가 아닌 템플릿(이력서 · A4 세로 · 9:16 · 4:5 · 정사각)은 가로 칸에 작게 넣지 않고 그 모양 표지 그대로. 칸 양옆이 검게 남았다 (2026.12.04 · 사용자) */}
+				{x.size && !sameRatio(x.size, { w: 16, h: 9 })
 					? <span className="tpl-thumb tall" aria-hidden style={{ width: Math.round(coverBox(x.size).w * TALL_K) }}><span className="tpl-tile" style={{ width: coverBox(x.size).w }}><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={coverBox(x.size)} /></span></span>
 					: <span className="tpl-thumb" aria-hidden><span className="tpl-tile"><Cover tpl={x} title={sampleText(x.id, s.lang)?.title ?? t("tplSampleTitle")} box={x.size ? coverBox(x.size, { w: 184, h: 104 }) : undefined} /></span></span>}
 				<span className="txt">
