@@ -3573,7 +3573,10 @@
 		if (tt) {
 			picked = Date.now();
 			const box = m && canMove(m) ? m : canMove(tt) ? tt : null;
-			if (!box) return startEdit(tt, { x: e.clientX, y: e.clientY });
+			// 고르지 않은 상자이거나 옮길 수 없는 글이면 누르자마자 고친다. 이미 고른 상자의 글이면 I자 커서대로 그 자리에 커서를 두고, 끌면 글자를 고른다.
+			// 고른 상자는 테두리 띠(textHit 가 뺀다)와 글 밖 자리로 옮긴다 (PowerPoint 와 같다)
+			// 2026.12.04 : 고른 상자의 글 위도 이동 커서였다 (사용자: 「텍스트 박스 선택 상태에서 텍스트에 커서가 가있다면 텍스트 커서로 바뀌어야 해」)
+			if (!box || (box === sel && !more.length)) return startEdit(tt, { x: e.clientX, y: e.clientY });
 			select(box);
 			drag = { el: box, x: e.clientX, y: e.clientY, ...posOf(box), moved: false, editAt: tt };
 			e.preventDefault();
@@ -3726,7 +3729,7 @@
 			// 손을 떼고 움직이는 중 — 끌면 무엇이 될지 커서로 보인다. 손잡이는 자기 커서(↔)를 쓴다.
 			//   고치는 중: 테두리 띠는 이동(✥), 글 위는 I자(글자 고르기)
 			//   고치지 않을 때: 옮길 수 있는 상자는 글 위까지 이동(✥) — 끌면 상자가 옮겨진다. 끌지 않고 떼면 그 자리에 커서가 선다.
-			//   옮길 수 없는 글만 I자 (누르자마자 고치기)
+			//   옮길 수 없는 글 · 이미 고른 상자의 글은 I자 (누르자마자 고치기)
 			// 2026.12.02 : 글 위를 I자로 보여 끌면 글자가 골라질 것처럼 보였는데 상자가 옮겨졌다 — 이동 커서는 테두리 5px 띠에서만 보였다
 			if (mode === "edit" && !e.buttons) {
 				const t = e.target, x = e.clientX, y = e.clientY;
@@ -3739,7 +3742,9 @@
 					// 누르면 골라질 덩이에 옅은 테 — Alt 를 누르고 있으면 가장 안쪽 덩이
 					const m = t && t !== root && root.contains(t) && !isFrame(t) ? unitAt(t) : null, tt = e.altKey ? null : textHit(t, m, x, y);
 					hov = e.altKey ? deepAt(t) : m || (tt && canMove(tt) ? tt : null);
-					if (tt) cur = (m && canMove(m)) || canMove(tt) ? "move" : "text";
+					// 이미 고른 상자 하나의 글 위는 I자 (누르면 그 자리에 커서 · 끌면 글자 고르기). 테두리 띠는 textHit 가 빼므로 이동으로 남는다
+					const box = tt && (m && canMove(m) ? m : canMove(tt) ? tt : null);
+					if (tt) cur = box && !(box === sel && !more.length) ? "move" : "text";
 					else if (hov && canMove(hov)) cur = "move";
 				}
 				if (document.documentElement.dataset.deckCur !== cur) document.documentElement.dataset.deckCur = cur;
