@@ -378,12 +378,105 @@ function resumeClassic(L: (ko: string, en: string) => string): Starter[] {
 	];
 }
 
+// ── 크기별 샘플 (2026.12.04) ── 카드뉴스 1:1 · 4:5 와 세로 발표 9:16. 쪽 크기가 달라 자리를 크기 · 여백으로 셈한다.
+// 카드뉴스는 한 장에 한 메시지: 표지 · 핵심 숫자 · 요점 셋 · 마무리. 넘겨 보는 매체라 표지 아래에 「넘겨 보기」 안내를 둔다.
+
+/** 카드뉴스: W×H 쪽, 여백 M */
+const cardNews = (W: number, H: number, M: number) => (L: (ko: string, en: string) => string): Starter[] => {
+	const w = W - M * 2;
+	const foot = (label: string) => text("t-caption", M, H - M - 30, w, label, "color:var(--muted);display:flex;justify-content:space-between");
+	return [
+		{
+			title: L("표지", "Cover"),
+			html: slide([
+				rule(M, M, 72, 8),
+				text("t-subtitle", M, M + 40, w, L("생활 안전 정보", "Everyday safety"), "color:var(--accent)"),
+				text("t-display", M, Math.round(H * 0.34), w, L("겨울철 산불,<br>이것만 지키면 됩니다", "Winter wildfires:<br>five rules to keep"), "", "h1"),
+				foot(L("<span>@계정 이름</span><span>넘겨 보기 →</span>", "<span>@account</span><span>Swipe →</span>")),
+			].join("\n")),
+		},
+		{
+			title: L("핵심 숫자", "Key number"),
+			html: slide([
+				text("t-subtitle", M, M, w, L("지난해 겨울", "Last winter"), "color:var(--muted)"),
+				text("t-display", M, Math.round(H * 0.3), w, "68%", `color:var(--accent);font-size:calc(var(--fs-display) * 2.2);line-height:1`, "h1"),
+				text("t-title", M, Math.round(H * 0.3) + Math.round(W * 0.26), w, L("산불 원인의 68%가<br>사람의 부주의였습니다", "68% of wildfires were<br>caused by carelessness")),
+				foot(L("<span>출처: 기관 이름 · 연도</span><span>2 / 4</span>", "<span>Source: agency · year</span><span>2 / 4</span>")),
+			].join("\n")),
+		},
+		{
+			title: L("요점", "Points"),
+			html: slide([
+				text("t-title", M, M, w, L("이것만 기억하세요", "Remember these"), "", "h2"),
+				...[L("산에 오를 때 라이터 · 성냥을 가져가지 않습니다", "Leave lighters and matches at home"), L("논 · 밭두렁에서 쓰레기를 태우지 않습니다", "Do not burn waste near fields"), L("연기를 보면 바로 119 에 알립니다", "Call 119 the moment you see smoke")].map((p, i) => {
+					const y = M + Math.round(H * 0.2) + i * Math.round((H - M * 2 - H * 0.2) / 3.2);
+					return `\t<div style="${px(M, y, w, Math.round(H * 0.17), `border-radius:var(--radius);background:${tint(10)};display:flex;align-items:center;gap:${Math.round(W * 0.03)}px;padding:0 ${Math.round(W * 0.04)}px`)}"><b class="t-title" style="color:var(--accent);flex:none">${i + 1}</b><span class="t-body">${p}</span></div>`;
+				}),
+				foot(L("<span>@계정 이름</span><span>3 / 4</span>", "<span>@account</span><span>3 / 4</span>")),
+			].join("\n")),
+		},
+		{
+			title: L("마무리", "Closing"),
+			html: slide([
+				text("t-display", M, Math.round(H * 0.32), w, L("작은 불씨도<br>크게 번집니다", "A small spark<br>spreads fast"), "", "h1"),
+				text("t-subtitle", M, Math.round(H * 0.32) + Math.round(W * 0.28), w, L("저장해 두고 가족과 나눠 보세요", "Save it and share with your family"), "color:var(--accent)"),
+				foot(L("<span>@계정 이름 · 산림 재해 신고 119</span><span>4 / 4</span>", "<span>@account · report fires to 119</span><span>4 / 4</span>")),
+			].join("\n")),
+		},
+	];
+};
+
+/** 세로 발표 (9:16): 휴대폰 화면 · 세로 모니터로 보는 발표. 위에서 아래로 읽는다 */
+function storyDeck(L: (ko: string, en: string) => string): Starter[] {
+	const W = 720, H = 1280, M = 56, w = W - M * 2;
+	return [
+		{
+			title: L("표지", "Cover"),
+			html: slide([
+				text("t-caption", M, M, w, "2027 · Q1", "color:var(--muted);letter-spacing:.08em"),
+				rule(M, 420, 56, 6),
+				text("t-display", M, 452, w, L("새 서비스<br>출시 계획", "New service<br>launch plan"), "", "h1"),
+				text("t-body", M, 640, w, L("세 가지만 보면 됩니다", "Three things to know"), "color:var(--muted)"),
+				pic(M, 760, w, H - 760 - M, L("서비스 화면 · 대표 사진", "Service screen or key photo")),
+			].join("\n")),
+		},
+		{
+			title: L("요점 셋", "Three points"),
+			html: slide([
+				text("t-title", M, M, w, L("왜 지금인가", "Why now"), "", "h2"),
+				...[["01", L("이용자 40% 가 휴대폰으로 들어옵니다", "40% of users arrive on phones")], ["02", L("경쟁 서비스는 아직 세로 화면이 없습니다", "Competitors lack a mobile layout")], ["03", L("석 달이면 첫 판을 낼 수 있습니다", "A first version ships in three months")]].map(([n, p], i) =>
+					`${text("t-display", M, 200 + i * 340, w, n, "color:var(--accent);line-height:1")}\n${text("t-subtitle", M, 290 + i * 340, w, p)}`),
+			].join("\n")),
+		},
+		{
+			title: L("핵심 숫자", "Key number"),
+			html: slide([
+				text("t-subtitle", M, M, w, L("목표", "Goal"), "color:var(--muted)"),
+				text("t-display", M, 420, w, "120만", "color:var(--accent);font-size:calc(var(--fs-display) * 2);line-height:1", "h1"),
+				text("t-title", M, 580, w, L("첫해 월간 이용자", "Monthly users in year one")),
+				bars(M, 820, w, 320, [0.35, 0.55, 0.8, 1], ["1Q", "2Q", "3Q", "4Q"], 3),
+			].join("\n")),
+		},
+		{
+			title: L("마무리", "Closing"),
+			html: slide([
+				text("t-display", M, 480, w, L("함께<br>만들어 주세요", "Build it<br>with us"), "", "h1"),
+				`\t<div style="${px(M, 760, w, 1, "background:var(--line)")}"></div>`,
+				text("t-body", M, 790, w, L("담당 · 이름 · name@email.com", "Contact · name@email.com"), "color:var(--muted)"),
+			].join("\n")),
+		},
+	];
+}
+
 const STARTERS: Record<string, (L: (ko: string, en: string) => string) => Starter[]> = {
 	"rec-dev-portfolio": devPortfolio,
 	"rec-design-portfolio": designPortfolio,
 	"rec-interview-intro": interviewIntro,
 	"rec-resume-modern": resumeModern,
 	"rec-resume-classic": resumeClassic,
+	"rec-card-square": cardNews(1080, 1080, 96),
+	"rec-card-45": cardNews(1080, 1350, 96),
+	"rec-story-916": storyDeck,
 };
 
 /** 샘플 템플릿의 시작 쪽들 — 없으면 null */

@@ -2,6 +2,9 @@
 // 2026.11.30 : 드롭다운을 바꿨다. 「기본」 · 「산림인접건축_최종보고_v1.1_20261125」처럼 이름만으로는 어떤 모양인지 몰라 설정에 들어가 봐야 했다.
 //   표지는 템플릿의 바탕 · 글자색 · 강조색 · 제목 글꼴 · 보조 색으로 그리고, 적고 있는 주제를 제목 자리에 넣는다. 만들 덱의 첫 쪽을 미리 보는 셈이다.
 //   템플릿은 몇 벌 안 되므로 접지 않고 다 펼친다(라디오 · ← → 로 옮긴다). 많아지면 줄이 옆으로 흐른다.
+// 2026.12.04 : 쪽 크기를 함께 고른다 (SizePick · SizeChip). 크기마다 실제 비율의 작은 사각형을 그려 견주게 하고,
+//   템플릿 표지도 고른 비율로 그린다. 그 크기용 샘플(카드뉴스 · 세로)은 「샘플」로 표시해 내 템플릿 옆에 둔다 (formats.ts · presets.ts).
+//   표지 제목 자리에는 요청 글 대신 덱 제목(직접 적었거나 Claude 가 제안한 것)을 넣는다. 없으면 템플릿의 견본 글
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, deckUrl, join } from "../lib/api";
@@ -11,6 +14,8 @@ import { withOld } from "../lib/legacy";
 import type { Template } from "../lib/settings";
 import { addTemplateFromPath, TEMPLATE_EXT } from "../lib/templates";
 import { sampleText } from "../lib/presets";
+import { NEW_SIZES, type SizeId, sizeOf } from "../lib/formats";
+import type { Key } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 
@@ -20,7 +25,15 @@ const K = W / 1280;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const face = (f: string) => `"${f}", "Pretendard Variable", "Malgun Gothic", sans-serif`;
 
-export default function TplPick({ templates, value, def, title, used, onPick, onManage }: {
+/** 표지 상자: 폭 184 · 높이 136 안에 비율대로 (16:9 는 184×104, 1:1 은 136×136, 9:16 은 77×136) */
+const BOX = { w: 184, h: 136 };
+export function coverBox(size: { w: number; h: number }, max = BOX) {
+	const r = size.w / size.h;
+	const w = Math.min(max.w, max.h * r);
+	return { w: Math.round(w), h: Math.round(w / r) };
+}
+
+export default function TplPick({ templates, value, def, title, used, size = { w: 1280, h: 720 }, samples, onPick, onManage }: {
 	templates: Template[];
 	value: string;
 	/** 설정의 「새 덱」 템플릿 */
@@ -29,6 +42,10 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 	title: string;
 	/** 템플릿 id → 그 템플릿을 쓰는 덱 수 */
 	used: Map<string, number>;
+	/** 만들 쪽 크기: 표지를 이 비율로 그린다 */
+	size?: { w: number; h: number };
+	/** 아직 들이지 않은 샘플 id: 「샘플」로 표시한다. 고르고 만들면 그때 내 템플릿으로 들어간다 (Home.tsx Composer go) */
+	samples?: Set<string>;
 	onPick: (id: string) => void;
 	onManage?: () => void;
 }) {
@@ -41,6 +58,7 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 		try { const n = await addTemplateFromPath(p); onPick(n.id); notify(`${t("tplAdded")} · ${n.name}`); }
 		catch (e) { notify(String(e), "err"); }
 	};
+	const box = coverBox(size);
 	return (
 		<div className="tpl-pick">
 			<div className="tpl-head">
@@ -50,18 +68,18 @@ export default function TplPick({ templates, value, def, title, used, onPick, on
 			<div className="tpl-row" role="radiogroup" aria-labelledby="tpl-pick-k">
 				{templates.map((x) => {
 					const n = used.get(x.id) || 0;
-					const meta = [x.id === def ? t("tplIsDefault") : "", n ? t("tplUsedN").replace("{n}", String(n)) : ""].filter(Boolean).join(" · ");
+					const meta = [samples?.has(x.id) ? t("tplSample") : "", x.id === def ? t("tplIsDefault") : "", n ? t("tplUsedN").replace("{n}", String(n)) : ""].filter(Boolean).join(" · ");
 					return (
-						<label key={x.id} className={"tpl-tile" + (x.id === value ? " on" : "")} title={x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
+						<label key={x.id} className={"tpl-tile" + (x.id === value ? " on" : "")} style={{ width: Math.max(112, box.w) }} title={x.from ? `${x.name}\n${t("tplFrom")} ${x.from}` : x.name}>
 							<input type="radio" name="tpl-pick" value={x.id} checked={x.id === value} onChange={() => onPick(x.id)} />
-							<Cover tpl={x} title={title || sampleText(x.id, lang)?.title || t("tplSampleTitle")} />
+							<Cover tpl={x} title={title || sampleText(x.id, lang)?.title || t("tplSampleTitle")} box={box} />
 							<span className="nm">{x.name || t("untitled")}</span>
 							{meta && <span className="meta">{meta}</span>}
 						</label>
 					);
 				})}
-				<button className="tpl-tile add" onClick={add} title={t("tplDropHint")}>
-					<span className="cover">+</span>
+				<button className="tpl-tile add" onClick={add} title={t("tplDropHint")} style={{ width: Math.max(112, box.w) }}>
+					<span className="cover" style={{ width: box.w, height: box.h }}>+</span>
 					<span className="nm">{t("tplFromFile")}</span>
 					<span className="meta">PPTX · POTX · CTPL</span>
 				</button>
@@ -80,6 +98,47 @@ export function TplChip({ tpl, open, onToggle }: { tpl: Template; open: boolean;
 			<span className="nm">{tpl.name || t("untitled")}</span>
 			<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 		</button>
+	);
+}
+
+/** 주제 줄 안의 크기 칩: 고른 크기의 비율 사각형과 비율 이름. 누르면 템플릿 칩과 같은 펼침(크기 · 템플릿)을 연다 */
+export function SizeChip({ size, open, onToggle }: { size: { id: SizeId; w: number; h: number }; open: boolean; onToggle: () => void }) {
+	const t = useT();
+	const name = t(`szn_${size.id}` as Key);
+	const r = size.w / size.h, w = r >= 1 ? 18 : Math.round(14 * r), h = r >= 1 ? Math.round(18 / r) : 14;
+	return (
+		<button className={"tpl-chip size-chip" + (open ? " on" : "")} onClick={onToggle} aria-expanded={open} aria-controls="tpl-fold"
+			aria-label={`${t("newSize")}: ${name}`} title={`${t("newSize")}: ${name} · ${size.w}×${size.h}px`}>
+			<span className="shape" aria-hidden><i style={{ width: w, height: h }} /></span>
+			<span className="nm">{t(`szr_${size.id}` as Key)}</span>
+			<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+		</button>
+	);
+}
+
+/** 크기 고르기: 크기마다 실제 비율의 사각형 · 이름 · 쓰임 한 줄. 몇 가지뿐이라 다 펼쳐 두고 라디오로 고른다(← → 로 옮긴다) */
+export function SizePick({ value, onPick }: { value: SizeId; onPick: (id: SizeId) => void }) {
+	const t = useT();
+	return (
+		<div className="size-pick">
+			<div className="tpl-head"><span id="size-pick-k">{t("newSize")}</span></div>
+			<div className="size-row" role="radiogroup" aria-labelledby="size-pick-k">
+				{NEW_SIZES.map((id) => {
+					const s = sizeOf(id), r = s.w / s.h;
+					const w = r >= 1 ? 40 : Math.round(34 * r), h = r >= 1 ? Math.round(40 / r) : 34;
+					return (
+						<label key={id} className={"size-tile" + (id === value ? " on" : "")} title={`${s.w}×${s.h}px`}>
+							<input type="radio" name="size-pick" value={id} checked={id === value} onChange={() => onPick(id)} />
+							<span className="shape" aria-hidden><i style={{ width: w, height: h }} /></span>
+							<span className="txt">
+								<b>{t(`szn_${id}` as Key)}</b>
+								<span>{t(`szr_${id}` as Key)} · {t(`szu_${id}` as Key)}</span>
+							</span>
+						</label>
+					);
+				})}
+			</div>
+		</div>
 	);
 }
 
@@ -120,16 +179,19 @@ export function OrigThumb({ rel, onFail }: { rel: string; onFail: () => void }) 
 	);
 }
 
-export function Cover({ tpl, title }: { tpl: Template; title: string }) {
+/** box 를 주면 그 크기로 그린다 (처음 화면 · 고른 쪽 크기의 비율). 없으면 서식의 16:9 상자.
+ *  크기를 정한 템플릿(카드뉴스 · 세로)은 글자 · 여백을 그 쪽의 짧은 변 기준으로 줄인다: 1080 쪽의 92px 제목을 1280 기준으로 줄이면 표지에서 넘친다 */
+export function Cover({ tpl, title, box }: { tpl: Template; title: string; box?: { w: number; h: number } }) {
 	const [fail, setFail] = useState(false);
-	if (tpl.original && !fail) return <span className="cover orig" aria-hidden><OrigThumb rel={tpl.original} onFail={() => setFail(true)} /></span>;
-	const pad = clamp(tpl.margin * K, 9, 16);
+	if (tpl.original && !fail) return <span className="cover orig" aria-hidden style={box && { width: box.w, height: box.h }}><OrigThumb rel={tpl.original} onFail={() => setFail(true)} /></span>;
+	const k = tpl.size ? (720 / Math.min(tpl.size.w, tpl.size.h)) * K : K;
+	const pad = clamp(tpl.margin * k, 9, 16);
 	const head = tpl.headFont || tpl.font;
 	const sub = `color-mix(in srgb, ${tpl.ink} 62%, ${tpl.paper})`;
 	return (
-		<span className="cover" aria-hidden style={{ background: tpl.paper, color: tpl.ink, padding: pad, borderRadius: clamp(tpl.radius * K * 2, 4, 8) }}>
+		<span className={"cover" + (box && box.w < box.h * 0.9 ? " tall" : "")} aria-hidden style={{ background: tpl.paper, color: tpl.ink, padding: pad, borderRadius: clamp(tpl.radius * k * 2, 4, 8), ...(box ? { width: box.w, height: box.h, aspectRatio: "auto" } : tpl.size ? { aspectRatio: `${tpl.size.w} / ${tpl.size.h}` } : {}) }}>
 			<i className="bar" style={{ background: tpl.accent }} />
-			<b style={{ fontFamily: face(head), fontWeight: tpl.scale.display.weight, fontSize: clamp(tpl.scale.display.size * K * 1.5, 11, 16) }}>{title}</b>
+			<b style={{ fontFamily: face(head), fontWeight: tpl.scale.display.weight, fontSize: clamp(tpl.scale.display.size * k * 1.5, 11, 16) }}>{title}</b>
 			<span className="sub" style={{ fontFamily: face(tpl.font), color: sub }}>{tpl.font}</span>
 			<span className="dots">{[tpl.accent, ...tpl.palette].slice(0, 6).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
 		</span>
