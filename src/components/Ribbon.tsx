@@ -46,7 +46,7 @@ import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { IMAGE_EXT } from "../lib/attach";
 import type { ChartSpec } from "../lib/chart";
-import type { Anim } from "../lib/deck";
+import { type Anim, slideSize } from "../lib/deck";
 import { fontIndex } from "../lib/fonts";
 import { parseLen } from "../lib/units";
 import type { TblDir, TblInfo } from "../lib/tableStyle";
@@ -1469,7 +1469,7 @@ function InsertTab(c: Ctx) {
 				<ChartInsert {...c} toSelect={toSelect} />
 				{/* 투표 — 발표를 보는 사람들이 보기를 눌러 고르는 상자 (polls.ts · Figma Slides 「라이브 상호작용」 · 2026.12.03) */}
 				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1" /><path d="M4.5 6h4.5M4.5 9h7M4.5 12h2.5" /></Icon>} label={t("rbPoll")} title={t("rbPollHint")}
-					onClick={() => { toSelect(); send("paste", pollHtml(t, useDeck.getState().deck?.size)); }} />
+					onClick={() => { toSelect(); send("paste", pollHtml(t, (({ deck, current }) => deck && slideSize(deck, deck.slides[current]))(useDeck.getState()) ?? undefined)); }} />
 				<IconPop t={t} win={win} onDone={onDone} />
 				{/* 컴포넌트 — 이 덱에서 만든 부품을 넣는다. 넣은 것은 원본을 따라간다 (CompMenu.tsx · 2026.12.03) */}
 				{!remote && <CompInsert win={win} onDone={onDone} />}

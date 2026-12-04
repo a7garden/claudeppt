@@ -13,6 +13,7 @@ import { useGuides } from "../lib/checkView";
 import { CM, clampGuide, freeSpot, GRID_STEPS, guideList, ticks, useGrid } from "../lib/grid";
 import { tell } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
+import { slideSize } from "../lib/deck";
 import { useDeck } from "../lib/store";
 import { type MenuItem, openMenu } from "./ContextMenu";
 
@@ -20,8 +21,10 @@ import { type MenuItem, openMenu } from "./ContextMenu";
 export function addGuide(axis: "x" | "y", at?: number) {
 	const st = useDeck.getState(), d = st.deck;
 	if (!d) return;
-	const g = guideList(d.guides, d.size.w, d.size.h);
-	const len = axis === "x" ? d.size.w : d.size.h;
+	// 지금 쪽의 크기 (쪽마다 다른 크기 · 2026.12.04)
+	const z = slideSize(d, d.slides[st.current]);
+	const g = guideList(d.guides, z.w, z.h);
+	const len = axis === "x" ? z.w : z.h;
 	useGuides.getState().set(true);
 	st.setGuides({ ...g, [axis]: [...g[axis], freeSpot(g[axis], at ?? len / 2, len)] });
 }
@@ -36,8 +39,9 @@ export function gridKey(alt: boolean, shift: boolean): boolean {
 /** 「눈금 및 안내선」 항목. at 은 우클릭한 쪽 자리(새 안내선을 거기에). steps 면 눈금 간격도 (리본 메뉴) */
 export function guideItems(t: (k: Key) => string, at?: { x: number; y: number } | null, steps = false): MenuItem[] {
 	const grid = useGrid.getState(), on = useGuides.getState().on;
-	const d = useDeck.getState().deck;
-	const g = d ? guideList(d.guides, d.size.w, d.size.h) : { x: [], y: [] };
+	const { deck: d, current } = useDeck.getState();
+	const z = d && slideSize(d, d.slides[current]);
+	const g = d && z ? guideList(d.guides, z.w, z.h) : { x: [], y: [] };
 	return [
 		{ label: t("rbGridlines"), kbd: "Shift+F9", checked: grid.grid, run: () => grid.set({ grid: !grid.grid }) },
 		{ label: t("rbGuides"), kbd: "Alt+F9", checked: on, run: () => useGuides.getState().set(!on) },

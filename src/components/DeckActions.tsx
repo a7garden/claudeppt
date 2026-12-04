@@ -190,6 +190,8 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 	// 멈춘 그림이 되는 슬라이드 번호 — 그 형식 줄 밑에 한 줄
 	const stillNos = still.map((x) => x.no).join(" · ");
 	const stillLine = still.length ? t("stillRow").replace("{s}", stillNos) : "";
+	// 덱 크기와 다른 슬라이드 (2026.12.04): PPTX 는 쪽 크기가 하나라 그 슬라이드는 그림으로 맞춰 넣는다. PDF · HTML 은 제 크기 그대로
+	const sizedNos = deck.slides.map((x, i) => (x.size && (x.size.w !== deck.size.w || x.size.h !== deck.size.h) ? i + 1 : 0)).filter(Boolean).join(" · ");
 	const stillTip = still.length ? [t("stillHead"), ...still.map((x) => `${t("stillSlides").replace("{s}", String(x.no))}: ${[x.live ? t("stillLiveN").replace("{n}", String(x.live)) : "", x.motion ? t("stillMotionShort") : ""].filter(Boolean).join(" · ")}`), t("stillTail")].join("\n") : "";
 	// ↑ ↓ 로 형식 줄을 오간다 (Enter 는 단추가 받는다)
 	const arrows = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -216,6 +218,7 @@ function ExportPop({ onDone }: { onDone: () => void }) {
 						<b>{t(f.label)}<i className="ext">.{f.ext}</i>{f.still && stillLine && <i className="still-dot" title={stillTip} aria-hidden />}{f.k === last && <i className="last">{t("exportLast")}</i>}</b>
 						<span>{t(f.hint)}</span>
 						{f.still && stillLine && <span className="still" title={stillTip}>{stillLine}</span>}
+						{(f.k === "pptx" || f.k === "exact") && sizedNos && <span className="still" title={t("sizedTip")}>{t("sizedRow").replace("{s}", sizedNos)}</span>}
 					</button>
 				))}
 			</div>

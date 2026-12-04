@@ -14,7 +14,7 @@
 //   테두리 · 효과        그림 테두리 · 그림자 그대로 — PPTX 에서도 그림 서식으로 열린다. 돌아가기 · 기간은 PPTX 에 없다
 // 미리 보기 그림은 앱이 그 쪽을 화면 밖에서 굽는다(rt.js snapshot). 쪽이 바뀌면 다시 굽는다 (Workspace useZoomThumbs)
 import { api, bytesFromB64 } from "./api";
-import type { Deck, SlideRef } from "./deck";
+import { type Deck, type SlideRef, slideSize } from "./deck";
 import { ask, offscreen } from "./frames";
 import { ranges } from "./sections";
 
@@ -35,7 +35,7 @@ export function zoomPicKind(src: string, id: string | null): "thumb" | "clear" |
 export async function makeThumb(dir: string, projectId: string, deck: Deck, id: string, clear = false): Promise<boolean> {
 	const ref = deck.slides.find((s) => s.id === id);
 	if (!ref?.file) return false;
-	const { win, dispose } = await offscreen(projectId, ref.file, deck.size.w, deck.size.h);
+	const { win, dispose } = await offscreen(projectId, ref.file, slideSize(deck, ref).w, slideSize(deck, ref).h);
 	try {
 		const r: any = await ask(win, { t: "snapshot", scale: 0.5, clear }, 30000);
 		if (r.error || typeof r.data !== "string") return false;
