@@ -9,6 +9,7 @@ import { useFirstTour } from "./components/Tour";
 import { PrintHost } from "./components/Print";
 import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
+import AskBox from "./components/AskBox";
 import Workspace from "./components/Workspace";
 import { onAppCmd } from "./lib/appCmd";
 import { watchKeepInView } from "./lib/keepInView";
@@ -121,6 +122,7 @@ export default function App() {
 			<ContextMenu />
 			<DropZone />
 			<ExtLayer />
+			<AskBox />
 		</div>
 	);
 }

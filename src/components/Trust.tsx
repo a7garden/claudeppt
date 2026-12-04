@@ -10,6 +10,7 @@ import { api, type SyncStatus, type TrustEdit, type TrustPending, type TrustPers
 import { tNow, useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
 import { copyText } from "./ContextMenu";
+import { askIn } from "./AskBox";
 
 const ROLES: TrustRole[] = ["edit", "assigned", "comment", "view", "approve"];
 
@@ -59,7 +60,7 @@ export async function unsentOk(): Promise<boolean> {
 		s = await api.syncStatus(st.dir).catch(() => null);
 	}
 	if (!s?.unsent) return true;
-	return askBox(tNow("syncCloseAsk"), { title: "Decko", kind: "warning", okLabel: tNow("syncCloseAnyway"), cancelLabel: tNow("syncCloseStay") }).catch(() => true);
+	return (await askIn("Decko", tNow("syncCloseAsk"), [{ id: "ok", label: tNow("syncCloseAnyway"), primary: true }], tNow("syncCloseStay"))) === "ok";
 }
 
 /** 서명 대기 명부 판 한 줄 : 무엇이 바뀌는지 */
