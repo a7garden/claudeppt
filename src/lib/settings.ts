@@ -108,6 +108,8 @@ export interface Settings {
 	target: DeckTarget;
 	/** 처음 설정(Onboarding.tsx)을 마쳤거나 건너뛰었는지. 설정 파일이 없던 처음 설치에서만 false 로 시작한다 */
 	onboarded: boolean;
+	/** 덱 화면 따라 하기(Tour.tsx)를 한 번 보였는지 (2026.12.04). 처음 설치에서만 false 로 시작해, 처음 연 덱에서 저절로 한 번 돈다 */
+	toured: boolean;
 }
 /** 만들 방향. pptx: PowerPoint 에서 고칠 덱 · web: 앱 화면 · HTML 로 보일 덱 (prompt.ts targetRules) */
 export type DeckTarget = "pptx" | "web";
@@ -186,6 +188,7 @@ export const DEFAULTS: Settings = {
 	samples: false,
 	target: "pptx",
 	onboarded: false,
+	toured: false,
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -230,6 +233,7 @@ export const merge = (v: any): Settings => {
 		target: v?.target === "web" ? "web" : "pptx",
 		// 처음 설정은 설정 파일이 없을 때(처음 설치)만 띄운다. 이 칸이 없는 옛 설정은 이미 쓰던 사람이라 마친 것으로 본다
 		onboarded: v == null ? false : v.onboarded !== false,
+		toured: v == null ? false : v.toured !== false,
 	};
 };
 

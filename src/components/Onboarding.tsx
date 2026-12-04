@@ -7,13 +7,16 @@
 //   - 에이전트   찾은 것이 하나면 이름과 판 한 줄, 여럿이면 찾은 것끼리 고른다. 없으면 설치 안내와 다시 찾기.
 //                찾은 에이전트에 Decko 스킬을 깔지 고른다. 「시작하기」를 누를 때 깐다(이미 최신이면 건너뛴다 · cli.rs skill_install)
 //   - 만들 방향  같은 슬라이드를 두 방식으로 그린 견본을 나란히 두고 고른다. 글 설명 두 칸으로는 차이가 보이지 않았다
-//   마치면 주제 칸에 초점을 둔다(다음 할 일은 첫 덱 만들기). 「Decko 둘러보기」는 샘플 덱이 있으면 그 덱을, 없으면 화면 따라 하기를 연다.
+//   「둘러보기로 시작」(기본)은 샘플 덱 「Decko 둘러보기」를 열고, 덱 화면 따라 하기가 이어서 한 번 돈다 (Tour.tsx useFirstTour).
+//   샘플이 없으면(영어 화면 · 지운 사용자) 처음 화면 따라 하기를 켠다. 「바로 만들기」는 주제 칸에 초점을 둔다.
+//   2026.12.04 : 기본 단추를 「시작하기」(주제 칸)에서 「둘러보기로 시작」으로 바꿨다. 사용자: 「바로 안내부터 보고 시작할 수 있도록」.
 //   고른 것은 그 자리에서 설정에 저장한다. 「나중에」 · Esc 로 닫아도 남는다. 닫으면 settings.onboarded 를 켠다.
 //   「설정 › 일반 › 처음 설정」의 「다시 보기」가 다시 끈다.
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { api, type Detected, join, type SkillSpot } from "../lib/api";
 import { safeName } from "../lib/deck";
+import { openAny } from "../lib/flows";
 import { type Key, useT } from "../lib/i18n";
 import { type DeckTarget, type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
@@ -28,7 +31,7 @@ export default function Onboarding() {
 	const { s, set } = useSettings();
 	const agent = useAgents();
 	const close = () => set((x) => ({ ...x, onboarded: true }));
-	const start = () => {
+	const make = () => {
 		agent.installSkills();
 		close();
 		// 대화 상자가 내려간 뒤 주제 칸으로. 처음 화면은 그대로 떠 있어 다시 그리기를 기다린다
@@ -38,8 +41,9 @@ export default function Onboarding() {
 		agent.installSkills();
 		close();
 		const dir = join(s.library, safeName(TOUR_DECK));
-		if (await api.exists(dir, "deck.json").catch(() => false)) await useDeck.getState().openProject(dir);
-		// 샘플이 없으면(영어 화면 · 지운 사용자) 화면 따라 하기. 켤 때 지금 화면에서 비출 자리를 찾으므로 대화 상자가 내려간 뒤에
+		// openAny 가 여는 중 표시와 실패 알림을 맡는다. 못 열면 따라 하기는 다음에 처음 여는 덱에서 돈다 (settings.toured 가 그대로)
+		if (await api.exists(dir, "deck.json").catch(() => false)) await openAny(dir);
+		// 열린 덱의 따라 하기는 App 이 켠다(useFirstTour). 샘플이 없으면 처음 화면 따라 하기. 켤 때 지금 화면에서 비출 자리를 찾으므로 대화 상자가 내려간 뒤에
 		else setTimeout(() => useTour.getState().start(), 60);
 	};
 	useEffect(() => {
@@ -71,8 +75,8 @@ export default function Onboarding() {
 				<footer>
 					<button className="ghost" onClick={close}>{t("onbLater")}</button>
 					<span />
-					<button className="ghost" onClick={() => void tour()}>{t("onbSample")}</button>
-					<button className="send" autoFocus onClick={start}>{t("onbStart")}</button>
+					<button className="ghost" onClick={make}>{t("onbMake")}</button>
+					<button className="send" autoFocus onClick={() => void tour()}>{t("onbTourStart")}</button>
 				</footer>
 			</div>
 		</>

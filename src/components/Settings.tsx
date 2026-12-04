@@ -110,7 +110,7 @@ function General() {
 			</Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t(s.target === "web" ? "targetWebHint" : "targetPptxHint")}. {t("targetDefaultNote")}</span></Row>
 			<Row k={t("onboardK")}>
-				<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false }))}>{t("onboardAgain")}</button>
+				<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false, toured: false }))}>{t("onboardAgain")}</button>
 			</Row>
 		</>
 	);

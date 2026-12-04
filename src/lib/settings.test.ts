@@ -45,6 +45,12 @@ describe("처음 설정 · 만들 방향 기본값 (2026.12.04)", () => {
 		expect(merge({ onboarded: true }).onboarded).toBe(true);
 	});
 
+	it("덱 화면 따라 하기도 처음 설치에서만 저절로 돈다", () => {
+		expect(merge(null).toured).toBe(false);
+		expect(merge({ lang: "ko" }).toured).toBe(true);
+		expect(merge({ toured: false }).toured).toBe(false);
+	});
+
 	it("만들 방향은 web 이 아니면 PowerPoint 편집 우선", () => {
 		expect(merge(null).target).toBe("pptx");
 		expect(merge({ target: "web" }).target).toBe("web");
