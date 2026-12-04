@@ -6,6 +6,7 @@
 
 import { compFile } from "./components";
 import type { Deck, Margins } from "./deck";
+import { fitTemplate } from "./formats";
 import { describe, type Shape } from "./markup";
 import { isImage } from "./materials";
 import type { Mention } from "./mention";
@@ -72,7 +73,7 @@ The exporter measures the rendered DOM and rebuilds it in PowerPoint:
 - <table> becomes a native PowerPoint table — use it for tabular data.
 - <img> and inline <svg> become pictures. Use SVG for illustrations, icons, charts and complex shapes.
 - Anything PowerPoint cannot draw natively is baked into a picture that looks identical but is no longer editable: layered or repeating gradients, background images other than one picture (cover / 100% 100% / tiled), box-shadow other than one outer shadow, ::before/::after, uneven corners or borders, list markers, and — together with all their children — transforms/rotation, filters, blend modes, clip-path, layered text-shadow. Prefer flat colors, solid borders and explicit bullet spans so text stays editable.
-- Hand edits in the app leave markers: keep them when you edit. data-group (a group: children are absolutely positioned inside it), data-shape="<PowerPoint preset>" with a px clip-path (a triangle, block arrow …; resize by changing width/height and recomputing the polygon, or ask the user to resize it in the app), data-arrow (a line; its arrowheads are child <i data-h="begin|end" data-k="triangle|arrow|stealth|diamond|oval" data-s="sm|med|lg"> elements, a bare <i> is an end triangle). A single linear-gradient (angle or "to <side>") or centered radial-gradient background, and a single url() picture background (cover, 100% 100% or tiled), export as native PowerPoint gradient / picture / texture fills. Shape effects set in the ribbon live in the inline style as --fx-glow / --fx-soft / --fx-reflect custom properties next to the box-shadow, mask-image and -webkit-box-reflect that draw them; keep or remove them together. Bevel and 3-D rotation work the same way: --fx-bevel="<PowerPoint bevel name>" (circle, relaxedInset, angle, softRound, convex, slope) owns the last inset box-shadow layers before any glow layer, and --fx-3d="<PowerPoint camera preset>" (isometricLeftDown, isometricOffAxis1Left, perspectiveLeft, perspectiveAbove …) owns the perspective()/rotateX()/rotateY() part of the transform; both export as native PowerPoint bevel and 3-D rotation, so keep each property with the CSS it draws and remove them together. One text-shadow, <sup>/<sub> and -webkit-text-stroke export as PowerPoint text shadow, superscript/subscript and text outline. An inline transform that is only rotate(Ndeg) exports as a native rotated shape and stays editable.
+- Hand edits in the app leave markers: keep them when you edit. data-group (a group: children are absolutely positioned inside it), data-shape="<PowerPoint preset>" with a px clip-path (a triangle, block arrow …; resize by changing width/height and recomputing the polygon, or ask the user to resize it in the app) and an optional data-adj="<PowerPoint adj values, e.g. 25000 or 50000 70000>" set by the yellow adjustment handles (keep it; the polygon was cut with those values), data-arrow (a line; its arrowheads are child <i data-h="begin|end" data-k="triangle|arrow|stealth|diamond|oval" data-s="sm|med|lg"> elements, a bare <i> is an end triangle). A single linear-gradient (angle or "to <side>") or centered radial-gradient background, and a single url() picture background (cover, 100% 100% or tiled), export as native PowerPoint gradient / picture / texture fills. Shape effects set in the ribbon live in the inline style as --fx-glow / --fx-soft / --fx-reflect custom properties next to the box-shadow, mask-image and -webkit-box-reflect that draw them; keep or remove them together. Bevel and 3-D rotation work the same way: --fx-bevel="<PowerPoint bevel name>" (circle, relaxedInset, angle, softRound, convex, slope) owns the last inset box-shadow layers before any glow layer, and --fx-3d="<PowerPoint camera preset>" (isometricLeftDown, isometricOffAxis1Left, perspectiveLeft, perspectiveAbove …) owns the perspective()/rotateX()/rotateY() part of the transform; both export as native PowerPoint bevel and 3-D rotation, so keep each property with the CSS it draws and remove them together. One text-shadow, <sup>/<sub> and -webkit-text-stroke export as PowerPoint text shadow, superscript/subscript and text outline. An inline transform that is only rotate(Ndeg) exports as a native rotated shape and stays editable.
 - PowerPoint only has fonts installed on this PC. Use the theme fonts (var(--font), var(--font-head)); do not introduce other web fonts.
 - Lay out with flex/grid or absolute positioning inside .slide; nothing may overflow the slide size (see Deck › Size) or scroll.
 
@@ -127,7 +128,8 @@ export const WRITING_RULES = `# Writing rules for slide text
 /** 덱이 쓰는 템플릿 — 가져온 PPTX 는 원본 모양을 따르므로 없다(null). template 이 없는 새 덱(옛 덱)은 기본 템플릿 */
 export function deckTemplate(s: Settings, deck: Deck): Template | null {
 	if (deck.source?.kind === "pptx" && !deck.template) return null;
-	return templateOf(s, deck.template);
+	// 덱 크기에 맞춘 글자 위계 · 여백: theme.css 를 지을 때와 같은 값을 Claude 에게 말한다 (formats.ts · 2026.12.04)
+	return fitTemplate(templateOf(s, deck.template), deck.size);
 }
 
 /** 덱의 스타일 규칙 — 템플릿 규칙, 가져온 PPTX 면 원본을 지키라는 말. 앱 안 Claude 의 시스템 프롬프트와 바깥 CLI 의 style 이 같은 글이다 */
@@ -143,7 +145,7 @@ export function houseStyle(s: Settings, deck: Deck) {
  *  2026.12.03 : 차트도 푼다. 「Editing slides › Charts」의 「그래프는 data-chart 로」가 웹 우선 덱에도 걸려, 차트만 PowerPoint 차트 일곱 가지에 묶여 있었다 */
 export function targetRules(deck: Deck) {
 	if (deck.target !== "web") return "";
-	return `\n\n## Output target of this deck: web (set by the person in the presentation menu)
+	return `\n\n## Output target of this deck: web (chosen by the person when creating the deck or in the deck menu)
 This presentation is shown in the app or exported as one HTML file; it will not be edited in PowerPoint. Design for the browser and use what HTML can do that PowerPoint cannot.
 - The limits in "Design so the PPTX export stays faithful and editable" do not apply here, and the app does not flag gradients or text effects in this deck. Use whatever CSS draws the idea best: layered linear, radial and conic gradients built from the theme colors, glass panels with backdrop-filter, filter and mix-blend-mode, clip-path and mask shapes, ::before/::after ornaments, transforms and 3-D perspective, gradient text (background-clip: text), overlapping grid layers, large typographic compositions, SVG with gradients, patterns, filters and animation.
 - Motion: CSS @keyframes, transitions and SVG animation in slide HTML run in the app, the slide show and the HTML export. Use motion that carries meaning: a diagram that builds up, a number that counts, a flow along a path, a slow ambient background. Keep it calm (play once or loop slowly) and give each slide one focal motion. Wrap it in @media (prefers-reduced-motion: no-preference). Entrance motion that plays once must end in the finished layout (animation-fill-mode: both): the app shows that end state while editing, in thumbnails and in PPTX/PDF, and plays it from the start when the slide comes up in the slide show and the HTML export.
@@ -240,7 +242,9 @@ export function deckOutline(deck: Deck) {
 	const more = deck.slides.length > 80 ? `\n… ${deck.slides.length - 80} more in deck.json` : "";
 	// 컴포넌트 목록도 요청마다 — 만들고 지울 때마다 시스템 프롬프트가 바뀌면 이어 온 대화의 캐시가 깨진다 (2026.12.03)
 	const comps = deck.components?.length ? `\nComponents: ${deck.components.slice(0, 40).map((c) => `${c.id} "${c.name.replace(/\s+/g, " ").slice(0, 40)}" (${compFile(c.id)})`).join(", ")}` : "";
-	return `Deck now: "${deck.title}", ${deck.slides.length} slides (deck.json order):\n${list.join("\n")}${more}${comps}`;
+	// 제목 없이 만든 덱 (2026.12.04 새 덱 만들기): 요청 글을 제목으로 쓰지 않으므로 첫 요청에서 내용에 맞는 제목을 짓게 한다
+	const head = deck.title.trim() ? `"${deck.title}"` : `(no title yet: give it a short title that fits the content, in deck.json "title" and on the cover slide)`;
+	return `Deck now: ${head}, ${deck.slides.length} slides (deck.json order):\n${list.join("\n")}${more}${comps}`;
 }
 
 /** 범위가 「덱 전체」인 요청 — 보던 쪽은 자리일 뿐 한계가 아니다.

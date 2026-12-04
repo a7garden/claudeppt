@@ -57,7 +57,7 @@ describe("샘플 줄 (2026.12.03)", () => {
 	it("내 템플릿에 들인 샘플도 샘플 줄에 남고, 복사본도 그 샘플의 견본 글을 쓴다", async () => {
 		const { freshPresets, sampleIdOf, sampleText } = await import("./presets");
 		const all = presets("ko").map((p) => p.id);
-		expect(all).toEqual(["rec-dev-portfolio", "rec-design-portfolio", "rec-interview-intro"]);
+		expect(all).toEqual(["rec-dev-portfolio", "rec-design-portfolio", "rec-interview-intro", "rec-resume-modern", "rec-resume-classic", "rec-card-square", "rec-card-45", "rec-story-916"]);
 		const s = { lang: "ko", templates: [{ id: "rec-dev-portfolio" }, { id: "rec-dev-portfolio-ab12cd" }] } as never;
 		expect(freshPresets(s).map((p) => p.id)).toEqual(all);
 		expect(sampleIdOf("rec-dev-portfolio-ab12cd")).toBe("rec-dev-portfolio");
@@ -76,5 +76,19 @@ describe("샘플에 고친 값 (2026.12.03)", () => {
 		expect(dev.accent).toBe("#123456");
 		expect(dev.starter?.length).toBeGreaterThan(0);
 		expect(merge({}).sampleEdits).toEqual({});
+	});
+});
+
+describe("세로 이력서 (2026.12.04)", () => {
+	it("A4 세로 쪽 크기를 들고, 시작 쪽이 쪽 안에 있고, 저장 · 불러오기에서 크기가 남는다", () => {
+		for (const id of ["rec-resume-modern", "rec-resume-classic"]) {
+			const p = presets("ko").find((x) => x.id === id)!;
+			expect(p.size).toEqual({ w: 794, h: 1123 });
+			expect(p.starter?.length).toBe(2);
+			for (const sl of p.starter!) for (const m of sl.html.matchAll(/top:(\d+)px/g)) expect(+m[1]).toBeLessThan(1123);
+			expect(normalizeTemplate(JSON.parse(JSON.stringify(p))).size).toEqual({ w: 794, h: 1123 });
+		}
+		expect(normalizeTemplate({ ...BASIC, size: { w: 5, h: 9 } } as never).size).toBeUndefined();
+		expect(normalizeTemplate({ ...BASIC }).size).toBeUndefined();
 	});
 });

@@ -769,6 +769,33 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .sp-list .eye:hover { color: var(--text); background: var(--hair-2); }
 .sp-name { width: 100%; height: 22px; padding: 0 5px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: var(--r-ctl); }
 .ap-list .del:hover { color: var(--text); background: var(--hair-2); }
+/* 도형 서식 창 (FmtPane · 2026.12.04): 리본 부품(.ribbon 단추 · 판)을 그대로 쓰고, 줄마다 이름 · 값을 둔다 (Figma 속성 패널 꼴) */
+.fmt-pane { width: 272px; }
+.fp-body { display: block; overflow-y: auto; padding: 0 0 12px; }
+.fp-sect { border-bottom: 1px solid var(--hair); }
+.ribbon.fp-body .fp-head { display: flex; justify-content: flex-start; width: 100%; height: 32px; padding: 0 10px; gap: 6px; font-weight: 600; color: var(--text); background: none; border-radius: 0; }
+.ribbon.fp-body .fp-head:hover { background: var(--hair); }
+.fp-head svg { width: 10px; height: 10px; transform: rotate(90deg); transition: transform 0.12s; color: var(--faint); }
+.fp-sect.shut .fp-head svg { transform: none; }
+.fp-in { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 10px; }
+.fp-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; }
+.fp-row > .fp-tools { grid-column: 2 / 4; display: inline-flex; align-items: center; gap: 4px; }
+.fp-row.fp-tools { display: flex; }
+.fp-lbl { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-row input[type="range"] { width: 100%; min-width: 0; accent-color: var(--accent); }
+.fp-num { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--faint); }
+.fp-num input { width: 46px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
+.fp-row > .fp-num:only-of-type { grid-column: 2 / 4; }
+.fp-seg { grid-column: 2 / 4; display: inline-flex; gap: 2px; }
+.ribbon.fp-body .fp-seg button { width: 40px; padding: 0 8px; }
+.fp-seg button span { display: block; width: 100%; border-top: 2px currentColor; }
+.ribbon.fp-body .fp-btn { padding: 0 10px; outline: 1px solid var(--hair); }
+.ribbon.fp-body .fp-btn[aria-checked="true"] { color: var(--text); background: var(--hair-2); }
+.fp-note { margin: 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
+.ribbon.fp-body .rb-big { flex-direction: row; height: 30px; min-width: 0; max-width: none; padding: 0 8px; gap: 6px; }
+.ribbon.fp-body .rb-big > svg:not(.caret) { width: 16px; height: 16px; stroke-width: 1.5; }
+.fp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 4px; }
+.fp-grid .rb-dim { margin: 0; }
 /* 애니메이션 갤러리의 갈래 단추 (나타내기 · 강조 · 끝내기) — 고른 갈래만 칠한다 */
 .rb-cls { display: flex; flex-direction: column; gap: 2px; margin-right: 4px; }
 .ribbon .rb-clsb { height: 19px; min-width: 52px; padding: 0 6px; font-size: 11px; justify-content: flex-start; }
@@ -858,7 +885,6 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 /* 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대에서 한 번 크게 숨 쉰다 */
 .pinmark.hot .dot { animation: pin-hot 0.9s ease-in-out infinite; z-index: 1; }
 @keyframes pin-hot { 50% { box-shadow: 0 0 0 2px #fff, 0 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent), 0 2px 8px rgba(0, 0, 0, 0.35); } }
-.ribbon .rb-ask { width: auto; gap: 4px; padding: 0 8px; font-size: 12px; }
 
 /* 판 비교 렌즈 — 아래가 지금(무대 iframe), 위가 고른 판. 가름선 왼쪽이 고른 판이다.
    이름표는 슬라이드 안 아래 모서리에 — 위 여백은 도구 띠 · 비교 단추가 쓴다 */
@@ -1280,10 +1306,31 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .home-top { display: flex; flex-direction: column; padding: 40px 0 22px; }
 .home-top .home-warn { margin-bottom: 22px; }
 .brief { display: grid; gap: 10px; }
-.brief .line { display: flex; align-items: flex-end; gap: 14px; border-bottom: 1.5px solid var(--hair-2); padding-bottom: 10px; }
-.brief .line:focus-within { border-color: var(--text); }
-.brief textarea { flex: 1; resize: none; border: 0; background: transparent; outline: none; font-size: 26px; line-height: 1.35; font-weight: 500; letter-spacing: -0.01em; user-select: text; field-sizing: content; max-height: 40vh; min-height: 36px; }
-.brief textarea::placeholder { color: var(--faint); }
+/* 2026.12.04 : 내용 칸 · 제목 줄 · 단추 막대 세 줄로 나눴다 (Home.tsx Composer). 내용이 길어지면 글자 크기 · 줄 간격 · 굵기를 Composer 가 변수로 주고(contentSize), 바뀔 때 부드럽게 따라간다 */
+.brief > textarea { width: 100%; resize: none; border: 0; border-bottom: 1.5px solid var(--hair-2); padding: 0 0 10px; background: transparent; outline: none; font-size: var(--fs, 26px); line-height: var(--lh, 1.35); font-weight: var(--fw, 500); letter-spacing: -0.01em; user-select: text; field-sizing: content; max-height: 40vh; min-height: 46px; transition: font-size 0.28s ease, line-height 0.28s ease, border-color 0.12s; }
+.brief > textarea:focus { border-color: var(--text); }
+.brief > textarea::placeholder { color: var(--faint); }
+@media (prefers-reduced-motion: reduce) { .brief > textarea { transition: none; } }
+.brief .line { display: flex; align-items: center; gap: 8px; }
+.brief .line .send { margin-left: auto; }
+.brief .line .count { margin-left: auto; font: 11.5px var(--mono); color: var(--faint); }
+.brief .line .count + .send { margin-left: 12px; }
+/* 제목 줄: 내용을 적기 시작하면 펴진다. 제안은 자리 글이라 옅지만, 아무것도 없을 때의 안내 글보다는 진하게 */
+.title-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.2s ease, opacity 0.16s ease; }
+.title-fold.on { grid-template-rows: 1fr; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .title-fold { transition: none; } }
+.title-line { min-height: 0; overflow: hidden; display: flex; align-items: center; gap: 12px; }
+.title-line > label { flex: none; font-size: 12px; color: var(--faint); padding-top: 1px; }
+.title-line input { flex: 1; min-width: 0; height: 34px; border: 0; background: transparent; outline: none; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); user-select: text; }
+.title-line input::placeholder { color: var(--faint); font-weight: 400; }
+.title-line input.has-proposal::placeholder { color: var(--dim); font-weight: 600; }
+.title-state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); }
+.title-state kbd { font: 10px var(--mono); padding: 1px 5px; border-radius: 4px; outline: 1px solid var(--hair-2); outline-offset: -1px; color: var(--dim); }
+.title-state .dots { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: title-ask 1s ease-in-out infinite; }
+@keyframes title-ask { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .title-state .dots { animation: none; } }
+.title-line .again { flex: none; width: 26px; height: 26px; border-radius: var(--r-ctl); display: grid; place-items: center; color: var(--faint); }
+.title-line .again:hover { color: var(--text); background: var(--hair); }
 /* 2026.11.30 : 자료 넣기 — 템플릿 칩과 같은 낮은 단추. 넣은 자료는 주제 줄 바로 밑에 요청칸 첨부와 같은 꼴로 늘어선다 */
 .brief .material { flex: none; height: 28px; padding: 0 10px 0 8px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12.5px; }
 .brief .material:hover { color: var(--text); background: var(--hair); }
@@ -1405,8 +1452,26 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.22s ease, opacity 0.18s ease; }
 .tpl-fold.on { grid-template-rows: 1fr; opacity: 1; }
 /* 고른 표지의 바깥 테두리(4px)가 열 밖으로 나가므로 그만큼 넓혀 자른다 */
-.tpl-fold > .tpl-pick { min-height: 0; overflow: hidden; padding: 0 4px; margin-inline: -4px; }
-.tpl-fold .tpl-head { padding-top: 20px; } /* 위 여백은 잘리는 안쪽에 둔다 — 바깥 상자에 두면 접혀도 남는다 */
+.tpl-fold > .tpl-pick-wrap { min-height: 0; overflow: hidden; padding: 0 4px; margin-inline: -4px; display: grid; gap: 18px; }
+.tpl-fold .size-pick { padding-top: 20px; } /* 위 여백은 잘리는 안쪽에 둔다: 바깥 상자에 두면 접혀도 남는다 */
+/* 크기 고르기 (2026.12.04 TplPick.tsx SizePick): 크기마다 실제 비율 사각형 · 이름 · 비율과 쓰임. 표지 줄보다 낮게 두어 템플릿이 주인공으로 남게 */
+.size-pick { display: grid; gap: 10px; }
+.size-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.size-tile { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: var(--r-ctl); outline: 1px solid var(--hair); outline-offset: -1px; cursor: pointer; transition: outline-color 0.12s, background 0.12s; }
+.size-tile:hover { outline-color: var(--hair-2); background: var(--hair); }
+.size-tile.on { outline: 2px solid var(--text); outline-offset: -2px; }
+.size-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.size-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.size-tile .shape { flex: none; width: 46px; height: 40px; display: grid; place-items: center; }
+.size-tile .shape i { display: block; border: 1.5px solid var(--faint); border-radius: 3px; background: var(--hair); }
+.size-tile.on .shape i { border-color: var(--text); background: var(--hair-2); }
+.size-tile .txt { display: grid; gap: 1px; }
+.size-tile .txt b { font-size: 13px; font-weight: 600; color: var(--dim); }
+.size-tile.on .txt b, .size-tile:hover .txt b { color: var(--text); }
+.size-tile .txt span { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+/* 주제 줄의 크기 칩: 템플릿 칩과 같은 꼴, 그림 자리에 비율 사각형 */
+.size-chip .shape { width: 20px; height: 16px; display: grid; place-items: center; flex: none; }
+.size-chip .shape i { display: block; border: 1.5px solid currentColor; border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) { .tpl-fold { transition: none; } }
 /* 주제 줄 안의 템플릿 칩 — 접혀 있어도 고른 템플릿(작은 표지 · 이름)이 읽힌다 */
 .tpl-chip { flex: none; height: 28px; padding: 0 9px 0 6px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12.5px; }
@@ -1418,6 +1483,10 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-chip .nm { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tpl-chip .caret { color: var(--faint); transition: transform 0.15s; }
 .tpl-chip.on .caret { transform: rotate(180deg); }
+/* 만들 방향 칩 (2026.12.04). 설정의 기본값과 다르게 고르면 글자를 밝혀, 이번 덱만 다르게 만든다는 것을 보인다 */
+.target-chip { padding-left: 10px; }
+.target-chip.changed { color: var(--text); outline-color: var(--text); }
+.pop.import-pop[role="menu"] button[aria-checked="true"] b::after { content: "✓"; margin-left: auto; color: var(--text); }
 .tpl-pick { display: grid; gap: 10px; }
 .tpl-head { display: flex; align-items: baseline; gap: 14px; font-size: 12px; color: var(--faint); }
 .tpl-head button { font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); }
@@ -1431,6 +1500,7 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-tile:has(input:focus-visible) .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tpl-tile .cover .bar { width: 22px; height: 3px; border-radius: 2px; }
 .tpl-tile .cover b { line-height: 1.25; letter-spacing: -0.01em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: keep-all; overflow-wrap: anywhere; }
+.tpl-tile .cover.tall b { -webkit-line-clamp: 4; } /* 세로 표지는 폭이 좁아 두 줄이면 제목이 거의 잘린다 */
 .tpl-tile .cover .sub { font-size: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tpl-tile .cover .dots { position: absolute; right: 9px; bottom: 8px; display: flex; gap: 3px; }
 .tpl-tile .cover .dots i { width: 6px; height: 6px; border-radius: 50%; }
@@ -2365,20 +2435,13 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 미니 도구 모음 (Ribbon.tsx FormatBar) — 고른 요소 곁 한 줄 */
 .fmtbar .fb-row { border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
 .fmtbar { position: absolute; z-index: 6; }
-/* 미니 도구 모음 머리 줄 (CompMenu.tsx SelChips · 2026.12.03) — 고른 것이 무엇인지 도구 줄 위에 한 줄로. 컴포넌트는 보라(무대의 인스턴스 테와 같은 색), 같은 것은 점선.
-   도구 줄 앞에 끼우면 줄이 넘쳐 「요청에 넣기」가 아랫줄로 밀렸다 */
-.fmtbar .fb-chips { flex-basis: 100%; display: flex; align-items: center; gap: 4px; padding: 0 0 3px 2px; margin-bottom: 1px; border-bottom: 1px solid var(--hair); }
-.fmtbar .fb-comp { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 6px; border-radius: var(--r-ctl); }
-.fmtbar .fb-comp .name { display: inline-flex; align-items: center; gap: 5px; max-width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: #b48cff; }
-.fmtbar .fb-comp .name svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; }
-.fmtbar .fb-comp.drift { background: color-mix(in srgb, #9747ff 14%, transparent); }
-.fmtbar .fb-comp .note { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
-.fmtbar .fb-comp button { height: 22px; padding: 0 8px; border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--text); outline: 1px solid var(--hair-2); }
-.fmtbar .fb-comp button:first-of-type { color: #fff; background: #7c3aed; outline: none; }
-.fmtbar .fb-comp button:hover { filter: brightness(1.12); }
-.fmtbar .fb-same { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 12px; white-space: nowrap; color: var(--dim); }
-.fmtbar .fb-same svg { fill: none; stroke: currentColor; stroke-width: 1.2; }
-.fmtbar .fb-same:hover { color: var(--text); background: var(--hair-2); }
+/* 미니 도구 모음 끝 칩 (CompMenu.tsx SelChips · SameChip) — 고른 것이 무엇과 이어져 있는지. 그림만 두고 이름 · 설명은 풍선 도움말.
+   2026.12.04 : 도구 줄 위 머리 줄에 글자 칩(컴포넌트 이름 · 「같은 것 n」 · 반영 단추)을 두어 단추 하나에 한 줄을 다 썼다 */
+.fmtbar .fb-comp, .fmtbar .fb-same { position: relative; gap: 4px; font-variant-numeric: tabular-nums; animation: tr-fade 0.12s ease-out; }
+.fmtbar .fb-comp svg, .fmtbar .fb-same svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; }
+/* 컴포넌트는 보라(무대의 인스턴스 테와 같은 색). 원본과 다르면 오른쪽 위 점 */
+.ribbon .fb-comp, .ribbon .fb-comp:hover:not([disabled]) { color: #b48cff; }
+.fmtbar .fb-comp.drift::after { content: ""; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #9747ff; box-shadow: 0 0 0 1.5px var(--raise); }
 .fmtbar .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: max-content; padding: 3px 6px 3px 3px; }
 /* 띠가 무대 아래쪽이면 색 · 목록 판을 위로 연다 */
 .fmtbar.up .rb-menu { top: auto; bottom: calc(100% + 4px); }
@@ -2801,6 +2864,44 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다.
    2026.12.02 : 위쪽 표지 한 줄(가로 넘김)을 왼쪽 세로 목록으로 바꿨다 — 템플릿이 늘면 휠로 넘기기 어려웠다. 목록 · 편집이 저마다 세로로 구른다 */
 .settings .pane.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
+/* 처음 설정 (Onboarding.tsx · 2026.12.04). 설정 창과 같은 바탕 · 그림자. 걸음 이름을 위에 늘어놓아 몇 걸음인지 보인다 */
+.onboard { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(620px, calc(100vw - 48px)); height: min(480px, calc(100vh - 38px - 48px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; animation: dlg-in 0.16s ease-out; }
+.onboard header { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-bottom: 1px solid var(--hair); }
+.onb-kicker { font-size: 12px; font-weight: 600; color: var(--dim); }
+.onb-dots { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; flex: 1; justify-content: center; counter-reset: onb; }
+.onb-dots li { counter-increment: onb; font-size: 11.5px; color: var(--faint); padding: 3px 9px; border-radius: 999px; }
+.onb-dots li::before { content: counter(onb) " "; font: 10.5px var(--mono); }
+.onb-dots li.on { color: var(--text); background: var(--raise); outline: 1px solid var(--hair-2); }
+.onb-dots li.done { color: var(--dim); }
+.onb-lang button { font-size: 11.5px; padding: 2px 8px; }
+.onb-body { padding: 22px 26px 18px; overflow-y: auto; }
+.onb-body h2 { margin: 0 0 6px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; outline: none; }
+.onb-lead { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--dim); white-space: normal; }
+.onb-agents { gap: 0; }
+.onb-agent { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--hair); }
+.onb-agent .provider { flex: 1; }
+.onb-agent .link { font-size: 12px; }
+.onb-note { margin: 12px 0 0; white-space: normal; }
+.onb-check { display: grid; grid-template-columns: 16px 1fr; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--raise); cursor: pointer; }
+.onb-check input { margin: 2px 0 0; }
+.onb-check > span { display: grid; gap: 3px; }
+.onb-check b { font-size: 13px; font-weight: 600; }
+.onb-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.onb-choice { display: grid; grid-template-columns: 14px 1fr; align-content: start; column-gap: 10px; row-gap: 6px; padding: 14px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; text-align: left; color: var(--text); }
+.onb-choice:hover { background: var(--hair); }
+.onb-choice[aria-checked="true"] { outline: 1.5px solid var(--text); background: var(--raise); }
+.onb-choice .r { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; outline: 1.5px solid var(--faint); outline-offset: -1.5px; }
+.onb-choice[aria-checked="true"] .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
+.onb-choice b { font-size: 14px; font-weight: 600; }
+.onb-choice > span:not(.r) { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--dim); white-space: normal; }
+.onb-choice .fit { color: var(--faint); }
+.onb-rows { display: grid; gap: 12px; }
+.onb-row { display: flex; align-items: center; gap: 10px; }
+.onb-row .k { width: 72px; flex: none; font-size: 12.5px; color: var(--dim); }
+.onb-path { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onboard footer { display: flex; align-items: center; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--hair); }
+.onboard footer > span { flex: 1; }
+.onboard footer .send { height: 30px; padding: 0 16px; }
 .pane.fill > .tpl-mgr { flex: 1; min-height: 0; }
 .tpl-mgr { display: grid; grid-template-columns: 208px minmax(0, 1fr); }
 .tpl-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-right: 12px; border-right: 1px solid var(--hair); }
@@ -2818,6 +2919,7 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .tpl-thumb { width: 72px; height: 40.5px; overflow: hidden; border-radius: 4px; outline: 1px solid var(--hair); }
 .tpl-thumb > span { display: block; width: 184px; transform: scale(0.3913); transform-origin: 0 0; pointer-events: none; }
 .tpl-thumb .cover { margin: 0; outline: 0; border-radius: 0 !important; }
+.tpl-thumb .tpl-tile { height: 104px; display: flex; justify-content: center; background: var(--well); } /* 크기를 정한 템플릿은 가운데에 제 비율로 · 2026.12.04 */
 .tpl-item .txt { display: grid; gap: 1px; min-width: 0; }
 .tpl-item .nm { font-size: 12.5px; line-height: 1.35; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .tpl-item:hover .nm, .tpl-item[aria-selected="true"] .nm { color: var(--text); }

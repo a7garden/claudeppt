@@ -1,7 +1,7 @@
 // 디자인 탭의 「슬라이드 크기」 · 「변형」 — theme.css 와 쪽 HTML 을 고치는 순수 함수 (2026.12.01).
 //
 // 목차
-//   SIZES           슬라이드 크기 고르기: 와이드스크린(16:9) · 표준(4:3) · 16:10 · A4. 높이는 720px 로 두고 너비만 바꾼다 (Claude · 템플릿 글자 크기가 그대로 맞는다)
+//   SIZES           슬라이드 크기 고르기 (formats.ts): 가로 넷 · 세로 · 카드뉴스 · A4 세로
 //   fitPlan         옛 크기 → 새 크기에서 내용의 배율 · 옮김. 맞춤(작은 쪽에 맞춰 줄이고 가운데) · 최대화(큰 쪽에 맞춰 키우고 가운데 — 넘친 곳은 잘린다)
 //   scaleStyle      style 속성 하나의 길이(px)를 배율대로, 맨 위 절대 위치 상자는 옮김만큼
 //   fitSlideHtml    쪽 HTML 전체에 scaleStyle — 개체 틀(%)은 쪽을 따라 저절로 맞는다
@@ -13,14 +13,8 @@
 // 변형을 따로 두는 까닭: 템플릿 구획은 「설정 › 템플릿」이 통째로 갈아 끼운다. 변형을 거기 섞으면 템플릿을 다시 적용할 때 사라지고,
 // 변형을 거둘 때 템플릿 값으로 돌아갈 길이 없다
 
-export interface SlideSize { id: "wide" | "std" | "w1610" | "a4"; w: number; h: number }
-export const SIZES: SlideSize[] = [
-	{ id: "wide", w: 1280, h: 720 },
-	{ id: "std", w: 960, h: 720 },
-	{ id: "w1610", w: 1152, h: 720 },
-	// A4 용지 — PowerPoint 의 「A4 용지(210x297mm)」 슬라이드는 27.517 × 19.05 cm
-	{ id: "a4", w: 1040, h: 720 },
-];
+// 크기 목록은 formats.ts 하나에 둔다: 새 덱 만들기와 함께 쓴다 (2026.12.04)
+export { SIZES, type SlideSize } from "./formats";
 
 /** 맞춤 · 최대화의 배율 k 와 가운데로 옮길 dx · dy (px) */
 export function fitPlan(from: { w: number; h: number }, to: { w: number; h: number }, mode: "fit" | "max") {

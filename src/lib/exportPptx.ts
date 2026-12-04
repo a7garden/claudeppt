@@ -277,12 +277,14 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 		const medias: Plan["medias"] = [];
 		// 그라데이션 · 그림 채우기 · 화살촉 크기 — pptxgenjs 가 못 쓰는 것을 다 쓴 뒤 도형 순번으로 찾아 넣는다 (putFill · putHeadSize)
 		const fills: Plan["fills"] = [], heads: Plan["heads"] = [], fxs: Plan["fxs"] = [];
+		// 모양 도형의 조절값: pptxgenjs 는 프리셋 도형에 avLst 를 못 단다 (putAdj · 2026.12.04)
+		const adjs: Plan["adjs"] = [];
 		// 입체 효과 · 3차원 회전 — 다 쓴 뒤 도형의 spPr 에 scene3d · sp3d 로 넣는다 (put3d · 2026.12.02)
 		const s3ds: Plan["s3ds"] = [];
 		// 연필 잉크 — 선을 무늬 채우기로 바꿔 결을 낸다 (pencilLine · 2026.12.02)
 		const pencils: Plan["pencils"] = [];
 		// 도형 링크 · 동작 설정 · 대체 텍스트 — rt.js 가 그 요소의 번호(g)와 값을 준다. 다 쓴 뒤 도형의 cNvPr 에 넣는다 (groupSlides)
-		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads, fxs, s3ds, pencils, links: data.links || [], alts: data.alts || [], tbls, cols });
+		plan.push({ chains, names: data.groups || {}, marks: data.marks || [], anims, pics, fits, eqs, medias, fills, heads, fxs, adjs, s3ds, pencils, links: data.links || [], alts: data.alts || [], tbls, cols });
 		for (const it of data.items) {
 			// 아래 일곱 갈래는 도형을 꼭 하나씩 만든다 — 슬라이드 XML 의 도형 순서와 이 사슬 순서가 맞아야 묶을 수 있다
 			if (["box", "line", "image", "text", "table", "chart", "eq", "media", "ink"].includes(it.type)) chains.push(it.g || []);
@@ -312,6 +314,7 @@ export async function buildPptx(deck: Deck, projectId: string, progress: (i: num
 					shadow: it.shadow ? shadowOf(it.shadow) : undefined,
 				} as any);
 				if (it.bg) fills.push({ i: chains.length - 1, bg: it.bg, w: it.w, h: it.h });
+				if (geom && Array.isArray(it.adj) && it.adj.length) adjs.push({ i: chains.length - 1, adj: it.adj });
 				if (it.fx) fxs.push({ i: chains.length - 1, fx: it.fx });
 			} else if (it.type === "line") {
 				// 선은 상자의 왼쪽 위 → 오른쪽 아래로 그어진다. 다른 방향(돌린 선 · 화살표)은 뒤집어 처음 · 끝을 맞춘다 — 화살촉이 끝에 서야 한다
@@ -744,6 +747,20 @@ export function blipXml(rId: string, mode: "tile" | "cover" | "stretch", alpha: 
 	return `<a:blipFill dpi="0" rotWithShape="1">${blip}${sr}<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
 }
 
+/** 모양 도형의 조절값: prstGeom 의 avLst 에 adj(하나) · adj1 · adj2(둘). 값은 PowerPoint 와 같은 100000 분율 (rt.js ADJ) */
+export function adjXml(adj: number[]) {
+	const v = adj.map((x) => Math.round(Number(x) || 0));
+	return v.map((x, k) => `<a:gd name="adj${v.length > 1 ? k + 1 : ""}" fmla="val ${x}"/>`).join("");
+}
+function putAdj(sp: Element, adj: number[]) {
+	const geom = kid(sp, "spPr") && kid(kid(sp, "spPr")!, "prstGeom");
+	if (!geom) return;
+	let av = kid(geom, "avLst");
+	if (!av) { av = sp.ownerDocument.createElementNS(NS_A, "a:avLst"); geom.append(av); }
+	const doc = new DOMParser().parseFromString(`<w xmlns:a="${NS_A}">${adjXml(adj)}</w>`, "application/xml");
+	av.replaceChildren(...[...doc.documentElement.children].map((e) => sp.ownerDocument.importNode(e, true)));
+}
+
 /** 도형의 채우기를 바꾼다 — spPr 안 채우기 자리(모양 뒤 · 윤곽선 앞) */
 function putFill(sp: Element, xml: string) {
 	const pr = kid(sp, "spPr");
@@ -1133,7 +1150,7 @@ async function dedupeMedia(zip: JSZip): Promise<boolean> {
 
 /** 쪽 하나를 손볼 거리 — 도형마다의 묶음 사슬(겉 → 안 요소 번호) · 묶음 이름 · 애니메이션을 단 요소 번호와 효과 (문서 차례) */
 /** marks — 선택 창의 숨기기 · 이름을 단 요소 (rt.js extract) · links · alts — 도형 링크 · 동작 설정 · 대체 텍스트를 단 요소 */
-interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string; id?: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[]; fxs: { i: number; fx: Fx }[]; s3ds: { i: number; cam: string | null; bevel: string | null }[]; pencils: { i: number; hex: string; alpha: number }[]; links: { g: number; click: string | null; hover: string | null }[]; alts: { g: number; alt: string; deco: boolean }[]; tbls: TblFx[]; cols: { i: number; n: number; gap: number }[] }
+interface Plan { chains: number[][]; names: Record<number, string>; marks: { g: number; hide: boolean; name: string; id?: string }[]; anims: { g: number; anim: Anim; paras: number[] }[]; pics: { i: number; fmt: PicFmt; w: number; h: number }[]; fits: { i: number; mode: string; scale: number }[]; eqs: Eq[]; medias: Med[]; fills: { i: number; bg: BgFill; w: number; h: number }[]; heads: { i: number; size: string }[]; fxs: { i: number; fx: Fx }[]; adjs: { i: number; adj: number[] }[]; s3ds: { i: number; cam: string | null; bevel: string | null }[]; pencils: { i: number; hex: string; alpha: number }[]; links: { g: number; click: string | null; hover: string | null }[]; alts: { g: number; alt: string; deco: boolean }[]; tbls: TblFx[]; cols: { i: number; n: number; gap: number }[] }
 /** 표 하나에 pptxgenjs 가 못 쓰는 것 — 칸마다 텍스트 방향(합친 칸이 덮은 자리는 빼고 행 차례) · 표 그림자 (2026.12.01 표 디자인 · 레이아웃) */
 interface TblFx { i: number; vert: (string | null)[]; shadow: { x: number; y: number; blur: number; hex: string; alpha: number } | null }
 /** 미디어 하나 — 도형 이름 · 재생 설정 · 길이(ms) */
@@ -1288,14 +1305,14 @@ function putAlt(doc: Document, c: Element, alt: string, deco: boolean) {
 
 /** ids — 쪽 차례대로의 쪽 id. 링크의 이 문서의 슬라이드(#slide:id)를 slideN.xml 로 바꾼다 */
 async function groupSlides(zip: JSZip, plan: (Plan | null)[], ids: string[] = []): Promise<boolean> {
-	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.links.length || p.alts.length || p.marks.length || p.fills.length || p.heads.length || p.fxs.length || p.s3ds.length || p.pencils.length || p.tbls.length || p.cols.length))) return false;
+	if (!plan.some((p) => p && (p.chains.some((c) => c.length) || p.anims.length || p.pics.length || p.fits.length || p.medias.length || p.links.length || p.alts.length || p.marks.length || p.fills.length || p.heads.length || p.fxs.length || p.adjs.length || p.s3ds.length || p.pencils.length || p.tbls.length || p.cols.length))) return false;
 	let changed = false;
 	for (let i = 0; i < plan.length; i++) {
 		const p = plan[i];
 		if (!p) continue;
 		const tree = groupTree(p.chains);
 		const grouping = tree.some((n) => typeof n === "object");
-		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length && !p.fills.length && !p.heads.length && !p.fxs.length && !p.s3ds.length && !p.pencils.length && !p.links.length && !p.alts.length && !p.tbls.length && !p.cols.length) continue;
+		if (!grouping && !p.anims.length && !p.pics.length && !p.fits.length && !p.medias.length && !p.marks.length && !p.fills.length && !p.heads.length && !p.fxs.length && !p.adjs.length && !p.s3ds.length && !p.pencils.length && !p.links.length && !p.alts.length && !p.tbls.length && !p.cols.length) continue;
 		const path = `ppt/slides/slide${i + 1}.xml`;
 		const file = zip.file(path);
 		if (!file) continue;
@@ -1344,6 +1361,7 @@ async function groupSlides(zip: JSZip, plan: (Plan | null)[], ids: string[] = []
 			else if (pc) putFill(shapes[f.i], blipXml(await addFillMedia(zip, i + 1, pc.data), pc.mode, pc.alpha, pc.mode === "cover" ? coverRect(pc.iw, pc.ih, f.w, f.h) : null));
 		}
 		for (const h of p.heads) if (shapes[h.i]) putHeadSize(shapes[h.i], h.size);
+		for (const a of p.adjs) if (shapes[a.i]?.localName === "sp") putAdj(shapes[a.i], a.adj);
 		for (const f of p.fxs) if (shapes[f.i]?.localName === "sp") putEffects(shapes[f.i], fxXml(f.fx));
 		for (const f of p.s3ds) if (shapes[f.i]?.localName === "sp" || shapes[f.i]?.localName === "pic") put3d(shapes[f.i], f.cam, f.bevel);
 		for (const f of p.pencils) if (shapes[f.i]?.localName === "sp") pencilLine(shapes[f.i], f.hex, f.alpha);

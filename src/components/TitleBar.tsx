@@ -132,7 +132,9 @@ export default function TitleBar() {
 							defaultValue={title}
 							readOnly={remote}
 							key={title}
-							size={Math.max(4, title.length + 1)}
+							size={Math.max(4, (title || t("untitled")).length + 1)}
+							// 제목 없이 만든 덱 (2026.12.04): 첫 요청에서 Claude 가 지을 때까지 자리 글로
+							placeholder={t("untitled")}
 							aria-label={t("name")}
 							onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { (e.target as HTMLInputElement).value = title; (e.target as HTMLInputElement).blur(); } }}
 							onBlur={(e) => { const v = e.target.value.trim(), d = useDeck.getState().deck; if (d && v && v !== d.title) saveDeck({ ...d, title: v }); }}

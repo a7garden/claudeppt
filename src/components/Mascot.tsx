@@ -10,13 +10,22 @@
 //   아래 좌표는 그 잘린 그림의 1024 배율 좌표다.
 import { useEffect, useRef, useState } from "react";
 import body from "../assets/mascot-body.png";
+import { GLASSES_AT, useDeckCount } from "../lib/deckCount";
 import { useT } from "../lib/i18n";
+import { isSnowSeason, useDark } from "./Snow";
 
 const EYE = "#391b10";
 const W = 942, H = 689;
 /** 눈 (아이콘에서 잰 자리) · 눈이 움직일 수 있는 폭 */
 const EYES = [251, 605].map((x) => ({ x, y: 233, w: 67, h: 140 }));
 const REACH_X = 46, REACH_Y = 32;
+/** 12월 · 어두운 테마에는 두 눈 언덕 위에 눈이 조금 쌓인다 (2026.12.04 · 사용자). 처음 화면에 내리는 눈(Snow.tsx)과 같은 때, decko.party 덱코와 같은 모양.
+ *  언덕 꼭대기는 잘린 그림 좌표로 (236,0) · (667,0). 오른쪽은 왼쪽을 x=451.5 로 뒤집은 것 */
+/** 덱이 GLASSES_AT 개 모이면 쓰는 동그란 안경 (2026.12.04 · 사용자). 눈이 움직이는 끝(REACH)까지 알 안에 들도록 반지름을 잡았다.
+ *  안경은 눈을 따라가지 않고 얼굴에 붙어 있다 */
+const LENS_R = 135;
+const LENSES = EYES.map((e) => ({ cx: e.x + e.w / 2, cy: e.y + e.h / 2 }));
+const SNOW_CAPS = ["M105 105C150 -20 330 -25 405 78C385 70 370 92 345 85C320 100 295 80 270 95C245 82 220 100 195 88C170 100 145 85 125 100C118 98 112 104 105 105Z", "M798 105 C753 -20 573 -25 498 78 C518 70 533 92 558 85 C583 100 608 80 633 95 C658 82 683 100 708 88 C733 100 758 85 778 100 C785 98 791 104 798 105Z"];
 
 export default function Mascot() {
 	const t = useT();
@@ -24,6 +33,9 @@ export default function Mascot() {
 	const look = useRef<SVGGElement>(null);
 	const [blink, setBlink] = useState(false);
 	const [happy, setHappy] = useState(false);
+	const dark = useDark();
+	const snow = isSnowSeason() && dark;
+	const glasses = useDeckCount((s) => s.n) >= GLASSES_AT;
 
 	// 눈: 그릴 때마다 React 를 거치지 않고 transform 만 바꾼다(부드러움은 CSS transition). 마우스가 창 밖이면 정면을 본다.
 	// 슬라이드 창(iframe) 위에서는 움직임이 이 문서에 오지 않아 마지막 자리를 보고 있다.
@@ -95,8 +107,9 @@ export default function Mascot() {
 	const label = t("mascotNew");
 	return (
 		<button ref={btn} className={"mascot" + (blink && !happy ? " blink" : "")} onClick={poke} title={label} aria-label={label}>
-			<svg width="20" height={(20 * H) / W} viewBox={`0 0 ${W} ${H}`} aria-hidden>
+			<svg width="20" height={(20 * H) / W} viewBox={`0 0 ${W} ${H}`} overflow="visible" aria-hidden>
 				<image href={body} width={W} height={H} />
+				{snow && <g className="m-snow" fill="#fff">{SNOW_CAPS.map((d) => <path key={d} d={d} />)}</g>}
 				<g ref={look} className="m-look">
 					{happy ? (
 						<g fill="none" stroke={EYE} strokeWidth="38" strokeLinecap="round">
@@ -108,6 +121,13 @@ export default function Mascot() {
 						</g>
 					)}
 				</g>
+				{glasses && (
+					<g className="m-glasses" stroke={EYE} strokeWidth="42" strokeLinecap="round">
+						{LENSES.map((l) => <circle key={l.cx} cx={l.cx} cy={l.cy} r={LENS_R} fill="#fff" fillOpacity="0.18" />)}
+						<path fill="none" d={`M${LENSES[0].cx + LENS_R} ${LENSES[0].cy - 10}Q${(LENSES[0].cx + LENSES[1].cx) / 2} ${LENSES[0].cy - 60} ${LENSES[1].cx - LENS_R} ${LENSES[1].cy - 10}`} />
+						<path fill="none" d={`M${LENSES[0].cx - LENS_R} ${LENSES[0].cy - 20}L${LENSES[0].cx - LENS_R - 90} ${LENSES[0].cy - 50}M${LENSES[1].cx + LENS_R} ${LENSES[1].cy - 20}L${LENSES[1].cx + LENS_R + 90} ${LENSES[1].cy - 50}`} />
+					</g>
+				)}
 			</svg>
 		</button>
 	);

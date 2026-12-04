@@ -19,24 +19,29 @@
 //   팀원이 보낸 .deckob 는 「초대 링크로 참여」 창의 「파일로 참여」로 옮겼다. 저장 폴더 밖 덱 폴더는 창에 끌어 놓아 연다.
 //
 //   Home         엔진 확인 · 목록 읽기 · 가져오기 · 초대 링크 · 화면 틀
-//   Composer     새로 만들기(주제 · 자료 · 템플릿)
+//   Composer     새로 만들기(내용 · 제목 제안 · 자료 · 크기 · 템플릿 · 만들 방향)
 //   OpenActs     왼쪽 맨 위 — 가져오기 · 초대 링크로 참여
-//   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
+//   TargetChip   이번 새 덱의 만들 방향 (2026.12.04)
+//   ChoiceMenu   갈래 고르기 메뉴. 갈래마다 무엇이 되는지 한 줄 (가져오기 · 만들 방향)
 //   Snow         12월 한 달 은은하게 내리는 눈 (Snow.tsx · 2026.12.03)
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { IMPORT_EXT, type ImportKind, importAny, startNew, useOpening } from "../lib/flows";
 import { withOld } from "../lib/legacy";
 import { useT } from "../lib/i18n";
-import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
+import { type DeckTarget, ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { TAKE_EXT, useAttach } from "../lib/attach";
 import Library, { Ico, ICON, useLibItems } from "./Library";
 import type { SettingsTab } from "./Settings";
 import { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
-import TplPick, { TplChip } from "./TplPick";
+import TplPick, { SizeChip, SizePick, TplChip } from "./TplPick";
+import { fitsSize, sameRatio, type SizeId, sizeOf } from "../lib/formats";
+import { presets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
+import { addPreset } from "../lib/templates";
+import { contentSize, enoughChange, stopTitle, suggestTitle } from "../lib/suggest";
 import Snow from "./Snow";
 
 export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
@@ -100,7 +105,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 								{onSettings && <button className="ghost" onClick={() => onSettings("agent")}>{t("settings")}</button>}
 							</div>
 						)}
-						<Composer pick={pick} onPick={setTpl} used={used} into={into} onSettings={onSettings} />
+						<Composer pick={tpl} onPick={setTpl} used={used} into={into} noClaude={noClaude} onSettings={onSettings} />
 					</section>
 				)} />
 			{join !== null && <JoinDialog initial={join} onClose={() => setJoin(null)} />}
@@ -108,23 +113,89 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 	);
 }
 
-/** 새로 만들기 — 주제 한 줄 · 자료 · 템플릿. 글자를 칠 때 이 안만 다시 그린다.
- *  into 는 보고 있는 폴더의 경로 — 거기에 넣는다는 것을 주제 줄 밑에 적는다(flows.ts homeFolder). 모르게 넣으면 미분류에서 찾게 된다 */
-function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPick: (id: string) => void; used: Map<string, number>; into: string; onSettings?: (tab?: SettingsTab) => void }) {
+/** 새로 만들기: 내용 · 제목 · 자료 · 크기 · 템플릿. 글자를 칠 때 이 안만 다시 그린다.
+ *  into 는 보고 있는 폴더의 경로: 거기에 넣는다는 것을 주제 줄 밑에 적는다(flows.ts homeFolder). 모르게 넣으면 미분류에서 찾게 된다
+ *  2026.12.04 : 내용과 제목을 나눴다 (사용자 「내용을 먼저 쓰고 그걸 기반해서 제목이 지어지는 ux」).
+ *    요청 글 첫 줄이 덱 제목 · 표지 · 템플릿 표지에 그대로 들어가 「~만들어 줘」가 제목이 됐다. 이제 내용을 쓰다 멈추면 Claude 가 제목을 제안하고(suggest.ts suggestTitle),
+ *    제목 칸은 비워 둔 채 시작해도 그 제안을 쓴다. 직접 적은 제목이 있으면 묻지 않는다.
+ *    내용이 길어지면 글자가 26px 에서 15px 까지 부드럽게 작아진다(contentSize): 긴 설명을 붙여 넣어도 칸이 화면을 다 밀어내지 않고 한눈에 훑인다.
+ *    크기(와이드 · 세로 · 카드뉴스 …)를 고르면 템플릿 줄이 그 크기에 맞는 것만 그 비율의 표지로 보인다 (formats.ts fitsSize) */
+function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: string; onPick: (id: string) => void; used: Map<string, number>; into: string; noClaude: boolean; onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
 	const templates = useSettings((x) => x.s.templates);
 	const def = useSettings((x) => x.s.template);
+	const lang = useSettings((x) => x.s.lang);
 	const [brief, setBrief] = useState("");
+	const [title, setTitle] = useState("");
+	const [size, setSize] = useState<SizeId>("wide");
 	const staged = useAttach((x) => x.staged);
 	const ready = !!brief.trim() || staged.length > 0;
 	// 템플릿 줄 — null 이면 주제를 따라간다(적으면 펴짐). 칩 · Esc 로 정하면 그 값. 주제가 비거나 새로 적기 시작하면 다시 따라간다
 	const [fold, setFold] = useState<boolean | null>(null);
 	const shown = fold ?? ready;
+	// 이번에 만들 덱의 만들 방향 (2026.12.04). 처음엔 설정의 기본값이다. 템플릿처럼 여기서 바꿔도 설정은 그대로 둔다.
+	// 기본값을 바꾸면(설정 · 처음 설정) 따라간다
+	const defTarget = useSettings((x) => x.s.target);
+	const [target, setTarget] = useState<DeckTarget>(defTarget);
+	useEffect(() => setTarget(defTarget), [defTarget]);
 	const [working, setWorking] = useState(false);
+
+	// 이 크기에서 고를 수 있는 템플릿: 내 템플릿 가운데 맞는 것, 그리고 그 크기용 샘플 가운데 아직 들이지 않은 것
+	const dims = sizeOf(size);
+	const mine = useMemo(() => templates.filter((x) => fitsSize(x, dims)), [templates, dims]);
+	const samples = useMemo(() => presets(lang).filter((p) => p.size && sameRatio(p.size, dims) && !templates.some((x) => sampleIdOf(x.id) === p.id)), [lang, templates, dims]);
+	const choices = useMemo(() => [...mine, ...samples], [mine, samples]);
+	// 고른 템플릿이 이 크기에 없으면 그 크기의 대표 샘플(들였으면 그 복사본), 없으면 설정의 「새 덱」 템플릿, 크기를 가리지 않는 것, 맞는 것 가운데 첫째 차례
+	const rep = SIZE_SAMPLE[size];
+	const chosen = choices.find((x) => x.id === pick)
+		?? (rep ? choices.find((x) => sampleIdOf(x.id) === rep) : undefined)
+		?? choices.find((x) => x.id === def)
+		?? choices.find((x) => !x.size)
+		?? choices[0] ?? templates[0];
+
+	// ── 제목 제안 ── 내용을 쓰다 1.2초 멈추면 묻는다. 직접 적은 제목이 있거나 엔진이 없으면 묻지 않는다.
+	// 글자 하나 고칠 때마다 다시 묻지 않게, 지난번에 물은 내용과 충분히 달라졌을 때만 (enoughChange)
+	const [sugg, setSugg] = useState<{ for: string; title: string } | null>(null);
+	const [asking, setAsking] = useState(false);
+	const asked = useRef("");
+	const ask = (text: string) => {
+		asked.current = text;
+		setAsking(true);
+		suggestTitle(text, staged.map((x) => x.name)).then(
+			(x) => { if (asked.current === text) { setSugg({ for: text, title: x }); setAsking(false); } },
+			() => { if (asked.current === text) setAsking(false); },
+		);
+	};
+	useEffect(() => {
+		const text = brief.trim();
+		if (title.trim() || noClaude || text.length < 8 || !enoughChange(asked.current, text)) return;
+		const k = setTimeout(() => ask(text), 1200);
+		return () => clearTimeout(k);
+	}, [brief, title, noClaude]);
+	// 내용을 다 지우면 지난 제안도 걷는다: 다른 덱을 새로 적기 시작한 것이다
+	useEffect(() => { if (!brief.trim()) { setSugg(null); asked.current = ""; stopTitle(); setAsking(false); } }, [brief]);
+	useEffect(() => () => stopTitle(), []);
+	const proposal = !title.trim() && sugg ? sugg.title : "";
+
+	// 크기를 바꾸면 그 크기의 대표 템플릿을 고른다: 그 크기로 내가 저장한 템플릿, 없으면 그 크기의 대표 샘플(카드뉴스 · 세로 · presets.ts SIZE_SAMPLE).
+	// 둘 다 없으면 고르던 것을 그대로 둔다. 크기를 가리지 않는 템플릿은 글자 크기만 맞춰 어느 크기에나 쓸 수 있다.
+	// 이력서처럼 쓰임이 좁은 샘플은 저절로 고르지 않는다 (A4 세로를 골랐다고 이력서가 되면 안 된다)
+	const pickSize = (id: SizeId) => {
+		setSize(id);
+		const d = sizeOf(id);
+		const own = templates.find((x) => x.size && sameRatio(x.size, d) && !sampleIdOf(x.id))?.id ?? SIZE_SAMPLE[id];
+		if (own) onPick(own);
+	};
+
 	const go = async () => {
 		if (working) return;
 		setWorking(true);
-		try { await startNew(brief, pick); } catch (e) { useDeck.getState().notify(String(e), "err"); }
+		stopTitle();
+		try {
+			// 샘플을 골랐으면 그때 내 템플릿으로 들인다: 표지만 보고 지나간 샘플까지 설정에 쌓이지 않게
+			const tpl = templates.some((x) => x.id === chosen.id) ? chosen.id : addPreset(chosen).id;
+			await startNew(brief, tpl, undefined, { title: title.trim() || proposal, size: { w: dims.w, h: dims.h }, target });
+		} catch (e) { useDeck.getState().notify(String(e), "err"); }
 		setWorking(false);
 	};
 	const pickMaterial = async () => {
@@ -133,31 +204,61 @@ function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPi
 		if (list.length) useAttach.getState().stage(list);
 		document.getElementById("brief")?.focus();
 	};
+	const fs = contentSize(brief);
+	const count = brief.trim().length;
 	return (
 		<>
 			{working && <div className="progress-line" />}
 			<div className="brief">
+				<textarea
+					id="brief"
+					aria-label={t("brief")}
+					autoFocus
+					rows={1}
+					placeholder={t("briefHint")}
+					value={brief}
+					style={{ "--fs": `${fs.size}px`, "--lh": fs.line, "--fw": fs.weight } as React.CSSProperties}
+					onChange={(e) => { if (!brief.trim() !== !e.target.value.trim()) setFold(null); setBrief(e.target.value); }}
+					// 파일을 붙여 넣으면 자료로 모은다. 글자만 붙이면 그대로 내용이다: 긴 글을 통째로 붙여도 된다
+					onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); useAttach.getState().stage(f); } }}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+						if (e.key === "Escape" && shown) { e.preventDefault(); setFold(false); }
+					}}
+				/>
+				{/* 제목: 내용을 적기 시작하면 펴진다. 제안은 칸을 채우지 않고 자리 글로 보이고, 비워 둔 채 시작하면 그 제안이 제목이 된다 */}
+				<div className={"title-fold" + (ready || title ? " on" : "")} inert={!(ready || title)}>
+					<div className="title-line">
+						<label htmlFor="deck-title">{t("newTitle")}</label>
+						<input id="deck-title" className={proposal ? "has-proposal" : undefined} value={title} spellCheck={false}
+							placeholder={proposal || (asking ? t("newTitleAsking") : noClaude ? t("newTitleHint") : t("newTitleAuto"))}
+							onChange={(e) => setTitle(e.target.value)}
+							onKeyDown={(e) => {
+								// Tab 으로 제안을 받는다 (버전 이름 제안과 같은 손짓 · History.tsx)
+								if (e.key === "Tab" && !e.shiftKey && !title && proposal) { e.preventDefault(); setTitle(proposal); }
+								if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+							}} />
+						<span className="title-state" aria-live="polite">
+							{asking ? <><i className="dots" aria-hidden />{t("newTitleAsking")}</>
+								: proposal ? <><kbd>Tab</kbd>{t("newTitleTake")}</> : null}
+						</span>
+						{!noClaude && !title.trim() && brief.trim().length >= 8 && !asking && (
+							<button className="again" onClick={() => ask(brief.trim())} title={t("newTitleAgain")} aria-label={t("newTitleAgain")}>
+								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v2.8h-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+							</button>
+						)}
+					</div>
+				</div>
 				<div className="line">
-					<textarea
-						id="brief"
-						aria-label={t("brief")}
-						autoFocus
-						rows={1}
-						placeholder={t("briefHint")}
-						value={brief}
-						onChange={(e) => { if (!brief.trim() !== !e.target.value.trim()) setFold(null); setBrief(e.target.value); }}
-						// 파일을 붙여 넣으면 자료로 모은다. 글자만 붙이면 그대로 주제 글이다 — 긴 글을 통째로 붙여도 된다
-						onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); useAttach.getState().stage(f); } }}
-						onKeyDown={(e) => {
-							if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
-							if (e.key === "Escape" && shown) { e.preventDefault(); setFold(false); }
-						}}
-					/>
 					<button className="material" onClick={pickMaterial} title={t("homeAttachHint")}>
 						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><path d="M10.5 4.5 5.4 9.6a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.3 7.7a4.4 4.4 0 0 0 6.2 6.2l4-4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 						{t("homeAttach")}
 					</button>
-					<TplChip tpl={templates.find((x) => x.id === pick) || templates[0]} open={shown} onToggle={() => setFold(!shown)} />
+					<SizeChip size={dims} open={shown} onToggle={() => setFold(!shown)} />
+					<TplChip tpl={chosen} open={shown} onToggle={() => setFold(!shown)} />
+					<TargetChip value={target} def={defTarget} onPick={setTarget} />
+					{/* 긴 설명을 붙였을 때만 글자 수: 얼마나 넣었는지 가늠하게 */}
+					{count >= 200 && <span className="count">{t("newCount").replace("{n}", count.toLocaleString())}</span>}
 					<button className="send" onClick={go} disabled={working}>{ready ? t("start") : t("new")}<kbd>↵</kbd></button>
 				</div>
 				{into && <div className="dest"><Ico d={ICON.folder} />{t("newInto").replace("{path}", into)}</div>}
@@ -174,11 +275,14 @@ function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPi
 					</div>
 				)}
 			</div>
-			{/* 템플릿이 한 벌뿐이어도 펼친다 — 만들 첫 쪽의 모양을 보여 주고, 「파일에서 추가」로 템플릿이 있다는 것을 알린다.
+			{/* 크기 · 템플릿: 템플릿이 한 벌뿐이어도 펼친다. 만들 첫 쪽의 모양을 보여 주고, 「파일에서 추가」로 템플릿이 있다는 것을 알린다.
 			    접힌 동안은 inert — 숨은 표지에 Tab 이 들어가지 않게 */}
 			<div className={"tpl-fold" + (shown ? " on" : "")} id="tpl-fold" inert={!shown}>
-				<TplPick templates={templates} value={pick} def={def} title={brief.trim().split("\n")[0].slice(0, 60)} used={used}
-					onPick={onPick} onManage={onSettings && (() => onSettings("templates"))} />
+				<div className="tpl-pick-wrap">
+					<SizePick value={size} onPick={pickSize} />
+					<TplPick templates={choices} value={chosen.id} def={def} title={title.trim() || proposal} used={used} size={dims}
+						samples={new Set(samples.map((x) => x.id))} onPick={onPick} onManage={onSettings && (() => onSettings("templates"))} />
+				</div>
 			</div>
 		</>
 	);
@@ -196,7 +300,12 @@ function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?:
 					<Ico d={ICON.import} />{t("openPptx")}
 					<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2.5 3.8 5 6.3l2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 				</button>
-				{importOpen && <ImportMenu engine={engine} onPick={(k) => { setImportOpen(false); onImport(k); }} onClose={() => setImportOpen(false)} />}
+				{importOpen && (
+					<ChoiceMenu onClose={() => setImportOpen(false)} onPick={(k) => { setImportOpen(false); onImport(k); }}
+						items={(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => ({
+							k, label: <>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></>, hint: t(IMPORT_HINT[k]).replace("{engine}", engine),
+						}))} />
+				)}
 			</span>
 			<button className={clip ? "has-clip" : undefined} onClick={onJoin} aria-haspopup="dialog" title={clip ? t("joinClipNote") : t("joinClipHint")}>
 				<Ico d={ICON.link} />{t("joinShared")}
@@ -208,16 +317,40 @@ function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?:
 const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc", decko: "importDecko" } as const;
 const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint", decko: "importDeckoHint" } as const;
 
-/** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
- *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
- *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다 */
-function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: ImportKind) => void; onClose: () => void }) {
+/** 만들 방향 칩 (2026.12.04): 이번 새 덱을 PowerPoint 편집 우선으로 만들지, 웹 표현 우선으로 만들지.
+ *  사용자: 「기본 선택일 뿐이니까 새로운 슬라이드 만들 때에도 고를 수 있어야 하고」. 설정의 기본값과 다르게 골랐으면 칩을 강조해 알린다 */
+function TargetChip({ value, def, onPick }: { value: DeckTarget; def: DeckTarget; onPick: (v: DeckTarget) => void }) {
 	const t = useT();
+	const [open, setOpen] = useState(false);
+	const name = t(value === "web" ? "targetWebShort" : "targetPptxShort");
+	return (
+		<span className="import-wrap">
+			<button className={"tpl-chip target-chip" + (open ? " on" : "") + (value !== def ? " changed" : "")} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}
+				aria-label={`${t("targetHead")}: ${name}`} title={`${t("targetHead")}: ${t(value === "web" ? "targetWeb" : "targetPptx")}`}>
+				<span className="nm">{name}</span>
+				<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+			</button>
+			{open && (
+				<ChoiceMenu onClose={() => setOpen(false)} onPick={(v) => { setOpen(false); onPick(v); document.getElementById("brief")?.focus(); }} right
+					items={TARGETS.map((v) => ({ k: v, on: v === value, label: <>{t(v === "web" ? "targetWeb" : "targetPptx")}{v === def && <span className="ext">{t("targetDefault")}</span>}</>, hint: t(v === "web" ? "targetWebHint" : "targetPptxHint") }))} />
+			)}
+		</span>
+	);
+}
+const TARGETS: DeckTarget[] = ["pptx", "web"];
+
+/** 갈래를 고르는 떠 있는 메뉴. 줄마다 이름과 무엇이 되는지 한 줄. 가져오기 · 만들 방향이 함께 쓴다.
+ *  가져오기는 PPTX 만 그대로 옮기고 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
+ *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
+ *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다.
+ *  right 면 단추 오른쪽 끝에 맞춘다 (주제 줄 오른쪽의 칩) */
+function ChoiceMenu<K extends string>({ items, onPick, onClose, right }: { items: { k: K; label: ReactNode; hint: string; on?: boolean }[]; onPick: (k: K) => void; onClose: () => void; right?: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [at, setAt] = useState<{ top: number; left: number } | null>(null);
 	useLayoutEffect(() => {
 		const r = ref.current?.parentElement?.getBoundingClientRect();
-		if (r) setAt({ top: r.bottom + 6, left: r.left });
+		const w = ref.current?.offsetWidth ?? 0;
+		if (r) setAt({ top: r.bottom + 6, left: right ? Math.max(8, r.right - w) : r.left });
 	}, []);
 	useEffect(() => {
 		const k = (e: MouseEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) onClose(); };
@@ -227,15 +360,15 @@ function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: I
 		addEventListener("keydown", esc);
 		addEventListener("scroll", gone, true);
 		addEventListener("resize", onClose);
-		ref.current?.querySelector("button")?.focus();
+		(ref.current?.querySelector<HTMLElement>("button[aria-checked=true]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus();
 		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); removeEventListener("scroll", gone, true); removeEventListener("resize", onClose); };
 	}, [onClose]);
 	return (
 		<div className="pop import-pop" role="menu" ref={ref} style={at ? { position: "fixed", top: at.top, left: at.left } : { visibility: "hidden" }}>
-			{(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => (
-				<button key={k} role="menuitem" onClick={() => onPick(k)}>
-					<b>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></b>
-					<span>{t(IMPORT_HINT[k]).replace("{engine}", engine)}</span>
+			{items.map((x) => (
+				<button key={x.k} role={x.on === undefined ? "menuitem" : "menuitemradio"} aria-checked={x.on} onClick={() => onPick(x.k)}>
+					<b>{x.label}</b>
+					<span>{x.hint}</span>
 				</button>
 			))}
 		</div>
