@@ -834,7 +834,7 @@
 			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
 			// 배경 제거 · 꾸밈 효과 — 그림 주소 · 원본 · 값 (앱이 원본에서 새 그림을 만든다 · PicTools.tsx)
 			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0,
-				src: b.getAttribute("src") || "", orig: b.getAttribute("data-pic-orig"), bg: b.getAttribute("data-pic-bg"), art: b.getAttribute("data-pic-fx") } : null,
+				src: b.getAttribute("src") || "", orig: b.getAttribute("data-pic-orig"), bg: b.getAttribute("data-pic-bg") } : null,
 			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
@@ -2179,12 +2179,12 @@
 		const td = at?.closest?.("td, th") || (lastCell?.isConnected && at?.contains(lastCell) ? lastCell : null);
 		const table = td?.closest("table") || at?.closest?.("table");
 		// 표 전체에 하는 것(스타일 · 옵션 · 「표 선택」)은 칸을 몰라도 된다
-		const whole = how && typeof how === "object" && !how.border && (how.style || how.opts || how.select === "table");
+		const whole = how && typeof how === "object" && (how.style || how.opts || how.select === "table");
 		if (!table || !root.contains(table) || (!td && how !== "del" && !whole)) return;
 		if (edit) edit.el.blur();
 		if (how === "del") { post({ t: "remove", path: pathOf(table) }); table.remove(); return select(null); }
 		// 표 디자인 · 레이아웃 탭 (2026.12.01) — { 이름: 값 } 꼴. 칸 서식은 「선택」 범위(셀 · 행 · 열 · 표)의 칸에 입힌다
-		if (how && typeof how === "object" && !how.border) return tableSet(table, td, how);
+		if (how && typeof how === "object") return tableSet(table, td, how);
 		const tr = td.parentElement, rows = [...table.rows], ri = rows.indexOf(tr), ci = td.cellIndex;
 		const blank = (c) => { const x = c.cloneNode(false); x.removeAttribute("data-deck-sel"); x.removeAttribute("colspan"); x.removeAttribute("rowspan"); return x; };
 		if (how === "rowAbove" || how === "rowBelow") {
@@ -2222,11 +2222,6 @@
 				const after = [...row.cells].find((c) => g.pos.get(c)?.c > at.c);
 				for (let k = 0; k < cs; k++) { const x = blank(td); if (after) after.before(x); else row.appendChild(x); }
 			}
-		} else if (how && typeof how === "object" && how.border) {
-			// 표 테두리 — 칸마다 네 변을 같게 (PowerPoint 표도 칸 테두리로 나간다). none 이면 걷는다
-			const v = how.border, s0 = css(td);
-			const w = v.width ?? (parseFloat(s0.borderBottomWidth) || 1), c = v.color ?? (s0.borderBottomStyle !== "none" ? s0.borderBottomColor : "var(--line, #c8c8c8)");
-			for (const c2 of table.querySelectorAll("td, th")) { if (v.none) c2.style.setProperty("border", "none"); else c2.style.setProperty("border", `${w}px solid ${c}`); }
 		}
 		select(table);
 		keep(table);
@@ -2788,10 +2783,6 @@
 		document.execCommand("insertText", false, s);
 		announce();
 	};
-	const selectAllText = () => {
-		const el = edit ? edit.el : sel && (textAt(sel, null) || (editable(sel) ? sel : null));
-		if (el) startEdit(el, null, true);
-	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
 		if (cmd === "sizeStep") return void sizeStep(v > 0 ? 1 : -1);
@@ -2806,7 +2797,6 @@
 		}
 		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
 		if (cmd === "pasteText") return pasteIntoText(v);
-		if (cmd === "selectText") return selectAllText();
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
 		if (cmd === "image") return void putImage(v);
 		if (cmd === "icon") return putIcon(v);
@@ -4365,11 +4355,11 @@
 	//              2026.12.01 : 채도(PPTX hsl sat) · 다시 칠하기 세피아(duotone) · 꾸밈 효과 흐리게(blur)를 더했다
 	//   강조색으로 다시 칠하기  filter: url(#recolor-accent1-dark) — 테마 강조색 1~6(--accent · --c1~--c5) × 어둡게 · 밝게. 같은 이름의 SVG 필터를
 	//              런타임이 쪽 밖에 그린다(recolorDefs · 원본에 되쓰지 않는다). PPTX 는 PowerPoint 와 같은 duotone (2026.12.02)
-	//   배경 제거 · 그 밖의 꾸밈 효과  앱이 원본에서 새 PNG 를 만들어 assets/ 에 두고 picFile 로 src 를 바꾼다 (PicTools.tsx · picEffects.ts).
-	//              원본 data-pic-orig · 배경 제거 값 data-pic-bg · 효과 이름 data-pic-fx 를 남겨 그림 원래대로 · 다시 고치기가 원본에서 한다 (2026.12.02)
+	//   배경 제거   앱이 원본에서 새 PNG 를 만들어 assets/ 에 두고 picFile 로 src 를 바꾼다 (PicTools.tsx · picEffects.ts).
+	//              원본 data-pic-orig · 배경 제거 값 data-pic-bg 를 남겨 그림 원래대로 · 다시 고치기가 원본에서 한다 (2026.12.02)
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
-	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset", "picFile"]);
+	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picRecolor", "picReset", "picFile"]);
 	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 덱 테마 색. 없으면 Office 기본 색
 	const RECOLOR_VARS = ["--accent", "--c1", "--c2", "--c3", "--c4", "--c5"];
 	const OFFICE_ACCENTS = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
@@ -4503,7 +4493,6 @@
 			return setStyle(el, { "border-radius": r });
 		}
 		if (cmd === "picAdjust") return setStyle(el, { filter: fxText({ ...picFx(el), ...v }) });
-		if (cmd === "picGray") return setStyle(el, { filter: fxText({ ...picFx(el), gray: !!v }) });
 		// 다시 칠하기 — 원래 색 · 회색조 · 세피아 · 강조 n 어둡게/밝게 (PowerPoint 「색 › 다시 칠하기」). 하나만 고른다. 채도는 그대로 둔다
 		if (cmd === "picRecolor") {
 			const rc = /^accent[1-6]-(dark|light)$/.test(v) ? v : null;
@@ -4512,7 +4501,7 @@
 		}
 		// 배경 제거 · 꾸밈 효과 — 앱이 만든 그림으로 바꾼다. 값이 null 인 속성은 걷는다 (원본으로 돌아가면 셋 다 null)
 		if (cmd === "picFile") {
-			const attrs = { src: v.src, "data-pic-orig": v.orig ?? null, "data-pic-bg": v.bg ?? null, "data-pic-fx": v.fx ?? null };
+			const attrs = { src: v.src, "data-pic-orig": v.orig ?? null, "data-pic-bg": v.bg ?? null, "data-pic-fx": null };
 			for (const [k, x] of Object.entries(attrs)) if (x == null) el.removeAttribute(k); else el.setAttribute(k, x);
 			return together(() => { post({ t: "attr", path: pathOf(el), attrs }); later = sel || el; });
 		}

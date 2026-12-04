@@ -1,5 +1,5 @@
 // 그림 서식의 배경 제거 · 꾸밈 효과 — 원본 그림에서 새 PNG 를 만들어 assets/ 에 두고 쪽의 그림을 그것으로 바꾼다 (2026.12.02).
-// 픽셀 셈은 picEffects.ts, 쪽에 되쓰기는 rt.js picFile (src · data-pic-orig · data-pic-bg · data-pic-fx).
+// 픽셀 셈은 picEffects.ts, 쪽에 되쓰기는 rt.js picFile (src · data-pic-orig · data-pic-bg).
 // 고칠 때마다 원본(data-pic-orig)에서 다시 만든다 — 효과 위에 효과가 쌓이지 않고, 「그림 원래대로」가 원본으로 돌아간다.
 // 원본이 data: 그림이면 먼저 assets/ 에 파일로 둔다 — 쪽 HTML 에 같은 그림이 두 벌 들어가지 않게
 //
@@ -12,7 +12,7 @@ import { create } from "zustand";
 import { api, deckUrl } from "../lib/api";
 import { tell } from "../lib/frames";
 import { tNow, useT } from "../lib/i18n";
-import { type Artistic, type BgMark, type BgOpts, BG_DEFAULT, artistic, backgroundMask, bgParse, bgText, hash36, picFileName, type Px, removeBackground } from "../lib/picEffects";
+import { type BgMark, type BgOpts, BG_DEFAULT, backgroundMask, bgParse, bgText, hash36, picFileName, type Px, removeBackground } from "../lib/picEffects";
 import { useDeck } from "../lib/store";
 import type { SelInfo } from "./Ribbon";
 
@@ -58,33 +58,31 @@ async function original(pic: Pic): Promise<{ orig: string; blob: Blob }> {
 }
 
 /**
- * 배경 제거 값 · 꾸밈 효과를 바꾼다. 넘기지 않은 쪽은 지금 값 그대로. 둘 다 없으면 원본 그림으로 돌린다.
- * 같은 원본 · 같은 값이면 파일 이름이 같아(picFileName) 이미 있는 파일을 그대로 쓴다
+ * 배경 제거 값을 바꾼다. 없으면 원본 그림으로 돌린다.
+ * 같은 원본 · 같은 값이면 파일 이름이 같아(picFileName) 이미 있는 파일을 그대로 쓴다.
+ * 2026.12.04 : 꾸밈 효과를 뺐다. 전에 꾸밈 효과를 입힌 그림의 배경을 지우면 효과는 빠지고 원본에서 배경만 지운다
  */
-export async function picFile(win: Window | null, pic: Pic, next: { fx?: Artistic | null; bg?: BgOpts | null }) {
+export async function picFile(win: Window | null, pic: Pic, bg: BgOpts | null) {
 	const st = useDeck.getState();
-	const fx = next.fx !== undefined ? next.fx : (pic.art as Artistic | null);
-	const bg = next.bg !== undefined ? next.bg : bgParse(pic.bg);
-	if (!fx && !bg) {
+	if (!bg) {
 		if (pic.orig) tell(win, { t: "cmd", cmd: "picFile", v: { src: pic.orig } });
 		return;
 	}
 	try {
 		const { orig, blob } = await original(pic);
-		const bgStr = bg ? bgText(bg) : null;
-		const rel = picFileName(orig, fx, bgStr);
+		const bgStr = bgText(bg);
+		const rel = picFileName(orig, bgStr);
 		if (!(await api.exists(st.dir, rel).catch(() => false))) {
 			st.notify(tNow("picMaking"), "ok");
 			let px = await pixels(blob, MAX_SIDE);
-			if (bg) px = removeBackground(px, bg);
-			if (fx) px = artistic(px, fx);
+			px = removeBackground(px, bg);
 			const cv = document.createElement("canvas");
 			cv.width = px.width; cv.height = px.height;
 			cv.getContext("2d")!.putImageData(new ImageData(px.data as ImageDataArray, px.width, px.height), 0, 0);
 			const png = await new Promise<Blob>((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("png"))), "image/png"));
 			await api.writeBytes(st.dir, rel, new Uint8Array(await png.arrayBuffer()));
 		}
-		tell(win, { t: "cmd", cmd: "picFile", v: { src: srcOf(rel), orig, fx, bg: bgStr } });
+		tell(win, { t: "cmd", cmd: "picFile", v: { src: srcOf(rel), orig, bg: bgStr } });
 	} catch (e) {
 		st.notify(`${tNow("picFailed")} · ${String(e)}`, "err");
 	}
@@ -168,7 +166,7 @@ export function BgRemoveDialog({ win }: { win: React.MutableRefObject<Window | n
 	const up = () => { stroke.current = null; };
 	const apply = async () => {
 		setBusy(true);
-		await picFile(win.current, pic, { bg: opts });
+		await picFile(win.current, pic, opts);
 		setBusy(false);
 		close();
 	};

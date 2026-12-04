@@ -297,9 +297,8 @@ input, textarea, select { font: inherit; color: inherit; }
 .ol-line.text { color: var(--faint); font-size: 12px; }
 .ol-line.ro { cursor: default; }
 .ol-line[contenteditable]:focus { background: var(--bg); box-shadow: 0 0 0 1px var(--hair-2); color: var(--text); }
-/* 컬러/회색조/흑백 — 화면에만 (슬라이드 · 쪽 그림). 흑백은 회색조에 대비를 크게 걸어 가까이 보인다 (PowerPoint 흑백은 개체마다 검정 · 흰색으로 그린다) */
+/* 컬러/회색조 — 화면에만 (슬라이드 · 쪽 그림). 2026.12.04 : 흑백을 뺐다. 오버헤드 프로젝터 · 흑백 인쇄 시절 보기이고, 대비를 키운 근사라 PowerPoint 흑백과도 달랐다 */
 .work.tone-gray iframe { filter: grayscale(1); }
-.work.tone-bw iframe { filter: grayscale(1) contrast(6) brightness(1.15); }
 /* 읽기용 보기 — 쇼를 앱 창 안에, 아래 상태 줄 */
 .read-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--raise); color: var(--dim); font-size: 12px; border-top: 1px solid var(--hair); cursor: default; }
 .read-bar .grow { flex: 1; }
@@ -2637,7 +2636,6 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .rb-fxt i { width: 16px; height: 14px; border-radius: 2px; background: var(--dim); }
 /* 2026.12.02 : 미리 설정 · 입체 효과 · 3차원 회전을 더해 판이 길어졌다 — 창 아래로 넘치지 않게 판 안에서 내려 본다 */
 .rb-menu.rb-fx { width: auto; max-height: calc(100vh - 150px); overflow-y: auto; }
-.rb-fx h5.rb-fxsub { margin: 0 0 4px; font-size: 10.5px; font-weight: 500; color: var(--faint); }
 .rb-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .rb-foot { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--hair); }
 .ribbon .rb-w { width: 30px; padding: 0 5px; }

@@ -608,10 +608,10 @@ export function ViewTab({ t }: Ctx) {
 					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />
 				</Grp>
 			)}
-			{/* 컬러/회색조 — 화면에만 건다. 회색조 · 흑백으로 인쇄될 모양을 미리 본다 (2026.12.01) */}
+			{/* 컬러/회색조 — 화면에만 건다. 회색조로 인쇄될 모양을 미리 본다 (2026.12.01 · 흑백은 2026.12.04 뺐다) */}
 			<Grp label={t("rbToneGrp")}>
 				<Col>
-					{(["color", "gray", "bw"] as const).map((k) => (
+					{(["color", "gray"] as const).map((k) => (
 						<label key={k} className="rb-check"><input type="radio" name="rb-tone" checked={tone === k} onChange={() => setTone(k)} />{t(`tone_${k}` as Key)}</label>
 					))}
 				</Col>
