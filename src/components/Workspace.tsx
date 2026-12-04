@@ -1076,6 +1076,8 @@ function Stage() {
 	selNow.current = selInfo;
 	const selKey = useRef("");
 	const [placing, setPlacing] = useState<string | null>(null);
+	// 쪽에서 옮기기 · 크기 · 회전을 하는 동안 — 미니 도구 모음을 걷는다 (rt.js moving · 2026.12.04)
+	const [moving, setMoving] = useState(false);
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
@@ -1220,7 +1222,8 @@ function Stage() {
 			return setSelInfo(info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
-		if (now && m.t === "grab") return relay(src as Window, !!m.on);
+		if (now && m.t === "moving") return setMoving(!!m.on);
+		if (now && m.t === "grab") { if (!m.on) setMoving(false); return relay(src as Window, !!m.on); }
 		// 범위로 고른 뒤 키보드(Delete)가 이 창으로 오게 — 슬라이드 창이 포커스를 달라고 한다
 		if (now && m.t === "focus") {
 			for (const el of document.querySelectorAll("iframe")) if (el.contentWindow === src) { el.focus(); break; }
@@ -1300,7 +1303,7 @@ function Stage() {
 		return () => setStageMorph(null);
 	}, [preview]);
 	// 쪽을 넘기거나 지난 판을 보면 옛 쪽의 고른 것을 내려놓는다 — 새 창이 다시 알린다
-	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); }, [slide?.id, preview]);
+	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); setMoving(false); }, [slide?.id, preview]);
 	const cmd = (c: string, v?: unknown) => tell(win.current, { t: "cmd", cmd: c, v });
 	// 그리기 대기 중 Esc — 「삽입」 단추를 누른 뒤라 포커스가 앱에 있으면 슬라이드 창이 Esc 를 못 받는다
 	useEffect(() => {
@@ -1515,7 +1518,7 @@ function Stage() {
 							<SlideMarks slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} onPin={pinAt} />
 						)}
 						{!preview && !compare && tool === "sketch" && <SketchBoard slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} room={box.h - top - deck.size.h * scale} />}
-						{selInfo && !preview && !compare && tool === "select" && !placing && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
+						{selInfo && !preview && !compare && tool === "select" && !placing && !moving && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
 					</div>
 				)}
 				{/* 눈금자 · 눈금선 · 안내선 — 한 장씩 보기에서만 (이어 보기에는 고칠 쪽 하나가 없다) */}
