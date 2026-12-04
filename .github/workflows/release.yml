@@ -22,6 +22,10 @@ on:
       sha:
         description: 빌드할 커밋. 비우면 고른 ref 의 머리
         required: false
+      macos_only:
+        description: Windows 릴리즈를 게시하지 않고 macOS 서명·공증만 확인
+        type: boolean
+        default: false
 
 # 2026.11.25 : 기본은 읽기만. PR(남의 코드)이 도는 check 에 쓰기 권한을 주지 않고, 릴리즈를 올리는 windows 만 쓴다
 permissions:
@@ -56,13 +60,68 @@ jobs:
       - run: cargo test --lib -- --test-threads 16
         working-directory: src-tauri
 
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ inputs.sha }}" }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri -> target, save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - run: npm ci
+      - if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: node .github/scripts/set-version.mjs
+      - name: macOS 설치 이미지 빌드
+        env:
+          APPLE_CERTIFICATE: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && secrets.APPLE_TEAM_ID || '' }}
+          REQUIRE_APPLE_SIGNING: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          if [[ "$REQUIRE_APPLE_SIGNING" != true ]]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            npm run tauri build
+            exit
+          fi
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing Actions secret: $name"
+              exit 1
+            fi
+          done
+          npm run tauri build
+          dmg=(src-tauri/target/release/bundle/dmg/*.dmg)
+          codesign --verify --strict "${dmg[0]}"
+          mount_dir=$(mktemp -d)
+          hdiutil attach "${dmg[0]}" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir"; rmdir "$mount_dir"' EXIT
+          app="$mount_dir/Decko.app"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Decko-macOS-arm64
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
   # 2026.12.02 : check 를 기다리지 않고 함께 돈다(4분 단축). automerge 가 부를 때는 PR 에서 같은 검사를 이미 통과했다.
   #              병합 사이 main 이 앞서 나가 병합 결과가 깨졌으면 릴리즈는 나가고 check 만 빨갛게 남는다
   windows:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.macos_only)
     runs-on: windows-latest
     permissions:
       contents: write
+    outputs:
+      release_id: ${{ steps.publish.outputs.releaseId }}
     env:
       HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
       # 낼 판의 태그. automerge 는 입력으로 넘기고, 태그 push 는 그 태그. 둘 다 없으면 빈 값(tauri.conf.json 판으로 낸다)
@@ -91,6 +150,7 @@ jobs:
         if: env.HAS_KEY != 'true'
         run: echo "::notice::TAURI_SIGNING_PRIVATE_KEY 비밀값이 없어 빌드 · 업로드를 건너뛴다"
       - uses: tauri-apps/tauri-action@v0
+        id: publish
         if: env.HAS_KEY == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -113,3 +173,25 @@ jobs:
         run: |
           top=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           if [ -n "$top" ]; then gh release edit "$top" -R "$GITHUB_REPOSITORY" --latest; fi
+
+  publish_macos:
+    needs: [macos, windows]
+    if: needs.windows.outputs.release_id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Decko-macOS-arm64
+          path: macos-release
+      - name: Windows와 같은 릴리스에 DMG 추가
+        working-directory: macos-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.windows.outputs.release_id }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .tag_name)
+          dmg=(Decko_*_aarch64.dmg)
+          sha256sum "${dmg[0]}" > "${dmg[0]}.sha256"
+          gh release upload "$tag" "${dmg[0]}" "${dmg[0]}.sha256" --repo "$GITHUB_REPOSITORY"

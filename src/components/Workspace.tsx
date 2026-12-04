@@ -963,9 +963,17 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 		const v = d && i >= 0 ? hfOf(d, i) : null;
 		return v ? `${v.date ?? ""}\n${v.num ?? ""}\n${v.footer ?? ""}` : "";
 	});
+	// 서식(.css)만 바뀌어도 다시 굽는다. 쪽 파일이 그대로라 rev 가 안 바뀌어, 서식 「변형」이나 Claude 가 theme.css 만 고치면 쪽 목록이 옛 색으로 남았다 (2026.12.03).
+	// 쪽 rev 처럼 잠잠해진 뒤 한 번만 (변형을 잇달아 누르는 동안 굽지 않게)
+	const cssNow = useDeck((s) => s.cssRev);
+	const [css, setCss] = useState(cssNow);
+	useEffect(() => {
+		const h = setTimeout(() => setCss(cssNow), 350);
+		return () => clearTimeout(h);
+	}, [cssNow]);
 	const bw = width > 0 ? bakeWidth(width) : 0;
 	const slot = `${id}|${p.file}|${p.revHash ?? ""}`;
-	const key = !bw ? null : `${rev}|${digest(layer)}|${digest(hf)}|${bw}`;
+	const key = !bw ? null : `${rev}|${css}|${digest(layer)}|${digest(hf)}|${bw}`;
 	const shot = useThumbs((s) => s.shots[slot]);
 	const fresh = !!shot && shot.key === key;
 	// 구울 자리를 받은 동안만 슬라이드 창을 띄운다. done — 받은 자리를 돌려주기
@@ -973,12 +981,21 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 	const done = useRef<() => void>(() => {});
 	useEffect(() => {
 		if (!near || !key || fresh || !p.file) return;
-		return takeSlot((release) => { done.current = release; setBaking(true); });
+		const stop = takeSlot((release) => { done.current = release; setBaking(true); });
+		// 열쇠가 바뀌면 지난 굽기를 걷는다. 새 자리를 받으면 다시 띄운다
+		return () => { stop(); setBaking(false); };
 	}, [near, key, fresh, p.file]);
 	useEffect(() => () => done.current(), []);
-	const finish = () => { setBaking(false); done.current(); done.current = () => {}; };
+	// mine — 그 굽기가 받았던 자리. 굽는 사이 열쇠가 바뀌어 새 굽기가 자리를 받았으면 지난 굽기는 새 굽기를 걷지 않는다.
+	// 2026.12.03 : 전에는 지난 굽기가 끝나며 새 굽기의 창과 자리까지 걷어, 다음 편집까지 쪽 그림이 옛 모습으로 멈춰 있었다
+	const finish = (mine: () => void) => {
+		mine();
+		if (done.current !== mine) return;
+		setBaking(false);
+		done.current = () => {};
+	};
 	const bake = (win: Window) => {
-		const want = key!;
+		const want = key!, mine = done.current;
 		void (async () => {
 			try {
 				// 층은 이 쪽 창이 따로 읽어 늦게 깔 수 있다 — 구울 그림에 들어가게 먼저 깔고 기다린다
@@ -990,7 +1007,7 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 				keepLive(r?.live, live.gen);
 				if (r?.data) await putShot(slot, want, r.data);
 			} catch { /* 굽지 못하면 지난 그림을 그대로 둔다 — 다음에 쪽이 바뀌면 다시 굽는다 */ }
-			finally { finish(); }
+			finally { finish(mine); }
 		})();
 	};
 	if (!p.file) return <div ref={ref} style={{ position: "absolute", inset: 0 }}><LockedSlide width={width} height={(width * p.h) / p.w} /></div>;
@@ -1000,7 +1017,7 @@ function ThumbFrame({ sid, ...p }: { sid: string; file: string; w: number; h: nu
 			{/* 굽는 창 — 쪽 목록 자리가 아니라 창 왼쪽 위의 굽는 자리(bakeHost)에 보이지 않게 띄운다.
 			    목록에서 화면 밖에 있는 쪽 자리에 두면 브라우저가 그 창의 그리기(rAF)를 멈춰 「다 그렸다」(settle) 답이 시한(3초)까지 오지 않았다 (2026.12.02 실측: 보이는 쪽 0.1초 · 화면 밖 쪽 3초) */}
 			{baking && width > 0 && createPortal(
-				<SlideFrame quiet file={p.file} rev={rev} revHash={p.revHash} w={p.w} h={p.h} width={width} onView={bake} />,
+				<SlideFrame key={key} quiet file={p.file} rev={rev} revHash={p.revHash} w={p.w} h={p.h} width={width} onView={bake} />,
 				bakeHost(),
 			)}
 		</div>

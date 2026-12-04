@@ -1339,7 +1339,8 @@ async fn deck(Ax(h): Ax<Arc<Hub>>, axum::extract::Path((key, _)): axum::extract:
 async fn deck_rt(Ax(h): Ax<Arc<Hub>>) -> Response {
 	let mut r = crate::serve(&h.app, "/__rt.js", None).map(Body::from);
 	r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
-	cached(r, false)
+	// 쪽 HTML 이 내용 해시를 단 주소로 부른다 (lib.rs rt_src) — 내용이 바뀌면 주소가 바뀌어 오래 캐시해도 된다
+	cached(r, true)
 }
 
 /// 화면 파일. 설치 판은 앱에 담긴 것, 개발 실행은 Vite(devUrl)로 넘긴다 — 개발 중 고친 화면이 바로 보이게

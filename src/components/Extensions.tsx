@@ -20,7 +20,7 @@ import { useDeck } from "../lib/store";
 import { remote } from "../lib/transport";
 import { Big, type Ctx, Grp, Icon } from "./Ribbon";
 
-const DOCS = "https://github.com/a7garden/decko/blob/main/docs/extensions.md";
+const DOCS = "https://github.com/deckoparty/decko/blob/main/docs/extensions.md";
 /** 명령에 그림을 주지 않았을 때: 퍼즐 조각 */
 const PIECE = "M3 4.5h3a1.5 1.5 0 1 1 3 0h3v3a1.5 1.5 0 1 1 0 3v3H9a1.5 1.5 0 1 0-3 0H3v-3a1.5 1.5 0 1 0 0-3z";
 

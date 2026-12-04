@@ -58,11 +58,18 @@ pub struct Where {
 #[tauri::command(async)]
 pub fn vcs_where(dir: String) -> Res<Where> {
 	let d = Path::new(&dir);
-	let common = run(d, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+	// 2026.12.03 : git 셋을 한꺼번에 띄운다. 덱을 열 때 화면이 뜨기 전에 기다리는 일이라, 하나씩 띄우면 git 한 번(이 PC 에서 약 45ms)의 세 배를 기다렸다.
+	// origin 은 덱 폴더에서 묻는다 — 가지 작업 폴더도 줄기 저장소의 설정을 함께 쓴다
+	let (common, head, origin) = std::thread::scope(|s| {
+		let head = s.spawn(|| run(d, &["symbolic-ref", "--short", "-q", "HEAD"]).ok());
+		let origin = s.spawn(|| run(d, &["remote", "get-url", "origin"]).ok().filter(|s| !s.is_empty()));
+		let common = run(d, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+		(common, head.join().ok().flatten(), origin.join().ok().flatten())
+	});
+	let common = common?;
 	let main = Path::new(common.trim()).parent().ok_or("덱 폴더를 찾지 못했다")?.to_path_buf();
-	let sian = run(d, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().and_then(|b| b.strip_prefix(SIAN).map(String::from));
+	let sian = head.and_then(|b| b.strip_prefix(SIAN).map(String::from));
 	let name = sian.as_deref().and_then(|id| conf(&main, id, "description"));
-	let origin = run(&main, &["remote", "get-url", "origin"]).ok().filter(|s| !s.is_empty());
 	Ok(Where { main: main.to_string_lossy().into(), sian, name, origin })
 }
 

@@ -257,7 +257,7 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	let path = percent_decode(raw);
 	let path = path.trim_start_matches('/');
 	if path == "__rt.js" {
-		return ok("text/javascript", RUNTIME_JS.as_bytes().to_vec());
+		return forever(ok("text/javascript", RUNTIME_JS.as_bytes().to_vec()));
 	}
 	let (head, rel) = path.split_once('/').unwrap_or((path, ""));
 	let (id, rev) = match head.split_once('@') {
@@ -285,6 +285,10 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 	};
 	let Some(mut bytes) = bytes else { return status(StatusCode::NOT_FOUND) };
 	let mime = mime_of(rel);
+	// 지난 판(<id>@<커밋>)의 파일은 커밋으로 내용이 정해져 바뀌지 않는다. 오래 캐시해 판 비교가 파일마다 git 을 다시 띄우지 않게 (2026.12.03).
+	// 비교 중에는 고칠 때마다 모든 쪽의 지난 판을 다시 견주고(store refreshCompare), 비교 렌즈 · 지난 판 미리보기도 같은 파일을 거듭 읽는다.
+	// HTML 은 빼고 늘 새로 내준다: 붙인 런타임 주소(rt_src)가 앱 판마다 달라, 캐시에 남은 옛 쪽이 업데이트 뒤에 옛 런타임을 부른다
+	let hold = |r: Response<Vec<u8>>| if rev.is_some() { forever(r) } else { r };
 	// 라이브 요소 — 슬라이드 안 <iframe src="../live/…"> 로 들어가는 웹 문서. 스크립트가 돈다 (2026.12.02)
 	if mime == "text/html" && is_live(rel) {
 		let mut r = ok(mime, inject_live(&bytes));
@@ -303,7 +307,7 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 		hd.insert("Referrer-Policy", tauri::http::HeaderValue::from_static("no-referrer"));
 		return r;
 	}
-	if mime.starts_with("font/") { keep(ok(mime, bytes)) } else { ok(mime, bytes) }
+	hold(if mime.starts_with("font/") { keep(ok(mime, bytes)) } else { ok(mime, bytes) })
 }
 
 /// 글꼴 · 내장 그래픽 라이브러리는 잠깐 캐시해도 된다 (2026.12.02).
@@ -313,6 +317,24 @@ fn serve(app: &tauri::AppHandle, raw: &str, range: Option<&str>) -> Response<Vec
 fn keep(mut r: Response<Vec<u8>>) -> Response<Vec<u8>> {
 	r.headers_mut().insert("Cache-Control", tauri::http::HeaderValue::from_static("max-age=600"));
 	r
+}
+
+/// 런타임은 내용 해시를 주소에 달아(rt_src) 내용이 바뀌면 주소도 바뀐다. 그래서 오래 캐시해도 옛 판이 남지 않는다 (2026.12.03).
+/// no-store 일 때는 쪽 창을 열 때마다(무대 · 쪽 목록 그림 · 굽기) 561KB 를 다시 받고 다시 컴파일했다. 쪽 30장 덱을 열면 17MB 였다.
+/// 캐시에 남아야 웹뷰가 컴파일한 코드도 재사용한다
+fn forever(mut r: Response<Vec<u8>>) -> Response<Vec<u8>> {
+	r.headers_mut().insert("Cache-Control", tauri::http::HeaderValue::from_static("public, max-age=31536000, immutable"));
+	r
+}
+
+/// 런타임 주소. 해시는 처음 한 번만 센다
+pub(crate) fn rt_src() -> &'static str {
+	static SRC: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+	SRC.get_or_init(|| {
+		use sha2::{Digest, Sha256};
+		let h = Sha256::digest(RUNTIME_JS.as_bytes());
+		format!("/__rt.js?v={}", h[..6].iter().map(|b| format!("{b:02x}")).collect::<String>())
+	})
 }
 
 /// 슬라이드 문서 정책. connect 는 로컬 덱(`'self' data: blob:`)과 협업(`'none'`)만 다르다.
@@ -358,7 +380,7 @@ fn inject_live(html: &[u8]) -> Vec<u8> {
 /// 직접 편집으로 다시 쓸 때도 섞여 들어가지 않게. nonce 는 이 응답의 CSP 와 같다.
 fn inject_runtime(html: &[u8], nonce: &str) -> Vec<u8> {
 	let text = String::from_utf8_lossy(html);
-	let tag = format!(r#"<script nonce="{nonce}" src="/__rt.js"></script>"#);
+	let tag = format!(r#"<script nonce="{nonce}" src="{}"></script>"#, rt_src());
 	let lower = text.to_ascii_lowercase();
 	match lower.rfind("</body>") {
 		Some(at) => format!("{}{}{}", &text[..at], tag, &text[at..]).into_bytes(),
@@ -558,7 +580,8 @@ mod slide_policy {
 	fn only_the_runtime_script_is_allowed() {
 		let html = inject_runtime(b"<!doctype html><body><script>parent.postMessage(1)</script></body>", "abc");
 		let s = String::from_utf8(html).unwrap();
-		assert!(s.contains("<script nonce=\"abc\" src=\"/__rt.js\"></script></body>"));
+		assert!(s.contains(&format!("<script nonce=\"abc\" src=\"{}\"></script></body>", rt_src())));
+		assert!(rt_src().starts_with("/__rt.js?v=") && rt_src().len() == "/__rt.js?v=".len() + 12, "런타임 주소에 내용 해시가 붙는다");
 		assert!(s.contains("<script>parent.postMessage(1)</script>"), "쪽 글의 스크립트 태그는 지우지 않는다. CSP 가 실행을 막는다");
 		let csp = slide_csp("'self' data: blob:", "abc");
 		assert!(csp.starts_with("script-src 'nonce-abc'"));

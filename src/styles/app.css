@@ -109,28 +109,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .crumb .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; field-sizing: content; min-width: 4ch; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; user-select: text; }
 .crumb .title:focus { background: var(--raise-2); outline: none; }
 .stamp { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
-.titlebar .center { display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; }
-/* 마스코트 (Mascot.tsx · 2026.12.03): 앱 아이콘의 도마뱀. 눈 · 몸 기울기는 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다 */
-.mascot { flex: none; display: grid; place-items: center; width: 42px; height: 32px; border-radius: var(--r-ctl); color: #f9543b; }
+.titlebar .center { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 0 12px; }
+/* 마스코트 (Mascot.tsx · 2026.12.03): 처음 화면 왼쪽 위의 앱 아이콘 도마뱀. 눈은 스크립트가 transform 으로 옮기고, 여기서는 그 움직임을 부드럽게 잇는다.
+   작고 단순하게: 눈 따라가기 · 깜빡임 · 누를 때 눈웃음만. 몸 기울기 · 뛰기 · 꼬리 흔들기 · 작업 중 몸짓은 걷었다(거슬렸다) */
+.mascot { flex: none; display: grid; place-items: center; width: 28px; height: 26px; border-radius: var(--r-ctl); }
 .mascot:hover { background: var(--raise-2); }
 .mascot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.mascot svg { overflow: visible; }
-.mascot .m-lean, .mascot .m-squash { transform-box: fill-box; transform-origin: 50% 100%; }
-.mascot .m-lean { transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
-.mascot .m-look { transition: transform 0.12s ease-out; }
+.mascot svg { display: block; transition: transform 0.1s ease-out; }
+.mascot:active svg { transform: scale(0.9); }
+.mascot .m-look { transition: transform 0.25s ease-out; }
 .mascot .m-eyes rect { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.06s; }
 .mascot.blink .m-eyes rect { transform: scaleY(0.12); }
-.mascot .m-tail { transform-box: view-box; transform-origin: 84px 74px; }
-.mascot:hover .m-tail { animation: m-wag 0.32s ease-in-out infinite alternate; }
-.mascot:hover .m-svg { animation: m-hop 0.4s ease-out; }
-/* Claude 가 작업 중이면 들썩이며 두리번거린다 */
-.mascot.busy .m-svg { animation: m-bob 0.9s ease-in-out infinite; }
-.mascot.busy .m-scan { animation: m-scan 2.2s ease-in-out infinite; }
-.mascot.busy .m-tail { animation: m-wag 0.45s ease-in-out infinite alternate; }
-@keyframes m-wag { from { transform: rotate(-14deg); } to { transform: rotate(16deg); } }
-@keyframes m-hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-3px); } 70% { transform: translateY(0.5px); } }
-@keyframes m-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-@keyframes m-scan { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .titlebar .center .crumb { gap: 4px; }
 .titlebar .center .crumb .title { flex: 0 1 auto; }
 .stamp b { color: var(--text); font-weight: 600; }
@@ -553,6 +542,10 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
    들어오는 쪽은 tr-<이름>, 나가는 쪽은 tr-<이름>-out. 나가는 쪽이 움직여야 하는 것(벗기기 · 나누기 안쪽)은 나가는 쪽을 위에 둔다(.top) */
 .show-layer { position: absolute; inset: 0; }
 .show-layer.top { z-index: 2; }
+/* 새 쪽 창이 다 그려질 때까지 (Show.tsx waiting): 전환 없으면 새 층을 투명하게 두어 앞 쪽이 보이고, 전환이 있으면 첫 그림에 멈춰 둔다.
+   투명(opacity)이어야 창이 계속 그려져 「다 그렸다」 답이 온다 */
+.show-layer.show-wait { opacity: 0; }
+.show-sheet.tr-wait .show-layer { animation-play-state: paused; }
 .show-layer[class*="tr-"] { animation-duration: var(--tr, 0.7s); animation-fill-mode: both; animation-timing-function: ease-in-out; }
 .show-layer.tr-fade, .show-layer.tr-morph-fade { animation-name: tr-fade; animation-timing-function: linear; }
 .show-layer.tr-push, .show-layer.tr-cover { animation-name: tr-from-right; }
@@ -1529,6 +1522,9 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
    2026.12.02 : 그 왼쪽에 즐겨찾기 별 · 미리보기 왼쪽 위에 고르기 동그라미. 별을 단 카드는 별이 늘 보인다 */
 .deck-item { position: relative; min-width: 0; }
 .deck-item > .deck-card { width: 100%; }
+/* 여는 중인 카드 — 작업 화면이 뜰 때까지 미리보기 테를 강조색으로 (flows.ts useOpening) */
+.deck-item.opening .dthumb { outline: 1.5px solid var(--accent); }
+.home:has(.deck-item.opening) { cursor: progress; }
 /* 별이 맨 바깥 모서리 — 즐겨찾기한 카드는 별만 늘 보이는데, 「⋯」 옆 자리면 마우스를 떼었을 때 모서리에서 한 칸 들어가 떠 보였다 (2026.12.03) */
 .deck-item .corner { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: row-reverse; gap: 4px; }
 .deck-item .corner > button { width: 28px; height: 24px; border-radius: var(--r-ctl); background: var(--raise); border: 1px solid var(--hair); color: var(--dim); line-height: 1; display: grid; place-items: center; opacity: 0; transition: opacity 0.12s; }

@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: 보안 문제 · Security vulnerability
-    url: https://github.com/a7garden/decko/security/advisories/new
+    url: https://github.com/deckoparty/decko/security/advisories/new
     about: 보안 문제는 공개 이슈 말고 비공개 보고로 알려 주세요

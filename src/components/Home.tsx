@@ -27,7 +27,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { IMPORT_EXT, type ImportKind, importAny, startNew } from "../lib/flows";
+import { IMPORT_EXT, type ImportKind, importAny, startNew, useOpening } from "../lib/flows";
 import { withOld } from "../lib/legacy";
 import { useT } from "../lib/i18n";
 import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
@@ -42,8 +42,11 @@ import Snow from "./Snow";
 export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) => void }) {
 	const t = useT();
 	// 고른 엔진(Claude Code · Codex · Gemini)이 있는지 — 설정의 경로(비면 저절로 찾기)로 한 번 본다. 엔진 · 경로를 고치면 다시
-	const s = useSettings((x) => x.s);
-	const { engine, claudePath } = engineRun(s);
+	// 쓰는 칸만 고른다 — 설정 전체를 보면 다른 설정 하나를 고칠 때마다 처음 화면 · 카드 목록 전체가 다시 그려졌다 (2026.12.03)
+	const engine = useSettings((x) => engineRun(x.s).engine);
+	const claudePath = useSettings((x) => engineRun(x.s).claudePath);
+	const template = useSettings((x) => x.s.template);
+	const templates = useSettings((x) => x.s.templates);
 	const [noClaude, setNoClaude] = useState(false);
 	useEffect(() => {
 		let on = true;
@@ -51,11 +54,12 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 		return () => { on = false; };
 	}, [claudePath, engine]);
 	const busy = useDeck((x) => x.busy);
+	const opening = useOpening((x) => !!x.path);
 	const { items, inLib, reload } = useLibItems();
 	// 이번에 만들 덱의 템플릿 — 처음엔 설정의 「새 덱」 템플릿. 여기서 바꿔도 설정은 그대로 둔다
-	const [tpl, setTpl] = useState(s.template);
+	const [tpl, setTpl] = useState(template);
 	// 지운 템플릿을 골라 두었으면 설정의 것으로
-	const pick = s.templates.some((x) => x.id === tpl) ? tpl : s.template;
+	const pick = templates.some((x) => x.id === tpl) ? tpl : template;
 	// 초대 링크 대화 상자 — null 이면 닫힘, 글이 있으면 그 링크로 바로 참여 (입력칸 밖 Ctrl+V)
 	const [join, setJoin] = useState<string | null>(null);
 	useInvitePaste(setJoin);
@@ -82,7 +86,7 @@ export default function Home({ onSettings }: { onSettings?: (tab?: SettingsTab) 
 
 	return (
 		<main className="home">
-			{busy && <div className="progress-line" />}
+			{(busy || opening) && <div className="progress-line" />}
 			<Snow />
 			<Library items={items} inLib={inLib} reload={reload}
 				side={<OpenActs engine={ENGINE_NAME[engine].split(" ")[0]} onImport={pickImport} onJoin={() => setJoin("")} />}

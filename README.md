@@ -6,7 +6,7 @@
 
 **AI 에이전트와 함께 만드는 발표 자료**
 
-[내려받기](https://github.com/a7garden/decko/releases/latest) &nbsp;·&nbsp; [사용 설명서](docs/guide.md) &nbsp;·&nbsp; [업데이트 내역](CHANGELOG.md)
+[내려받기](https://decko.party/) &nbsp;·&nbsp; [사용 설명서](docs/guide.md) &nbsp;·&nbsp; [업데이트 내역](CHANGELOG.md)
 
 <br>
 
@@ -58,7 +58,7 @@
 
 ## 시작하기
 
-1. [최신 버전](https://github.com/a7garden/decko/releases/latest)을 내려받아 설치해요.
+1. [다운로드 페이지](https://decko.party/)에서 내려받아 설치해요. 지난 버전은 [릴리스](https://github.com/deckoparty/decko/releases)에 있어요.
 2. 주제를 적거나 자료 파일을 끌어 놓아요.
 3. <kbd>Ctrl</kbd>+<kbd>E</kbd>로 내보내요.
 
@@ -67,8 +67,14 @@ Windows 10 · 11, [Claude Code](https://claude.com/claude-code), [Git](https://g
 > [!NOTE]
 > ClaudePPT의 새 이름이에요. 업데이트하면 덱과 설정이 그대로 옮겨져요.
 
+### macOS 빌드 (Apple Silicon)
+
+Apple Silicon Mac용으로 공증된 DMG는 [GitHub 릴리스](https://github.com/deckoparty/decko/releases)에서 Windows 설치 파일과 함께 받을 수 있어요. macOS 자동 업데이트는 제공하지 않아요.
+
+직접 빌드하려면 Xcode, Node.js 24 이상, Rust가 설치된 Mac에서 `npm ci` 후 `npm run tauri build`를 실행하세요. 설치 이미지는 `src-tauri/target/release/bundle/dmg/`에 생겨요. GitHub Actions의 `macos_only` 수동 실행은 릴리스에 게시하지 않고 `Decko-macOS-arm64` 아티팩트만 만들어요.
+
 ## 더 알아보기
 
 [사용 설명서](docs/guide.md) · [버전과 브랜치](docs/history.md) · [PPTX 내보내기](docs/pptx.md) · [움직이는 슬라이드](docs/web.md) · [공유](docs/sharing.md) · [터미널에서 쓰기](docs/claude-code.md) · [추가 기능](docs/extensions.md)
 
-버그와 제안은 [이슈](https://github.com/a7garden/decko/issues)로 알려 주세요. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 보안 문제는 [SECURITY.md](SECURITY.md)에 있어요. [MIT 라이선스](LICENSE)
+버그와 제안은 [이슈](https://github.com/deckoparty/decko/issues)로 알려 주세요. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 보안 문제는 [SECURITY.md](SECURITY.md)에 있어요. [MIT 라이선스](LICENSE)

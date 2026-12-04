@@ -37,7 +37,7 @@ import {
 import { readDeck, writeDeck } from "../lib/deck";
 import { maybeSeed } from "../lib/samples";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
-import { homeFolder, openAny } from "../lib/flows";
+import { homeFolder, openAny, useOpening } from "../lib/flows";
 import { ask as askFrame, onFrame, SLIDE_SANDBOX } from "../lib/frames";
 import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
@@ -59,39 +59,49 @@ const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSO
 const setCatalog = (fn: (c: Catalog) => Catalog) => useSettings.getState().set((s) => ({ ...s, catalog: fn(s.catalog) }));
 const titleOf = (it: { dir: string; deck: any }): string => it.deck?.title || it.dir.split(/[\\/]/).pop()!;
 
+/** 마지막으로 읽은 목록 — 처음 화면에 돌아오면 이것부터 보이고 뒤에서 새로 읽는다 */
+let lastLib: { items: LibItem[]; inLib: Set<string> } | null = null;
+
 /** 저장 폴더의 덱 + 그 밖에서 최근에 열었거나 폴더 · 즐겨찾기에 넣은 덱. items 가 null 이면 아직 읽는 중.
  *  폴더 · 즐겨찾기가 바뀌어도 다시 읽지 않는다 — 넣을 수 있는 덱은 이미 목록에 있는 덱뿐이고, 별표 하나에 저장 폴더 전체를 다시 읽지 않게 */
 export function useLibItems() {
-	const s = useSettings((x) => x.s);
-	const [items, setItems] = useState<LibItem[] | null>(null);
+	// 설정 전체가 아니라 쓰는 칸만 — 다른 설정을 고칠 때마다 처음 화면 전체가 다시 그려지지 않게
+	const library = useSettings((x) => x.s.library);
+	const recent = useSettings((x) => x.s.recent);
+	// 지난번 목록부터 보인다. 덱을 닫고 돌아올 때마다 빈 카드 자리에서 다시 채워지며 화면이 출렁이지 않게 (2026.12.03)
+	const [items, setItems] = useState<LibItem[] | null>(lastLib?.items ?? null);
 	// 저장 폴더 안의 덱 — 폴더를 읽어 늘 다시 뜨므로 「목록에서 제거」를 주지 않는다 (치우려면 휴지통)
-	const [inLib, setInLib] = useState<Set<string>>(new Set());
+	const [inLib, setInLib] = useState<Set<string>>(lastLib?.inLib ?? new Set());
 	const [tick, setTick] = useState(0);
 	useEffect(() => {
 		let on = true;
 		(async () => {
 			const show = async (list: { dir: string; deck: unknown; modified: number }[]) => {
 				const seen = new Set(list.map((l) => keyOf(l.dir)));
-				const extra: LibItem[] = [];
-				for (const d of [...s.recent, ...knownDirs(useSettings.getState().s.catalog)]) {
+				const dirs: string[] = [];
+				for (const d of [...recent, ...knownDirs(useSettings.getState().s.catalog)]) {
 					if (seen.has(keyOf(d))) continue;
 					seen.add(keyOf(d));
-					try { extra.push({ dir: d, deck: JSON.parse(await api.readText(d, "deck.json")), modified: 0 }); } catch {}
+					dirs.push(d);
 				}
+				// 저장 폴더 밖 덱은 함께 읽는다 (하나씩 기다리면 덱 수만큼 늦었다)
+				const read = await Promise.all(dirs.map((d) => api.readText(d, "deck.json").then((t) => ({ dir: d, deck: JSON.parse(t), modified: 0 }) as LibItem, () => null)));
+				const extra = read.filter((x): x is LibItem => !!x);
 				if (!on) return;
-				setInLib(new Set(list.map((l) => keyOf(l.dir))));
-				setItems([...list, ...extra]);
+				lastLib = { items: [...list, ...extra], inLib: new Set(list.map((l) => keyOf(l.dir))) };
+				setInLib(lastLib.inLib);
+				setItems(lastLib.items);
 			};
-			let lib = await api.library(s.library).catch(() => []);
+			let lib = await api.library(library).catch(() => []);
 			// 있는 목록을 먼저 보여 준다. 샘플을 까는 동안 처음 화면이 빈 채로 기다리지 않게
 			await show(lib);
 			// 처음 설치면 샘플 덱을 깔고 다시 읽는다 (samples.ts)
 			if (!on || remote || !await maybeSeed(lib.length)) return;
-			lib = await api.library(s.library).catch(() => []);
+			lib = await api.library(library).catch(() => []);
 			await show(lib);
 		})();
 		return () => { on = false; };
-	}, [s.library, s.recent, tick]);
+	}, [library, recent, tick]);
 	const reload = useCallback(() => setTick((n) => n + 1), []);
 	// 공유 흔적 채우기 (2026.12.03): 덱마다 둔 초대 장부에서 함께 쓴 사람을 읽어 공유 기록(catalog hosted)에 더한다.
 	// 이 기능 전에 공유한 덱도 표시되게. 새로 알게 된 것이 없으면 설정을 쓰지 않는다
@@ -194,9 +204,9 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	// 공유: 지금 공유하는 덱(앱에 하나) · 이 PC 에서 공유한 적 있는 덱 수. 목록을 읽기 전에는 기록 수로 (왼쪽 항목이 깜빡이지 않게)
 	const live = useLiveShare();
 	const isLive = (dir: string) => !!live && keyOf(live.dir) === keyOf(dir);
-	// 지금 공유 중인 것은 기록이 아직 없어도(이 기능 전에 켠 공유) 내가 공유한 덱이다
-	const isHosted = (dir: string) => !!hostedOf(c, dir) || isLive(dir);
-	const hostedN = items ? items.filter((it) => isHosted(it.dir)).length : Object.keys(c.hosted).length;
+	// 「공유 덱 › 내가 공유함」은 지금 공유 중인 덱만 (2026.12.03 · 사용자: 공유를 닫은 덱이 공유 덱에 남아 있었다).
+	//   공유한 기록(hosted)은 지우지 않는다 — 모든 덱 카드의 함께 쓴 사람 표시 · 「공유 표시 지우기」가 그대로 쓴다
+	const hostedN = items ? items.filter((it) => isLive(it.dir)).length : live ? 1 : 0;
 	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 덱으로
 	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared && !hostedN ? { k: "all" } : view;
 	const toggleOpen = (id: string, on?: boolean) => setOpen((o) => {
@@ -244,14 +254,14 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 		if (v.k === "starred") return isStarred(c, it.dir);
 		if (v.k === "unfiled") return !f;
 		if (v.k === "folder") return f === v.id;
-		if (v.k === "shared") return isHosted(it.dir);
+		if (v.k === "shared") return isLive(it.dir);
 		return true;
 	};
 	const needle = q.trim().toLowerCase();
 	const filtered = items ? items.filter((it) => inView(it) && (!needle || titleOf(it).toLowerCase().includes(needle))) : null;
-	// 내가 공유함은 지금 공유 중인 것이 먼저, 그다음 최근에 공유한 차례: 정렬 고르기는 이 보기에 없다
+	// 내가 공유함은 지금 공유 중인 덱뿐이라 정렬 고르기는 이 보기에 없다
 	const shown = !filtered ? null
-		: v.k === "shared" ? [...filtered].sort((a, b) => +isLive(b.dir) - +isLive(a.dir) || (hostedOf(c, b.dir)?.at ?? 0) - (hostedOf(c, a.dir)?.at ?? 0))
+		: v.k === "shared" ? filtered
 		: sorted(filtered, c.sort, recent);
 	const subfolders = v.k === "folder" ? childrenOf(c, v.id) : [];
 	const picked = (shown ?? []).filter((it) => sel.has(keyOf(it.dir)));
@@ -855,6 +865,7 @@ function DeckCard(p: {
 	onRename: () => void; onRenamed: (title: string) => void; onDrag: (e: React.PointerEvent) => void;
 }) {
 	const { it, t } = p;
+	const opening = useOpening((x) => x.path === it.dir);
 	const title = titleOf(it);
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
@@ -880,7 +891,7 @@ function DeckCard(p: {
 		</span>
 	);
 	return (
-		<div className={"deck-item" + (p.selected ? " sel" : "") + (p.selecting ? " selecting" : "") + (p.lifting ? " lifting" : "") + (p.starred ? " starred" : "") + (p.live ? " live" : "")}
+		<div className={"deck-item" + (p.selected ? " sel" : "") + (p.selecting ? " selecting" : "") + (p.lifting ? " lifting" : "") + (p.starred ? " starred" : "") + (p.live ? " live" : "") + (opening ? " opening" : "")} aria-busy={opening || undefined}
 			onContextMenu={p.onMenu} onPointerDown={p.onDrag}>
 			{/* 이름 바꾸는 동안은 단추가 아니다 — 단추 안의 입력칸은 누를 때마다 덱을 연다 */}
 			{p.renaming ? (

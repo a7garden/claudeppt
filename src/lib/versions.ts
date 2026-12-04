@@ -28,7 +28,10 @@ export interface VersionDiff {
 	theme: boolean;
 }
 
-const RT = '<script src="/__rt.js"></script>';
+// 2026.12.03 : 런타임 태그에 nonce · 내용 해시가 붙어(lib.rs inject_runtime) 글자 그대로 찾던 것이 맞지 않았다.
+//              그동안 판 비교가 모든 쪽을 「바뀜」으로 보였고, 「이 쪽만 되돌리기」가 런타임 태그를 쪽 파일에 써 넣었다
+// g : 그동안 써 넣어진 옛 태그도 함께 뗀다
+const RT = /<script nonce="[^"]*" src="\/__rt\.js[^"]*"><\/script>/g;
 const stripRt = (html: string) => html.replace(RT, "");
 
 /** 지난 판의 파일 글. 그 판에 없으면 null */
