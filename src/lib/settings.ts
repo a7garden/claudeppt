@@ -58,6 +58,8 @@ export interface Template {
 	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/source/original.pptx · 장표 폴더로 풀어 둠)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
 	 *  색 · 글꼴만 뽑는 「파일에서 추가」로는 원본 배치가 남지 않았다. 앱 데이터 폴더 기준 상대 경로 */
 	original?: string;
+	/** 쪽 크기 px — 없으면 16:9(1280 × 720). 이력서 같은 세로 문서는 A4 세로 794 × 1123 (2026.12.04). 새 덱의 deck.size 가 된다 */
+	size?: { w: number; h: number };
 }
 
 /** 초대 링크를 내주는 길 — app: 앱끼리(p2p.rs) · office: 같은 사무실 망 브라우저(collab_lan) · internet: 어디서나 브라우저(tunnel.rs) */
@@ -158,6 +160,8 @@ export function normalizeTemplate(x: any): Template {
 	if (typeof t.master !== "string" || !/<section/i.test(t.master)) delete t.master;
 	t.starter = Array.isArray(x?.starter) ? x.starter.filter((p: any) => typeof p?.title === "string" && typeof p?.html === "string" && /<section/i.test(p.html)).slice(0, 40).map((p: any) => ({ title: p.title.slice(0, 80), html: p.html })) : undefined;
 	if (!t.starter?.length) delete t.starter;
+	if (!(t.size && Number.isFinite(+t.size.w) && Number.isFinite(+t.size.h) && +t.size.w >= 200 && +t.size.h >= 200 && +t.size.w <= 4000 && +t.size.h <= 4000)) delete t.size;
+	else t.size = { w: Math.round(+t.size.w), h: Math.round(+t.size.h) };
 	if (typeof t.original !== "string" || !/^templates\/[\w-]+\/(source\/)?original\.pptx$/.test(t.original)) delete t.original;
 	return t;
 }
