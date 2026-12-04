@@ -101,7 +101,13 @@ export interface Settings {
 	sampleEdits: Record<string, Partial<Template>>;
 	/** 처음 설치 샘플 덱을 이미 다뤘는지 (samples.ts · 2026.12.03). 켜진 뒤로는 저장 폴더가 비어도 다시 깔지 않는다 */
 	samples: boolean;
+	/** 새 덱의 만들 방향 기본값 (2026.12.04). 처음 화면에서 새 덱마다 바꿀 수 있고, 덱이 생긴 뒤에는 덱 메뉴에서 바꾼다 (deck.json target) */
+	target: DeckTarget;
+	/** 처음 설정(Onboarding.tsx)을 마쳤거나 건너뛰었는지. 설정 파일이 없던 처음 설치에서만 false 로 시작한다 */
+	onboarded: boolean;
 }
+/** 만들 방향. pptx: PowerPoint 에서 고칠 덱 · web: 앱 화면 · HTML 로 보일 덱 (prompt.ts targetRules) */
+export type DeckTarget = "pptx" | "web";
 export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
 /** 화면에 보이는 엔진 이름 */
@@ -173,6 +179,8 @@ export const DEFAULTS: Settings = {
 	catalog: EMPTY_CATALOG,
 	sampleEdits: {},
 	samples: false,
+	target: "pptx",
+	onboarded: false,
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -214,6 +222,9 @@ export const merge = (v: any): Settings => {
 			? Object.fromEntries(Object.entries(v.sampleEdits).filter(([k, e]) => /^rec-[\w-]+$/.test(k) && e && typeof e === "object")) as Record<string, Partial<Template>>
 			: {},
 		samples: v?.samples === true,
+		target: v?.target === "web" ? "web" : "pptx",
+		// 처음 설정은 설정 파일이 없을 때(처음 설치)만 띄운다. 이 칸이 없는 옛 설정은 이미 쓰던 사람이라 마친 것으로 본다
+		onboarded: v == null ? false : v.onboarded !== false,
 	};
 };
 

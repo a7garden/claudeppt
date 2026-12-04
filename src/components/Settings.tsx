@@ -104,6 +104,14 @@ function General() {
 				<button className="ghost" onClick={async () => { const p = await open({ directory: true, defaultPath: s.library }); if (typeof p === "string") set((x) => ({ ...x, library: p })); }}>{t("change")}</button>
 			</Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t("libraryNote")}</span></Row>
+			{/* 2026.12.04 : 새 덱의 만들 방향 기본값. 처음 화면에서 새 덱마다 바꾸고, 만든 덱은 덱 메뉴에서 바꾼다 */}
+			<Row k={t("targetDefaultK")}>
+				<Seg value={s.target} options={[{ v: "pptx", label: t("targetPptx") }, { v: "web", label: t("targetWeb") }]} onChange={(target) => set((x) => ({ ...x, target }))} />
+			</Row>
+			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t(s.target === "web" ? "targetWebHint" : "targetPptxHint")}. {t("targetDefaultNote")}</span></Row>
+			<Row k={t("onboardK")}>
+				<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false }))}>{t("onboardAgain")}</button>
+			</Row>
 		</>
 	);
 }

@@ -19,18 +19,19 @@
 //   팀원이 보낸 .deckob 는 「초대 링크로 참여」 창의 「파일로 참여」로 옮겼다. 저장 폴더 밖 덱 폴더는 창에 끌어 놓아 연다.
 //
 //   Home         엔진 확인 · 목록 읽기 · 가져오기 · 초대 링크 · 화면 틀
-//   Composer     새로 만들기(주제 · 자료 · 템플릿)
+//   Composer     새로 만들기(주제 · 자료 · 템플릿 · 만들 방향)
 //   OpenActs     왼쪽 맨 위 — 가져오기 · 초대 링크로 참여
-//   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
+//   TargetChip   이번 새 덱의 만들 방향 (2026.12.04)
+//   ChoiceMenu   갈래 고르기 메뉴. 갈래마다 무엇이 되는지 한 줄 (가져오기 · 만들 방향)
 //   Snow         12월 한 달 은은하게 내리는 눈 (Snow.tsx · 2026.12.03)
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { IMPORT_EXT, type ImportKind, importAny, startNew, useOpening } from "../lib/flows";
 import { withOld } from "../lib/legacy";
 import { useT } from "../lib/i18n";
-import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
+import { type DeckTarget, ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { TAKE_EXT, useAttach } from "../lib/attach";
 import Library, { Ico, ICON, useLibItems } from "./Library";
@@ -120,11 +121,16 @@ function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPi
 	// 템플릿 줄 — null 이면 주제를 따라간다(적으면 펴짐). 칩 · Esc 로 정하면 그 값. 주제가 비거나 새로 적기 시작하면 다시 따라간다
 	const [fold, setFold] = useState<boolean | null>(null);
 	const shown = fold ?? ready;
+	// 이번에 만들 덱의 만들 방향 (2026.12.04). 처음엔 설정의 기본값이다. 템플릿처럼 여기서 바꿔도 설정은 그대로 둔다.
+	// 기본값을 바꾸면(설정 · 처음 설정) 따라간다
+	const defTarget = useSettings((x) => x.s.target);
+	const [target, setTarget] = useState<DeckTarget>(defTarget);
+	useEffect(() => setTarget(defTarget), [defTarget]);
 	const [working, setWorking] = useState(false);
 	const go = async () => {
 		if (working) return;
 		setWorking(true);
-		try { await startNew(brief, pick); } catch (e) { useDeck.getState().notify(String(e), "err"); }
+		try { await startNew(brief, pick, undefined, target); } catch (e) { useDeck.getState().notify(String(e), "err"); }
 		setWorking(false);
 	};
 	const pickMaterial = async () => {
@@ -158,6 +164,7 @@ function Composer({ pick, onPick, used, into, onSettings }: { pick: string; onPi
 						{t("homeAttach")}
 					</button>
 					<TplChip tpl={templates.find((x) => x.id === pick) || templates[0]} open={shown} onToggle={() => setFold(!shown)} />
+					<TargetChip value={target} def={defTarget} onPick={setTarget} />
 					<button className="send" onClick={go} disabled={working}>{ready ? t("start") : t("new")}<kbd>↵</kbd></button>
 				</div>
 				{into && <div className="dest"><Ico d={ICON.folder} />{t("newInto").replace("{path}", into)}</div>}
@@ -196,7 +203,12 @@ function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?:
 					<Ico d={ICON.import} />{t("openPptx")}
 					<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2.5 3.8 5 6.3l2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 				</button>
-				{importOpen && <ImportMenu engine={engine} onPick={(k) => { setImportOpen(false); onImport(k); }} onClose={() => setImportOpen(false)} />}
+				{importOpen && (
+					<ChoiceMenu onClose={() => setImportOpen(false)} onPick={(k) => { setImportOpen(false); onImport(k); }}
+						items={(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => ({
+							k, label: <>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></>, hint: t(IMPORT_HINT[k]).replace("{engine}", engine),
+						}))} />
+				)}
 			</span>
 			<button className={clip ? "has-clip" : undefined} onClick={onJoin} aria-haspopup="dialog" title={clip ? t("joinClipNote") : t("joinClipHint")}>
 				<Ico d={ICON.link} />{t("joinShared")}
@@ -208,16 +220,40 @@ function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?:
 const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc", decko: "importDecko" } as const;
 const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint", decko: "importDeckoHint" } as const;
 
-/** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
- *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
- *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다 */
-function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: ImportKind) => void; onClose: () => void }) {
+/** 만들 방향 칩 (2026.12.04): 이번 새 덱을 PowerPoint 편집 우선으로 만들지, 웹 표현 우선으로 만들지.
+ *  사용자: 「기본 선택일 뿐이니까 새로운 슬라이드 만들 때에도 고를 수 있어야 하고」. 설정의 기본값과 다르게 골랐으면 칩을 강조해 알린다 */
+function TargetChip({ value, def, onPick }: { value: DeckTarget; def: DeckTarget; onPick: (v: DeckTarget) => void }) {
 	const t = useT();
+	const [open, setOpen] = useState(false);
+	const name = t(value === "web" ? "targetWebShort" : "targetPptxShort");
+	return (
+		<span className="import-wrap">
+			<button className={"tpl-chip target-chip" + (open ? " on" : "") + (value !== def ? " changed" : "")} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}
+				aria-label={`${t("targetHead")}: ${name}`} title={`${t("targetHead")}: ${t(value === "web" ? "targetWeb" : "targetPptx")}`}>
+				<span className="nm">{name}</span>
+				<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+			</button>
+			{open && (
+				<ChoiceMenu onClose={() => setOpen(false)} onPick={(v) => { setOpen(false); onPick(v); document.getElementById("brief")?.focus(); }} right
+					items={TARGETS.map((v) => ({ k: v, on: v === value, label: <>{t(v === "web" ? "targetWeb" : "targetPptx")}{v === def && <span className="ext">{t("targetDefault")}</span>}</>, hint: t(v === "web" ? "targetWebHint" : "targetPptxHint") }))} />
+			)}
+		</span>
+	);
+}
+const TARGETS: DeckTarget[] = ["pptx", "web"];
+
+/** 갈래를 고르는 떠 있는 메뉴. 줄마다 이름과 무엇이 되는지 한 줄. 가져오기 · 만들 방향이 함께 쓴다.
+ *  가져오기는 PPTX 만 그대로 옮기고 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
+ *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
+ *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다.
+ *  right 면 단추 오른쪽 끝에 맞춘다 (주제 줄 오른쪽의 칩) */
+function ChoiceMenu<K extends string>({ items, onPick, onClose, right }: { items: { k: K; label: ReactNode; hint: string; on?: boolean }[]; onPick: (k: K) => void; onClose: () => void; right?: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [at, setAt] = useState<{ top: number; left: number } | null>(null);
 	useLayoutEffect(() => {
 		const r = ref.current?.parentElement?.getBoundingClientRect();
-		if (r) setAt({ top: r.bottom + 6, left: r.left });
+		const w = ref.current?.offsetWidth ?? 0;
+		if (r) setAt({ top: r.bottom + 6, left: right ? Math.max(8, r.right - w) : r.left });
 	}, []);
 	useEffect(() => {
 		const k = (e: MouseEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) onClose(); };
@@ -227,15 +263,15 @@ function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: I
 		addEventListener("keydown", esc);
 		addEventListener("scroll", gone, true);
 		addEventListener("resize", onClose);
-		ref.current?.querySelector("button")?.focus();
+		(ref.current?.querySelector<HTMLElement>("button[aria-checked=true]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus();
 		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); removeEventListener("scroll", gone, true); removeEventListener("resize", onClose); };
 	}, [onClose]);
 	return (
 		<div className="pop import-pop" role="menu" ref={ref} style={at ? { position: "fixed", top: at.top, left: at.left } : { visibility: "hidden" }}>
-			{(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => (
-				<button key={k} role="menuitem" onClick={() => onPick(k)}>
-					<b>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></b>
-					<span>{t(IMPORT_HINT[k]).replace("{engine}", engine)}</span>
+			{items.map((x) => (
+				<button key={x.k} role={x.on === undefined ? "menuitem" : "menuitemradio"} aria-checked={x.on} onClick={() => onPick(x.k)}>
+					<b>{x.label}</b>
+					<span>{x.hint}</span>
 				</button>
 			))}
 		</div>

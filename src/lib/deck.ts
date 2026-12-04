@@ -21,7 +21,7 @@ import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type DeckLayout, isBuiltIn, layoutFile } from "./layouts";
 import { MASTER_FILE } from "./layer";
 import type { CompRef } from "./components";
-import { type Settings, type Template, templateOf } from "./settings";
+import { type DeckTarget, type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "decko/1";
 
@@ -418,8 +418,10 @@ export function coverFromLayout(section: string, title: string) {
 	return section.replace(/(<[^>]*\sdata-ph="title"[^>]*>)\s*(<\/)/, (_, open: string, close: string) => `${open}${escapeHtml(title)}${close}`);
 }
 
-export async function createDeck(dir: string, title: string, s: Settings, template?: string): Promise<Deck> {
+export async function createDeck(dir: string, title: string, s: Settings, template?: string, target: DeckTarget = s.target): Promise<Deck> {
 	const tpl = templateOf(s, template);
+	// 만들 방향 (2026.12.04): 처음 화면에서 고른 것, 없으면 설정의 기본값. deck.json 에는 web 일 때만 적는다(없으면 PowerPoint 편집 우선)
+	const aim = target === "web" ? { target: "web" as const } : {};
 	// 원본 그대로 들인 템플릿 — 보관해 둔 PPTX 를 가져오기와 같은 길로 들여 원본 쪽 · 배치 · 그림을 그대로 쓴다 (2026.12.03).
 	// 보관 파일이 없으면(지웠거나 다른 PC 에서 옮겨 온 설정) 아래 보통 길로 만든다
 	if (tpl.original) {
@@ -429,6 +431,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 			const { importPptx } = await import("./importPptx");
 			const { deck } = await importPptx(bytes, src, dir, title, s, () => {}, { asLayouts: true });
 			deck.template = tpl.id;
+			if (aim.target) deck.target = aim.target;
 			await writeDeck(dir, deck);
 			return deck;
 		}
@@ -448,6 +451,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 		source: { kind: "new" },
 		template: tpl.id,
 		created: new Date().toISOString(),
+		...aim,
 	};
 	await embedFont(dir);
 	await api.writeText(dir, "theme.css", themeCss(tpl));

@@ -1419,6 +1419,10 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-chip .nm { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tpl-chip .caret { color: var(--faint); transition: transform 0.15s; }
 .tpl-chip.on .caret { transform: rotate(180deg); }
+/* 만들 방향 칩 (2026.12.04). 설정의 기본값과 다르게 고르면 글자를 밝혀, 이번 덱만 다르게 만든다는 것을 보인다 */
+.target-chip { padding-left: 10px; }
+.target-chip.changed { color: var(--text); outline-color: var(--text); }
+.pop.import-pop[role="menu"] button[aria-checked="true"] b::after { content: "✓"; margin-left: auto; color: var(--text); }
 .tpl-pick { display: grid; gap: 10px; }
 .tpl-head { display: flex; align-items: baseline; gap: 14px; font-size: 12px; color: var(--faint); }
 .tpl-head button { font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); }
@@ -2802,6 +2806,44 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다.
    2026.12.02 : 위쪽 표지 한 줄(가로 넘김)을 왼쪽 세로 목록으로 바꿨다 — 템플릿이 늘면 휠로 넘기기 어려웠다. 목록 · 편집이 저마다 세로로 구른다 */
 .settings .pane.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
+/* 처음 설정 (Onboarding.tsx · 2026.12.04). 설정 창과 같은 바탕 · 그림자. 걸음 이름을 위에 늘어놓아 몇 걸음인지 보인다 */
+.onboard { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(620px, calc(100vw - 48px)); height: min(480px, calc(100vh - 38px - 48px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; animation: dlg-in 0.16s ease-out; }
+.onboard header { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-bottom: 1px solid var(--hair); }
+.onb-kicker { font-size: 12px; font-weight: 600; color: var(--dim); }
+.onb-dots { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; flex: 1; justify-content: center; counter-reset: onb; }
+.onb-dots li { counter-increment: onb; font-size: 11.5px; color: var(--faint); padding: 3px 9px; border-radius: 999px; }
+.onb-dots li::before { content: counter(onb) " "; font: 10.5px var(--mono); }
+.onb-dots li.on { color: var(--text); background: var(--raise); outline: 1px solid var(--hair-2); }
+.onb-dots li.done { color: var(--dim); }
+.onb-lang button { font-size: 11.5px; padding: 2px 8px; }
+.onb-body { padding: 22px 26px 18px; overflow-y: auto; }
+.onb-body h2 { margin: 0 0 6px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; outline: none; }
+.onb-lead { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--dim); white-space: normal; }
+.onb-agents { gap: 0; }
+.onb-agent { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--hair); }
+.onb-agent .provider { flex: 1; }
+.onb-agent .link { font-size: 12px; }
+.onb-note { margin: 12px 0 0; white-space: normal; }
+.onb-check { display: grid; grid-template-columns: 16px 1fr; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--raise); cursor: pointer; }
+.onb-check input { margin: 2px 0 0; }
+.onb-check > span { display: grid; gap: 3px; }
+.onb-check b { font-size: 13px; font-weight: 600; }
+.onb-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.onb-choice { display: grid; grid-template-columns: 14px 1fr; align-content: start; column-gap: 10px; row-gap: 6px; padding: 14px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; text-align: left; color: var(--text); }
+.onb-choice:hover { background: var(--hair); }
+.onb-choice[aria-checked="true"] { outline: 1.5px solid var(--text); background: var(--raise); }
+.onb-choice .r { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; outline: 1.5px solid var(--faint); outline-offset: -1.5px; }
+.onb-choice[aria-checked="true"] .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
+.onb-choice b { font-size: 14px; font-weight: 600; }
+.onb-choice > span:not(.r) { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--dim); white-space: normal; }
+.onb-choice .fit { color: var(--faint); }
+.onb-rows { display: grid; gap: 12px; }
+.onb-row { display: flex; align-items: center; gap: 10px; }
+.onb-row .k { width: 72px; flex: none; font-size: 12.5px; color: var(--dim); }
+.onb-path { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onboard footer { display: flex; align-items: center; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--hair); }
+.onboard footer > span { flex: 1; }
+.onboard footer .send { height: 30px; padding: 0 16px; }
 .pane.fill > .tpl-mgr { flex: 1; min-height: 0; }
 .tpl-mgr { display: grid; grid-template-columns: 208px minmax(0, 1fr); }
 .tpl-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-right: 12px; border-right: 1px solid var(--hair); }

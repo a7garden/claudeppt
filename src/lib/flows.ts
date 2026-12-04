@@ -7,7 +7,7 @@ import { useAttach } from "./attach";
 import { createDeck, type Deck, newId, readDeck, safeName, writeDeck } from "./deck";
 import type { ViewSlide } from "./exportHtml";
 import { linkFonts } from "./fonts";
-import { useSettings } from "./settings";
+import { type DeckTarget, useSettings } from "./settings";
 import { me, useDeck } from "./store";
 import { tNow } from "./i18n";
 import { HeldElsewhere } from "./windows";
@@ -37,14 +37,15 @@ const titleOf = (brief: string) => {
 };
 
 /** 새 덱. 처음 화면에 모아 둔 자료(attach.ts staged)가 있으면 첫 요청에 붙인다.
- *  2026.11.30 : 주제 없이 자료만 넣어도 시작한다 — 제목은 첫 자료의 이름, 요청은 「자료로 만들어 달라」 */
-export async function startNew(brief: string, template?: string, name?: string) {
+ *  2026.11.30 : 주제 없이 자료만 넣어도 시작한다 — 제목은 첫 자료의 이름, 요청은 「자료로 만들어 달라」
+ *  2026.12.04 : target 은 처음 화면에서 고른 만들 방향. 없으면 설정의 기본값 (createDeck) */
+export async function startNew(brief: string, template?: string, name?: string, target?: DeckTarget) {
 	const s = useSettings.getState().s;
 	const into = homeFolder.id;
 	const staged = useAttach.getState().staged;
 	const title = name ? titleOf(name) : brief.trim() ? titleOf(brief) : staged.length ? titleOf(staged[0].name.replace(/\.[a-z0-9]+$/i, "")) : tNow("untitled");
 	const dir = await freeDir(title);
-	await createDeck(dir, title, s, template);
+	await createDeck(dir, title, s, template, target);
 	fileInto(into, dir);
 	await useDeck.getState().openProject(dir);
 	const files = staged.length ? await useAttach.getState().flush() : [];
