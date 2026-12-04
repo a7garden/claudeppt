@@ -8,11 +8,7 @@
     </filter>
   </defs>
 
-  <radialGradient id="g1" cx="0.1" cy="0.05" r="0.6"><stop offset="0" stop-color="#5C2218"/><stop offset="1" stop-color="#5C2218" stop-opacity="0"/></radialGradient>
-  <radialGradient id="g2" cx="0.95" cy="1" r="0.55"><stop offset="0" stop-color="#2A1E36"/><stop offset="1" stop-color="#2A1E36" stop-opacity="0"/></radialGradient>
-  <rect width="1280" height="560" rx="24" fill="#121114"/>
-  <rect width="1280" height="560" rx="24" fill="url(#g1)"/>
-  <rect width="1280" height="560" rx="24" fill="url(#g2)"/>
+  <rect width="1280" height="560" rx="24" fill="#18171A"/>
 
   <g font-family="Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif">
 

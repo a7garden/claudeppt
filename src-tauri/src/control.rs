@@ -127,7 +127,7 @@ fn handle(app: &AppHandle, line: &str) -> Value {
 		return json!({ "ok": true, "data": { "pid": std::process::id(), "version": app.package_info().version.to_string(), "enabled": on } });
 	}
 	if !on {
-		return json!({ "ok": false, "error": "앱의 「설정 › Claude Code 연결 › 명령 받기」가 꺼져 있다" });
+		return json!({ "ok": false, "error": "앱의 「설정 › 에이전트 › 명령 받기」가 꺼져 있다" });
 	}
 	let started = chrono::Local::now();
 	let reply = forward(app, &ctl, cmd, &req["args"]);
@@ -226,7 +226,7 @@ pub fn remote_set_enabled(state: State<Control>, on: bool) {
 	state.enabled.store(on, Ordering::Relaxed);
 }
 
-/// 설정 화면 「에이전트 스킬」 — 아는 에이전트마다의 자리와 사용자가 더한 폴더(extra)의 설치 상태 (2026.12.02)
+/// 설정 화면 「에이전트」의 스킬 칸: 아는 에이전트마다의 자리와 사용자가 더한 폴더(extra)의 설치 상태 (2026.12.02)
 #[tauri::command]
 pub fn skill_list(extra: Vec<String>) -> Vec<Value> {
 	let mut out: Vec<Value> = crate::cli::SKILL_AGENTS
@@ -259,7 +259,7 @@ pub fn skill_remove(dir: String) -> Res<()> {
 
 /// 앱이 뜰 때 깔린 에이전트 스킬을 이 판으로 맞춘다 (2026.12.02).
 /// 스킬은 실행 파일에 담긴 SKILL.md · 꾸러미의 사본이라 앱만 새 판으로 올리면 에이전트는 옛 판의 명령을 읽는다.
-/// 전에는 사용자가 「설정 › 에이전트 스킬」을 열어 「업데이트」를 눌러야 맞았다. 깔지 않은 자리에 새로 깔지는 않는다.
+/// 전에는 사용자가 설정의 스킬 화면을 열어 「업데이트」를 눌러야 맞았다. 깔지 않은 자리에 새로 깔지는 않는다.
 /// 개발판(debug)은 하지 않는다 — 시험으로 띄울 때마다 설치한 앱의 스킬이 개발판 실행 파일을 부르게 바뀐다
 pub fn refresh_skills(app: &AppHandle) {
 	if cfg!(debug_assertions) {

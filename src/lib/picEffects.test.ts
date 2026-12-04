@@ -2,7 +2,7 @@
 // 그림 픽셀 효과 (picEffects.ts) — 배경 제거 · 꾸밈 효과 · 쪽 HTML 값 · 되쓰기 (npm test)
 import { describe, expect, it } from "vitest";
 import { applyOpText } from "./edits";
-import { ARTISTIC, artistic, backgroundMask, bgParse, bgText, type Px, picFileName, removeBackground } from "./picEffects";
+import { backgroundMask, bgParse, bgText, type Px, picFileName, removeBackground } from "./picEffects";
 
 /** w×h 그림 — 바탕 색 위에 가운데 네모 */
 function card(w: number, h: number, bg: number[], fg: number[], box = [0.3, 0.3, 0.7, 0.7]) {
@@ -53,27 +53,6 @@ describe("배경 제거", () => {
 	});
 });
 
-describe("꾸밈 효과", () => {
-	const p = card(48, 32, [40, 120, 200], [240, 200, 60]);
-	for (const k of ARTISTIC) it(`${k} — 크기 · 투명도는 그대로, 픽셀은 바뀌고 같은 값이면 같은 결과`, () => {
-		const a = artistic(p, k), b = artistic(p, k);
-		expect(a.width).toBe(48);
-		expect(a.data.length).toBe(p.data.length);
-		expect(a.data).toEqual(b.data);
-		expect(a.data.some((v, i) => v !== p.data[i])).toBe(true);
-		for (let i = 3; i < a.data.length; i += 4) expect(a.data[i]).toBe(255);
-	});
-	it("연필 회색조는 흑백", () => {
-		const a = artistic(p, "pencilGrayscale");
-		for (let i = 0; i < a.data.length; i += 4) expect(a.data[i]).toBe(a.data[i + 2]);
-	});
-	it("선 그리기는 단색 면을 희게, 경계를 어둡게", () => {
-		const a = artistic(card(60, 60, [255, 255, 255], [0, 0, 0]), "lineDrawing");
-		expect(a.data[(5 * 60 + 5) * 4]).toBe(255);
-		expect(a.data[(30 * 60 + 18) * 4]).toBeLessThan(128);
-	});
-});
-
 describe("쪽 HTML 값", () => {
 	it("배경 제거 값은 1/1000 정수로 적고 되읽는다", () => {
 		const t = bgText({ tol: 30, marks: [{ keep: true, r: 0.02, pts: [0.1234, 0.5, 0.2, 0.6] }] });
@@ -82,12 +61,11 @@ describe("쪽 HTML 값", () => {
 		expect(bgParse("x")).toBeNull();
 		expect(bgParse(null)).toBeNull();
 	});
-	it("결과 파일 이름은 원본 이름 + 효과 + 값 해시", () => {
-		const a = picFileName("../assets/사진%201.jpg", "glass", null);
-		expect(a).toMatch(/^assets\/사진_1-glass-[0-9a-z]+\.png$/);
-		expect(picFileName("../assets/사진%201.jpg", "glass", null)).toBe(a);
-		expect(picFileName("../assets/사진%201.jpg", "cement", null)).not.toBe(a);
-		expect(picFileName("../assets/a.png", null, `{"tol":25,"marks":[]}`)).toMatch(/^assets\/a-nobg-/);
+	it("결과 파일 이름은 원본 이름 + 값 해시", () => {
+		const a = picFileName("../assets/사진%201.jpg", `{"tol":25,"marks":[]}`);
+		expect(a).toMatch(/^assets\/사진_1-nobg-[0-9a-z]+\.png$/);
+		expect(picFileName("../assets/사진%201.jpg", `{"tol":25,"marks":[]}`)).toBe(a);
+		expect(picFileName("../assets/사진%201.jpg", `{"tol":30,"marks":[]}`)).not.toBe(a);
 	});
 });
 

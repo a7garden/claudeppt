@@ -7,6 +7,8 @@
 //   열쇠    덱 · 쪽 파일 · 다시 그릴 표식(rev) · 지난 판 · 층(마스터 · 레이아웃) · 머리글/바닥글 · 굽는 폭. 하나라도 바뀌면 다시 굽고,
 //           다 구울 때까지는 그 쪽의 지난 그림을 그대로 보인다 — 고칠 때마다 미리보기가 하얗게 번쩍이지 않게.
 //   보관    쪽마다 마지막 그림 하나만 (blob 주소). 덱을 닫으면 모두 버린다
+//           2026.12.04 : 구운 그림은 앱 캐시 폴더에도 남긴다(thumbcache.rs). 다시 열면 쪽 파일 · 서식 · 그림이 그대로인 쪽은 굽지 않고 꺼낸다
+//   차례    자리가 나면 보이는 쪽부터(prio) · 쪽 목록을 굴리거나 휠로 넘기는 동안은 새로 띄우지 않는다(quietBakes)
 //   카드    처음 화면 카드의 첫 쪽도 같은 자리에서 같은 수만큼 굽는다 (useCardShots · 2026.12.03)
 import { create } from "zustand";
 
@@ -17,48 +19,58 @@ export const useThumbs = create<{ shots: Record<string, Shot> }>()(() => ({ shot
 /** 동시에 굽는 창 수 */
 const SLOTS = 3;
 let busy = 0;
-const queue: (() => void)[] = [];
+/** 자리를 기다리는 굽기. prio 가 작은 것부터 (쪽 목록에서 보이는 쪽 0 · 화면에서 멀수록 크다) */
+type Wait = { run: () => void; prio: () => number };
+const queue: Wait[] = [];
 /** 이 시각 전에는 굽지 않는다. 덱을 연 직후 보이는 쪽 창이 먼저 그려지게 (2026.12.03).
  *  무대가 먼저 그려지면 releaseBakes 로 남은 시간을 푼다. 신호가 없으면 ms 가 상한이다 (2026.12.04) */
 let bakeHold = 0;
-const waking: (() => void)[] = [];
+/** 쪽 목록을 굴리거나 휠로 쪽을 넘기는 동안 새 굽기를 미룬다 (quietBakes · 2026.12.04). 무대가 그려져도(releaseBakes) 풀리지 않는다 */
+let quietUntil = 0;
+let wakeTimer = 0;
 export function pauseBakes(ms: number) {
 	bakeHold = Math.max(bakeHold, performance.now() + ms);
 }
 /** 무대 쪽이 그려졌다 — 남아 있던 굽기 대기를 바로 푼다 */
 export function releaseBakes() {
-	if (performance.now() >= bakeHold) return;
+	if (!bakeHold) return;
 	bakeHold = 0;
-	const list = waking.splice(0);
-	for (const run of list) run();
+	pump();
+}
+/** 사용자가 굴리는 중이다 — ms 동안 새 굽기를 띄우지 않는다. 굽는 창이 뜨고 그리는 일이 굴리기와 겹쳐 끊기지 않게.
+ *  멈추면 그때 보이는 쪽부터 굽는다. 디스크에 남은 그림(thumbCached)은 자리를 받지 않으므로 굴리는 동안에도 바로 뜬다 */
+export function quietBakes(ms: number) {
+	quietUntil = Math.max(quietUntil, performance.now() + ms);
 }
 
-/** 굽기 자리를 받는다 — 받으면 돌려줄 함수를 준다. 받기 전에 그만두면 줄에서 빠진다 */
-export function takeSlot(go: (release: () => void) => void): () => void {
-	let done = false, started = false, timer = 0;
-	const release = () => { if (done) return; done = true; busy--; queue.shift()?.(); };
-	const run = () => {
-		if (timer) { window.clearTimeout(timer); timer = 0; }
-		const wi = waking.indexOf(run);
-		if (wi >= 0) waking.splice(wi, 1);
-		if (done || started) return;
-		const wait = bakeHold - performance.now();
-		// 기다리는 동안은 자리를 잡지 않는다. 자리를 잡아 두면 보이는 쪽까지 굽기 줄에 막힌다
-		if (wait > 0) { waking.push(run); timer = window.setTimeout(run, wait); return; }
-		if (busy >= SLOTS) { queue.push(run); return; }
-		started = true;
-		busy++;
-		go(release);
-	};
-	if (busy < SLOTS) run();
-	else queue.push(run);
+/** 기다림이 끝났으면 빈 자리만큼 prio 가 작은 굽기부터 띄운다. 기다리는 중이면 끝날 때 다시 본다 */
+function pump() {
+	if (wakeTimer) { window.clearTimeout(wakeTimer); wakeTimer = 0; }
+	const wait = Math.max(bakeHold, quietUntil) - performance.now();
+	if (wait > 0) {
+		if (queue.length) wakeTimer = window.setTimeout(pump, wait);
+		return;
+	}
+	while (busy < SLOTS && queue.length) {
+		let k = 0, best = queue[0].prio();
+		for (let i = 1; i < queue.length; i++) { const p = queue[i].prio(); if (p < best) { best = p; k = i; } }
+		queue.splice(k, 1)[0].run();
+	}
+}
+
+/** 굽기 자리를 받는다 — 받으면 돌려줄 함수를 준다. 받기 전에 그만두면 줄에서 빠진다.
+ *  prio — 자리가 날 때마다 다시 물어 가장 작은 것부터 준다. 2026.12.04 : 전에는 줄에 선 차례대로 주어, 덱을 열자마자 목록 끝으로 굴리면
+ *  지나온 쪽(위아래 한 화면 언저리)을 다 구울 때까지 지금 보이는 쪽이 회색으로 남았다 */
+export function takeSlot(go: (release: () => void) => void, prio: () => number = () => 0): () => void {
+	let done = false, started = false;
+	const release = () => { if (done) return; done = true; busy--; pump(); };
+	const me: Wait = { prio, run: () => { started = true; busy++; go(release); } };
+	queue.push(me);
+	pump();
 	return () => {
-		if (timer) window.clearTimeout(timer);
-		const wi = waking.indexOf(run);
-		if (wi >= 0) waking.splice(wi, 1);
 		if (started) return release();
 		done = true;
-		const i = queue.indexOf(run);
+		const i = queue.indexOf(me);
 		if (i >= 0) queue.splice(i, 1);
 	};
 }

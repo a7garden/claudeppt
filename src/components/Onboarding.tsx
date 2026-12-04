@@ -1,81 +1,82 @@
-// 처음 설정: 처음 설치한 뒤 한 번, 처음 화면 위에 뜨는 세 걸음 대화 상자 (2026.12.04).
+// 처음 설정: 처음 설치한 뒤 한 번, 처음 화면 위에 뜨는 대화 상자 (2026.12.04).
 // 사용자: 「앱 최초 설치 시 온보딩이 필요하지 않을까 싶어. 설치된 에이전트를 인식하고 … 기본 값을 웹 우선이나 파워포인트 우선 어떤 걸로 할지」.
 //   전에는 처음 켜면 처음 화면만 떴고, 에이전트가 없으면 노란 알림 한 줄뿐이었다. 만들 방향은 덱을 만든 뒤 덱 메뉴에서만 바꿨다.
 //
-//   1 에이전트   이 PC 에서 찾은 Claude Code · Codex CLI · Gemini CLI 와 판. 앱 안 요청을 맡길 것을 고르고, 찾은 에이전트에 Decko 스킬을 깔지 정한다
-//   2 만들 방향  새 덱의 기본값 (settings.target). 설정 › 일반에서 바꾸고, 새 덱마다 처음 화면에서 고른다
-//   3 저장 폴더  덱이 쌓일 폴더와 테마
-//
-//   고른 것은 그 자리에서 설정에 저장한다. 「나중에」로 닫아도 그때까지 고른 것은 남는다.
-//   마치거나 「나중에」를 누르면 settings.onboarded 를 켠다. 「설정 › 일반 › 처음 설정」의 「다시 보기」가 다시 끈다.
-//   스킬은 1 걸음을 넘길 때 깐다. 이미 최신이면 건너뛴다 (cli.rs skill_install)
-import { open } from "@tauri-apps/plugin-dialog";
+// 2026.12.04 : 세 걸음 마법사를 한 화면으로 바꿨다. 정할 것은 에이전트와 만들 방향 둘뿐이고 서로 기다리지 않는데,
+//   걸음 표시가 그것을 가렸다. 저장 폴더 · 테마 걸음은 기본값으로 충분해 뺐다(설정 › 일반).
+//   - 에이전트   찾은 것이 하나면 이름과 판 한 줄, 여럿이면 찾은 것끼리 고른다. 없으면 설치 안내와 다시 찾기.
+//                찾은 에이전트에 Decko 스킬을 깔지 고른다. 「시작하기」를 누를 때 깐다(이미 최신이면 건너뛴다 · cli.rs skill_install)
+//   - 만들 방향  같은 슬라이드를 두 방식으로 그린 견본을 나란히 두고 고른다. 글 설명 두 칸으로는 차이가 보이지 않았다
+//   「둘러보기로 시작」(기본)은 샘플 덱 「Decko 둘러보기」를 열고, 덱 화면 따라 하기가 이어서 한 번 돈다 (Tour.tsx useFirstTour).
+//   샘플이 없으면(영어 화면 · 지운 사용자) 처음 화면 따라 하기를 켠다. 「바로 만들기」는 주제 칸에 초점을 둔다.
+//   2026.12.04 : 기본 단추를 「시작하기」(주제 칸)에서 「둘러보기로 시작」으로 바꿨다. 사용자: 「바로 안내부터 보고 시작할 수 있도록」.
+//   고른 것은 그 자리에서 설정에 저장한다. 「나중에」 · Esc 로 닫아도 남는다. 닫으면 settings.onboarded 를 켠다.
+//   「설정 › 일반 › 처음 설정」의 「다시 보기」가 다시 끈다.
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
-import { api, type Detected, type SkillSpot } from "../lib/api";
+import { api, type Detected, join, type SkillSpot } from "../lib/api";
+import { safeName } from "../lib/deck";
+import { openAny } from "../lib/flows";
 import { type Key, useT } from "../lib/i18n";
 import { type DeckTarget, type Engine, ENGINE_INSTALL, ENGINE_NAME, ENGINES, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { useTour } from "./Tour";
 
-const STEPS: { title: Key; body: Key }[] = [
-	{ title: "onbAgentT", body: "onbAgentB" },
-	{ title: "onbTargetT", body: "onbTargetB" },
-	{ title: "onbLibT", body: "libraryNote" },
-];
-
 const versionOf = (v: string) => v.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "";
+/** 처음 설치 샘플 가운데 둘러보기 덱의 제목 (samples/decko-tour/deck.json) */
+const TOUR_DECK = "Decko 둘러보기";
 
 export default function Onboarding() {
 	const t = useT();
 	const { s, set } = useSettings();
-	const [step, setStep] = useState(0);
-	const done = (tour = false) => {
-		set((x) => ({ ...x, onboarded: true }));
-		// 대화 상자가 내려간 뒤에 따라 하기를 켠다. 켤 때 지금 화면에서 비출 자리를 찾는다 (Tour.tsx stepsNow)
-		if (tour) setTimeout(() => useTour.getState().start(), 60);
-	};
 	const agent = useAgents();
-	const next = () => {
-		if (step === 0) agent.installSkills();
-		if (step < STEPS.length - 1) setStep(step + 1);
-		else done();
+	const close = () => set((x) => ({ ...x, onboarded: true }));
+	const make = () => {
+		agent.installSkills();
+		close();
+		// 대화 상자가 내려간 뒤 주제 칸으로. 처음 화면은 그대로 떠 있어 다시 그리기를 기다린다
+		setTimeout(() => document.getElementById("brief")?.focus(), 60);
+	};
+	const tour = async () => {
+		agent.installSkills();
+		close();
+		const dir = join(s.library, safeName(TOUR_DECK));
+		// openAny 가 여는 중 표시와 실패 알림을 맡는다. 못 열면 따라 하기는 다음에 처음 여는 덱에서 돈다 (settings.toured 가 그대로)
+		if (await api.exists(dir, "deck.json").catch(() => false)) await openAny(dir);
+		// 열린 덱의 따라 하기는 App 이 켠다(useFirstTour). 샘플이 없으면 처음 화면 따라 하기. 켤 때 지금 화면에서 비출 자리를 찾으므로 대화 상자가 내려간 뒤에
+		else setTimeout(() => useTour.getState().start(), 60);
 	};
 	useEffect(() => {
-		const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); done(); } };
+		const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
 		addEventListener("keydown", k);
 		return () => removeEventListener("keydown", k);
 	}, []);
-	const box = useRef<HTMLDivElement>(null);
-	// 걸음을 넘기면 초점을 대화 상자 안으로. 화면 읽기 프로그램이 새 걸음 제목부터 읽게
-	useEffect(() => { box.current?.querySelector<HTMLElement>("h2")?.focus(); }, [step]);
-	const last = step === STEPS.length - 1;
 	return (
 		<>
 			<div className="settings-scrim" aria-hidden />
-			<div className="onboard" role="dialog" aria-modal="true" aria-label={t("onboardTitle")} ref={box}>
+			<div className="onboard" role="dialog" aria-modal="true" aria-labelledby="onb-h">
 				<header>
-					<span className="onb-kicker">{t("onboardTitle")}</span>
-					<ol className="onb-dots" aria-label={t("tourOf").replace("{i}", String(step + 1)).replace("{n}", String(STEPS.length))}>
-						{STEPS.map((x, i) => <li key={x.title} className={i === step ? "on" : i < step ? "done" : ""} aria-current={i === step ? "step" : undefined}>{t(x.title)}</li>)}
-					</ol>
+					<div>
+						<h2 id="onb-h">{t("onbHead")}</h2>
+						<p>{t("onbLead")}</p>
+					</div>
 					<div className="seg onb-lang" role="group" aria-label={t("language")}>
 						{(["ko", "en"] as const).map((v) => <button key={v} aria-pressed={s.lang === v} onClick={() => set((x) => ({ ...x, lang: v }))}>{v === "ko" ? "한국어" : "English"}</button>)}
 					</div>
 				</header>
-				<section className="onb-body">
-					<h2 tabIndex={-1}>{t(STEPS[step].title)}</h2>
-					<p className="onb-lead">{t(STEPS[step].body)}</p>
-					{step === 0 && <AgentStep a={agent} />}
-					{step === 1 && <TargetStep value={s.target} onPick={(target) => set((x) => ({ ...x, target }))} />}
-					{step === 2 && <LibraryStep />}
+				<section className="onb-sec" aria-labelledby="onb-agent">
+					<h3 id="onb-agent">{t("agent")}</h3>
+					<AgentPick a={agent} />
+				</section>
+				<section className="onb-sec" aria-labelledby="onb-target">
+					<h3 id="onb-target">{t("targetHead")}</h3>
+					<TargetPick value={s.target} onPick={(target) => set((x) => ({ ...x, target }))} />
 				</section>
 				<footer>
-					<button className="ghost" onClick={() => done()}>{t("onbLater")}</button>
+					<button className="ghost" onClick={close}>{t("onbLater")}</button>
 					<span />
-					{step > 0 && <button className="ghost" onClick={() => setStep(step - 1)}>{t("tourPrev")}</button>}
-					{last && <button className="ghost" onClick={() => done(true)}>{t("onbTour")}</button>}
-					<button className="send" onClick={next}>{last ? t("onbStart") : t("tourNext")}</button>
+					<button className="ghost" onClick={make}>{t("onbMake")}</button>
+					<button className="send" autoFocus onClick={() => void tour()}>{t("onbTourStart")}</button>
 				</footer>
 			</div>
 		</>
@@ -117,84 +118,95 @@ function useAgents() {
 	return { found, settled, have, engine: c.engine, pick, scan, todo, spots, skills, setSkills, installSkills };
 }
 
-function AgentStep({ a }: { a: ReturnType<typeof useAgents> }) {
+function AgentPick({ a }: { a: ReturnType<typeof useAgents> }) {
 	const t = useT();
+	const ver = (x: Engine) => versionOf(a.found[x]?.version ?? "");
+	if (!a.settled) return <p className="onb-status">{t("onbScanning")}</p>;
+	if (!a.have.length) {
+		return (
+			<div className="onb-none" role="alert">
+				<p>{t("onbNoAgent")}</p>
+				<div className="onb-links">
+					{ENGINES.map((x) => <button key={x} className="link" onClick={() => void openUrl(ENGINE_INSTALL[x]).catch(() => {})}>{ENGINE_NAME[x]} ↗</button>)}
+					<span />
+					<button className="ghost" onClick={a.scan}>{t("onbRescan")}</button>
+				</div>
+			</div>
+		);
+	}
 	const skilled = a.spots.some((x) => x.agent && a.have.includes(x.agent as Engine) && x.current);
 	return (
-		<>
-			<div className="providers onb-agents" role="radiogroup" aria-label={t("agentUse")}>
-				{ENGINES.map((x) => {
-					const d = a.found[x];
-					return (
-						<div key={x} className="onb-agent">
-							<button className="provider" role="radio" aria-checked={a.engine === x} aria-pressed={a.engine === x} onClick={() => a.pick(x)}>
-								<span className="r" /><span>{ENGINE_NAME[x]}</span>
-								<span className={"st" + (d ? " ok" : "")}>{d === undefined ? "…" : d ? versionOf(d.version) || t("detected") : t("engineNotFound")}</span>
+		<div className="onb-agent">
+			{/* 찾은 것이 하나면 고를 것이 없다. 이름과 판만 보인다 */}
+			{a.have.length === 1
+				? <p className="onb-status ok"><b>{ENGINE_NAME[a.have[0]]}</b><span className="mono">{ver(a.have[0])}</span><span>{t("onbFound")}</span></p>
+				: (
+					<div className="seg onb-engines" role="radiogroup" aria-label={t("agentUse")}>
+						{a.have.map((x) => (
+							<button key={x} role="radio" aria-checked={a.engine === x} onClick={() => a.pick(x)}>
+								{ENGINE_NAME[x]}<span className="mono">{ver(x)}</span>
 							</button>
-							{d === null && <button className="link" onClick={() => void openUrl(ENGINE_INSTALL[x]).catch(() => {})}>{t("claudeInstall")} ↗</button>}
-						</div>
-					);
-				})}
-			</div>
-			{a.settled && !a.have.length && (
-				<p className="note warn onb-note">{t("onbNoAgent")} <button className="link" onClick={a.scan}>{t("onbRescan")}</button></p>
-			)}
+						))}
+					</div>
+				)}
 			{a.todo.length > 0 && (
 				<label className="onb-check">
 					<input type="checkbox" checked={a.skills} onChange={(e) => a.setSkills(e.target.checked)} />
 					<span>
-						<b>{t("onbSkill").replace("{names}", [...new Set(a.todo.map((x) => ENGINE_NAME[x.agent as Engine]))].join(" · "))}</b>
+						{t("onbSkill").replace("{names}", [...new Set(a.todo.map((x) => ENGINE_NAME[x.agent as Engine]))].join(" · "))}
 						<span className="note">{t("onbSkillNote")}</span>
 					</span>
 				</label>
 			)}
-			{!a.todo.length && skilled && <p className="note ok onb-note">{t("onbSkillDone")}</p>}
-		</>
+			{!a.todo.length && skilled && <p className="note">{t("onbSkillDone")}</p>}
+		</div>
 	);
 }
 
-/** 만들 방향: 두 갈래를 나란히. 무엇이 달라지는지를 한 줄씩 */
-function TargetStep({ value, onPick }: { value: DeckTarget; onPick: (v: DeckTarget) => void }) {
+/** 만들 방향: 같은 슬라이드를 두 방식으로 그린 견본. 무엇이 달라지는지를 그림으로 먼저 보이고, 아래 두 줄로 PPTX 에서 어떻게 되는지 · 언제 맞는지 */
+function TargetPick({ value, onPick }: { value: DeckTarget; onPick: (v: DeckTarget) => void }) {
 	const t = useT();
-	const list: { v: DeckTarget; label: Key; hint: Key; fit: Key }[] = [
-		{ v: "pptx", label: "targetPptx", hint: "targetPptxHint", fit: "onbPptxFit" },
-		{ v: "web", label: "targetWeb", hint: "targetWebHint", fit: "onbWebFit" },
+	const list: { v: DeckTarget; label: Key; does: Key; fit: Key }[] = [
+		{ v: "pptx", label: "targetPptx", does: "onbPptxDo", fit: "onbPptxFit" },
+		{ v: "web", label: "targetWeb", does: "onbWebDo", fit: "onbWebFit" },
 	];
 	return (
-		<>
-			<div className="onb-choices" role="radiogroup" aria-label={t("targetHead")}>
-				{list.map((x) => (
-					<button key={x.v} className="onb-choice" role="radio" aria-checked={value === x.v} onClick={() => onPick(x.v)}>
-						<span className="r" />
-						<b>{t(x.label)}</b>
-						<span>{t(x.hint)}</span>
+		<div className="onb-targets" role="radiogroup" aria-label={t("targetHead")}>
+			{list.map((x) => (
+				<button key={x.v} className="onb-target" role="radio" aria-checked={value === x.v} onClick={() => onPick(x.v)}>
+					{/* 고르면 다시 그려 움직임을 처음부터 보인다 */}
+					<Demo key={x.v + (value === x.v)} web={x.v === "web"} />
+					<span className="cap">
+						<b><span className="r" />{t(x.label)}</b>
+						<span>{t(x.does)}</span>
 						<span className="fit">{t(x.fit)}</span>
-					</button>
-				))}
-			</div>
-			<p className="note onb-note">{t("targetDefaultNote")}</p>
-		</>
+					</span>
+				</button>
+			))}
+		</div>
 	);
 }
 
-function LibraryStep() {
+/** 견본 슬라이드: 지역별 매출 막대 셋. PowerPoint 쪽은 납작한 색과 고칠 수 있는 글상자 테두리, 웹 쪽은 그라데이션 바탕과 자라는 막대 */
+function Demo({ web }: { web: boolean }) {
 	const t = useT();
-	const { s, set } = useSettings();
+	const names = t("onbDemoBars").split(",");
+	const vals = [42, 28, 19];
 	return (
-		<div className="onb-rows">
-			<div className="onb-row">
-				<span className="k">{t("libraryDir")}</span>
-				<span className="mono onb-path" title={s.library}>{s.library}</span>
-				<button className="ghost" onClick={async () => { const p = await open({ directory: true, defaultPath: s.library }); if (typeof p === "string") set((x) => ({ ...x, library: p })); }}>{t("change")}</button>
-			</div>
-			<div className="onb-row">
-				<span className="k">{t("theme")}</span>
-				<div className="seg" role="group">
-					{(["system", "dark", "light"] as const).map((v) => (
-						<button key={v} aria-pressed={s.theme === v} onClick={() => set((x) => ({ ...x, theme: v }))}>{t(v === "system" ? "themeSystem" : v === "dark" ? "themeDark" : "themeLight")}</button>
-					))}
-				</div>
-			</div>
-		</div>
+		<span className={"onb-demo" + (web ? " web" : "")} aria-hidden>
+			<span className="hd">
+				<span className={"tt" + (web ? "" : " sel")}>{t("onbDemoTitle")}</span>
+				<span className="st">{t("onbDemoSub")}</span>
+			</span>
+			<span className="bars">
+				{vals.map((v, i) => (
+					<span key={i} className="bar">
+						<span className="n">{v}</span>
+						<span className="b" style={{ height: `${(v / 42) * 78}%`, animationDelay: `${i * 0.12}s` }} />
+						<span className="l">{names[i]}</span>
+					</span>
+				))}
+			</span>
+		</span>
 	);
 }

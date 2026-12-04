@@ -309,6 +309,8 @@
 	// holdPost 이면 setStyle 은 화면만 고치고 파일은 아직 쓰지 않는다
 	let flushFmt = () => {};
 	let holdPost = false;
+	// 서식 창 밀대를 끄는 중: 글을 고치는 중이면 끌기 앞 모습을 한 번만 찍는다(liveMark). noMark 인 동안은 editMark 가 찍지 않는다 (2026.12.04)
+	let liveMark = false, noMark = false;
 	const select = (el, others = []) => {
 		flushFmt();
 		if (sel) sel.removeAttribute("data-deck-sel");
@@ -839,7 +841,7 @@
 			// 그림 서식 — 자른 몫(위 · 오른쪽 · 아래 · 왼쪽, 원본에 대한 비율) · 밝기 · 대비 · 회색조 · 자르는 중
 			// 배경 제거 · 꾸밈 효과 — 그림 주소 · 원본 · 값 (앱이 원본에서 새 그림을 만든다 · PicTools.tsx)
 			pic: b.tagName === "IMG" ? { crop: cropOf(b).map((x) => Math.round(x * 1000) / 1000), ...picFx(b), cropping: cropping === b, ratio: b.naturalWidth && b.naturalHeight ? b.naturalWidth / b.naturalHeight : 0,
-				src: b.getAttribute("src") || "", orig: b.getAttribute("data-pic-orig"), bg: b.getAttribute("data-pic-bg"), art: b.getAttribute("data-pic-fx") } : null,
+				src: b.getAttribute("src") || "", orig: b.getAttribute("data-pic-orig"), bg: b.getAttribute("data-pic-bg") } : null,
 			// 차트 — 고른 것이 차트 상자(또는 그 안)면 그 값. 리본 「차트 디자인」 탭이 선다
 			chart: chartOf(chartBox(b) || chartBox(el)),
 			merged: (() => { const td = el.closest?.("td, th") || (lastCell?.isConnected && el.contains(lastCell) ? lastCell : null); return !!td && (td.colSpan > 1 || td.rowSpan > 1); })(),
@@ -1113,7 +1115,7 @@
 	};
 	/** 글을 바꾸기 직전에 부른다. kind 가 "type"(치기) · "del"(지우기)이면 같은 종류가 1.5초 안에 이어질 때 한 걸음으로 묶는다 */
 	const editMark = (kind = "op") => {
-		if (!edit) return;
+		if (!edit || noMark) return;
 		const now = Date.now(), joined = kind !== "op" && kind === eh.kind && now - eh.at < 1500;
 		eh.kind = kind;
 		eh.at = now;
@@ -2196,12 +2198,12 @@
 		const td = at?.closest?.("td, th") || (lastCell?.isConnected && at?.contains(lastCell) ? lastCell : null);
 		const table = td?.closest("table") || at?.closest?.("table");
 		// 표 전체에 하는 것(스타일 · 옵션 · 「표 선택」)은 칸을 몰라도 된다
-		const whole = how && typeof how === "object" && !how.border && (how.style || how.opts || how.select === "table");
+		const whole = how && typeof how === "object" && (how.style || how.opts || how.select === "table");
 		if (!table || !root.contains(table) || (!td && how !== "del" && !whole)) return;
 		if (edit) edit.el.blur();
 		if (how === "del") { post({ t: "remove", path: pathOf(table) }); table.remove(); return select(null); }
 		// 표 디자인 · 레이아웃 탭 (2026.12.01) — { 이름: 값 } 꼴. 칸 서식은 「선택」 범위(셀 · 행 · 열 · 표)의 칸에 입힌다
-		if (how && typeof how === "object" && !how.border) return tableSet(table, td, how);
+		if (how && typeof how === "object") return tableSet(table, td, how);
 		const tr = td.parentElement, rows = [...table.rows], ri = rows.indexOf(tr), ci = td.cellIndex;
 		const blank = (c) => { const x = c.cloneNode(false); x.removeAttribute("data-deck-sel"); x.removeAttribute("colspan"); x.removeAttribute("rowspan"); return x; };
 		if (how === "rowAbove" || how === "rowBelow") {
@@ -2239,11 +2241,6 @@
 				const after = [...row.cells].find((c) => g.pos.get(c)?.c > at.c);
 				for (let k = 0; k < cs; k++) { const x = blank(td); if (after) after.before(x); else row.appendChild(x); }
 			}
-		} else if (how && typeof how === "object" && how.border) {
-			// 표 테두리 — 칸마다 네 변을 같게 (PowerPoint 표도 칸 테두리로 나간다). none 이면 걷는다
-			const v = how.border, s0 = css(td);
-			const w = v.width ?? (parseFloat(s0.borderBottomWidth) || 1), c = v.color ?? (s0.borderBottomStyle !== "none" ? s0.borderBottomColor : "var(--line, #c8c8c8)");
-			for (const c2 of table.querySelectorAll("td, th")) { if (v.none) c2.style.setProperty("border", "none"); else c2.style.setProperty("border", `${w}px solid ${c}`); }
 		}
 		select(table);
 		keep(table);
@@ -2771,9 +2768,9 @@
 		select(kids[0], kids.slice(1));
 		keep(kids[0]);
 	};
-	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
 	/** 서식 창 밀대가 끄는 동안 보내는 명령 (cmd live): 화면만 바꾼다 */
 	const LIVE = new Set(["adj", "opacity"]);
+	/** 여러 개를 고른 채 한 요소씩 해도 되는 명령 — 서식 · 순서 · 크기 · 돌리기 */
 	const EACH = new Set(["toggle", "font", "spacing", "case", "size", "color", "align", "lineHeight", "valign", "fill", "line", "radius", "shadow", "opacity", "clear", "highlight", "dim", "rotate", "rotateTo", "flip", "shapeTo", "arrange", "fx", "qstyle", "tshadow", "tstroke", "tdir", "cols", "inset"]);
 	/** 고치기를 마친 뒤에도 고른 글자가 있으면 그 범위로 다시 들어간다.
 	 *  우클릭 메뉴는 창 포커스를 걷어 고치기가 끝나므로, 서식 명령 앞에서 고른 글자를 되돌린다 */
@@ -2807,10 +2804,6 @@
 		document.execCommand("insertText", false, s);
 		announce();
 	};
-	const selectAllText = () => {
-		const el = edit ? edit.el : sel && (textAt(sel, null) || (editable(sel) ? sel : null));
-		if (el) startEdit(el, null, true);
-	};
 	/** 서식 띠가 보낸 명령 */
 	const command = (cmd, v, m) => {
 		if (cmd === "sizeStep") return void sizeStep(v > 0 ? 1 : -1);
@@ -2825,7 +2818,6 @@
 		}
 		if (cmd === "cutText" || cmd === "copyText") { if (revive()) clipText(cmd === "cutText"); return; }
 		if (cmd === "pasteText") return pasteIntoText(v);
-		if (cmd === "selectText") return selectAllText();
 		if (cmd === "place") return setPlace(v ? { kind: v } : null);
 		if (cmd === "image") return void putImage(v);
 		if (cmd === "icon") return putIcon(v);
@@ -2859,7 +2851,8 @@
 		if (cmd === "points") return pointsToggle();
 		if (cmd === "ptOp") return ptOp(v);
 		if (cmd === "fit") return fitCmd(v);
-		if (cmd === "adj") return adjCmd(v);
+		// 값 칸이 잡아 둔 대상(m.path)이 있으면 그 도형에. 칸에 치다가 다른 도형을 누르면 친 값은 칸을 연 때의 도형에 들어간다 (EACH 와 같다)
+		if (cmd === "adj") return adjCmd(v, m?.path ? atPath(m.path) || root : null);
 		if (PIC_CMDS.has(cmd)) {
 			// 그림 여럿을 골랐으면 그림마다 같은 서식을 한 걸음으로 — 자르기 · 그림 바꾸기는 하나에만 (2026.12.02 · 전에는 첫째에만 들어갔다)
 			const imgs = !edit && more.length && !["crop", "picFile"].includes(cmd) ? picks().map(shapeOf).filter((b) => b?.tagName === "IMG") : [];
@@ -4125,6 +4118,8 @@
 		if (ctrl && !e.shiftKey && k === "m") { if (edit) edit.el.blur(); post({ t: "key", key: "newSlide", bar: true }); e.preventDefault(); return; }
 		// F5 · Shift+F5 는 슬라이드 쇼 (PowerPoint 와 같다) — 웹뷰가 슬라이드 창을 새로 고치지 않게 앱으로 넘긴다
 		if (e.key === "F5") { if (edit) edit.el.blur(); post({ t: "key", key: "F5", shift: e.shiftKey }); e.preventDefault(); return; }
+		// Alt+F9 안내선 · Shift+F9 눈금선 켜고 끄기 (PowerPoint 와 같다). 앱이 한다
+		if (e.key === "F9" && !ctrl && (e.altKey || e.shiftKey)) { post({ t: "key", key: "F9", alt: e.altKey, shift: e.shiftKey }); e.preventDefault(); return; }
 		// Tab · Shift+Tab — 다음 · 앞 개체를 고른다 (PowerPoint 와 같다). 글을 고치는 중이면 글의 Tab 이다
 		if (e.key === "Tab" && mode === "edit" && !edit && !ctrl && !e.altKey) { flushNudge(); cycleSel(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
 		// Ctrl+F 찾기 · Ctrl+H 바꾸기 · Ctrl+K 링크는 앱의 칸이 연다. 글을 고치는 중이면 고른 글자를 기억해 둔다(lastRange) — 칸으로 포커스가 가면 고치기가 끝난다
@@ -4415,11 +4410,11 @@
 	//              2026.12.01 : 채도(PPTX hsl sat) · 다시 칠하기 세피아(duotone) · 꾸밈 효과 흐리게(blur)를 더했다
 	//   강조색으로 다시 칠하기  filter: url(#recolor-accent1-dark) — 테마 강조색 1~6(--accent · --c1~--c5) × 어둡게 · 밝게. 같은 이름의 SVG 필터를
 	//              런타임이 쪽 밖에 그린다(recolorDefs · 원본에 되쓰지 않는다). PPTX 는 PowerPoint 와 같은 duotone (2026.12.02)
-	//   배경 제거 · 그 밖의 꾸밈 효과  앱이 원본에서 새 PNG 를 만들어 assets/ 에 두고 picFile 로 src 를 바꾼다 (PicTools.tsx · picEffects.ts).
-	//              원본 data-pic-orig · 배경 제거 값 data-pic-bg · 효과 이름 data-pic-fx 를 남겨 그림 원래대로 · 다시 고치기가 원본에서 한다 (2026.12.02)
+	//   배경 제거   앱이 원본에서 새 PNG 를 만들어 assets/ 에 두고 picFile 로 src 를 바꾼다 (PicTools.tsx · picEffects.ts).
+	//              원본 data-pic-orig · 배경 제거 값 data-pic-bg 를 남겨 그림 원래대로 · 다시 고치기가 원본에서 한다 (2026.12.02)
 	//   테두리 · 그림자 · 모서리 · 투명도는 도형과 같은 명령(line · shadow · radius · opacity)을 쓴다
 	let cropping = null;
-	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picGray", "picRecolor", "picReset", "picFile"]);
+	const PIC_CMDS = new Set(["crop", "cropRatio", "cropShape", "picAdjust", "picRecolor", "picReset", "picFile"]);
 	// 다시 칠하기 강조색 — PowerPoint 의 강조 1~6 자리에 덱 테마 색. 없으면 Office 기본 색
 	const RECOLOR_VARS = ["--accent", "--c1", "--c2", "--c3", "--c4", "--c5"];
 	const OFFICE_ACCENTS = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
@@ -4553,7 +4548,6 @@
 			return setStyle(el, { "border-radius": r });
 		}
 		if (cmd === "picAdjust") return setStyle(el, { filter: fxText({ ...picFx(el), ...v }) });
-		if (cmd === "picGray") return setStyle(el, { filter: fxText({ ...picFx(el), gray: !!v }) });
 		// 다시 칠하기 — 원래 색 · 회색조 · 세피아 · 강조 n 어둡게/밝게 (PowerPoint 「색 › 다시 칠하기」). 하나만 고른다. 채도는 그대로 둔다
 		if (cmd === "picRecolor") {
 			const rc = /^accent[1-6]-(dark|light)$/.test(v) ? v : null;
@@ -4562,7 +4556,7 @@
 		}
 		// 배경 제거 · 꾸밈 효과 — 앱이 만든 그림으로 바꾼다. 값이 null 인 속성은 걷는다 (원본으로 돌아가면 셋 다 null)
 		if (cmd === "picFile") {
-			const attrs = { src: v.src, "data-pic-orig": v.orig ?? null, "data-pic-bg": v.bg ?? null, "data-pic-fx": v.fx ?? null };
+			const attrs = { src: v.src, "data-pic-orig": v.orig ?? null, "data-pic-bg": v.bg ?? null, "data-pic-fx": null };
 			for (const [k, x] of Object.entries(attrs)) if (x == null) el.removeAttribute(k); else el.setAttribute(k, x);
 			return together(() => { post({ t: "attr", path: pathOf(el), attrs }); later = sel || el; });
 		}
@@ -5822,6 +5816,14 @@
 			let [x, y] = hd.at(F.w, F.h, s, sp.a);
 			// 둥글지 않은 네모: 모서리 크기 손잡이와 겹치지 않게 위 변을 따라 조금 안쪽에 둔다
 			if (sp.kind === "radius") x = Math.max(x, Math.min(scr(14), F.w / 2));
+			// 크기 손잡이(모서리 · 변 가운데) 위에 오면 도형 가운데 쪽으로 비켜 둔다. 조절점이 먼저 잡혀 그 손잡이로 크기를 못 바꾸게 된다
+			// (삼각형 꼭짓점 기본값은 위 가운데 손잡이와 같은 자리다). 보이는 자리만 옮긴다: 끌기는 끈 만큼을 값 자리에 더하므로 튀지 않는다
+			const d = scr(12);
+			if ([0, 0.5, 1].some((u) => [0, 0.5, 1].some((v) => (u !== 0.5 || v !== 0.5) && Math.hypot(x - u * F.w, y - v * F.h) < d))) {
+				const dx = F.w / 2 - x, dy = F.h / 2 - y, L = Math.hypot(dx, dy) || 1, k = Math.min(d * 1.4, L) / L;
+				x += dx * k;
+				y += dy * k;
+			}
 			const [X, Y] = toScreen(F, x / F.w, y / F.h);
 			adjEls[i].style.left = X + "px";
 			adjEls[i].style.top = Y + "px";
@@ -5844,12 +5846,14 @@
 			setStyle(el, { "clip-path": clipOf(kind, el.offsetWidth, el.offsetHeight, v) });
 		});
 	};
-	/** 서식 창 밀대: v { i, v }: i 째 조절값을 v 로 */
-	const adjCmd = (v) => {
-		const b = sel && !more.length ? shapeOf(sel) : null, sp = adjSpec(b);
+	/** 서식 창 밀대: v { i, v } 는 i 째 조절값을 v 로, v { i, p } 는 그 도형의 끝값에 대한 p % 로.
+	 *  값 칸은 % 를 보낸다. 칸에 치다가 다른 도형을 누르면 칸을 연 도형(at)에 들어가는데, 끝값은 도형 크기마다 달라 % 를 그 도형에서 센다 */
+	const adjCmd = (v, at) => {
+		const b = at ? (at === root ? null : shapeOf(at)) : sel && !more.length ? shapeOf(sel) : null, sp = adjSpec(b);
 		if (!sp || !sp.hs[v?.i]) return;
 		const w = b.offsetWidth, h = b.offsetHeight, s = Math.min(w, h) || 1, a = [...sp.a];
-		a[v.i] = Math.min(Math.max(0, +v.v || 0), sp.hs[v.i].max(w, h, s));
+		const max = sp.hs[v.i].max(w, h, s);
+		a[v.i] = v.p != null ? (Math.min(100, Math.max(0, +v.p || 0)) / 100) * max : Math.min(Math.max(0, +v.v || 0), max);
 		adjSet(b, sp.kind, a);
 	};
 	const adjDown = (e, h) => {
@@ -6646,8 +6650,19 @@
 			post({ t: "claudeFind", req: m.req, groups });
 		} else if (m.t === "cmd") {
 			// live: 서식 창 밀대를 끄는 동안. 화면만 바꾸고 파일은 손을 뗄 때 한 번 쓴다 (되돌리기 한 칸 · 2026.12.04)
-			if (mode === "edit" && m.live && LIVE.has(m.cmd)) { holdPost = true; try { command(m.cmd, m.v, m); } finally { holdPost = false; } placeHandles(); }
-			else if (mode === "edit") command(m.cmd, m.v, m);
+			//   글을 고치는 중이면 고치기 되돌리기에 끌기 앞 모습을 한 번만 찍는다. 눈금마다 찍으면 Ctrl+Z 가 끈 걸음을 하나씩 되밟는다.
+			//   done 은 끌다가 처음 값에 놓았다는 뜻: 처음 값으로 화면만 돌리고 끌기를 마친다
+			if (mode === "edit" && m.live && LIVE.has(m.cmd)) {
+				if (!liveMark) { editMark(); liveMark = true; }
+				holdPost = noMark = true;
+				try { command(m.cmd, m.v, m); } finally { holdPost = noMark = false; }
+				if (m.done) liveMark = false;
+				placeHandles();
+			} else if (mode === "edit" && liveMark && LIVE.has(m.cmd)) {
+				liveMark = false;
+				noMark = true;
+				try { command(m.cmd, m.v, m); } finally { noMark = false; }
+			} else if (mode === "edit") command(m.cmd, m.v, m);
 		} else if (m.t === "anim") {
 			// 쪽에 들어왔다(enter 를 받음) — 트리거로 돈 것을 비운다
 			if ("enter" in m) trigPlayed.clear();
@@ -6655,6 +6670,9 @@
 			// 앞으로 들어온 쪽 — 「자동 실행」 미디어를 틀고, 끝난 모습으로 열어 둔 등장 움직임을 처음부터 다시 튼다 (restMotion)
 			if (m.enter) for (const el of root.querySelectorAll('[data-media="auto"]')) playMedia(el);
 			if (m.enter) replayMotion();
+		} else if (m.t === "slideBg") {
+			// 디자인 › 배경 판이 지금 쪽 바탕 색을 표시하려고 묻는다 (2026.12.04)
+			post({ t: "slideBg", req: m.req, hex: color(css(root).backgroundColor)?.hex || null });
 		} else if (m.t === "triggerAt") {
 			post({ t: "triggered", req: m.req, hit: triggerAt(+m.x || 0, +m.y || 0) });
 		} else if (m.t === "animNames") {

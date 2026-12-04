@@ -15,6 +15,11 @@ describe("화면 전환", () => {
 		expect(transitionXml({ kind: "fade", dur: 0.5 })).toBe(`<p:transition spd="fast"><p:fade/></p:transition>`);
 		expect(transitionXml({ kind: "fade", dur: 0.7, after: 3 })).toBe(`<p:transition spd="med" advTm="3000"><p:fade/></p:transition>`);
 	});
+	it("마우스를 클릭할 때를 끄면 advClick=0, 효과 없이 그것만 둔 쪽도 나간다", () => {
+		expect(transitionXml({ kind: "fade", dur: 0.7, noClick: true })).toBe(`<p:transition spd="med" advClick="0"><p:fade/></p:transition>`);
+		expect(transitionXml({ kind: "none", dur: 0, noClick: true, after: 5 })).toBe(`<p:transition advClick="0" advTm="5000"/>`);
+		expect(transitionXml({ kind: "none", dur: 0, noClick: true })).toBe(`<p:transition advClick="0"/>`);
+	});
 	it("있던 전환은 바꾸고, 없으면 그대로", () => {
 		const once = putTransition(SLD, { kind: "wipe", dur: 1 });
 		expect(putTransition(once, { kind: "zoom", dur: 0.5 }).match(/<p:transition/g)?.length).toBe(1);

@@ -41,10 +41,11 @@ const ADJ_NAMES: Record<string, Key[]> = {
 	downArrow: ["fpShaft", "fpHead"],
 };
 
-/** 밀대 + % 칸. value · max 는 원래 단위(조절값 · px), 보이는 것은 max 에 대한 %.
- *  끄는 동안 live 를, 손을 떼거나 칸에 치면 commit 을 부른다 */
-function Slider({ label, value, max, live, commit, disabled }: {
-	label: string; value: number; max: number; live: (v: number) => void; commit: (v: number) => void; disabled?: boolean;
+/** 밀대 + % 칸. value · max 는 원래 단위(조절값 · px), 보이는 것과 live · commit 이 받는 것은 max 에 대한 %.
+ *  끄는 동안 live 를, 손을 떼거나 칸에 치면 commit 을 부른다. 끌다가 처음 값에 놓으면 restore 로 화면만 처음 값으로 돌린다
+ *  (끄는 동안 화면에는 반올림한 값이 들어가 있어 그대로 두면 파일 · 내보내기와 어긋난다) */
+function Slider({ label, value, max, live, commit, restore, disabled }: {
+	label: string; value: number; max: number; live: (p: number) => void; commit: (p: number) => void; restore: () => void; disabled?: boolean;
 }) {
 	const pct = (v: number) => (max > 0 ? Math.round((v / max) * 100) : 0);
 	const [p, setP] = useState(pct(value));
@@ -54,17 +55,18 @@ function Slider({ label, value, max, live, commit, disabled }: {
 	const end = () => {
 		if (!dragging.current) return;
 		dragging.current = false;
-		if (p !== pct(value)) commit((p / 100) * max);
+		if (p !== pct(value)) commit(p);
+		else restore();
 	};
 	return (
 		<div className="fp-row">
 			<span className="fp-lbl">{label}</span>
 			<input type="range" min={0} max={100} step={1} value={p} disabled={disabled} aria-label={label}
-				onChange={(e) => { dragging.current = true; const v = +e.target.value; setP(v); live((v / 100) * max); }}
+				onChange={(e) => { dragging.current = true; const v = +e.target.value; setP(v); live(v); }}
 				onPointerUp={end} onKeyUp={end} onBlur={end} />
 			<span className="fp-num">
 				<Field value={String(p)} label={label} disabled={disabled} mono step={1} min={0}
-					commit={(x) => { const v = Math.min(100, Math.max(0, Math.round(parseFloat(x.replace(",", "."))))); if (Number.isFinite(v) && v !== pct(value)) commit((v / 100) * max); }} />
+					commit={(x) => { const v = Math.min(100, Math.max(0, Math.round(parseFloat(x.replace(",", "."))))); if (Number.isFinite(v) && v !== pct(value)) commit(v); }} />
 				<span className="unit">%</span>
 			</span>
 		</div>
@@ -99,7 +101,7 @@ export function FmtPane({ win, info }: { win: React.MutableRefObject<Window | nu
 	const [mark, setMark] = useState("#FFFF00");
 	const send = (cmd: string, v?: unknown) => cmdTo(win, cmd, v);
 	/** 끄는 동안: 화면만 (rt.js LIVE) */
-	const live = (cmd: string, v: unknown) => tell(win.current, { t: "cmd", cmd, v, live: true });
+	const live = (cmd: string, v: unknown, done?: boolean) => tell(win.current, { t: "cmd", cmd, v, live: true, ...(done ? { done } : {}) });
 	const c: Ctx = { t, info, send, vars, mark, setMark, insert: () => {}, placing: null, win, onDone: () => {} };
 	// 글상자 안 글을 고치는 중에도 상자 서식은 바꿀 수 있다. 표 · 차트 · 영상 · 수식은 제 탭이 맡는다
 	const shape = !!info && !info.tbl && !info.chart && !info.media && !info.cell && info.eq == null;
@@ -124,10 +126,12 @@ export function FmtPane({ win, info }: { win: React.MutableRefObject<Window | nu
 					{/* 모양: 조절점과 같은 값. 노란 점을 끌어도 되고 여기서 밀어도 된다 */}
 					<Sect id="shape" title={t("fpShape")}>
 						{adj && adj.a.map((v, i) => (
-							<Slider key={adj.kind + i} label={t(names[i] || "fpAdjust")} value={v} max={adj.max[i]}
-								live={(x) => live("adj", { i, v: x })} commit={(x) => send("adj", { i, v: x })} />
+							// 꼴이 바뀌어도 칸을 새로 만들지 않는다 (key 는 차례만): 칸에 치다 다른 도형을 누르면 칸의 Field 가 친 값을 칸을 연 도형에 입힌다
+							<Slider key={i} label={t(names[i] || "fpAdjust")} value={v} max={adj.max[i]}
+								live={(p) => live("adj", { i, p })} commit={(p) => send("adj", { i, p })} restore={() => live("adj", { i, v }, true)} />
 						))}
-						{!adj && info.count === 1 && !info.arrow && <p className="fp-note">{t("fpNoAdjust")}</p>}
+						{/* 글을 고치는 동안은 조절값을 보내지 않는다(rt.js adjInfo). 없다고 말하지 않는다 */}
+						{!adj && !info.editing && info.count === 1 && !info.arrow && <p className="fp-note">{t("fpNoAdjust")}</p>}
 						{!info.image && !info.arrow && (
 							<div className="fp-row fp-tools">
 								<EditShapePop {...c} />
@@ -142,7 +146,7 @@ export function FmtPane({ win, info }: { win: React.MutableRefObject<Window | nu
 							</div>
 						)}
 						<Slider label={t("rbOpacity")} value={100 - info.opacity} max={100}
-							live={(x) => live("opacity", 100 - Math.round(x))} commit={(x) => send("opacity", 100 - Math.round(x))} />
+							live={(p) => live("opacity", 100 - p)} commit={(p) => send("opacity", 100 - p)} restore={() => live("opacity", info.opacity, true)} />
 					</Sect>
 					<Sect id="line" title={t("fpLine")}>
 						<div className="fp-row">
