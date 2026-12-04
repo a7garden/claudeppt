@@ -31,13 +31,13 @@ let wakeTimer = 0;
 export function pauseBakes(ms: number) {
 	bakeHold = Math.max(bakeHold, performance.now() + ms);
 }
-/** 무대 쪽이 그려졌다 — 남아 있던 굽기 대기를 바로 푼다 */
+/** 무대 쪽이 그려졌다. 남아 있던 굽기 대기를 바로 푼다 */
 export function releaseBakes() {
 	if (!bakeHold) return;
 	bakeHold = 0;
 	pump();
 }
-/** 사용자가 굴리는 중이다 — ms 동안 새 굽기를 띄우지 않는다. 굽는 창이 뜨고 그리는 일이 굴리기와 겹쳐 끊기지 않게.
+/** 사용자가 굴리는 중이다. ms 동안 새 굽기를 띄우지 않는다. 굽는 창이 뜨고 그리는 일이 굴리기와 겹쳐 끊기지 않게.
  *  멈추면 그때 보이는 쪽부터 굽는다. 디스크에 남은 그림(thumbCached)은 자리를 받지 않으므로 굴리는 동안에도 바로 뜬다 */
 export function quietBakes(ms: number) {
 	quietUntil = Math.max(quietUntil, performance.now() + ms);
@@ -58,8 +58,8 @@ function pump() {
 	}
 }
 
-/** 굽기 자리를 받는다 — 받으면 돌려줄 함수를 준다. 받기 전에 그만두면 줄에서 빠진다.
- *  prio — 자리가 날 때마다 다시 물어 가장 작은 것부터 준다. 2026.12.04 : 전에는 줄에 선 차례대로 주어, 덱을 열자마자 목록 끝으로 굴리면
+/** 굽기 자리를 받는다. 받으면 돌려줄 함수를 준다. 받기 전에 그만두면 줄에서 빠진다.
+ *  prio: 자리가 날 때마다 다시 물어 가장 작은 것부터 준다. 2026.12.04 : 전에는 줄에 선 차례대로 주어, 덱을 열자마자 목록 끝으로 굴리면
  *  지나온 쪽(위아래 한 화면 언저리)을 다 구울 때까지 지금 보이는 쪽이 회색으로 남았다 */
 export function takeSlot(go: (release: () => void) => void, prio: () => number = () => 0): () => void {
 	let done = false, started = false;

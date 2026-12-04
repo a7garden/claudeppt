@@ -105,7 +105,8 @@ export function TplChip({ tpl, open, onToggle }: { tpl: Template; open: boolean;
 export function SizeChip({ size, open, onToggle }: { size: { id: SizeId; w: number; h: number }; open: boolean; onToggle: () => void }) {
 	const t = useT();
 	const name = t(`szn_${size.id}` as Key);
-	const r = size.w / size.h, w = r >= 1 ? 18 : Math.round(14 * r), h = r >= 1 ? Math.round(18 / r) : 14;
+	// 18×14 칸에 비율대로 (coverBox). 전에는 정사각이 18×18 로 칸보다 컸다
+	const { w, h } = coverBox(size, { w: 18, h: 14 });
 	return (
 		<button className={"tpl-chip size-chip" + (open ? " on" : "")} onClick={onToggle} aria-expanded={open} aria-controls="tpl-fold"
 			aria-label={`${t("newSize")}: ${name}`} title={`${t("newSize")}: ${name} · ${size.w}×${size.h}px`}>
@@ -124,8 +125,7 @@ export function SizePick({ value, onPick }: { value: SizeId; onPick: (id: SizeId
 			<div className="tpl-head"><span id="size-pick-k">{t("newSize")}</span></div>
 			<div className="size-row" role="radiogroup" aria-labelledby="size-pick-k">
 				{NEW_SIZES.map((id) => {
-					const s = sizeOf(id), r = s.w / s.h;
-					const w = r >= 1 ? 40 : Math.round(34 * r), h = r >= 1 ? Math.round(40 / r) : 34;
+					const s = sizeOf(id), { w, h } = coverBox(s, { w: 40, h: 34 });
 					return (
 						<label key={id} className={"size-tile" + (id === value ? " on" : "")} title={`${s.w}×${s.h}px`}>
 							<input type="radio" name="size-pick" value={id} checked={id === value} onChange={() => onPick(id)} />

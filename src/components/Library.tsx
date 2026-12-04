@@ -516,6 +516,8 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	useEffect(() => {
 		const k = (e: KeyboardEvent) => {
 			const typing = (e.target as Element).closest?.("input, textarea, [contenteditable]");
+			// 처음 설정 · 설정 같은 대화 상자가 떠 있으면 그 뒤의 목록을 건드리지 않는다. Ctrl+A · Delete 로 가려진 덱을 모두 휴지통에 넣을 수 있었다 (2026.12.04)
+			if (document.querySelector('[aria-modal="true"]')) return;
 			if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); search.current?.focus(); return; }
 			if (typing || drag) return;
 			if (e.key === "Escape" && sel.size) { e.preventDefault(); setSel(new Set()); }
@@ -854,7 +856,7 @@ function DeckCard(p: {
 	const title = titleOf(it);
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
-	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만 — 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
+	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만: 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
 	//   (2026.12.04 · 사용자). 공유 중인데 아직 아무도 없으면 사람 대신 공유 그림 하나
 	const people = p.live ?? [];
 	const with_ = p.live && (

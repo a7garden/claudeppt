@@ -93,6 +93,8 @@ export async function suggestTitle(content: string, files: string[] = []): Promi
 		if (e.payload.turn !== turn) return;
 		try { const m = JSON.parse(e.payload.line); if (m.type === "result") result = m.result || ""; } catch { /* 줄 하나가 깨져도 다음 줄은 읽는다 */ }
 	});
+	// 엔진이 멈추면(로그인 대기 · 네트워크) 「제목을 짓는 중」이 끝나지 않았다. 30초면 그만둔다 (2026.12.04)
+	const limit = setTimeout(() => { if (titleTurn === turn) stopTitle(); }, 30000);
 	try {
 		const r = await api.claudeRun({
 			turn, dir: data, mode: "review", system: TITLE_SYSTEM(s.lang),
@@ -103,6 +105,7 @@ export async function suggestTitle(content: string, files: string[] = []): Promi
 		if (titleTurn !== turn) throw new Error("stopped");
 		if (r.code !== 0 && !result) throw new Error(r.stderr.trim().split("\n").slice(-2).join(" ") || `exit ${r.code}`);
 	} finally {
+		clearTimeout(limit);
 		un();
 		if (titleTurn === turn) titleTurn = null;
 	}
@@ -123,7 +126,8 @@ export function enoughChange(prev: string, now: string) {
 	if (!prev) return true;
 	if (prev === now) return false;
 	// 앞머리는 지난번 글 길이까지만 견준다: 짧은 글 뒤에 이어 쓴 것을 앞머리가 바뀐 것으로 보지 않게
-	const n = Math.min(40, prev.length);
+	// 지금 글이 더 짧으면 그 길이까지만: 끝 글자 하나를 지워도 앞머리가 바뀐 것으로 보여 다시 물었다 (2026.12.04)
+	const n = Math.min(40, prev.length, now.length);
 	if (prev.slice(0, n) !== now.slice(0, n)) return true;
 	return Math.abs(now.length - prev.length) >= Math.max(24, prev.length * 0.25);
 }

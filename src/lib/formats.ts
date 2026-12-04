@@ -45,9 +45,10 @@ export const templateBase = (t: Pick<Template, "size">): Size => t.size ?? WIDE;
 /** 이 크기로 새 덱을 만들 때 고를 수 있는 템플릿인가.
  *  크기를 정해 둔 템플릿(카드뉴스 샘플 · 원본 그대로 들인 PPTX)은 같은 비율에서만: 원본 PPTX 는 그 크기 그대로 들어와 고른 크기가 무시된다.
  *  크기를 정하지 않은 템플릿(색 · 글꼴 · 글자 위계)은 어느 크기에서나 고르고, fitTemplate 이 글자 크기를 맞춘다 */
-export function fitsSize(t: Pick<Template, "size" | "original">, s: Size) {
+export function fitsSize(t: Pick<Template, "size" | "original" | "starter">, s: Size) {
 	if (t.size) return sameRatio(t.size, s);
-	if (t.original) return sameRatio(WIDE, s);
+	// 시작 쪽은 1280×720 px 로 놓여 있다. 다른 비율에 깔면 쪽 밖으로 나간다 (포트폴리오 샘플 · 2026.12.04)
+	if (t.original || t.starter?.length) return sameRatio(WIDE, s);
 	return true;
 }
 

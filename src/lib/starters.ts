@@ -252,14 +252,14 @@ function interviewIntro(L: (ko: string, en: string) => string): Starter[] {
 }
 
 // ── 세로 이력서 (2026.12.04 · 사용자: 「세로 버전 이력서 같은 것도 템플릿 두 개만」) ─────────────────────────
-//   A4 세로(794 × 1123 px, 96dpi)라 쪽 크기가 다르다 — 템플릿 size(presets.ts)로 새 덱의 쪽 크기가 된다.
+//   A4 세로(794 × 1123 px, 96dpi)라 쪽 크기가 다르다. 템플릿 size(presets.ts)로 새 덱의 쪽 크기가 된다.
 //   모던 이력서   왼쪽 띠(사진 · 연락처 · 기술 · 자격) + 오른쪽 본문(소개 · 경력 · 프로젝트 · 학력) · 경력기술서
 //   클래식 이력서  한 단 · 왼쪽 갈래 이름 칸 + 오른쪽 내용 · 자기소개서
 const RW = 794, RH = 1123;
 const page = (inner: string) => slide(inner);
 const ul = (items: string[], extra = "") => `<ul style="margin:6px 0 0;padding-left:18px;${extra}">${items.map((x) => `<li style="margin:2px 0">${x}</li>`).join("")}</ul>`;
 const chips = (items: string[]) => `<div style="display:flex;flex-wrap:wrap;gap:6px">${items.map((x) => `<span class="t-caption" style="padding:3px 9px;border-radius:999px;color:var(--ink);background:${tint(18)}">${x}</span>`).join("")}</div>`;
-/** 띠 갈래 이름 — 작은 대문자 강조색 */
+/** 띠 갈래 이름: 작은 대문자 강조색 */
 const label = (x: number, y: number, w: number, s: string) => text("t-caption", x, y, w, s, "font-weight:700;letter-spacing:.12em;color:var(--accent)");
 
 function resumeModern(L: (ko: string, en: string) => string): Starter[] {

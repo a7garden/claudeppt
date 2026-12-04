@@ -26,6 +26,8 @@ import { Cover, coverBox } from "./TplPick";
 import { sameRatio, templateBase } from "../lib/formats";
 import { UsageRows } from "./Usage";
 import { useUpdate } from "../lib/updater";
+import { remote } from "../lib/transport";
+import { isMain } from "../lib/windows";
 
 export type SettingsTab = Tab;
 type Tab = "general" | "templates" | "agent" | "image" | "addins" | "collab" | "update";
@@ -94,6 +96,7 @@ export default function Settings({ onClose, tab: first = "general" }: { onClose:
 function General() {
 	const t = useT();
 	const { s, set } = useSettings();
+	const home = useDeck((x) => !x.deck) && isMain && !remote;
 	return (
 		<>
 			<Row k={t("language")}><Seg value={s.lang} options={[{ v: "ko", label: "한국어" }, { v: "en", label: "English" }]} onChange={(lang) => set((x) => ({ ...x, lang }))} /></Row>
@@ -109,9 +112,12 @@ function General() {
 				<Seg value={s.target} options={[{ v: "pptx", label: t("targetPptx") }, { v: "web", label: t("targetWeb") }]} onChange={(target) => set((x) => ({ ...x, target }))} />
 			</Row>
 			<Row k=""><span className="note" style={{ whiteSpace: "normal" }}>{t(s.target === "web" ? "targetWebHint" : "targetPptxHint")}. {t("targetDefaultNote")}</span></Row>
-			<Row k={t("onboardK")}>
-				<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false, toured: false }))}>{t("onboardAgain")}</button>
-			</Row>
+			{/* 처음 설정은 main 창의 처음 화면에만 뜬다(App.tsx). 덱 안에서 누르면 아무 일 없다가 나중에 처음 화면에서 갑자기 떴다 (2026.12.04) */}
+			{home && (
+				<Row k={t("onboardK")}>
+					<button className="ghost" onClick={() => set((x) => ({ ...x, onboarded: false, toured: false }))}>{t("onboardAgain")}</button>
+				</Row>
+			)}
 		</>
 	);
 }
@@ -678,7 +684,7 @@ function Templates({ onClose }: { onClose: () => void }) {
 /** 목록의 세로 표지: 표지 상자(높이 136)를 54px 높이로 줄인다 */
 const TALL_K = 54 / 136;
 
-/** 세로 템플릿(이력서 · A4 세로)의 미리보기 — 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
+/** 세로 템플릿(이력서 · A4 세로)의 미리보기: 16:9 견본 대신 첫 시작 쪽을 제 비율 그대로 그린다 (2026.12.04 · 사용자: 이력서가 가로로 보인다) */
 function TallPreview({ sh }: { sh: Template }) {
 	const size = sh.size!;
 	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);

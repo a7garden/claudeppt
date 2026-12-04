@@ -172,6 +172,6 @@ export function presets(lang: Lang): Template[] {
 }
 
 /** 샘플 줄에 보일 샘플 템플릿 — 내 템플릿에 들였어도 늘 다 보인다. 샘플에 고친 값(settings.sampleEdits)을 얹는다 (2026.12.03) */
-export function freshPresets(s: Settings): Template[] {
+export function freshPresets(s: Pick<Settings, "lang" | "sampleEdits">): Template[] {
 	return presets(s.lang).map((p) => ({ ...p, ...(s.sampleEdits?.[p.id] || {}), id: p.id }));
 }

@@ -752,10 +752,10 @@ export async function layoutSection(dir: string, deck: Deck, id: string): Promis
 	return isBuiltIn(id) ? layoutHtml(id, phPrompt, tpl) : tpl?.[id] ?? null;
 }
 
-/** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다 — 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
+/** 쪽 더하기 · 빼기 · 옮기기 · 복제도 Ctrl+Z 로 되돌린다. 바꾸기 전후의 deck.json 글을 한 걸음으로 쌓는다.
  *  뺀 쪽의 HTML 파일은 남으므로 deck.json 만 되쓰면 되살아난다. 되쓴 deck.json 은 감시가 목차로 다시 읽는다.
  *  2026.11.27 : 전에는 쪽을 지우면 되돌릴 길이 비교(C)의 「빠진 쪽」뿐이었고, Ctrl+Z 는 다른 쪽의 예전 손 편집을 되돌렸다.
- *  also — deck.json 과 함께 바뀌는 다른 파일(레이아웃을 바꾼 쪽 HTML · theme.css). 바뀐 것을 모두 한 묶음 걸음으로 쌓는다.
+ *  also: deck.json 과 함께 바뀌는 다른 파일(레이아웃을 바꾼 쪽 HTML · theme.css). 바뀐 것을 모두 한 묶음 걸음으로 쌓는다.
  *  2026.12.02 : 전에는 deck.json 만 쌓아, 레이아웃 변경을 Ctrl+Z 하면 목차의 레이아웃 이름만 돌아가고 쪽은 새 배치로 남았다 */
 function deckStep(get: () => S, change: () => Promise<void>, also: string[] = []) {
 	return serial(async () => {
