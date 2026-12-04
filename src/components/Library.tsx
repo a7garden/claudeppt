@@ -35,6 +35,7 @@ import {
 	pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
 } from "../lib/catalog";
 import { readDeck, writeDeck } from "../lib/deck";
+import { setDeckCount } from "../lib/deckCount";
 import { maybeSeed } from "../lib/samples";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
 import { homeFolder, openAny, useOpening } from "../lib/flows";
@@ -91,6 +92,7 @@ export function useLibItems() {
 				lastLib = { items: [...list, ...extra], inLib: new Set(list.map((l) => keyOf(l.dir))) };
 				setInLib(lastLib.inLib);
 				setItems(lastLib.items);
+				setDeckCount(lastLib.items.length);
 			};
 			let lib = await api.library(library).catch(() => []);
 			// 있는 목록을 먼저 보여 준다. 샘플을 까는 동안 처음 화면이 빈 채로 기다리지 않게
