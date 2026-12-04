@@ -1672,17 +1672,21 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    고른 줄 아래에 실행 파일 · 모델 · 추론 강도가 붙는다 */
 .ag-table { border-radius: 8px; outline: 1px solid var(--hair); outline-offset: -1px; margin-bottom: 26px; }
 .ag-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 8px 10px 7px 14px; border-bottom: 1px solid var(--hair); font-size: 11.5px; font-weight: 600; color: var(--faint); letter-spacing: 0.02em; }
-.ag-row + .ag-row, [role="radiogroup"] + .ag-row { border-top: 1px solid var(--hair); }
+.ag-row + .ag-row, .ag-engines + .ag-row { border-top: 1px solid var(--hair); }
 .ag-row.on { background: color-mix(in srgb, var(--raise) 55%, transparent); }
 .ag-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 48px; padding: 0 8px 0 0; }
-.ag-pick { display: flex; align-items: center; gap: 10px; min-width: 0; height: 48px; padding: 0 10px 0 14px; text-align: left; }
+.ag-pick { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; height: 48px; padding: 0 10px 0 14px; text-align: left; cursor: pointer; }
+/* 진짜 라디오는 감추고 그린 동그라미를 보인다. 키보드(↑↓ · Tab)는 감춘 라디오가 받는다 */
+.ag-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ag-pick:has(input:focus-visible) .r { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 .ag-pick .r { flex: none; width: 12px; height: 12px; border-radius: 50%; outline: 1.5px solid var(--faint); outline-offset: -1.5px; }
-.ag-pick[aria-checked="true"] .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
+.ag-pick:has(input:checked) .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
 .ag-pick b { font-weight: 600; white-space: nowrap; }
 .ag-pick .ver { font-size: 11.5px; color: var(--ok); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ag-pick .ver.none { color: var(--faint); }
 .ag-pick:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); }
 /* 사용자가 더한 스킬 폴더 : 앱 안 요청에는 못 쓰므로 동그라미 자리만 비워 이름 줄을 맞춘다 */
+.ag-dir { cursor: default; }
 .ag-dir .r { visibility: hidden; }
 .ag-dir .ver { color: var(--faint); font-size: 11px; }
 .ag-skill { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 26px; }
