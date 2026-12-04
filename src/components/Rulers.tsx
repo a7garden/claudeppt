@@ -4,13 +4,53 @@
 //   useSnapSync   슬라이드 창(rt.js)에 붙을 눈금 간격 · 안내선을 알린다 — 창이 새로 읽힐 때와 설정 · 안내선이 바뀔 때
 //   StageGuides   쪽과 같은 자리에 겹치는 판 하나: 눈금선(누르기는 통과) · 안내선(끌어 옮기기 · 쪽 밖으로 끌어 지우기) · 눈금자(끌어 새 안내선)
 //                 눈금자는 무대가 굴러도(확대) 무대 위 · 왼쪽 끝에 붙어 있다. 숫자는 쪽 가운데에서 잰 cm (PowerPoint 와 같다)
+//                 Ctrl 을 누른 채 끌면 안내선을 복사한다 · 안내선을 우클릭하면 삭제 · 더하기 (PowerPoint 와 같다 · 2026.12.04)
+//   addGuide · gridKey · guideItems   안내선 더하기 · Alt+F9 안내선 · Shift+F9 눈금선 · 우클릭 「눈금 및 안내선」 하위 메뉴
+//                 리본 「보기 › 눈금 및 안내선」 · 무대 빈 곳 우클릭 · 안내선 우클릭이 같은 항목을 쓴다 (2026.12.04)
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useGuides } from "../lib/checkView";
-import { CM, clampGuide, ticks, useGrid } from "../lib/grid";
+import { CM, clampGuide, freeSpot, GRID_STEPS, guideList, ticks, useGrid } from "../lib/grid";
 import { tell } from "../lib/frames";
-import { useT } from "../lib/i18n";
+import { type Key, useT } from "../lib/i18n";
 import { useDeck } from "../lib/store";
+import { type MenuItem, openMenu } from "./ContextMenu";
+
+/** 안내선 하나를 더한다. at 은 쪽 px 자리(없으면 쪽 가운데). 같은 자리에 있으면 1cm 비껴 둔다. 꺼져 있으면 함께 켠다 */
+export function addGuide(axis: "x" | "y", at?: number) {
+	const st = useDeck.getState(), d = st.deck;
+	if (!d) return;
+	const g = guideList(d.guides, d.size.w, d.size.h);
+	const len = axis === "x" ? d.size.w : d.size.h;
+	useGuides.getState().set(true);
+	st.setGuides({ ...g, [axis]: [...g[axis], freeSpot(g[axis], at ?? len / 2, len)] });
+}
+
+/** Alt+F9 안내선 · Shift+F9 눈금선 켜고 끄기 (PowerPoint 와 같다). 앱 화면과 슬라이드 창(rt.js 가 넘긴 키)이 함께 쓴다 */
+export function gridKey(alt: boolean, shift: boolean): boolean {
+	if (alt && !shift) { const g = useGuides.getState(); g.set(!g.on); return true; }
+	if (shift && !alt) { const g = useGrid.getState(); g.set({ grid: !g.grid }); return true; }
+	return false;
+}
+
+/** 「눈금 및 안내선」 항목. at 은 우클릭한 쪽 자리(새 안내선을 거기에). steps 면 눈금 간격도 (리본 메뉴) */
+export function guideItems(t: (k: Key) => string, at?: { x: number; y: number } | null, steps = false): MenuItem[] {
+	const grid = useGrid.getState(), on = useGuides.getState().on;
+	const d = useDeck.getState().deck;
+	const g = d ? guideList(d.guides, d.size.w, d.size.h) : { x: [], y: [] };
+	return [
+		{ label: t("rbGridlines"), kbd: "Shift+F9", checked: grid.grid, run: () => grid.set({ grid: !grid.grid }) },
+		{ label: t("rbGuides"), kbd: "Alt+F9", checked: on, run: () => useGuides.getState().set(!on) },
+		{ label: t("rbRuler"), checked: grid.ruler, run: () => grid.set({ ruler: !grid.ruler }) },
+		"-",
+		...(steps ? [...GRID_STEPS.map((v) => ({ label: t("rbGridStep").replace("{v}", String(v)), checked: grid.step === v, run: () => grid.set({ step: v }) })), "-" as const] : []),
+		{ label: t("rbSnapGrid"), checked: grid.snap, run: () => grid.set({ snap: !grid.snap }) },
+		"-",
+		{ label: t("rbGuideAddV"), run: () => addGuide("x", at?.x) },
+		{ label: t("rbGuideAddH"), run: () => addGuide("y", at?.y) },
+		{ label: t("rbGuidesClear"), danger: true, disabled: !g.x.length && !g.y.length, run: () => useDeck.getState().setGuides({ x: [], y: [] }) },
+	];
+}
 
 /** 붙을 자리를 슬라이드 창에 — 안내선은 보일 때만, 눈금은 「개체를 눈금에 맞춤」일 때만 붙는다 */
 export function useSnapSync(win: React.MutableRefObject<Window | null>) {
@@ -18,9 +58,10 @@ export function useSnapSync(win: React.MutableRefObject<Window | null>) {
 	const snap = useGrid((s) => s.snap);
 	const step = useGrid((s) => s.step);
 	const guides = useDeck((s) => s.deck?.guides);
+	const size = useDeck((s) => s.deck?.size);
 	const send = useCallback((w: Window | null) => {
-		tell(w, { t: "snap", grid: snap ? step * CM : 0, guides: on && guides ? guides : { x: [], y: [] } });
-	}, [on, snap, step, guides]);
+		tell(w, { t: "snap", grid: snap ? step * CM : 0, guides: on && size ? guideList(guides, size.w, size.h) : { x: [], y: [] } });
+	}, [on, snap, step, guides, size]);
 	useEffect(() => { send(win.current); }, [send]);
 	return send;
 }
@@ -46,7 +87,7 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 		c.addEventListener("scroll", f);
 		return () => c.removeEventListener("scroll", f);
 	}, []);
-	const g = saved ?? { x: [], y: [] };
+	const g = guideList(saved, w, h);
 	/** 화면 자리 → 쪽 px (축마다) */
 	const at = (e: { clientX: number; clientY: number }, axis: "x" | "y") => {
 		const r = ref.current!.getBoundingClientRect();
@@ -56,7 +97,8 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 		if (readOnly || e.button !== 0) return;
 		e.preventDefault();
 		e.stopPropagation();
-		setDrag({ axis, i, v: at(e, axis) });
+		// Ctrl 을 누른 채 끌면 복사. 본래 선은 두고 새 선을 꺼낸다 (PowerPoint 와 같다)
+		setDrag({ axis, i: e.ctrlKey ? null : i, v: at(e, axis) });
 		// 눈금자에서 꺼내면 안내선을 함께 보인다 — 꺼져 있으면 만든 안내선이 바로 사라진다
 		if (!shown) useGuides.getState().set(true);
 	};
@@ -91,7 +133,17 @@ export function StageGuides({ w, h, scale, left, top, readOnly }: { w: number; h
 	const lines = (axis: "x" | "y") => g[axis].map((v, i) => (drag && drag.axis === axis && drag.i === i ? null : (
 		<div key={axis + i} className={"guide-line " + axis} style={axis === "x" ? { left: v * scale } : { top: v * scale }}
 			title={readOnly ? undefined : `${cm(v, axis === "x" ? w : h)} · ${t("guideLineHint")}`}
-			onPointerDown={(e) => start(e, axis, i)} />
+			onPointerDown={(e) => start(e, axis, i)}
+			onContextMenu={readOnly ? undefined : (e) => {
+				// 이 안내선 삭제 · 그 자리 옆에 같은 방향 하나 더 · 다른 방향 (PowerPoint 안내선 우클릭)
+				const p = { x: axis === "x" ? v : at(e, "x"), y: axis === "y" ? v : at(e, "y") };
+				openMenu(e, [
+					{ label: t("guideDelete"), danger: true, run: () => useDeck.getState().setGuides({ ...g, [axis]: g[axis].filter((_, k) => k !== i) }) },
+					"-",
+					{ label: t("rbGuideAddV"), run: () => addGuide("x", p.x) },
+					{ label: t("rbGuideAddH"), run: () => addGuide("y", p.y) },
+				]);
+			}} />
 	)));
 	return (
 		<div ref={ref} className="stage-guides" style={{ left, top, width: W, height: H }}>

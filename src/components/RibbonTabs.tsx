@@ -7,12 +7,12 @@
 //   DrawTab         그리기 — 그리기 도구(선택 · 올가미 · 지우개 · 펜 · 형광펜) · 변환(잉크를 도형으로): 쪽에 남는 잉크 (InkTools.tsx)
 //   MARK_TOOLS      의견 도구 목록(핀 · 펜 · 화살표) — 무대 도구 띠와 검토 탭이 같이 쓴다
 //   DesignTab       테마(템플릿을 이 덱에) · 페이지 설정 · 배경 서식(지금 슬라이드 · 모든 슬라이드)
-//   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 다음 시간 후
+//   TransitionsTab  미리 보기 · 이 슬라이드로 전환(없음 · 밝기 변화 · 밀어내기 · 닦아내기 · 나누기 · 덮기 · 확대/축소) · 기간 · 모두 적용 · 마우스를 클릭할 때 · 다음 시간 후
 //   AnimationsTab   미리 보기 · 효과 갤러리(나타내기 · 강조 · 끝내기 갈래) · 효과 옵션(방향 · 시퀀스) · 고급 애니메이션(애니메이션 추가 · 애니메이션 창)
 //                   · 시작 · 재생 시간 · 지연 · 순서 바꾸기. 이 탭만 고른 개체에 명령을 보낸다(rt.js animCmd) — 효과는 개체의 속성이다
 //   PlaybackTab     (비디오 · 오디오를 골랐을 때) 재생 미리 듣기 · 볼륨 · 시작(클릭할 때 · 자동 실행) · 쇼 동안 숨기기 · 반복 재생
 //   ShowTab         처음부터 · 현재 슬라이드부터 · 슬라이드 숨기기 · 발표자 보기 사용
-//   ReviewTab       맞춤법(Claude) · 점검 · 번역(Claude · TranslatePop) · Claude 의견 표시(핀 · 펜 · 화살표: 쪽에 남지 않고 Claude 에게 가리킨다) · 스케치 · 비교 · 변경 기록
+//   ReviewTab       맞춤법(Claude) · 점검 · 번역(Claude · TranslatePop) · Claude 의견 표시(핀 · 펜 · 화살표: 쪽에 남지 않고 Claude 에게 가리킨다) · 스케치 · 슬라이드 상태 · 비교 · 변경 기록
 //   ViewTab         기본 · 개요 · 이어 보기 · 읽기용 보기 · 슬라이드 마스터 · 눈금자 · 눈금선 · 안내선(눈금 간격 · 눈금에 맞춤 · 안내선 더하기) · 안내선 · 발표자 메모 · 확대/축소 · 창에 맞춤
 //
 // 2026.11.30 : 처음 만들었다. 무엇이 아직 없는지는 design/파워포인트 이식/리본 이식 계획.md
@@ -21,7 +21,10 @@ import { create } from "zustand";
 import { api } from "../lib/api";
 import { appCmd } from "../lib/appCmd";
 import { useGuides } from "../lib/checkView";
-import { GRID_STEPS, useGrid } from "../lib/grid";
+import { useGrid } from "../lib/grid";
+import { guideItems } from "./Rulers";
+import { statusItems } from "../lib/slideStatus";
+import { pickedIds } from "../lib/railSel";
 import { ANIM_DIRS, ANIM_GROUPS, type AnimClass, animClass, type AnimKind, type AnimStart, TRANSITION_DIRS, TRANSITION_DUR, TRANSITIONS, type Transition, type TransitionKind, trDir } from "../lib/deck";
 import { ask, tell } from "../lib/frames";
 import { type Key, tNow } from "../lib/i18n";
@@ -83,7 +86,7 @@ function MarkGroups({ t }: { t: Ctx["t"] }) {
 }
 
 /** 디자인 — 테마 · 사용자 지정 */
-export function DesignTab({ t, vars }: Ctx) {
+export function DesignTab({ t, vars, win }: Ctx) {
 	const templates = useSettings((s) => s.s.templates);
 	const using = useDeck((s) => s.deck?.template);
 	// 테마 — 설정 「템플릿」의 「이 덱에 적용」과 같다: theme.css 의 색 · 글꼴 변수만 바꾸고 deck.json 에 템플릿을 남긴다(다음 요청부터 그 지침이 실린다)
@@ -130,18 +133,21 @@ export function DesignTab({ t, vars }: Ctx) {
 			<Grp label={t("rbCustomize")}>
 				<SlideSizeBtn t={t} />
 				{!remote && <Big icon={<Icon><rect x="2.5" y="3.5" width="11" height="9" rx="1" /><path d="M5 6h6v4H5z" strokeDasharray="1.5 1.2" /></Icon>} label={t("pageSetup")} onClick={() => appCmd("pageSetup")} />}
-				<BackgroundPop t={t} vars={vars} onPick={background} />
+				<BackgroundPop t={t} vars={vars} win={win} onPick={background} />
 			</Grp>
 		</>
 	);
 }
 
-/** 배경 색 — 고르면 지금 슬라이드에, 「모든 슬라이드에 적용」을 켜 두면 모든 슬라이드에 */
-function BackgroundPop({ t, vars, onPick }: Pick<Ctx, "t" | "vars"> & { onPick: (v: string, all: boolean) => void }) {
+/** 배경 색 — 고르면 지금 슬라이드에, 「모든 슬라이드에 적용」을 켜 두면 모든 슬라이드에.
+ *  판을 열 때 지금 쪽의 바탕 색을 슬라이드 창에 물어 그 칸을 표시한다 (2026.12.04 · 전에는 늘 비어 있었다) */
+function BackgroundPop({ t, vars, win, onPick }: Pick<Ctx, "t" | "vars" | "win"> & { onPick: (v: string, all: boolean) => void }) {
 	const all = useBgAll();
+	const [cur, setCur] = useState<string | null>(null);
+	const look = () => { const w = win.current; if (w) ask<{ hex: string | null }>(w, { t: "slideBg" }, 2000).then((r) => setCur(r.hex), () => setCur(null)); };
 	return (
 		<span className="rb-bigpop">
-			<ColorPop label={t("rbBackground")} current={null} disabled={false} vars={vars} onPick={(v) => onPick(v, all.on)} onNone={() => onPick("", all.on)}
+			<ColorPop label={t("rbBackground")} current={cur} disabled={false} vars={vars} onOpen={look} onPick={(v) => onPick(v, all.on)} onNone={() => onPick("", all.on)}
 				extra={<>
 					<label className="rb-check"><input type="checkbox" checked={all.on} onChange={(e) => all.set(e.target.checked)} />{t("rbBgAll")}</label>
 					<HideBgCheck t={t} all={all.on} />
@@ -186,13 +192,16 @@ const TR_ICON: Record<TransitionKind | "none", React.ReactNode> = {
 export function TransitionsTab({ t }: Ctx) {
 	const cur = useDeck((s) => s.deck?.slides[s.current]);
 	const tr = cur?.transition;
-	const put = (next: Transition | null) => (cur ? st().setTransition([cur.id], next) : Promise.resolve());
+	// 효과 「없음」에 시간도 클릭 끄기도 없으면 전환을 아예 걷는다
+	const put = (next: Transition | null) => (cur ? st().setTransition([cur.id], next && next.kind === "none" && next.after == null && !next.noClick ? null : next) : Promise.resolve());
+	// 넘기기 설정(다음 시간 후 · 마우스를 클릭할 때)은 효과를 바꿔도 남긴다
+	const keepAdv = (): Partial<Transition> => ({ ...(tr?.after != null ? { after: tr.after } : {}), ...(tr?.noClick ? { noClick: true as const } : {}) });
 	const pick = (k: TransitionKind | null) => {
-		// 「없음」 — 「다음 시간 후」가 있으면 효과만 빼고 시간은 둔다 (PowerPoint 와 같다)
-		if (!k) return void put(tr?.after != null ? { kind: "none", dur: 0, after: tr.after } : null);
+		// 「없음」 — 넘기기 설정이 있으면 효과만 빼고 그것은 둔다 (PowerPoint 와 같다)
+		if (!k) return void put({ kind: "none", dur: 0, ...keepAdv() });
 		// 방향은 새 전환도 고를 수 있는 값일 때만 남긴다 — PowerPoint 도 전환을 바꾸면 그 전환의 기본 방향으로 돌아간다
 		const keepDir = tr?.dir && TRANSITION_DIRS[k]?.includes(tr.dir) ? { dir: tr.dir } : {};
-		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...keepDir, ...(tr?.after != null ? { after: tr.after } : {}) }).then(previewTransition);
+		void put({ kind: k, dur: tr?.kind === k ? tr.dur : TRANSITION_DUR[k], ...keepDir, ...keepAdv() }).then(previewTransition);
 	};
 	const dirs = tr ? TRANSITION_DIRS[tr.kind] : undefined;
 	const secs = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
@@ -241,15 +250,23 @@ export function TransitionsTab({ t }: Ctx) {
 					</button>
 				</Line>
 				<Line>
-					{/* 누르기로 넘기기는 늘 된다 — PowerPoint 처럼 끌 수 있게 하면 「다음 시간 후」도 없는 쪽에서 쇼가 멈춘다 */}
-					<label className="rb-check" title={t("rbOnClick")}><input type="checkbox" checked readOnly disabled />{t("rbOnClick")}</label>
+					{/* 마우스를 클릭할 때: 끄면 쇼에서 눌러도 쪽을 넘기지 않는다. 키보드 · 「다음 시간 후」로는 넘어가 쇼가 멈추지 않는다 (PowerPoint 와 같다 · 2026.12.04).
+					    전에는 늘 켠 채 흐려 두어 누를 수 없는 칸이었다 */}
+					<label className="rb-check" title={t("rbOnClickHint")}>
+						<input type="checkbox" checked={!tr?.noClick} disabled={!cur}
+							onChange={(e) => {
+								const { noClick: _, ...rest } = tr ?? { kind: "none" as const, dur: 0 };
+								void put(e.target.checked ? rest : { ...rest, noClick: true });
+							}} />
+						{t("rbOnClick")}
+					</label>
 					{/* 다음 시간 후 — 전환 효과가 없어도 둘 수 있다 (효과 「없음」 · 시간만). 끄면 시간만 둔 쪽은 전환이 없어진다 */}
 					<label className="rb-check" title={t("rbAfter")}>
 						<input type="checkbox" checked={tr?.after != null}
 							onChange={(e) => {
 								const base: Transition = tr ?? { kind: "none", dur: 0 };
 								const { after: _, ...rest } = base;
-								void put(e.target.checked ? { ...rest, after: 0 } : rest.kind === "none" ? null : rest);
+								void put(e.target.checked ? { ...rest, after: 0 } : rest);
 							}} />
 						{t("rbAfter")}
 					</label>
@@ -538,6 +555,11 @@ export function ReviewTab({ t, info }: Ctx) {
 			</Grp>
 			{/* Claude 의견 — PowerPoint 검토 탭의 「메모」 자리 (2026.12.01 그리기 탭에서 옮겨 왔다) */}
 			<MarkGroups t={t} />
+			{/* 슬라이드 상태 (작성 중 · 검토 요청 · 확정): Figma 「Ready for dev」. 쪽 목록에서 여러 장 골랐으면 고른 쪽 모두 (2026.12.04 · 전에는 쪽 목록 우클릭 · 상태 표뿐이었다) */}
+			<Grp label={t("statusGrp")}>
+				<Big icon={<Icon><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M5 8.2l2 2 4-4.4" /></Icon>} label={t("statusMenu")}
+					menu={(e) => openMenu(e, statusItems(pickedIds(), t).sub)} />
+			</Grp>
 			<Grp label={t("compare")}>
 				<Big icon={<Icon><rect x="1.5" y="3.5" width="6" height="9" rx="1" /><rect x="8.5" y="3.5" width="6" height="9" rx="1" /></Icon>} label={t("compare")} title={t("compareHint")} disabled={versions < 2} onClick={() => void st().startCompare()} />
 				<Big icon={<Icon><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2 1.3" /></Icon>} label={t("versions")} onClick={() => appCmd("history")} />
@@ -607,10 +629,10 @@ export function ViewTab({ t }: Ctx) {
 					<Big icon={<Icon><rect x="2" y="2.5" width="12" height="9" rx="1" /><path d="M2 5.5h12M4.5 14h7M8 11.5V14" /></Icon>} label={t("msTitle")} onClick={() => appCmd("slideMaster")} />
 				</Grp>
 			)}
-			{/* 컬러/회색조 — 화면에만 건다. 회색조 · 흑백으로 인쇄될 모양을 미리 본다 (2026.12.01) */}
+			{/* 컬러/회색조 — 화면에만 건다. 회색조로 인쇄될 모양을 미리 본다 (2026.12.01 · 흑백은 2026.12.04 뺐다) */}
 			<Grp label={t("rbToneGrp")}>
 				<Col>
-					{(["color", "gray", "bw"] as const).map((k) => (
+					{(["color", "gray"] as const).map((k) => (
 						<label key={k} className="rb-check"><input type="radio" name="rb-tone" checked={tone === k} onChange={() => setTone(k)} />{t(`tone_${k}` as Key)}</label>
 					))}
 				</Col>
@@ -624,21 +646,8 @@ export function ViewTab({ t }: Ctx) {
 				</Col>
 				<Col>
 					<label className="rb-check"><input type="checkbox" checked={notes} onChange={toggleNotes} />{t("notes")}</label>
-					<button className="wide" aria-haspopup="menu" title={t("rbGridSet")} onClick={(e) => {
-						const st = useDeck.getState(), d = st.deck;
-						const g = d?.guides ?? { x: [], y: [] };
-						// 새 안내선은 쪽 가운데에 — 거기서 끌어 옮긴다 (PowerPoint 와 같다)
-						const add = (axis: "x" | "y") => { if (!d) return; guides.set(true); st.setGuides({ ...g, [axis]: [...g[axis], axis === "x" ? d.size.w / 2 : d.size.h / 2] }); };
-						openMenu(e, [
-							...GRID_STEPS.map((v) => ({ label: t("rbGridStep").replace("{v}", String(v)), checked: grid.step === v, run: () => grid.set({ step: v }) })),
-							"-" as const,
-							{ label: t("rbSnapGrid"), checked: grid.snap, run: () => grid.set({ snap: !grid.snap }) },
-							"-" as const,
-							{ label: t("rbGuideAddH"), run: () => add("y") },
-							{ label: t("rbGuideAddV"), run: () => add("x") },
-							{ label: t("rbGuidesClear"), danger: true, disabled: !g.x.length && !g.y.length, run: () => st.setGuides({ x: [], y: [] }) },
-						]);
-					}}><Icon><path d="M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></Icon>{t("rbGridSet")}<Caret /></button>
+					{/* 새 안내선은 쪽 가운데에(이미 있으면 1cm 옆). 거기서 끌어 옮긴다. 무대 빈 곳 우클릭과 같은 항목 (Rulers.tsx guideItems) */}
+					<button className="wide" aria-haspopup="menu" title={t("rbGridSet")} onClick={(e) => openMenu(e, guideItems(t, null, true))}><Icon><path d="M2.5 2.5h11v11h-11zM6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></Icon>{t("rbGridSet")}<Caret /></button>
 				</Col>
 			</Grp>
 			<Grp label={t("rbZoomGrp")}>
