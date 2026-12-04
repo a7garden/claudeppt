@@ -7308,8 +7308,10 @@
 		init.setAttribute("style", "all:initial");
 		base.setAttribute("style", "all:revert");
 		probeBox.append(init, base);
-		initVals = valsOf(getComputedStyle(init));
+		const ics = getComputedStyle(init);
+		initVals = valsOf(ics);
 		baseVals = valsOf(getComputedStyle(base));
+		PROPS = propsOf(ics);
 		init.remove();
 		base.remove();
 	}
@@ -7330,20 +7332,63 @@
 		}
 		return uaCache.get(key);
 	}
-	/** 요소의 서식 글. up 은 복제본에서 부모가 될 요소의 값(뿌리면 null: 복제본은 초기값만 물려받는다). 이 요소의 값도 돌려준다 */
+	/** 서식을 옮길 속성 목록 · 초기값 · 이름 → 차례 (2026.12.04). 탐침(all: initial)의 계산된 서식에서 한 번만 만든다.
+	 *  논리 속성은 적지 않으므로(LOGICAL) 아예 읽지 않는다. 요소마다 속성 500개 가까이를 이름 · 정규식 · 객체로 다루던 것이 굽기 시간의 큰 몫이었다
+	 *  (외부보고 15쪽 요소 315개 · 212ms → 79ms, 나온 서식 글은 같다) */
+	let PROPS = null;
+	function propsOf(cs) {
+		const names = [], init = [], at = new Map();
+		for (let i = 0; i < cs.length; i++) {
+			const k = cs[i];
+			if (LOGICAL.test(k)) continue;
+			at.set(k, names.length);
+			names.push(k);
+			init.push(cs.getPropertyValue(k));
+		}
+		return { names, init, at, len: cs.length, first: cs[0], last: cs[cs.length - 1] };
+	}
+	/** 기본 서식이 정한 속성(uaOf)을 PROPS 차례의 참 · 거짓 목록으로 — 속성마다 Set 을 찾지 않게 */
+	const uaFlagCache = new WeakMap();
+	function uaFlags(set) {
+		let f = uaFlagCache.get(set);
+		if (!f) { f = PROPS.names.map((k) => set.has(k)); uaFlagCache.set(set, f); }
+		return f;
+	}
+	/** 요소의 서식 글. up 은 복제본에서 부모가 될 요소의 값(뿌리면 null: 복제본은 초기값만 물려받는다). 이 요소의 값도 돌려준다 (PROPS 차례의 배열) */
 	async function ownStyle(s, cs, up) {
 		const svg = s.namespaceURI === SVGNS;
 		const ua = FULL_TAG.test(s.localName) || (!svg && [...s.attributes].some((a) => HINT_ATTR.test(a.name))) ? null : uaOf(s);
 		const full = !ua;
+		const P = PROPS;
+		// 이 요소의 속성 목록이 탐침과 다르면 예전처럼 하나씩 읽는다
+		if (!P || cs.length !== P.len || cs[0] !== P.first || cs[cs.length - 1] !== P.last) return ownStyleEach(s, cs, up, svg, ua, full);
+		const flags = ua && uaFlags(ua);
+		const upA = Array.isArray(up) ? up : null;
+		const mine = new Array(P.names.length);
+		let t = "";
+		for (let i = 0; i < P.names.length; i++) {
+			const k = P.names[i];
+			let v = cs.getPropertyValue(k);
+			mine[i] = v;
+			// SVG 는 같은 이름의 속성값(fill="…")이 복제본에 남는다. 그 속성은 계산 값으로 늘 덮는다
+			if (!full && v === P.init[i] && (up ? (upA ? upA[i] : up[k]) : P.init[i]) === v && !flags[i] && !(svg && s.hasAttribute(k))) continue;
+			if (v.includes("url(")) v = await inlineUrls(v);
+			t += `${k}:${v};`;
+		}
+		return [t, mine];
+	}
+	/** 예전 길 — 계산된 서식을 그 차례대로 하나씩. 값은 이름 → 값 객체로 돌려준다 */
+	async function ownStyleEach(s, cs, up, svg, ua, full) {
 		const mine = {};
+		const upA = Array.isArray(up) ? up : null;
 		let t = "";
 		for (let i = 0; i < cs.length; i++) {
 			const k = cs[i];
 			let v = cs.getPropertyValue(k);
 			mine[k] = v;
 			if (LOGICAL.test(k)) continue;
-			// SVG 는 같은 이름의 속성값(fill="…")이 복제본에 남는다. 그 속성은 계산 값으로 늘 덮는다
-			if (!full && v === initVals[k] && (up ? up[k] : initVals[k]) === v && !ua.has(k) && !(svg && s.hasAttribute(k))) continue;
+			const pv = !up ? initVals[k] : upA ? upA[PROPS?.at.get(k) ?? -1] : up[k];
+			if (!full && v === initVals[k] && pv === v && !ua.has(k) && !(svg && s.hasAttribute(k))) continue;
 			if (v.includes("url(")) v = await inlineUrls(v);
 			t += `${k}:${v};`;
 		}
