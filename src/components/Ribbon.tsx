@@ -72,6 +72,7 @@ import { IconPop } from "./InkTools";
 import { CompInsert, SelChips } from "./CompMenu";
 import { pollHtml } from "../lib/polls";
 import { type ObjRow, useSelPane } from "./SelPane";
+import { useFmtPane } from "./FmtPane";
 import { AnimationsTab, DesignTab, DrawTab, PlaybackTab, ReviewTab, ShowTab, TransitionsTab, ViewTab } from "./RibbonTabs";
 import { TableDesignTab, TableLayoutTab, TEXT_DIRS } from "./TableTabs";
 import { HScroll } from "./HScroll";
@@ -149,6 +150,8 @@ export interface SelInfo {
 	arrow: boolean;
 	/** 화살표 · 선의 두 끝 촉 (rt.js headsOf) — 화살표가 아니면 null */
 	heads: { begin: string; end: string; size: string } | null;
+	/** 조절점: 모양 도형의 조절값(PowerPoint adj) · 네모의 모서리 반지름(radius, px)과 저마다의 끝. 하나를 골랐을 때만 (rt.js adjInfo · 2026.12.04) */
+	adj?: { kind: string; a: number[]; max: number[] } | null;
 	/** 바탕이 그라데이션 · 그림 · 질감이면 그 갈래 */
 	fillKind: "gradient" | "picture" | "texture" | null;
 	/** 도형 효과 (rt.js fxOf) — 네온 · 부드러운 가장자리(px) · 반사 · 입체 효과 · 3차원 회전(PowerPoint 미리 설정 이름) · 그림자(box-shadow 층) */
@@ -975,7 +978,7 @@ function LayoutGrid({ current, pick }: { t: Ctx["t"]; current?: string; pick: (i
 /** 도형 갤러리 (PowerPoint 「도형」처럼 그림으로 고른다). 고른 뒤 쪽에서 끌어 그린다 — 홈 · 삽입이 함께 쓴다 */
 /** 도형 편집 — 도형 모양 변경(채우기 · 윤곽선 · 글 · 자리 · 크기는 그대로 꼴만) · 점 편집. PowerPoint 「도형 서식 › 도형 편집」 (2026.12.02).
  *  선 · 화살표는 꼴을 바꾸지 않는다 (PowerPoint 도 선을 도형으로 바꾸지 못한다) */
-function EditShapePop({ t, info, send }: Ctx) {
+export function EditShapePop({ t, info, send }: Ctx) {
 	const cur = info?.geom ?? (info?.round && info.radius >= 50 ? "ellipse" : (info?.radius ?? 0) > 0.5 ? "round" : "rect");
 	return (
 		<Pop label={t("rbEditShape")} big={t("rbEditShape")} disabled={!info?.box || !!info?.arrow || !!info?.image || !!info?.tbl || !!info?.chart}
@@ -1025,7 +1028,7 @@ function ShapeGallery({ t, insert, placing }: Ctx) {
 }
 
 /** 도형 채우기 — 홈 · 도형 서식이 함께 쓴다. 색 · 그라데이션 · 그림 · 질감 (PowerPoint 「도형 채우기」 목록과 같은 차례) */
-function FillPop({ t, info, send, vars }: Ctx) {
+export function FillPop({ t, info, send, vars }: Ctx) {
 	// 그라데이션의 바탕 색 — 지금 채우기 색, 없으면 테마 강조 색
 	const base = info?.fill ? "#" + info.fill : cssHex(vars["--accent"] || "#4472C4");
 	const disabled = !info;
@@ -1141,7 +1144,7 @@ async function pickFillPicture(title: string, send: Ctx["send"]) {
 }
 
 /** 도형 윤곽선 — 색 · 두께 · 대시. 모양 도형(삼각형 · 화살표 · 자유형)도 모양을 따라 긋는다 (rt.js 「모양 도형의 윤곽선 · 그림자」 · 2026.12.02) */
-function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: string }) {
+export function OutlinePop({ t, info, send, vars, label }: Ctx & { label?: string }) {
 	return (
 		<ColorPop label={label ?? t("rbOutline")} current={info?.arrow ? info.color : info?.line?.hex} disabled={!info} vars={vars} onPick={(v) => send("line", { color: v })} onNone={() => send("line", { none: true })}
 			extra={
@@ -1219,7 +1222,7 @@ function themeColors(vars: Record<string, string>) {
 	for (const f of ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"]) if (list.length < 7 && !list.includes(f)) list.push(f);
 	return list.slice(0, 7);
 }
-function QuickStylePop({ t, info, send, vars }: Ctx) {
+export function QuickStylePop({ t, info, send, vars }: Ctx) {
 	const colors = themeColors(vars);
 	return (
 		<Pop label={t("rbQuickStyles")} big={t("rbQuickStyles")} disabled={!info || !!info.image || !!info.arrow} className="rb-qs"
@@ -1277,7 +1280,7 @@ const PRESETS: { shadow: string | null; bevel: string; cam: string | null }[] = 
 /** 두 CSS 색이 같은가 — 표기(0.6 · .6 · 띄어쓰기)가 달라도 캔버스가 같은 꼴로 읽는다 */
 const sameColor = (a: string, b: string) => { const x = document.createElement("canvas").getContext("2d")!; x.fillStyle = a; const p = String(x.fillStyle); x.fillStyle = b; return p === String(x.fillStyle); };
 const rgba = (hex: string, a: number) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")}, ${a})`;
-function EffectsPop({ t, info, send, vars }: Ctx) {
+export function EffectsPop({ t, info, send, vars }: Ctx) {
 	const fx = info?.fx;
 	const colors = themeColors(vars).slice(1, 7);
 	const px = (pt: number) => Math.round((pt / 0.75) * 10) / 10;
@@ -1638,7 +1641,7 @@ function dateFormats(lang: string, now = new Date()) {
 }
 
 /** 높이 · 너비(cm) — 도형 서식 · 그림 서식의 「크기」 */
-function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
+export function DimFields({ t, info, send }: Pick<Ctx, "t" | "info" | "send">) {
 	const cm = (px?: number) => (px == null ? "" : (Math.round(px * CM * 100) / 100).toFixed(2));
 	const dim = (k: "width" | "height", text: string) => {
 		const v = parseLen(text) ?? NaN;
@@ -1757,6 +1760,7 @@ function ShapeTab(c: Ctx) {
 		if (Number.isFinite(v) && info && Math.round(((v % 360) + 360) % 360) !== info.rot) send("rotateTo", Math.round(v * 10) / 10);
 	};
 	const transparency = info ? 100 - info.opacity : 0;
+	const fmtOpen = useFmtPane((s) => s.open);
 	return (
 		<>
 			{/* 도형 삽입 › 도형 편집 · 도형 병합 — PowerPoint 도형 서식 탭의 첫 묶음 자리 (2026.12.01) */}
@@ -1823,7 +1827,7 @@ function ShapeTab(c: Ctx) {
 			<Grp label={t("rbSizeGrp")}>
 				<DimFields t={t} info={info} send={send} />
 			</Grp>
-			{/* 위치 · 회전: PowerPoint 는 서식 창에 두지만, 따로 창이 없으니 띠에 둔다. 여러 개면 첫째의 자리를 옮긴 만큼 모두 민다 */}
+			{/* 위치 · 회전: PowerPoint 는 서식 창에만 두지만 자주 써서 띠에도 둔다. 여러 개면 첫째의 자리를 옮긴 만큼 모두 민다 */}
 			<Grp label={t("rbPosGrp")}>
 				{posField("x", "rbPosX")}
 				{posField("y", "rbPosY")}
@@ -1832,6 +1836,11 @@ function ShapeTab(c: Ctx) {
 					<Field value={info ? String(info.rot) : ""} commit={angle} label={t("rbAngle")} disabled={none || !info?.turn} mono step={1} />
 					<span className="unit">°</span>
 				</label>
+			</Grp>
+			{/* 도형 서식 창: 채우기 · 선 · 모양(조절값 · 모서리 둥글기) · 크기를 오른쪽 창에서 (2026.12.04 · FmtPane) */}
+			<Grp label={t("fpOpen")}>
+				<Big icon={<Icon><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M9.5 2.5v11M11 5.5h1M11 8h1M11 10.5h1" /></Icon>} label={t("fpOpen")} title={t("fpOpenHint")}
+					pressed={fmtOpen} onClick={() => useFmtPane.getState().setOpen(!fmtOpen)} />
 			</Grp>
 		</>
 	);
@@ -2004,7 +2013,8 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 		if (open) return setOpen(false);
 		const r = ref.current!.getBoundingClientRect();
 		const left = alignPrev ? (ref.current!.previousElementSibling ?? ref.current!).getBoundingClientRect().left : r.left;
-		setAt(ref.current!.closest(".ribbon.dock") ? { left, top: r.bottom + 4 } : null);
+		// 도형 서식 창도 흘려 보는 칸이라 같은 까닭으로 창 기준 자리에 띄운다 (2026.12.04)
+		setAt(ref.current!.closest(".ribbon.dock, .fmt-pane") ? { left, top: r.bottom + 4 } : null);
 		setOpen(true);
 	};
 	// 창 오른쪽 끝을 넘으면 안으로 당긴다
@@ -2020,7 +2030,7 @@ export function Pop({ label, icon, wide, big, disabled, current, className, chip
 		const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
 		// 리본을 옆으로 밀거나 창 크기가 바뀌면 단추와 메뉴 자리가 어긋난다 — 닫는다
 		const away = () => setOpen(false);
-		const box = at ? ref.current?.closest(".rb-tools") : null;
+		const box = at ? ref.current?.closest(".rb-tools, .fp-body") : null;
 		addEventListener("mousedown", k);
 		addEventListener("keydown", esc);
 		addEventListener("resize", away);

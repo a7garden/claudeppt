@@ -49,6 +49,7 @@ import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
 import { hoverObj, objLabel, type ObjRow, SelPane, SelTrail, useSelPane } from "./SelPane";
+import { FmtPane, useFmtPane } from "./FmtPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
@@ -1079,6 +1080,7 @@ function Stage() {
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
+	const fmtPane = useFmtPane((s) => s.open);
 	const findOpen = useFind((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
@@ -1419,7 +1421,9 @@ function Stage() {
 			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
 			"-",
 			...shape,
-			...(shape.length ? ["-" as const] : []),
+			// 도형 서식 창: PowerPoint 우클릭 「도형 서식」 · 「그림 서식」 (2026.12.04)
+			...(shape.length || sel?.image ? [{ label: t(sel?.image ? "fpPicMenu" : "fpMenu"), run: () => useFmtPane.getState().setOpen(true) }] : []),
+			...(shape.length || sel?.image ? ["-" as const] : []),
 			// 같은 부품을 모두 고르고 · 쓰인 색을 한꺼번에 바꾼다 (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
 			{ label: t("selectSame"), kbd: "Ctrl+Alt+A", run: () => cmd("selectSame") },
 			{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
@@ -1529,6 +1533,8 @@ function Stage() {
 			{animPane && !preview && !flow && !compare && <AnimPane win={win} />}
 			{/* 선택 창 — 애니메이션 창과 같은 자리. 둘 다 열면 나란히 선다 (2026.12.01) */}
 			{selPane && !preview && !flow && !compare && <SelPane win={win} />}
+			{/* 도형 서식 창: 같은 자리 (2026.12.04 · 우클릭 「도형 서식…」 · 도형 서식 › 서식 창) */}
+			{fmtPane && !preview && !flow && !compare && <FmtPane win={win} info={mode === "edit" ? selInfo : null} />}
 			</div>
 			{/* 스케치 중에는 도구 띠를 걷는다 — 스케치 판이 제 도구 줄을 갖고, 두 줄이 같이 서면 어느 펜인지 헷갈린다 */}
 			{/* 도구 띠 — 무대 아래 가운데. 한 쪽 보기 · 이어 보기 모두 같은 자리다 (굴려도 남는다) */}
