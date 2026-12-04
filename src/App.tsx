@@ -4,6 +4,7 @@ import Crash from "./components/Crash";
 import DropZone from "./components/DropZone";
 import { ExtLayer } from "./components/Extensions";
 import Home from "./components/Home";
+import Onboarding from "./components/Onboarding";
 import { PrintHost } from "./components/Print";
 import Settings, { type SettingsTab } from "./components/Settings";
 import TitleBar from "./components/TitleBar";
@@ -41,6 +42,7 @@ export default function App() {
 	const load = useSettings((s) => s.load);
 	const lang = useSettings((s) => s.s.lang);
 	const open = useDeck((s) => !!s.deck);
+	const onboarded = useSettings((s) => s.s.onboarded);
 	const [settings, setSettings] = useState(false);
 	// 열 때 처음 보일 탭 — 처음 화면의 「템플릿 관리」는 템플릿 탭으로 연다
 	const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -54,6 +56,10 @@ export default function App() {
 	// 2026.12.02 : 덱 창이 여럿이다 (windows.ts) — 앱 전체에 하나뿐인 일(업데이트 · CLI 통로 · 협업 서버 · 초대 링크 · 내 Claude)은 main 창만 맡는다
 	const host = loaded && !remote && isMain;
 	useAutoUpdate(loaded && isMain);
+	// 처음 설정 (Onboarding.tsx · 2026.12.04). 처음 설치 뒤 처음 화면에서 한 번. 덱 창 · 협업 브라우저에는 띄우지 않는다.
+	// 「설정 › 일반 › 다시 보기」로 켜면 설정 창을 닫고 그 자리에 뜬다
+	const onboard = host && !onboarded && !open;
+	useEffect(() => { if (onboard) setSettings(false); }, [onboard]);
 	// 앱 밖 Claude Code 의 CLI 명령을 받기 시작한다 — 저장 폴더 · 템플릿을 읽은 뒤라야 새 덱을 만든다
 	useEffect(() => { if (host) startRemote().catch((e) => console.error("제어 통로", e)); }, [host]);
 	// 업데이트를 설치하며 다시 켰으면 그때 열려 있던 덱을 다시 연다
@@ -104,6 +110,7 @@ export default function App() {
 			<Crash>
 				{open ? <Workspace /> : remote ? <RemoteWaiting /> : <Home onSettings={(tab) => { setSettingsTab(tab ?? "general"); setSettings(true); }} />}
 				{settings && <Settings tab={settingsTab} onClose={() => setSettings(false)} />}
+				{onboard && <Onboarding />}
 				{open && <PrintHost />}
 			</Crash>
 			<Toasts />

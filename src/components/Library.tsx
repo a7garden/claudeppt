@@ -32,9 +32,10 @@ import { Fragment, memo, type ReactNode, useCallback, useEffect, useLayoutEffect
 import { api, deckUrl, type LibItem, type TrashItem, type TrashKeep } from "../lib/api";
 import {
 	type Catalog, childrenOf, type Folder, flatTree, folderOf, forgetDirs, isStarred, keyOf, knownDirs, moveFolder, newFolder,
-	noteHosted, pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
+	pathOf, place, removeFolder, renameFolder, setFolderIcon, type Sort, star, within,
 } from "../lib/catalog";
 import { readDeck, writeDeck } from "../lib/deck";
+import { setDeckCount } from "../lib/deckCount";
 import { maybeSeed } from "../lib/samples";
 import { exportDecks, type Fmt, FMTS } from "../lib/exportMany";
 import { homeFolder, openAny, useOpening } from "../lib/flows";
@@ -43,7 +44,7 @@ import { type Key, useT } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { bakeHost, bakeWidth, keepLive, liveAsk, putCardShot, takeSlot, useCardShots } from "../lib/thumbs";
-import { call, remote } from "../lib/transport";
+import { remote } from "../lib/transport";
 import { openWindow } from "../lib/windows";
 import { NameFaces, useLiveShare } from "./Collab";
 import { below, type MenuItem, openMenu } from "./ContextMenu";
@@ -91,6 +92,7 @@ export function useLibItems() {
 				lastLib = { items: [...list, ...extra], inLib: new Set(list.map((l) => keyOf(l.dir))) };
 				setInLib(lastLib.inLib);
 				setItems(lastLib.items);
+				setDeckCount(lastLib.items.length);
 			};
 			let lib = await api.library(library).catch(() => []);
 			// 있는 목록을 먼저 보여 준다. 샘플을 까는 동안 처음 화면이 빈 채로 기다리지 않게
@@ -103,20 +105,6 @@ export function useLibItems() {
 		return () => { on = false; };
 	}, [library, recent, tick]);
 	const reload = useCallback(() => setTick((n) => n + 1), []);
-	// 공유 흔적 채우기 (2026.12.03): 덱마다 둔 초대 장부에서 함께 쓴 사람을 읽어 공유 기록(catalog hosted)에 더한다.
-	// 이 기능 전에 공유한 덱도 표시되게. 새로 알게 된 것이 없으면 설정을 쓰지 않는다
-	useEffect(() => {
-		if (!items?.length || remote) return;
-		let on = true;
-		call<({ people: string[]; at: number } | null)[]>("collab_books", { dirs: items.map((it) => it.dir) }).then((rs) => {
-			if (!on) return;
-			const mine = useSettings.getState().s.me.trim();
-			const fill = (c: Catalog) => rs.reduce((x, r, i) => (r && items[i] ? noteHosted(x, items[i].dir, r.people.filter((p) => p !== mine), { at: r.at || undefined }) : x), c);
-			const c = useSettings.getState().s.catalog;
-			if (fill(c) !== c) useSettings.getState().set((s) => ({ ...s, catalog: fill(s.catalog) }));
-		}, () => {});
-		return () => { on = false; };
-	}, [items]);
 	return { items, inLib, reload };
 }
 
@@ -205,7 +193,6 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 	const live = useLiveShare();
 	const isLive = (dir: string) => !!live && keyOf(live.dir) === keyOf(dir);
 	// 「공유 덱 › 내가 공유함」은 지금 공유 중인 덱만 (2026.12.03 · 사용자: 공유를 닫은 덱이 공유 덱에 남아 있었다).
-	//   공유한 기록(hosted)은 지우지 않는다 — 카드 메뉴 「공유 표시 지우기」가 그대로 쓴다
 	const hostedN = items ? items.filter((it) => isLive(it.dir)).length : live ? 1 : 0;
 	// 지운 폴더 · 공유가 없어진 공유 보기는 모든 덱으로
 	const v: View = view.k === "folder" && !c.folders.some((f) => f.id === view.id) ? { k: "all" } : view.k === "shared" && !shared && !hostedN ? { k: "all" } : view;
@@ -453,7 +440,6 @@ export default function Library({ items, inLib, reload, top, side }: { items: Li
 			{ label: t("export"), sub: exportItems([it]) },
 			{ label: t("deckReveal"), run: () => api.reveal(it.dir) },
 			"-",
-			// 공유한 기록만 지운다: 지금 공유 중이면 끄는 곳은 덱 안 「공유」다
 			...(inLib.has(keyOf(it.dir)) ? [] : [{ label: t("deckForget"), run: () => forget([it.dir]) }]),
 			{ label: t("deckTrash"), danger: true, run: () => void trash([it]) },
 		]);
@@ -869,7 +855,7 @@ function DeckCard(p: {
 	const n = <span className="n">{t("slideCount").replace("{n}", String(it.deck?.slides?.length ?? 0))}</span>;
 	const when = ago(it.modified, p.lang);
 	// 들어와 있는 사람: 아래 줄 끝. 지금 공유 중일 때만 — 공유가 끝난 덱에 지난 사람 얼굴이 남아 지금도 들어와 있는 것처럼 보였다
-	//   (2026.12.04 · 사용자). 공유 중인데 아직 아무도 없으면 사람 대신 공유 그림 하나. 지난 기록(hosted)은 그대로 두고 쓰지 않는다
+	//   (2026.12.04 · 사용자). 공유 중인데 아직 아무도 없으면 사람 대신 공유 그림 하나
 	const people = p.live ?? [];
 	const with_ = p.live && (
 		<span className="with" title={people.length ? t("shareLiveWho").replace("{names}", people.join(", ")) : t("shareLiveNoOne")}>

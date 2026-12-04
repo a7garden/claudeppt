@@ -58,8 +58,8 @@ export interface Template {
 	/** 원본 그대로 — 들인 PPTX 를 앱 데이터 폴더(templates/<id>/source/original.pptx · 장표 폴더로 풀어 둠)에 두고, 새로 만들면 그 쪽들을 그대로 가져온다 (2026.12.03).
 	 *  색 · 글꼴만 뽑는 「파일에서 추가」로는 원본 배치가 남지 않았다. 앱 데이터 폴더 기준 상대 경로 */
 	original?: string;
-	/** 이 템플릿을 그린 쪽 크기 (카드뉴스 · 세로 샘플 · 원본 PPTX): 같은 비율의 새 덱에서만 고른다 (formats.ts fitsSize · 2026.12.04).
-	 *  없으면 크기를 가리지 않는 템플릿이다: 1280×720 기준으로 그렸고, 다른 크기로 만들면 글자 크기 · 여백을 짧은 변 비율만큼 맞춘다 (fitTemplate) */
+	/** 쪽 크기 px — 없으면 16:9(1280 × 720). 이력서 같은 세로 문서는 A4 세로 794 × 1123 (2026.12.04). 새 덱의 deck.size 가 된다 */
+	/*  크기를 정한 템플릿은 같은 비율의 새 덱에서만 고른다(formats.ts fitsSize). 크기가 없는 템플릿은 어느 크기에서나 쓰고, 글자 크기 · 여백을 짧은 변 비율만큼 맞춘다 (fitTemplate) */
 	size?: { w: number; h: number };
 }
 
@@ -104,7 +104,13 @@ export interface Settings {
 	sampleEdits: Record<string, Partial<Template>>;
 	/** 처음 설치 샘플 덱을 이미 다뤘는지 (samples.ts · 2026.12.03). 켜진 뒤로는 저장 폴더가 비어도 다시 깔지 않는다 */
 	samples: boolean;
+	/** 새 덱의 만들 방향 기본값 (2026.12.04). 처음 화면에서 새 덱마다 바꿀 수 있고, 덱이 생긴 뒤에는 덱 메뉴에서 바꾼다 (deck.json target) */
+	target: DeckTarget;
+	/** 처음 설정(Onboarding.tsx)을 마쳤거나 건너뛰었는지. 설정 파일이 없던 처음 설치에서만 false 로 시작한다 */
+	onboarded: boolean;
 }
+/** 만들 방향. pptx: PowerPoint 에서 고칠 덱 · web: 앱 화면 · HTML 로 보일 덱 (prompt.ts targetRules) */
+export type DeckTarget = "pptx" | "web";
 export type Engine = "claude" | "codex" | "gemini";
 export const ENGINES: Engine[] = ["claude", "codex", "gemini"];
 /** 화면에 보이는 엔진 이름 */
@@ -155,9 +161,9 @@ export function normalizeTemplate(x: any): Template {
 	if (typeof t.master !== "string" || !/<section/i.test(t.master)) delete t.master;
 	t.starter = Array.isArray(x?.starter) ? x.starter.filter((p: any) => typeof p?.title === "string" && typeof p?.html === "string" && /<section/i.test(p.html)).slice(0, 40).map((p: any) => ({ title: p.title.slice(0, 80), html: p.html })) : undefined;
 	if (!t.starter?.length) delete t.starter;
+	if (!(t.size && Number.isFinite(+t.size.w) && Number.isFinite(+t.size.h) && +t.size.w >= 200 && +t.size.h >= 200 && +t.size.w <= 4000 && +t.size.h <= 4000)) delete t.size;
+	else t.size = { w: Math.round(+t.size.w), h: Math.round(+t.size.h) };
 	if (typeof t.original !== "string" || !/^templates\/[\w-]+\/(source\/)?original\.pptx$/.test(t.original)) delete t.original;
-	t.size = Number.isFinite(+x?.size?.w) && Number.isFinite(+x?.size?.h) && +x.size.w >= 100 && +x.size.h >= 100 ? { w: Math.round(+x.size.w), h: Math.round(+x.size.h) } : undefined;
-	if (!t.size) delete t.size;
 	return t;
 }
 
@@ -178,6 +184,8 @@ export const DEFAULTS: Settings = {
 	catalog: EMPTY_CATALOG,
 	sampleEdits: {},
 	samples: false,
+	target: "pptx",
+	onboarded: false,
 };
 
 export const templateId = () => "t" + Math.random().toString(36).slice(2, 8);
@@ -219,6 +227,9 @@ export const merge = (v: any): Settings => {
 			? Object.fromEntries(Object.entries(v.sampleEdits).filter(([k, e]) => /^rec-[\w-]+$/.test(k) && e && typeof e === "object")) as Record<string, Partial<Template>>
 			: {},
 		samples: v?.samples === true,
+		target: v?.target === "web" ? "web" : "pptx",
+		// 처음 설정은 설정 파일이 없을 때(처음 설치)만 띄운다. 이 칸이 없는 옛 설정은 이미 쓰던 사람이라 마친 것으로 본다
+		onboarded: v == null ? false : v.onboarded !== false,
 	};
 };
 

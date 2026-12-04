@@ -49,6 +49,7 @@ import { useSettings } from "../lib/settings";
 import Talk, { openTalk, useTalkFold } from "./Talk";
 import { AnimPane, useAnimPane } from "./AnimPane";
 import { hoverObj, objLabel, type ObjRow, SelPane, SelTrail, useSelPane } from "./SelPane";
+import { FmtPane, useFmtPane } from "./FmtPane";
 import { useEq } from "./Equation";
 import { ShowSetupHost } from "./ShowSetup";
 import { InkKeep } from "./ShowTools";
@@ -1076,9 +1077,12 @@ function Stage() {
 	selNow.current = selInfo;
 	const selKey = useRef("");
 	const [placing, setPlacing] = useState<string | null>(null);
+	// 쪽에서 옮기기 · 크기 · 회전을 하는 동안 — 미니 도구 모음을 걷는다 (rt.js moving · 2026.12.04)
+	const [moving, setMoving] = useState(false);
 	const notesOpen = useView((s) => s.notes);
 	const animPane = useAnimPane((s) => s.open);
 	const selPane = useSelPane((s) => s.open);
+	const fmtPane = useFmtPane((s) => s.open);
 	const findOpen = useFind((s) => s.open);
 	const slide = deck.slides[Math.min(current, deck.slides.length - 1)];
 	// 이 쪽이 다시 읽혀야 할 때만 무대가 다시 그려지게 숫자만 본다.
@@ -1220,7 +1224,8 @@ function Stage() {
 			return setSelInfo(info);
 		}
 		if (now && m.t === "placing") return setPlacing(m.kind);
-		if (now && m.t === "grab") return relay(src as Window, !!m.on);
+		if (now && m.t === "moving") return setMoving(!!m.on);
+		if (now && m.t === "grab") { if (!m.on) setMoving(false); return relay(src as Window, !!m.on); }
 		// 범위로 고른 뒤 키보드(Delete)가 이 창으로 오게 — 슬라이드 창이 포커스를 달라고 한다
 		if (now && m.t === "focus") {
 			for (const el of document.querySelectorAll("iframe")) if (el.contentWindow === src) { el.focus(); break; }
@@ -1300,7 +1305,7 @@ function Stage() {
 		return () => setStageMorph(null);
 	}, [preview]);
 	// 쪽을 넘기거나 지난 판을 보면 옛 쪽의 고른 것을 내려놓는다 — 새 창이 다시 알린다
-	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); }, [slide?.id, preview]);
+	useEffect(() => { selKey.current = ""; setSelInfo(null); setPlacing(null); setMoving(false); }, [slide?.id, preview]);
 	const cmd = (c: string, v?: unknown) => tell(win.current, { t: "cmd", cmd: c, v });
 	// 그리기 대기 중 Esc — 「삽입」 단추를 누른 뒤라 포커스가 앱에 있으면 슬라이드 창이 Esc 를 못 받는다
 	useEffect(() => {
@@ -1419,7 +1424,9 @@ function Stage() {
 			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
 			"-",
 			...shape,
-			...(shape.length ? ["-" as const] : []),
+			// 도형 서식 창: PowerPoint 우클릭 「도형 서식」 · 「그림 서식」 (2026.12.04)
+			...(shape.length || sel?.image ? [{ label: t(sel?.image ? "fpPicMenu" : "fpMenu"), run: () => useFmtPane.getState().setOpen(true) }] : []),
+			...(shape.length || sel?.image ? ["-" as const] : []),
 			// 같은 부품을 모두 고르고 · 쓰인 색을 한꺼번에 바꾼다 (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
 			{ label: t("selectSame"), kbd: "Ctrl+Alt+A", run: () => cmd("selectSame") },
 			{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },
@@ -1519,7 +1526,7 @@ function Stage() {
 							<SlideMarks slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} drawing={mode === "pin" && tool !== "sketch"} active={active} setActive={setActive} onMark={onMark} onPin={pinAt} />
 						)}
 						{!preview && !compare && tool === "sketch" && <SketchBoard slideId={slide.id} w={deck.size.w} h={deck.size.h} scale={scale} room={box.h - top - deck.size.h * scale} />}
-						{selInfo && !preview && !compare && tool === "select" && !placing && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
+						{selInfo && !preview && !compare && tool === "select" && !placing && !moving && <FormatBar win={win} info={selInfo} onAsk={askSelected} at={{ left, top, scale, w: box.w, h: box.h }} />}
 					</div>
 				)}
 				{/* 눈금자 · 눈금선 · 안내선 — 한 장씩 보기에서만 (이어 보기에는 고칠 쪽 하나가 없다) */}
@@ -1529,6 +1536,8 @@ function Stage() {
 			{animPane && !preview && !flow && !compare && <AnimPane win={win} />}
 			{/* 선택 창 — 애니메이션 창과 같은 자리. 둘 다 열면 나란히 선다 (2026.12.01) */}
 			{selPane && !preview && !flow && !compare && <SelPane win={win} />}
+			{/* 도형 서식 창: 같은 자리 (2026.12.04 · 우클릭 「도형 서식…」 · 도형 서식 › 서식 창) */}
+			{fmtPane && !preview && !flow && !compare && <FmtPane win={win} info={mode === "edit" ? selInfo : null} />}
 			</div>
 			{/* 스케치 중에는 도구 띠를 걷는다 — 스케치 판이 제 도구 줄을 갖고, 두 줄이 같이 서면 어느 펜인지 헷갈린다 */}
 			{/* 도구 띠 — 무대 아래 가운데. 한 쪽 보기 · 이어 보기 모두 같은 자리다 (굴려도 남는다) */}

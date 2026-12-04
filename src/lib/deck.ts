@@ -21,9 +21,9 @@ import type { HeaderFooter, NotesHF } from "./headerFooter";
 import { type DeckLayout, isBuiltIn, layoutFile, layoutHtml, PH_PROMPT } from "./layouts";
 import { MASTER_FILE } from "./layer";
 import type { CompRef } from "./components";
-import { fitTemplate } from "./formats";
+import { fitTemplate, sameRatio } from "./formats";
 import { type Key, tNow } from "./i18n";
-import { type Settings, type Template, templateOf } from "./settings";
+import { type DeckTarget, type Settings, type Template, templateOf } from "./settings";
 
 export const FORMAT = "decko/1";
 
@@ -420,12 +420,17 @@ export function coverFromLayout(section: string, title: string) {
 	return section.replace(/(<[^>]*\sdata-ph="title"[^>]*>)\s*(<\/)/, (_, open: string, close: string) => `${open}${escapeHtml(title)}${close}`);
 }
 
-/** want 는 새 덱 만들기에서 고른 쪽 크기 (formats.ts · 2026.12.04). 없으면 템플릿이 정한 크기, 그것도 없으면 1280×720.
- *  템플릿은 그 크기에 맞춰 글자 크기 · 여백을 고쳐 쓴다(fitTemplate). title 이 비면 표지의 제목 자리를 비워 두고, 첫 요청에서 Claude 가 짓는다 (prompt.ts deckNow) */
-export async function createDeck(dir: string, title: string, s: Settings, template?: string, want?: { w: number; h: number }): Promise<Deck> {
+/** opts.size 는 새 덱 만들기에서 고른 쪽 크기 (formats.ts · 2026.12.04). 템플릿이 같은 비율의 크기를 정해 두었으면 그 크기를 그대로 쓴다:
+ *  시작 쪽이 그 크기의 px 로 놓여 있다(A4 이력서 794×1123). 크기를 주지 않으면 템플릿 크기, 그것도 없으면 1280×720.
+ *  템플릿은 그 크기에 맞춰 글자 크기 · 여백을 고쳐 쓴다(fitTemplate). title 이 비면 표지의 제목 자리를 비워 두고, 첫 요청에서 Claude 가 짓는다 (prompt.ts deckOutline)
+ *  opts.target 은 처음 화면에서 고른 만들 방향, 없으면 설정의 기본값 */
+export async function createDeck(dir: string, title: string, s: Settings, template?: string, opts: { size?: { w: number; h: number }; target?: DeckTarget } = {}): Promise<Deck> {
 	const picked = templateOf(s, template);
-	const size = want ?? picked.size ?? { w: 1280, h: 720 };
+	const want = opts.size;
+	const size = want && !(picked.size && sameRatio(picked.size, want)) ? want : picked.size ?? want ?? { w: 1280, h: 720 };
 	const tpl = fitTemplate(picked, size);
+	// 만들 방향 (2026.12.04): 처음 화면에서 고른 것, 없으면 설정의 기본값. deck.json 에는 web 일 때만 적는다(없으면 PowerPoint 편집 우선)
+	const aim = (opts.target ?? s.target) === "web" ? { target: "web" as const } : {};
 	// 원본 그대로 들인 템플릿 — 보관해 둔 PPTX 를 가져오기와 같은 길로 들여 원본 쪽 · 배치 · 그림을 그대로 쓴다 (2026.12.03).
 	// 보관 파일이 없으면(지웠거나 다른 PC 에서 옮겨 온 설정) 아래 보통 길로 만든다
 	if (tpl.original) {
@@ -435,6 +440,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 			const { importPptx } = await import("./importPptx");
 			const { deck } = await importPptx(bytes, src, dir, title, s, () => {}, { asLayouts: true });
 			deck.template = tpl.id;
+			if (aim.target) deck.target = aim.target;
 			await writeDeck(dir, deck);
 			return deck;
 		}
@@ -460,6 +466,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 		source: { kind: "new" },
 		template: tpl.id,
 		created: new Date().toISOString(),
+		...aim,
 	};
 	await embedFont(dir);
 	await api.writeText(dir, "theme.css", themeCss(tpl, size));

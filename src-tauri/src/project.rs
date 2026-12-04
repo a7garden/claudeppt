@@ -179,14 +179,101 @@ pub fn unpack_deck(file: String, dest: String) -> Res<String> {
 	Ok(target.to_string_lossy().into())
 }
 
-/// 탐색기에서 폴더를 연다.
+/// 탐색기에서 폴더를 연다. 파일이면 그 폴더를 열고 파일을 골라 둔다.
 #[tauri::command]
 pub fn reveal(path: String) -> Res<()> {
 	let p = Path::new(&path);
 	let mut cmd = std::process::Command::new("explorer");
-	if p.is_file() { cmd.arg(format!("/select,{}", p.display())) } else { cmd.arg(p) };
+	if p.is_file() {
+		// 2026.12.04 : 경로에 빈칸이 있으면 .arg 가 「"/select,C:\a b\c.pdf"」로 통째 따옴표를 쳐 탐색기가 못 읽고 문서 폴더를 연다.
+		// 탐색기는 「/select,"경로"」 꼴만 읽어 따옴표를 직접 붙인다 (경로에 " 는 올 수 없다). 슬래시도 탐색기가 못 읽어 바꾼다
+		#[cfg(windows)]
+		{
+			use std::os::windows::process::CommandExt;
+			cmd.raw_arg(select_arg(&path));
+		}
+		#[cfg(not(windows))]
+		cmd.arg(p);
+	} else {
+		cmd.arg(p);
+	}
+	#[cfg(windows)]
+	let before = explorer::windows();
 	cmd.spawn().map_err(err)?;
+	// 2026.12.04 : 새 탐색기 창은 이미 떠 있는 explorer.exe 가 열어, 앞으로 나올 권한이 없어 앱 뒤에 열리고 작업 표시줄만 깜빡였다
+	// (AllowSetForegroundWindow 로 권한을 넘겨도 마찬가지였다). 방금 눌린 앱은 앞 창을 바꿀 수 있어, 새 창을 찾아 직접 앞으로 꺼낸다
+	#[cfg(windows)]
+	{
+		let folder = if p.is_file() { p.parent() } else { Some(p) }.and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned());
+		std::thread::spawn(move || explorer::raise(before, folder));
+	}
 	Ok(())
+}
+
+/// 탐색기 창(CabinetWClass) 찾기 · 앞으로 꺼내기
+#[cfg(windows)]
+mod explorer {
+	use std::time::{Duration, Instant};
+
+	type Hwnd = isize;
+	#[link(name = "user32")]
+	unsafe extern "system" {
+		fn EnumWindows(f: extern "system" fn(Hwnd, isize) -> i32, l: isize) -> i32;
+		fn GetClassNameW(h: Hwnd, s: *mut u16, n: i32) -> i32;
+		fn GetWindowTextW(h: Hwnd, s: *mut u16, n: i32) -> i32;
+		fn IsWindowVisible(h: Hwnd) -> i32;
+		fn IsIconic(h: Hwnd) -> i32;
+		fn ShowWindow(h: Hwnd, c: i32) -> i32;
+		fn SetForegroundWindow(h: Hwnd) -> i32;
+	}
+
+	fn text(h: Hwnd, class: bool) -> String {
+		let mut b = [0u16; 512];
+		let n = unsafe { if class { GetClassNameW(h, b.as_mut_ptr(), 512) } else { GetWindowTextW(h, b.as_mut_ptr(), 512) } };
+		String::from_utf16_lossy(&b[..n.max(0) as usize])
+	}
+
+	extern "system" fn each(h: Hwnd, l: isize) -> i32 {
+		if unsafe { IsWindowVisible(h) } != 0 && text(h, true) == "CabinetWClass" {
+			unsafe { (*(l as *mut Vec<Hwnd>)).push(h) };
+		}
+		1
+	}
+
+	/// 떠 있는 탐색기 창 — 위에 있는 것부터 (EnumWindows 차례)
+	pub fn windows() -> Vec<Hwnd> {
+		let mut v: Vec<Hwnd> = Vec::new();
+		unsafe { EnumWindows(each, &mut v as *mut Vec<Hwnd> as isize) };
+		v
+	}
+
+	/// 3 초 동안 새 탐색기 창을 기다려 앞으로 꺼낸다. 새 창이 없으면(탐색기가 그 폴더 창을 다시 쓴 때) 폴더 이름이 제목인 창을 꺼낸다
+	pub fn raise(before: Vec<Hwnd>, folder: Option<String>) {
+		let end = Instant::now() + Duration::from_secs(3);
+		while Instant::now() < end {
+			std::thread::sleep(Duration::from_millis(100));
+			let now = windows();
+			let pick = now.iter().find(|h| !before.contains(h)).or_else(|| {
+				// 이미 있던 창을 다시 쓰면 새 창이 없다 — 조금 기다린 뒤에만 제목으로 찾는다 (새 창이 뜨는 중일 수 있다)
+				if Instant::now() + Duration::from_millis(2000) > end { now.iter().find(|h| folder.as_deref() == Some(text(**h, false).as_str())) } else { None }
+			});
+			if let Some(&h) = pick {
+				unsafe {
+					if IsIconic(h) != 0 {
+						ShowWindow(h, 9); // SW_RESTORE
+					}
+					SetForegroundWindow(h);
+				}
+				return;
+			}
+		}
+	}
+}
+
+/// 탐색기 「/select,"경로"」 인자 — 슬래시는 역슬래시로
+#[cfg_attr(not(windows), allow(dead_code))]
+fn select_arg(path: &str) -> String {
+	format!("/select,\"{}\"", path.replace('/', "\\"))
 }
 
 /// PDF 를 이 PC 의 기본 PDF 프로그램으로 연다 — 리본 「파일 › 인쇄」가 만든 인쇄용 PDF 를 거기서 인쇄한다 (2026.12.01).
@@ -200,4 +287,13 @@ pub fn open_pdf(path: String) -> Res<()> {
 	}
 	std::process::Command::new("explorer").arg(p).spawn().map_err(err)?;
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn select_arg_quotes_path() {
+		assert_eq!(super::select_arg(r"C:\a b\덱_인쇄.pdf"), r#"/select,"C:\a b\덱_인쇄.pdf""#);
+		assert_eq!(super::select_arg("C:/a b/c.pdf"), r#"/select,"C:\a b\c.pdf""#);
+	}
 }

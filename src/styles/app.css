@@ -770,6 +770,33 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 .sp-list .eye:hover { color: var(--text); background: var(--hair-2); }
 .sp-name { width: 100%; height: 22px; padding: 0 5px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: var(--r-ctl); }
 .ap-list .del:hover { color: var(--text); background: var(--hair-2); }
+/* 도형 서식 창 (FmtPane · 2026.12.04): 리본 부품(.ribbon 단추 · 판)을 그대로 쓰고, 줄마다 이름 · 값을 둔다 (Figma 속성 패널 꼴) */
+.fmt-pane { width: 272px; }
+.fp-body { display: block; overflow-y: auto; padding: 0 0 12px; }
+.fp-sect { border-bottom: 1px solid var(--hair); }
+.ribbon.fp-body .fp-head { display: flex; justify-content: flex-start; width: 100%; height: 32px; padding: 0 10px; gap: 6px; font-weight: 600; color: var(--text); background: none; border-radius: 0; }
+.ribbon.fp-body .fp-head:hover { background: var(--hair); }
+.fp-head svg { width: 10px; height: 10px; transform: rotate(90deg); transition: transform 0.12s; color: var(--faint); }
+.fp-sect.shut .fp-head svg { transform: none; }
+.fp-in { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 10px; }
+.fp-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; }
+.fp-row > .fp-tools { grid-column: 2 / 4; display: inline-flex; align-items: center; gap: 4px; }
+.fp-row.fp-tools { display: flex; }
+.fp-lbl { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-row input[type="range"] { width: 100%; min-width: 0; accent-color: var(--accent); }
+.fp-num { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--faint); }
+.fp-num input { width: 46px; height: 26px; text-align: right; padding: 0 6px; font: 12.5px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-ctl); }
+.fp-row > .fp-num:only-of-type { grid-column: 2 / 4; }
+.fp-seg { grid-column: 2 / 4; display: inline-flex; gap: 2px; }
+.ribbon.fp-body .fp-seg button { width: 40px; padding: 0 8px; }
+.fp-seg button span { display: block; width: 100%; border-top: 2px currentColor; }
+.ribbon.fp-body .fp-btn { padding: 0 10px; outline: 1px solid var(--hair); }
+.ribbon.fp-body .fp-btn[aria-checked="true"] { color: var(--text); background: var(--hair-2); }
+.fp-note { margin: 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
+.ribbon.fp-body .rb-big { flex-direction: row; height: 30px; min-width: 0; max-width: none; padding: 0 8px; gap: 6px; }
+.ribbon.fp-body .rb-big > svg:not(.caret) { width: 16px; height: 16px; stroke-width: 1.5; }
+.fp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 4px; }
+.fp-grid .rb-dim { margin: 0; }
 /* 애니메이션 갤러리의 갈래 단추 (나타내기 · 강조 · 끝내기) — 고른 갈래만 칠한다 */
 .rb-cls { display: flex; flex-direction: column; gap: 2px; margin-right: 4px; }
 .ribbon .rb-clsb { height: 19px; min-width: 52px; padding: 0 6px; font-size: 11px; justify-content: flex-start; }
@@ -859,7 +886,6 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; user-sel
 /* 대화 칸 핀 목록에서 마우스를 올린 핀 — 무대에서 한 번 크게 숨 쉰다 */
 .pinmark.hot .dot { animation: pin-hot 0.9s ease-in-out infinite; z-index: 1; }
 @keyframes pin-hot { 50% { box-shadow: 0 0 0 2px #fff, 0 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent), 0 2px 8px rgba(0, 0, 0, 0.35); } }
-.ribbon .rb-ask { width: auto; gap: 4px; padding: 0 8px; font-size: 12px; }
 
 /* 판 비교 렌즈 — 아래가 지금(무대 iframe), 위가 고른 판. 가름선 왼쪽이 고른 판이다.
    이름표는 슬라이드 안 아래 모서리에 — 위 여백은 도구 띠 · 비교 단추가 쓴다 */
@@ -1458,6 +1484,10 @@ span.node.head:hover { color: var(--bg); background: var(--text); box-shadow: no
 .tpl-chip .nm { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tpl-chip .caret { color: var(--faint); transition: transform 0.15s; }
 .tpl-chip.on .caret { transform: rotate(180deg); }
+/* 만들 방향 칩 (2026.12.04). 설정의 기본값과 다르게 고르면 글자를 밝혀, 이번 덱만 다르게 만든다는 것을 보인다 */
+.target-chip { padding-left: 10px; }
+.target-chip.changed { color: var(--text); outline-color: var(--text); }
+.pop.import-pop[role="menu"] button[aria-checked="true"] b::after { content: "✓"; margin-left: auto; color: var(--text); }
 .tpl-pick { display: grid; gap: 10px; }
 .tpl-head { display: flex; align-items: baseline; gap: 14px; font-size: 12px; color: var(--faint); }
 .tpl-head button { font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair-2); }
@@ -2405,20 +2435,13 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 /* 미니 도구 모음 (Ribbon.tsx FormatBar) — 고른 요소 곁 한 줄 */
 .fmtbar .fb-row { border-radius: var(--r-float); background: var(--raise); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); animation: in 0.12s ease-out; }
 .fmtbar { position: absolute; z-index: 6; }
-/* 미니 도구 모음 머리 줄 (CompMenu.tsx SelChips · 2026.12.03) — 고른 것이 무엇인지 도구 줄 위에 한 줄로. 컴포넌트는 보라(무대의 인스턴스 테와 같은 색), 같은 것은 점선.
-   도구 줄 앞에 끼우면 줄이 넘쳐 「요청에 넣기」가 아랫줄로 밀렸다 */
-.fmtbar .fb-chips { flex-basis: 100%; display: flex; align-items: center; gap: 4px; padding: 0 0 3px 2px; margin-bottom: 1px; border-bottom: 1px solid var(--hair); }
-.fmtbar .fb-comp { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 6px; border-radius: var(--r-ctl); }
-.fmtbar .fb-comp .name { display: inline-flex; align-items: center; gap: 5px; max-width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: #b48cff; }
-.fmtbar .fb-comp .name svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; }
-.fmtbar .fb-comp.drift { background: color-mix(in srgb, #9747ff 14%, transparent); }
-.fmtbar .fb-comp .note { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
-.fmtbar .fb-comp button { height: 22px; padding: 0 8px; border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--text); outline: 1px solid var(--hair-2); }
-.fmtbar .fb-comp button:first-of-type { color: #fff; background: #7c3aed; outline: none; }
-.fmtbar .fb-comp button:hover { filter: brightness(1.12); }
-.fmtbar .fb-same { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: var(--r-ctl); font-size: 12px; white-space: nowrap; color: var(--dim); }
-.fmtbar .fb-same svg { fill: none; stroke: currentColor; stroke-width: 1.2; }
-.fmtbar .fb-same:hover { color: var(--text); background: var(--hair-2); }
+/* 미니 도구 모음 끝 칩 (CompMenu.tsx SelChips · SameChip) — 고른 것이 무엇과 이어져 있는지. 그림만 두고 이름 · 설명은 풍선 도움말.
+   2026.12.04 : 도구 줄 위 머리 줄에 글자 칩(컴포넌트 이름 · 「같은 것 n」 · 반영 단추)을 두어 단추 하나에 한 줄을 다 썼다 */
+.fmtbar .fb-comp, .fmtbar .fb-same { position: relative; gap: 4px; font-variant-numeric: tabular-nums; animation: tr-fade 0.12s ease-out; }
+.fmtbar .fb-comp svg, .fmtbar .fb-same svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; }
+/* 컴포넌트는 보라(무대의 인스턴스 테와 같은 색). 원본과 다르면 오른쪽 위 점 */
+.ribbon .fb-comp, .ribbon .fb-comp:hover:not([disabled]) { color: #b48cff; }
+.fmtbar .fb-comp.drift::after { content: ""; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #9747ff; box-shadow: 0 0 0 1.5px var(--raise); }
 .fmtbar .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: max-content; padding: 3px 6px 3px 3px; }
 /* 띠가 무대 아래쪽이면 색 · 목록 판을 위로 연다 */
 .fmtbar.up .rb-menu { top: auto; bottom: calc(100% + 4px); }
@@ -2842,6 +2865,44 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
    2026.12.01 : 줄 열다섯을 늘어놓던 것을 다시 짰다.
    2026.12.02 : 위쪽 표지 한 줄(가로 넘김)을 왼쪽 세로 목록으로 바꿨다 — 템플릿이 늘면 휠로 넘기기 어려웠다. 목록 · 편집이 저마다 세로로 구른다 */
 .settings .pane.fill { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }
+/* 처음 설정 (Onboarding.tsx · 2026.12.04). 설정 창과 같은 바탕 · 그림자. 걸음 이름을 위에 늘어놓아 몇 걸음인지 보인다 */
+.onboard { position: fixed; z-index: 20; top: calc(19px + 50vh); left: 50%; translate: -50% -50%; width: min(620px, calc(100vw - 48px)); height: min(480px, calc(100vh - 38px - 48px)); background: var(--bg); border-radius: var(--r-float); outline: 1px solid var(--hair-2); box-shadow: var(--shadow); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; animation: dlg-in 0.16s ease-out; }
+.onboard header { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-bottom: 1px solid var(--hair); }
+.onb-kicker { font-size: 12px; font-weight: 600; color: var(--dim); }
+.onb-dots { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; flex: 1; justify-content: center; counter-reset: onb; }
+.onb-dots li { counter-increment: onb; font-size: 11.5px; color: var(--faint); padding: 3px 9px; border-radius: 999px; }
+.onb-dots li::before { content: counter(onb) " "; font: 10.5px var(--mono); }
+.onb-dots li.on { color: var(--text); background: var(--raise); outline: 1px solid var(--hair-2); }
+.onb-dots li.done { color: var(--dim); }
+.onb-lang button { font-size: 11.5px; padding: 2px 8px; }
+.onb-body { padding: 22px 26px 18px; overflow-y: auto; }
+.onb-body h2 { margin: 0 0 6px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; outline: none; }
+.onb-lead { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--dim); white-space: normal; }
+.onb-agents { gap: 0; }
+.onb-agent { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--hair); }
+.onb-agent .provider { flex: 1; }
+.onb-agent .link { font-size: 12px; }
+.onb-note { margin: 12px 0 0; white-space: normal; }
+.onb-check { display: grid; grid-template-columns: 16px 1fr; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--raise); cursor: pointer; }
+.onb-check input { margin: 2px 0 0; }
+.onb-check > span { display: grid; gap: 3px; }
+.onb-check b { font-size: 13px; font-weight: 600; }
+.onb-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.onb-choice { display: grid; grid-template-columns: 14px 1fr; align-content: start; column-gap: 10px; row-gap: 6px; padding: 14px; border-radius: var(--r-ctl); outline: 1px solid var(--hair-2); outline-offset: -1px; text-align: left; color: var(--text); }
+.onb-choice:hover { background: var(--hair); }
+.onb-choice[aria-checked="true"] { outline: 1.5px solid var(--text); background: var(--raise); }
+.onb-choice .r { width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; outline: 1.5px solid var(--faint); outline-offset: -1.5px; }
+.onb-choice[aria-checked="true"] .r { outline-color: var(--text); background: radial-gradient(var(--text) 0 3px, transparent 3.5px); }
+.onb-choice b { font-size: 14px; font-weight: 600; }
+.onb-choice > span:not(.r) { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--dim); white-space: normal; }
+.onb-choice .fit { color: var(--faint); }
+.onb-rows { display: grid; gap: 12px; }
+.onb-row { display: flex; align-items: center; gap: 10px; }
+.onb-row .k { width: 72px; flex: none; font-size: 12.5px; color: var(--dim); }
+.onb-path { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onboard footer { display: flex; align-items: center; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--hair); }
+.onboard footer > span { flex: 1; }
+.onboard footer .send { height: 30px; padding: 0 16px; }
 .pane.fill > .tpl-mgr { flex: 1; min-height: 0; }
 .tpl-mgr { display: grid; grid-template-columns: 208px minmax(0, 1fr); }
 .tpl-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-right: 12px; border-right: 1px solid var(--hair); }

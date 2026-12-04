@@ -36,3 +36,18 @@ describe("원본 그대로 템플릿", () => {
 		expect(merge({ templates: [{ ...t, id: "t1" }] }).templates[0].original).toBe("templates/t1a2/original.pptx");
 	});
 });
+
+describe("처음 설정 · 만들 방향 기본값 (2026.12.04)", () => {
+	it("설정 파일이 없는 처음 설치만 처음 설정을 띄운다", () => {
+		expect(merge(null).onboarded).toBe(false);
+		expect(merge({ lang: "ko" }).onboarded).toBe(true);
+		expect(merge({ onboarded: false }).onboarded).toBe(false);
+		expect(merge({ onboarded: true }).onboarded).toBe(true);
+	});
+
+	it("만들 방향은 web 이 아니면 PowerPoint 편집 우선", () => {
+		expect(merge(null).target).toBe("pptx");
+		expect(merge({ target: "web" }).target).toBe("web");
+		expect(merge({ target: "gl" }).target).toBe("pptx");
+	});
+});

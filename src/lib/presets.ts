@@ -11,6 +11,9 @@
 // 2026.12.03 : 산뜻한 파랑 보고서 · 짙은 남색 키노트 · 따뜻한 주황 기획안을 뺐다(사용자 요청). 이미 내 템플릿에 들인 것은 그대로 남는다.
 // 2026.12.03 : 샘플을 내 템플릿에 들여도 샘플 줄에 그대로 남는다 — 들일 때 새 id(샘플 id + 「-」 + 꼬리)로 복사한다. 같은 샘플을 여러 번 들여 고쳐 쓸 수 있다.
 //
+// 2026.12.04 : 세로 이력서 두 벌(모던 · 클래식)을 더했다(사용자: 「세로 버전 이력서 같은 것도 템플릿 두 개만」). 쪽 크기는 A4 세로 794 × 1123 —
+//   Template.size 로 새 덱의 쪽 크기가 된다. 시작 쪽은 이력서 + 경력기술서 / 이력서 + 자기소개서.
+//
 // 설정에 들어가지 않은 채로 「설정 › 템플릿」(처음 화면의 「템플릿 관리」) 갤러리에만 표지가 보인다 — 처음 화면 템플릿 줄에는 내지 않는다. 고르면 같은 id 로 설정의 템플릿 목록에 복사해 넣는다 —
 //   그 뒤로는 사용자의 템플릿이라 고치고 지워도 된다. (2026.12.03 부터 샘플 id-꼬리 새 id 로 복사해, 샘플은 샘플 줄에 늘 남는다.)
 import type { Settings, Template } from "./settings";
@@ -52,6 +55,30 @@ const PRESETS: Preset[] = [
 		guide: {
 			ko: "- 5~10분 발표용. 한 쪽에 한 메시지, 글은 적게 크게.\n- 표지: 「지원 직무 · 이름」과 한 줄 슬로건. 슬로건의 핵심 낱말 하나만 강조색.\n- 경력 · 경험 쪽: 가로 타임라인(연도 · 소속 · 한 줄 성과), 점과 연도는 강조색.\n- 강점 쪽: 강점 세 가지를 나란히 세 칸, 칸마다 근거 경험 한 줄.\n- 성과 쪽: 핵심 숫자 하나를 표지 제목만큼 크게 두고 그 아래 맥락 한 줄.\n- 마지막 쪽: 「왜 이 회사인가」 한 줄과 입사 후 하고 싶은 일 세 가지, 연락처.\n- 구역은 옅은 면(글자색 6% 섞음)으로 나누고 테두리 상자는 쓰지 않는다.",
 			en: "- For a 5 to 10 minute talk. One message per slide; little text, set large.\n- Cover: the role applied for and the name, plus a one-line slogan with only one key word in the accent.\n- Career and experience: a horizontal timeline (year, organisation, one-line result) with accent dots and years.\n- Strengths: three strengths side by side, each with one line of supporting experience.\n- Results: one key number as large as the cover title, with one line of context below.\n- Last slide: one line on why this company, three things to do after joining, and contact details.\n- Separate areas with a faint fill (ink mixed in at 6%), never outlined boxes.",
+		},
+	},
+	{
+		id: "rec-resume-modern", name: { ko: "모던 이력서 (A4 세로)", en: "Modern resume (A4 portrait)" },
+		font: "Pretendard", headFont: "", ink: "#1A1D23", paper: "#FFFFFF", accent: "#2F5BD3",
+		palette: ["#2F5BD3", "#0F766E", "#64748B"],
+		scale: { display: { size: 40, weight: 800 }, title: { size: 19, weight: 700 }, subtitle: { size: 15, weight: 600 }, body: { size: 13, weight: 400 }, caption: { size: 11.5, weight: 400 } },
+		margin: 48, radius: 8, stroke: 1, shadow: "none", icon: "line", imageStyle: "밝은 배경의 단정한 증명사진",
+		size: { w: 794, h: 1123 },
+		guide: {
+			ko: "- A4 세로(794 × 1123px) 이력서다. 쪽 하나가 종이 한 장이므로 글이 쪽 밖으로 넘치지 않게 줄이고, 넘치면 쪽을 나눈다.\n- 왼쪽 260px 띠(옅은 강조색 바탕)에 사진 · 연락처 · 기술 칩 · 자격 · 관심 분야. 갈래 이름은 작은 굵은 대문자 강조색.\n- 오른쪽 본문: 맨 위 직무(작은 강조색) · 이름(크게) · 두 줄 소개, 그 아래 경력 · 프로젝트 · 학력 · 수상. 항목마다 기간(캡션) · 이름(부제목) · 성과 글머리표 1~2줄. 성과는 숫자로.\n- 둘째 쪽은 경력기술서: 프로젝트마다 옅은 면 카드에 문제 → 해결 → 성과.\n- 장식 · 그림자 · 차트는 쓰지 않는다. 인쇄 · PDF 로 내보내기 좋게.",
+			en: "- An A4 portrait resume (794 × 1123px). One slide is one sheet of paper: keep text inside the page and split into another page if it overflows.\n- A 260px left band (light accent tint) with photo, contact, skill chips, certificates and interests. Section labels in small bold uppercase accent.\n- Main column: role (small accent), name (large), a two-line intro, then experience, projects, education and awards. Each entry: dates (caption), name (subtitle), one or two bullet results with numbers.\n- Second page is career details: one light card per project with problem, solution and result.\n- No decoration, shadows or charts. Keep it print and PDF friendly.",
+		},
+	},
+	{
+		id: "rec-resume-classic", name: { ko: "클래식 이력서 (A4 세로)", en: "Classic resume (A4 portrait)" },
+		font: "Pretendard", headFont: "", ink: "#1C1917", paper: "#FFFFFF", accent: "#7C2D12",
+		palette: ["#7C2D12", "#44403C", "#A8A29E"],
+		scale: { display: { size: 36, weight: 800 }, title: { size: 18, weight: 700 }, subtitle: { size: 15, weight: 700 }, body: { size: 13, weight: 400 }, caption: { size: 11.5, weight: 400 } },
+		margin: 56, radius: 0, stroke: 1, shadow: "none", icon: "line", imageStyle: "흰 배경의 단정한 증명사진",
+		size: { w: 794, h: 1123 },
+		guide: {
+			ko: "- A4 세로(794 × 1123px) 이력서다. 쪽 하나가 종이 한 장이므로 글이 쪽 밖으로 넘치지 않게 줄이고, 넘치면 쪽을 나눈다.\n- 한 단 구성: 맨 위 이름 · 지원 직무 · 연락처 한 줄, 오른쪽 위에 증명사진(3:4), 그 아래 강조색 굵은 가로선.\n- 갈래(학력 · 경력 · 기술 · 자격 · 수상)마다 왼쪽 120px 칸에 갈래 이름(강조색), 오른쪽에 「기간 | 내용」 줄. 갈래 사이는 가는 선.\n- 맨 아래 오른쪽에 「위 내용은 사실과 다름이 없습니다」 · 날짜 · 이름.\n- 둘째 쪽은 자기소개서: 번호 붙은 문항(성장 과정 · 지원 동기 · 장단점 · 포부)마다 제목과 4~5줄 문단, 줄 간격 넉넉히.\n- 둥근 모서리 · 색 면 · 그림자를 쓰지 않는다. 선과 여백으로만 나눈다.",
+			en: "- An A4 portrait resume (794 × 1123px). One slide is one sheet of paper: keep text inside the page and split into another page if it overflows.\n- Single column: name, role applied for and one contact line at the top, an ID photo (3:4) top right, then a bold accent rule.\n- Each section (education, experience, skills, certificates, awards) has its name in a 120px left column (accent) and \"dates | details\" lines on the right. Thin rules between sections.\n- A signed statement with date and name at the bottom right.\n- Second page is a cover letter: numbered questions (background, motivation, strengths, goals), each a heading and a 4 to 5 line paragraph with generous line spacing.\n- No rounded corners, colour fills or shadows. Separate only with rules and white space.",
 		},
 	},
 	// 2026.12.04 : 크기별 샘플: 카드뉴스(1:1 · 4:5) · 세로 발표(9:16). size 가 있어 같은 비율의 새 덱에서만 보인다 (formats.ts fitsSize).
@@ -103,6 +130,14 @@ const SAMPLES: Record<string, Record<Lang, SampleText>> = {
 		ko: { title: "브랜드 디자이너 포트폴리오", lines: ["01 브랜드 리뉴얼", "02 앱 화면 디자인", "03 패키지 디자인"], cap: "2024~2026 · 작업 12건" },
 		en: { title: "Brand designer portfolio", lines: ["01 Brand renewal", "02 App UI design", "03 Packaging"], cap: "2024 to 2026 · 12 projects" },
 	},
+	"rec-resume-modern": {
+		ko: { title: "백엔드 개발자 홍길동", lines: ["경력 · 프로젝트 · 학력", "성과는 숫자로", "둘째 쪽 경력기술서"], cap: "A4 세로 · 이력서 두 쪽" },
+		en: { title: "Jane Doe, backend developer", lines: ["Experience · projects · education", "Results in numbers", "Page 2: career details"], cap: "A4 portrait · two pages" },
+	},
+	"rec-resume-classic": {
+		ko: { title: "이력서 · 자기소개서", lines: ["학력 · 경력 · 자격", "기간 | 내용 한 줄씩", "둘째 쪽 자기소개서"], cap: "A4 세로 · 이력서 두 쪽" },
+		en: { title: "Resume and cover letter", lines: ["Education · experience · certificates", "One line per entry", "Page 2: cover letter"], cap: "A4 portrait · two pages" },
+	},
 	"rec-interview-intro": {
 		ko: { title: "문제를 끝까지 파고드는 개발자", lines: ["3년 경력 · 프로젝트 7개", "핵심 성과는 숫자 하나로", "왜 이 회사인가"], cap: "지원 직무 · 백엔드 개발" },
 		en: { title: "A developer who digs to the root", lines: ["3 years · 7 projects", "One key number", "Why this company"], cap: "Applying for · backend developer" },
@@ -120,6 +155,9 @@ const SAMPLES: Record<string, Record<Lang, SampleText>> = {
 		en: { title: "New service launch plan", lines: ["Why now", "Year-one goal", "What we need"], cap: "2027 · Q1" },
 	},
 };
+/** 크기마다 대표 샘플 (2026.12.04): 새 덱 만들기에서 그 크기를 고르면 먼저 골라 둔다. 이력서처럼 쓰임이 좁은 샘플은 넣지 않는다 */
+export const SIZE_SAMPLE: Partial<Record<string, string>> = { square: "rec-card-square", card45: "rec-card-45", portrait: "rec-story-916" };
+
 /** 샘플 id — 샘플 자신이거나, 샘플에서 들인 내 템플릿(rec-…-꼬리)이면 그 샘플 id */
 export const sampleIdOf = (id: string) => Object.keys(SAMPLES).find((k) => id === k || id.startsWith(k + "-")) ?? null;
 /** 그 템플릿의 견본 글 — 없으면 null(두루 쓰는 견본 글을 쓴다) */

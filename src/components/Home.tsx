@@ -19,18 +19,19 @@
 //   팀원이 보낸 .deckob 는 「초대 링크로 참여」 창의 「파일로 참여」로 옮겼다. 저장 폴더 밖 덱 폴더는 창에 끌어 놓아 연다.
 //
 //   Home         엔진 확인 · 목록 읽기 · 가져오기 · 초대 링크 · 화면 틀
-//   Composer     새로 만들기(내용 · 제목 제안 · 자료 · 크기 · 템플릿)
+//   Composer     새로 만들기(내용 · 제목 제안 · 자료 · 크기 · 템플릿 · 만들 방향)
 //   OpenActs     왼쪽 맨 위 — 가져오기 · 초대 링크로 참여
-//   ImportMenu   가져오기 갈래 — 갈래마다 무엇이 되는지 한 줄
+//   TargetChip   이번 새 덱의 만들 방향 (2026.12.04)
+//   ChoiceMenu   갈래 고르기 메뉴. 갈래마다 무엇이 되는지 한 줄 (가져오기 · 만들 방향)
 //   Snow         12월 한 달 은은하게 내리는 눈 (Snow.tsx · 2026.12.03)
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { IMPORT_EXT, type ImportKind, importAny, startNew, useOpening } from "../lib/flows";
 import { withOld } from "../lib/legacy";
 import { useT } from "../lib/i18n";
-import { ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
+import { type DeckTarget, ENGINE_INSTALL, ENGINE_NAME, engineRun, useSettings } from "../lib/settings";
 import { useDeck } from "../lib/store";
 import { TAKE_EXT, useAttach } from "../lib/attach";
 import Library, { Ico, ICON, useLibItems } from "./Library";
@@ -38,7 +39,7 @@ import type { SettingsTab } from "./Settings";
 import { JoinDialog, useInviteClip, useInvitePaste } from "./SharedDecks";
 import TplPick, { SizeChip, SizePick, TplChip } from "./TplPick";
 import { fitsSize, sameRatio, type SizeId, sizeOf } from "../lib/formats";
-import { presets, sampleIdOf } from "../lib/presets";
+import { presets, sampleIdOf, SIZE_SAMPLE } from "../lib/presets";
 import { addPreset } from "../lib/templates";
 import { contentSize, enoughChange, stopTitle, suggestTitle } from "../lib/suggest";
 import Snow from "./Snow";
@@ -132,6 +133,11 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 	// 템플릿 줄 — null 이면 주제를 따라간다(적으면 펴짐). 칩 · Esc 로 정하면 그 값. 주제가 비거나 새로 적기 시작하면 다시 따라간다
 	const [fold, setFold] = useState<boolean | null>(null);
 	const shown = fold ?? ready;
+	// 이번에 만들 덱의 만들 방향 (2026.12.04). 처음엔 설정의 기본값이다. 템플릿처럼 여기서 바꿔도 설정은 그대로 둔다.
+	// 기본값을 바꾸면(설정 · 처음 설정) 따라간다
+	const defTarget = useSettings((x) => x.s.target);
+	const [target, setTarget] = useState<DeckTarget>(defTarget);
+	useEffect(() => setTarget(defTarget), [defTarget]);
 	const [working, setWorking] = useState(false);
 
 	// 이 크기에서 고를 수 있는 템플릿: 내 템플릿 가운데 맞는 것, 그리고 그 크기용 샘플 가운데 아직 들이지 않은 것
@@ -139,10 +145,12 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 	const mine = useMemo(() => templates.filter((x) => fitsSize(x, dims)), [templates, dims]);
 	const samples = useMemo(() => presets(lang).filter((p) => p.size && sameRatio(p.size, dims) && !templates.some((x) => sampleIdOf(x.id) === p.id)), [lang, templates, dims]);
 	const choices = useMemo(() => [...mine, ...samples], [mine, samples]);
-	// 고른 템플릿이 이 크기에 없으면 그 크기에 맞게 만든 것(크기를 정한 템플릿 · 샘플)을 먼저, 없으면 설정의 「새 덱」 템플릿, 그것도 안 맞으면 맞는 것 가운데 첫째
+	// 고른 템플릿이 이 크기에 없으면 그 크기의 대표 샘플(들였으면 그 복사본), 없으면 설정의 「새 덱」 템플릿, 크기를 가리지 않는 것, 맞는 것 가운데 첫째 차례
+	const rep = SIZE_SAMPLE[size];
 	const chosen = choices.find((x) => x.id === pick)
-		?? choices.find((x) => x.size)
+		?? (rep ? choices.find((x) => sampleIdOf(x.id) === rep) : undefined)
 		?? choices.find((x) => x.id === def)
+		?? choices.find((x) => !x.size)
 		?? choices[0] ?? templates[0];
 
 	// ── 제목 제안 ── 내용을 쓰다 1.2초 멈추면 묻는다. 직접 적은 제목이 있거나 엔진이 없으면 묻지 않는다.
@@ -169,13 +177,14 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 	useEffect(() => () => stopTitle(), []);
 	const proposal = !title.trim() && sugg ? sugg.title : "";
 
-	// 크기를 바꾸면 그 크기에 맞게 그린 템플릿(카드뉴스 · 세로 샘플이나 그 크기로 저장한 내 템플릿)을 고른다. 없으면 고르던 것을 그대로 둔다:
-	// 크기를 가리지 않는 템플릿은 글자 크기만 맞춰 어느 크기에나 쓸 수 있다
+	// 크기를 바꾸면 그 크기의 대표 템플릿을 고른다: 그 크기로 내가 저장한 템플릿, 없으면 그 크기의 대표 샘플(카드뉴스 · 세로 · presets.ts SIZE_SAMPLE).
+	// 둘 다 없으면 고르던 것을 그대로 둔다. 크기를 가리지 않는 템플릿은 글자 크기만 맞춰 어느 크기에나 쓸 수 있다.
+	// 이력서처럼 쓰임이 좁은 샘플은 저절로 고르지 않는다 (A4 세로를 골랐다고 이력서가 되면 안 된다)
 	const pickSize = (id: SizeId) => {
 		setSize(id);
 		const d = sizeOf(id);
-		const own = templates.find((x) => x.size && sameRatio(x.size, d)) ?? presets(lang).find((p) => p.size && sameRatio(p.size, d));
-		if (own) onPick(own.id);
+		const own = templates.find((x) => x.size && sameRatio(x.size, d) && !sampleIdOf(x.id))?.id ?? SIZE_SAMPLE[id];
+		if (own) onPick(own);
 	};
 
 	const go = async () => {
@@ -185,7 +194,7 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 		try {
 			// 샘플을 골랐으면 그때 내 템플릿으로 들인다: 표지만 보고 지나간 샘플까지 설정에 쌓이지 않게
 			const tpl = templates.some((x) => x.id === chosen.id) ? chosen.id : addPreset(chosen).id;
-			await startNew(brief, tpl, undefined, { title: title.trim() || proposal, size: { w: dims.w, h: dims.h } });
+			await startNew(brief, tpl, undefined, { title: title.trim() || proposal, size: { w: dims.w, h: dims.h }, target });
 		} catch (e) { useDeck.getState().notify(String(e), "err"); }
 		setWorking(false);
 	};
@@ -247,6 +256,7 @@ function Composer({ pick, onPick, used, into, noClaude, onSettings }: { pick: st
 					</button>
 					<SizeChip size={dims} open={shown} onToggle={() => setFold(!shown)} />
 					<TplChip tpl={chosen} open={shown} onToggle={() => setFold(!shown)} />
+					<TargetChip value={target} def={defTarget} onPick={setTarget} />
 					{/* 긴 설명을 붙였을 때만 글자 수: 얼마나 넣었는지 가늠하게 */}
 					{count >= 200 && <span className="count">{t("newCount").replace("{n}", count.toLocaleString())}</span>}
 					<button className="send" onClick={go} disabled={working}>{ready ? t("start") : t("new")}<kbd>↵</kbd></button>
@@ -290,7 +300,12 @@ function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?:
 					<Ico d={ICON.import} />{t("openPptx")}
 					<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2.5 3.8 5 6.3l2.5-2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 				</button>
-				{importOpen && <ImportMenu engine={engine} onPick={(k) => { setImportOpen(false); onImport(k); }} onClose={() => setImportOpen(false)} />}
+				{importOpen && (
+					<ChoiceMenu onClose={() => setImportOpen(false)} onPick={(k) => { setImportOpen(false); onImport(k); }}
+						items={(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => ({
+							k, label: <>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></>, hint: t(IMPORT_HINT[k]).replace("{engine}", engine),
+						}))} />
+				)}
 			</span>
 			<button className={clip ? "has-clip" : undefined} onClick={onJoin} aria-haspopup="dialog" title={clip ? t("joinClipNote") : t("joinClipHint")}>
 				<Ico d={ICON.link} />{t("joinShared")}
@@ -302,16 +317,40 @@ function OpenActs({ engine, onImport, onJoin }: { engine: string; onImport: (k?:
 const IMPORT_LABEL = { pptx: "importPptx", pdf: "importPdf", html: "importHtml", doc: "importDoc", decko: "importDecko" } as const;
 const IMPORT_HINT = { pptx: "importPptxHint", pdf: "importPdfHint", html: "importHtmlHint", doc: "importDocHint", decko: "importDeckoHint" } as const;
 
-/** 가져오기 갈래 — 무엇이 되는지 한 줄씩. PPTX 만 그대로 옮기고, 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
- *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
- *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다 */
-function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: ImportKind) => void; onClose: () => void }) {
+/** 만들 방향 칩 (2026.12.04): 이번 새 덱을 PowerPoint 편집 우선으로 만들지, 웹 표현 우선으로 만들지.
+ *  사용자: 「기본 선택일 뿐이니까 새로운 슬라이드 만들 때에도 고를 수 있어야 하고」. 설정의 기본값과 다르게 골랐으면 칩을 강조해 알린다 */
+function TargetChip({ value, def, onPick }: { value: DeckTarget; def: DeckTarget; onPick: (v: DeckTarget) => void }) {
 	const t = useT();
+	const [open, setOpen] = useState(false);
+	const name = t(value === "web" ? "targetWebShort" : "targetPptxShort");
+	return (
+		<span className="import-wrap">
+			<button className={"tpl-chip target-chip" + (open ? " on" : "") + (value !== def ? " changed" : "")} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}
+				aria-label={`${t("targetHead")}: ${name}`} title={`${t("targetHead")}: ${t(value === "web" ? "targetWeb" : "targetPptx")}`}>
+				<span className="nm">{name}</span>
+				<svg className="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+			</button>
+			{open && (
+				<ChoiceMenu onClose={() => setOpen(false)} onPick={(v) => { setOpen(false); onPick(v); document.getElementById("brief")?.focus(); }} right
+					items={TARGETS.map((v) => ({ k: v, on: v === value, label: <>{t(v === "web" ? "targetWeb" : "targetPptx")}{v === def && <span className="ext">{t("targetDefault")}</span>}</>, hint: t(v === "web" ? "targetWebHint" : "targetPptxHint") }))} />
+			)}
+		</span>
+	);
+}
+const TARGETS: DeckTarget[] = ["pptx", "web"];
+
+/** 갈래를 고르는 떠 있는 메뉴. 줄마다 이름과 무엇이 되는지 한 줄. 가져오기 · 만들 방향이 함께 쓴다.
+ *  가져오기는 PPTX 만 그대로 옮기고 나머지는 엔진이 다시 짓는다는 것을 고르기 전에 알게 한다.
+ *  2026.12.03 : 창에 고정해 단추 바로 아래에 띄운다 — 단추가 왼쪽 칸(스크롤 상자) 안에 있어 칸 너비에서 잘렸다.
+ *  고정이라 칸이 스크롤되거나 창 크기가 바뀌면 자리가 어긋난다 — 그때는 닫는다.
+ *  right 면 단추 오른쪽 끝에 맞춘다 (주제 줄 오른쪽의 칩) */
+function ChoiceMenu<K extends string>({ items, onPick, onClose, right }: { items: { k: K; label: ReactNode; hint: string; on?: boolean }[]; onPick: (k: K) => void; onClose: () => void; right?: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [at, setAt] = useState<{ top: number; left: number } | null>(null);
 	useLayoutEffect(() => {
 		const r = ref.current?.parentElement?.getBoundingClientRect();
-		if (r) setAt({ top: r.bottom + 6, left: r.left });
+		const w = ref.current?.offsetWidth ?? 0;
+		if (r) setAt({ top: r.bottom + 6, left: right ? Math.max(8, r.right - w) : r.left });
 	}, []);
 	useEffect(() => {
 		const k = (e: MouseEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) onClose(); };
@@ -321,15 +360,15 @@ function ImportMenu({ engine, onPick, onClose }: { engine: string; onPick: (k: I
 		addEventListener("keydown", esc);
 		addEventListener("scroll", gone, true);
 		addEventListener("resize", onClose);
-		ref.current?.querySelector("button")?.focus();
+		(ref.current?.querySelector<HTMLElement>("button[aria-checked=true]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus();
 		return () => { removeEventListener("mousedown", k); removeEventListener("keydown", esc); removeEventListener("scroll", gone, true); removeEventListener("resize", onClose); };
 	}, [onClose]);
 	return (
 		<div className="pop import-pop" role="menu" ref={ref} style={at ? { position: "fixed", top: at.top, left: at.left } : { visibility: "hidden" }}>
-			{(Object.keys(IMPORT_LABEL) as ImportKind[]).map((k) => (
-				<button key={k} role="menuitem" onClick={() => onPick(k)}>
-					<b>{t(IMPORT_LABEL[k])}<span className="ext">{IMPORT_EXT[k].map((x) => "." + x).join(" ")}</span></b>
-					<span>{t(IMPORT_HINT[k]).replace("{engine}", engine)}</span>
+			{items.map((x) => (
+				<button key={x.k} role={x.on === undefined ? "menuitem" : "menuitemradio"} aria-checked={x.on} onClick={() => onPick(x.k)}>
+					<b>{x.label}</b>
+					<span>{x.hint}</span>
 				</button>
 			))}
 		</div>

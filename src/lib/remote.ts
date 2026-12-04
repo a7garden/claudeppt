@@ -27,7 +27,7 @@ import { ask, offscreen } from "./frames";
 import { tNow } from "./i18n";
 import { fillGenerated } from "./imagegen";
 import { describe, markedPictures } from "./markup";
-import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, templateRules, WRITING_RULES } from "./prompt";
+import { deckTemplate, houseStyle, imageRules, pageMargins, type PinNote, pinLine, targetRules, templateRules, WRITING_RULES } from "./prompt";
 import { templateOf, useSettings } from "./settings";
 import { buildHtml } from "./exportHtml";
 import { makeRelease, OUTSIDE_MS, type Pin, type Release, sameDir, useDeck } from "./store";
@@ -378,8 +378,9 @@ const handlers: Record<string, (a: Args) => Promise<unknown>> = {
 			await api.commit(dir, "새로 만듦");
 		}
 		// 바깥 세션은 앱의 시스템 프롬프트를 받지 않는다 — 같은 스타일로 만들게 템플릿 규칙을 돌려준다
+		// 2026.12.04 : 설정의 만들 방향 기본값이 웹이면 새 덱도 웹 우선이다. 바깥 세션도 그 규칙으로 만들게 함께 돌려준다
 		const used = templateOf(s, deck.template);
-		return { dir, title: t, opened, template: used.name, style: WRITING_RULES + "\n\n" + templateRules(used) };
+		return { dir, title: t, opened, template: used.name, style: WRITING_RULES + "\n\n" + templateRules(used, deck.target === "web") + targetRules(deck) };
 	},
 
 	import: async ({ path, open }) => {

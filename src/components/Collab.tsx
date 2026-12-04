@@ -17,7 +17,7 @@ const initial = (name: string) => (name.trim()[0] || "?").toUpperCase();
 const HUES = [210, 150, 265, 45, 185, 320, 95];
 const hue = (name: string) => HUES[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length];
 
-/** 이름만 아는 사람들의 머리글자: 처음 화면 카드의 「함께 쓴 사람」(catalog.ts hosted). 셋이 넘으면 +n. 이름은 감싼 쪽 툴팁에 */
+/** 이름만 아는 사람들의 머리글자: 처음 화면 카드의 「들어와 있는 사람」. 셋이 넘으면 +n. 이름은 감싼 쪽 툴팁에 */
 export function NameFaces({ names, max = 3 }: { names: string[]; max?: number }) {
 	return (
 		<span className="faces">
