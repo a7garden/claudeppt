@@ -42,6 +42,8 @@ export function toolInfo(raw: string, input: any, rel: (p?: string) => string | 
 	if (name === "Glob" || name === "Grep") return { file: rel(i.path), query: i.pattern };
 	// 턴 도구: 그려 본 · 잰 슬라이드 번호, 찾은 말
 	if (name.startsWith(AGENT)) {
+		// 그림 받기(grab.rs · 2026.12.04): 받은 곳의 주소 이름을 웹 찾기처럼 보인다
+		if (name === AGENT + "image") { try { return { query: new URL(i.url).hostname }; } catch { return { query: i.url }; } }
 		const nos = Array.isArray(i.slides) ? i.slides.filter((n: unknown) => Number.isInteger(n)) : undefined;
 		return { nos: nos?.length ? nos : undefined, query: typeof i.query === "string" ? i.query : undefined };
 	}
@@ -73,7 +75,7 @@ export const verbOf = (raw: string): Verb => {
 	const name = toolName(raw);
 	if (name.startsWith(AGENT)) {
 		const t = name.slice(AGENT.length);
-		return t === "look" ? "look" : t === "measure" || t === "pptx" ? "check" : "find";
+		return t === "look" ? "look" : t === "measure" || t === "pptx" ? "check" : t === "image" ? "web" : "find";
 	}
 	if (name === "WebSearch" || name === "WebFetch") return "web";
 	return name === "Read" ? "read" : EDITS.includes(name) ? "edit" : name === "Glob" || name === "Grep" ? "find" : "other";

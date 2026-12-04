@@ -51,6 +51,8 @@ pub struct Control {
 	agent_token: String,
 	/// 턴 도구가 다룰 수 있는 작업 사본 → 그 폴더로 도는 턴 수. 같은 사본에 두 턴이 겹쳐 돌 수 있어 센다
 	agent_dirs: Mutex<HashMap<String, usize>>,
+	/// 그 가운데 웹 찾기를 켠 턴 수 — 그림 받기(grab.rs)는 이 사본에만 (2026.12.04)
+	agent_web: Mutex<HashMap<String, usize>>,
 }
 
 impl Control {
@@ -60,20 +62,29 @@ impl Control {
 	}
 
 	/// 턴을 띄우기 전에 그 작업 사본을 연다. 돌려준 (포트, 열쇠)를 MCP 다리의 환경 변수로 넘긴다
-	pub fn agent_open(&self, dir: &std::path::Path) -> (u16, String) {
+	pub fn agent_open(&self, dir: &std::path::Path, web: bool) -> (u16, String) {
 		*self.agent_dirs.lock().unwrap().entry(dir_key(&dir.to_string_lossy())).or_default() += 1;
+		if web {
+			*self.agent_web.lock().unwrap().entry(dir_key(&dir.to_string_lossy())).or_default() += 1;
+		}
 		(*self.port.lock().unwrap(), self.agent_token.clone())
 	}
 
 	/// 턴이 끝나면 닫는다. 늦게 온 도구 호출이 끝난 턴의 사본을 그리지 못하게
-	pub fn agent_close(&self, dir: &std::path::Path) {
-		let mut m = self.agent_dirs.lock().unwrap();
+	pub fn agent_close(&self, dir: &std::path::Path, web: bool) {
 		let k = dir_key(&dir.to_string_lossy());
-		if let Some(n) = m.get_mut(&k) {
-			*n -= 1;
-			if *n == 0 {
-				m.remove(&k);
+		let down = |m: &Mutex<HashMap<String, usize>>| {
+			let mut m = m.lock().unwrap();
+			if let Some(n) = m.get_mut(&k) {
+				*n -= 1;
+				if *n == 0 {
+					m.remove(&k);
+				}
 			}
+		};
+		down(&self.agent_dirs);
+		if web {
+			down(&self.agent_web);
 		}
 	}
 }
@@ -84,7 +95,7 @@ fn dir_key(d: &str) -> String {
 }
 
 /// 턴 도구가 부를 수 있는 명령. 화면(remote.ts)에는 「agent_」를 붙여 넘긴다
-pub const AGENT_CMDS: &[&str] = &["look", "measure", "pptx", "icon", "fonts"];
+pub const AGENT_CMDS: &[&str] = &["look", "measure", "pptx", "icon", "image", "fonts"];
 
 /// 통로를 연다. control.json 은 화면이 준비된 뒤(remote_ready) 쓴다
 pub fn start(app: &AppHandle) -> Res<()> {
@@ -165,6 +176,10 @@ fn agent(app: &AppHandle, ctl: &Control, req: &Value) -> Value {
 	let dir = req["args"]["dir"].as_str().unwrap_or("");
 	if dir.is_empty() || !ctl.agent_dirs.lock().unwrap().contains_key(&dir_key(dir)) {
 		return json!({ "ok": false, "error": "이 폴더에서 도는 턴이 없다" });
+	}
+	// 그림 받기는 화면에 넘기지 않고 여기서 한다 (grab.rs). 웹 찾기를 켠 턴만
+	if cmd == "image" {
+		return if ctl.agent_web.lock().unwrap().contains_key(&dir_key(dir)) { crate::grab::run(dir, &req["args"]) } else { crate::grab::off() };
 	}
 	forward(app, ctl, &format!("agent_{cmd}"), &req["args"])
 }
