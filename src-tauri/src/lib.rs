@@ -20,6 +20,7 @@ mod engine;
 mod extension;
 mod fonts;
 mod fsx;
+mod grab;
 mod imagegen;
 mod invite;
 pub mod legacy;

@@ -62,6 +62,18 @@ fn tools() -> Value {
 			}
 		},
 		{
+			"name": "image",
+			"description": "Download a picture from a web address into the deck (assets/web/) so a slide can show it offline. Use it for pictures the request points to: screenshots in a project's GitHub README, a product's official images, a diagram on a page the person gave. Find the picture's own address first (read the page with WebFetch; on GitHub use the image path from the README, a blob link is fine too). PNG, JPG, GIF and WebP up to 15 MB; SVG is refused. Works only when web search is on in Decko. Returns the saved path and pixel size.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"url": { "type": "string", "description": "The picture's web address (http or https)." },
+					"name": { "type": "string", "description": "A short English file name for it, like 'dashboard' or 'login-screen'. Optional." }
+				},
+				"required": ["url"]
+			}
+		},
+		{
 			"name": "fonts",
 			"description": "List font families installed on this PC. PowerPoint shows only installed fonts, so a font not listed here falls back to another one in the exported PPTX. Use it before you introduce a font the template does not name.",
 			"inputSchema": {

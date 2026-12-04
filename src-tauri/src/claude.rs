@@ -552,7 +552,7 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 	// 턴 도구: 이 턴이 도는 동안만 그 작업 사본을 연다 (control.rs agent_open)
 	let ctl = app.state::<crate::control::Control>();
 	let agent = (spec.tools == Some(true) && mode == Mode::Edit && eng != Engine::Gemini).then(|| {
-		let (port, token) = ctl.agent_open(&cwd);
+		let (port, token) = ctl.agent_open(&cwd, spec.web == Some(true));
 		Agent { port, token }
 	});
 	let job = Job {
@@ -573,7 +573,7 @@ pub async fn claude_run(app: AppHandle, state: State<'_, AppState>, spec: RunSpe
 	};
 	let ended = execute(job, move |line| { let _ = app2.emit("claude", Line { turn: turn2.clone(), line }); }, |pid| { runs.lock().unwrap().insert(turn.clone(), pid); }).await;
 	if agent.is_some() {
-		ctl.agent_close(&cwd);
+		ctl.agent_close(&cwd, spec.web == Some(true));
 	}
 	state.runs.lock().unwrap().remove(&turn);
 	let ended = ended?;
