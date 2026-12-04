@@ -504,6 +504,8 @@ function Quick({ t, info, send, vars }: Ctx) {
 	const text = !!info && !info.image;
 	const pt = info ? Math.round(info.size * 0.75 * 10) / 10 : null;
 	const align = info?.align === "start" ? "left" : info?.align === "end" ? "right" : info?.align;
+	const fillOn = !!info && (info.cell || (info.box && !info.image));
+	const lineOn = !!info && !info.image && !info.tbl && !info.chart && !info.media && (info.box || info.arrow);
 	return (
 		<>
 			{text && (
@@ -526,11 +528,33 @@ function Quick({ t, info, send, vars }: Ctx) {
 					))}
 				</Grp>
 			)}
-			{(info?.cell || (info?.box && !info.image)) && (
+			{(fillOn || lineOn) && info && (
 				<Grp label={t("rbShapeStyle")}>
-					<ColorPop label={info?.cell ? t("rbCellFill") : t("rbFill")} current={info?.fill} disabled={false} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
-						<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
-					</ColorPop>
+					{fillOn && (
+						<ColorPop label={info.cell ? t("rbCellFill") : t("rbFill")} current={info.fill} disabled={false} vars={vars} onPick={(v) => send("fill", v)} onNone={() => send("fill", "transparent")}>
+							<Icon d="M3 9l5-5 5 5-5 5zM12.5 11.5c0 1 .7 1.5 1 1.5" />
+						</ColorPop>
+					)}
+					{/* 2026.12.04 : 채우기만 있어 윤곽선 색 · 굵기 · 선 종류는 리본 판을 열어야 했다. 채우기 옆에 한 줄로 둔다.
+					    선이 없는 도형도 굵기 · 대시를 누르면 2px 실선이 생긴다 (rt.js setLine). 화살표는 「없음」을 받지 않는다 */}
+					{lineOn && (
+						<>
+							{fillOn && <i className="sep thin" />}
+							<ColorPop label={t("rbOutline")} current={info.arrow ? info.color : info.line?.hex} disabled={false} vars={vars} onPick={(v) => send("line", { color: v })} onNone={info.arrow ? undefined : () => send("line", { none: true })}>
+								<Icon><rect x="3" y="3" width="10" height="10" rx="1" /></Icon>
+							</ColorPop>
+							{WEIGHTS.map((w) => (
+								<button key={w} className="rb-w" aria-pressed={info.line?.w === w} onMouseDown={hold} onClick={() => send("line", { width: w })} title={`${t("rbWeight")} ${w}px`} aria-label={`${t("rbWeight")} ${w}`}>
+									<span style={{ height: w }} />
+								</button>
+							))}
+							{([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]) => (
+								<button key={v} className="rb-dash" aria-pressed={!!info.line && (info.dash || "solid") === v} onMouseDown={hold} onClick={() => send("line", { dash: v })} title={t(k)} aria-label={t(k)}>
+									<span style={{ borderTopStyle: v }} />
+								</button>
+							))}
+						</>
+					)}
 				</Grp>
 			)}
 		</>

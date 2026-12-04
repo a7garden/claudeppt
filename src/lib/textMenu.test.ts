@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ api: { clipText: () => Promise.resolve("") } }));
 import type { MenuItem } from "../components/ContextMenu";
 import type { Key } from "./i18n";
-import { fmtHotkey, nextSize, textMenuItems, type TextMenuInfo, varColor } from "./textMenu";
+import { fmtHotkey, nextSize, shapeMenuItems, shapePaintable, textMenuItems, type TextMenuInfo, varColor } from "./textMenu";
 
 const t = ((k: Key) => k) as (k: Key) => string;
 
@@ -109,5 +109,51 @@ describe("nextSize — 글자 크기 칸 ↑ · ↓ · 크게 · 작게", () => 
 		expect(nextSize(96, 1)).toBe(104);
 		expect(nextSize(8, -1)).toBe(7);
 		expect(nextSize(1, -1)).toBe(1);
+	});
+});
+
+const shape = {
+	fill: "2F6FDE", line: null as { hex: string | null; w: number } | null, dash: null as string | null,
+	arrow: false, box: true, image: false, cell: false, tbl: null, chart: null, media: null,
+};
+
+function sub(items: MenuItem[], label: string, child: string) {
+	const it = item(items, label);
+	const found = it.sub?.find((x) => x !== "-" && x.label === child);
+	if (!found || found === "-") throw new Error(child);
+	return found;
+}
+
+describe("도형 우클릭 메뉴", () => {
+	it("채우기 · 윤곽선 · 두께 · 대시를 그 명령으로 보낸다", () => {
+		const sent: [string, unknown][] = [];
+		const items = shapeMenuItems(t, shape, (c, v) => sent.push([c, v ?? null]), { "--accent": "#2f6fde" });
+		expect(items.map((x) => x === "-" ? "-" : x.label)).toEqual(["rbFill", "rbOutline", "rbWeight", "rbDash"]);
+		sub(items, "rbFill", "rbNone").run?.();
+		sub(items, "rbOutline", "#C00000").run?.();
+		sub(items, "rbWeight", "2px").run?.();
+		sub(items, "rbDash", "rbDashed").run?.();
+		expect(sent).toEqual([
+			["fill", "transparent"],
+			["line", { color: "#C00000" }],
+			["line", { width: 2 }],
+			["line", { dash: "dashed" }],
+		]);
+	});
+	it("선이 없으면 두께 2px 가 눌려 있지 않고, 있으면 그 굵기 · 실선이 눌린다", () => {
+		const bare = shapeMenuItems(t, shape, () => {}, {});
+		expect(sub(bare, "rbWeight", "2px").checked).toBe(false);
+		expect(sub(bare, "rbOutline", "rbNone").checked).toBe(true);
+		const lined = shapeMenuItems(t, { ...shape, line: { hex: "C00000", w: 2 }, dash: null }, () => {}, {});
+		expect(sub(lined, "rbWeight", "2px").checked).toBe(true);
+		expect(sub(lined, "rbDash", "rbSolid").checked).toBe(true);
+		expect(sub(lined, "rbOutline", "#C00000").checked).toBe(true);
+	});
+	it("그림 · 표는 메뉴를 빼고, 화살표는 윤곽선 없음을 빼 둔다", () => {
+		expect(shapePaintable({ ...shape, image: true })).toBe(false);
+		expect(shapeMenuItems(t, { ...shape, tbl: {} }, () => {}, {})).toEqual([]);
+		const arrow = shapeMenuItems(t, { ...shape, arrow: true }, () => {}, {});
+		expect(arrow.map((x) => x === "-" ? "-" : x.label)).toEqual(["rbFill", "rbOutline", "rbWeight", "rbDash"]);
+		expect(item(arrow, "rbOutline").sub?.some((x) => x !== "-" && x.label === "rbNone")).toBe(false);
 	});
 });

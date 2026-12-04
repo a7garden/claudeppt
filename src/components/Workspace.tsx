@@ -37,7 +37,7 @@ import { me, type Pin, setStageMorph, useDeck, usePinHot, usePinOpen } from "../
 import { type MenuItem, openMenu } from "./ContextMenu";
 import { foldRemoved, VersionBar, VersionLens } from "./VersionLens";
 import { FormatBar, layoutItems, loadFonts, Ribbon, type SelInfo, useThemeVars } from "./Ribbon";
-import { fmtHotkey, textMenuItems } from "../lib/textMenu";
+import { fmtHotkey, shapeMenuItems, textMenuItems } from "../lib/textMenu";
 import { MARK_TOOLS } from "./RibbonTabs";
 import { SketchBoard } from "./Sketch";
 import { AssignBoard, AssignTag, EditingNote, SlideFaces, StageFaces, assignItems } from "./Collab";
@@ -1406,16 +1406,20 @@ function Stage() {
 		const el = !flow && !compare && hit?.path?.length ? { ...hit, path: hit.path } : null;
 		const sel = selNow.current;
 		//   차례 (2026.12.03 다시) : Claude 에게 맡기기 · 핀이 이 앱의 첫 일이라 맨 위 → 개체 선택 → 잘라내기 · 복사 · 붙여넣기 · 복제
-		//   → 그룹(Ctrl+G 로 자주 써서 윗단, 쓸 수 있을 때만) · 순서 ▸ · 자동 레이아웃 → 링크 · 대체 텍스트 → 삭제.
+		//   → 도형 채우기 · 윤곽선 · 두께 · 대시(하위 메뉴 · 2026.12.04) → 그룹 · 순서 ▸ · 자동 레이아웃 → 링크 · 대체 텍스트 → 삭제.
 		//   「정렬」은 「맞춤」과 헷갈려 앞뒤 순서만 「순서 ▸」로 묶는다 (Google 슬라이드와 같다)
 		const order: MenuItem[] = sel?.abs ? (["front", "forward", "backward", "back"] as const).map((v) => ({ label: t(({ front: "rbFront", forward: "rbForward", backward: "rbBackward", back: "rbBack" } as const)[v]), run: () => cmd("arrange", v) })) : [];
 		const pasteItem: MenuItem = { label: t("rbPaste"), kbd: "Ctrl+V", run: () => paste(slide.id) };
+		// 도형 서식은 하위 메뉴로 — 색 칸을 맨 위에 늘어놓으면 메뉴가 다시 화면을 채운다 (2026.12.04)
+		const shape: MenuItem[] = editing && el ? shapeMenuItems(t, sel, cmd, themeVars) : [];
 		const objEdit: MenuItem[] = editing && el ? [
 			{ label: t("rbCut"), kbd: "Ctrl+X", run: () => cmd("cut") },
 			{ label: t("rbCopy"), kbd: "Ctrl+C", run: () => cmd("copy") },
 			pasteItem,
 			{ label: t("rbDup"), kbd: "Ctrl+D", run: () => cmd("dup") },
 			"-",
+			...shape,
+			...(shape.length ? ["-" as const] : []),
 			// 같은 부품을 모두 고르고 · 쓰인 색을 한꺼번에 바꾼다 (Figma 「Select matching layers」 · 「Selection colors」 · 2026.12.03)
 			{ label: t("selectSame"), kbd: "Ctrl+Alt+A", run: () => cmd("selectSame") },
 			{ label: `${t("paintTitle")}…`, run: () => useFind.getState().show("paints") },

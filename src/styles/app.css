@@ -2581,6 +2581,8 @@ textarea.field { height: auto; padding: 8px 10px; line-height: 1.5; resize: vert
 .ribbon .rb-drop:disabled { opacity: 0.4; }
 .ribbon .rb-dash { width: 44px; padding: 0 6px; }
 .ribbon .rb-dash span { display: block; width: 100%; border-top: 2px currentColor; }
+/* 미니 도구 모음의 대시 — 채우기 옆 한 줄에 굵기와 같이 선다 (2026.12.04) */
+.ribbon.fmtbar .rb-dash { width: 28px; padding: 0 4px; }
 .rb-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
 .ribbon .rb-grid button { height: 20px; min-width: 0; padding: 0; border-radius: 2px; outline: 1px solid var(--hair-2); outline-offset: -1px; }
 .ribbon .rb-grid button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 30%, transparent); outline-color: var(--accent); }

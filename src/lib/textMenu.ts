@@ -83,6 +83,63 @@ export function varColor(vars: Record<string, string>, v: string) {
 	return x.includes("var(") || !x ? "transparent" : x;
 }
 
+/** Ribbon.tsx WEIGHTS 와 같다 — 미니 도구 모음 · 우클릭이 같은 굵기를 쓴다 */
+const LINE_W = [1, 2, 3, 4, 6, 8];
+
+type ShapeBits = {
+	fill: string | null;
+	line: { hex: string | null; w: number } | null;
+	dash: string | null;
+	arrow: boolean;
+	box: boolean;
+	image: boolean;
+	cell: boolean;
+	tbl: unknown;
+	chart: unknown;
+	media: unknown;
+};
+
+/** 도형으로 칠할 수 있는 고른 것. 그림 · 표 · 차트 · 영상은 제 서식 탭이 맡는다 */
+export function shapePaintable(info: ShapeBits | null): info is ShapeBits {
+	return !!info && !info.image && !info.tbl && !info.chart && !info.media && (info.box || info.arrow || info.cell);
+}
+
+/** 색 칸 하위 메뉴. pick 이 채우기면 fill, 윤곽선이면 line 색 */
+function swatches(t: T, vars: Record<string, string>, current: string | null, pick: (c: string) => void): MenuItem[] {
+	const cur = (current || "").replace("#", "").toUpperCase();
+	const theme = THEME.filter(([v]) => vars[v]).map(([v, k]): MenuItem => ({ label: t(k), swatch: varColor(vars, v), run: () => pick(`var(${v})`) }));
+	return [
+		...(theme.length ? [{ label: t("rbTheme"), head: true } as MenuItem, ...theme] : []),
+		{ label: t("rbStd"), head: true },
+		...STD.map((c): MenuItem => ({ label: c, swatch: c, checked: c.slice(1).toUpperCase() === cur, run: () => pick(c) })),
+		"-",
+		{ label: t("rbMore"), run: () => pickColor(current, pick) },
+	];
+}
+
+/** 우클릭 「도형 채우기 · 윤곽선 · 두께 · 대시」. 빈 배열이면 그림 · 표라 메뉴에 넣지 않는다 (2026.12.04).
+ *  화살표의 「없음」은 런타임이 받지 않는다 — 선은 지우기로 없앤다 */
+export function shapeMenuItems(t: T, info: ShapeBits | null, send: Send, vars: Record<string, string>): MenuItem[] {
+	if (!shapePaintable(info)) return [];
+	const fillOn = info.cell || (info.box && !info.image);
+	const outline: MenuItem[] = [];
+	if (!info.arrow) outline.push({ label: t("rbNone"), checked: !info.line, run: () => send("line", { none: true }) }, "-");
+	outline.push(...swatches(t, vars, info.line?.hex ?? null, (c) => send("line", { color: c })));
+	const out: MenuItem[] = [];
+	if (fillOn) out.push({ label: t("rbFill"), sub: [{ label: t("rbNone"), run: () => send("fill", "transparent") }, "-", ...swatches(t, vars, info.fill, (c) => send("fill", c))] });
+	out.push(
+		{ label: t("rbOutline"), sub: outline },
+		{ label: t("rbWeight"), sub: LINE_W.map((w): MenuItem => ({ label: `${w}px`, checked: info.line?.w === w, run: () => send("line", { width: w }) })) },
+		{
+			label: t("rbDash"),
+			sub: ([["solid", "rbSolid"], ["dashed", "rbDashed"], ["dotted", "rbDotted"]] as const).map(([v, k]): MenuItem => ({
+				label: t(k), checked: !!info.line && (info.dash || "solid") === v, run: () => send("line", { dash: v }),
+			})),
+		},
+	);
+	return out;
+}
+
 /** 색 하위 메뉴 — 리본 색 판과 같은 묶음(테마 색 · 표준 색)을 색 칸 격자로. 2026.12.03 : 전에는 「#C00000」 같은 색 코드 글자 줄이었다 */
 function colors(t: T, send: Send, vars: Record<string, string>, current: string | null, cmd: "color" | "highlight"): MenuItem[] {
 	const cur = (current || "").replace("#", "").toUpperCase();
