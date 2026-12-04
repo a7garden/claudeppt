@@ -445,7 +445,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 	const deck: Deck = {
 		format: FORMAT,
 		title,
-		size: { w: 1280, h: 720 },
+		size: tpl.size ? { ...tpl.size } : { w: 1280, h: 720 },
 		slides: starter ? starter.map((p) => ({ id: p.id, file: `slides/${p.id}.html`, title: p.title })) : [{ id, file: `slides/${id}.html`, title, ...(cover ? { layout: "title" } : {}) }],
 		theme: "theme.css",
 		source: { kind: "new" },
@@ -454,7 +454,7 @@ export async function createDeck(dir: string, title: string, s: Settings, templa
 		...aim,
 	};
 	await embedFont(dir);
-	await api.writeText(dir, "theme.css", themeCss(tpl));
+	await api.writeText(dir, "theme.css", themeCss(tpl, deck.size));
 	if (starter) for (const p of starter) await api.writeText(dir, `slides/${p.id}.html`, slideHtml(p.html, s.lang));
 	else if (cover) await api.writeText(dir, `slides/${id}.html`, slideHtml(cover, s.lang));
 	else await api.writeText(dir, `slides/${id}.html`, slideHtml(`<section class="slide" style="display:flex;flex-direction:column;justify-content:center;padding:0 120px">

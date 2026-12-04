@@ -548,15 +548,18 @@ function Templates({ onClose }: { onClose: () => void }) {
  *  쪽 HTML 을 지금 템플릿 값의 theme.css 와 함께 그려, 색 · 글꼴 · 여백을 고치면 바로 따라 바뀌는 것을 보인다 */
 function StarterStrip({ sh }: { sh: Template }) {
 	const t = useT();
-	const css = useMemo(() => themeCss(sh).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh]);
+	const size = sh.size ?? { w: 1280, h: 720 };
+	const css = useMemo(() => themeCss(sh, size).replace(`url("assets/fonts/PretendardVariable.woff2")`, `url("${new URL(fontUrl, location.href).href}")`), [sh, size.w, size.h]);
 	const list = sh.starter!;
+	// 세로 문서(이력서 · A4)는 높이 90px 에 맞춰 줄인다. 가로는 지금처럼 너비 160px 에
+	const k = size.w >= size.h ? 160 / size.w : 90 / size.h;
 	return (
 		<div className="tpl-starter">
 			<div className="hd">{t("tplStarter").replace("{n}", String(list.length))}</div>
 			<div className="row">
 				{list.map((p, i) => (
-					<figure key={i} title={p.title}>
-						<span className="frame"><iframe sandbox="" tabIndex={-1} aria-hidden srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
+					<figure key={i} title={p.title} style={{ width: Math.round(size.w * k) }}>
+						<span className="frame" style={{ width: Math.round(size.w * k), height: Math.round(size.h * k) }}><iframe sandbox="" tabIndex={-1} aria-hidden style={{ width: size.w, height: size.h, transform: `scale(${k})` }} srcDoc={`<!doctype html><meta charset="utf-8"><style>${css}\nbody{overflow:hidden}</style>${p.html}`} /></span>
 						<figcaption>{i + 1}. {p.title}</figcaption>
 					</figure>
 				))}
